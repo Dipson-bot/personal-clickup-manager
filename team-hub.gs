@@ -112,7 +112,7 @@ const setting = (k, d) => { const v = props().getProperty(k); return v == null ?
 // ---------- web app ----------
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
-const HUB_VERSION = "2026-12-01d";
+const HUB_VERSION = "2026-12-02a";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -359,7 +359,31 @@ function gdGa(id) {
   rows.forEach(function (r) { r.o = org[r.d] || 0; });
   const inCur = rows.filter(function (r) { return r.d >= p.cur[0]; }), inPrev = rows.filter(function (r) { return r.d < p.cur[0]; });
   const agg = function (rs) { const s = gdSum(rs, "s"); return { sessions: s, users: gdSum(rs, "u"), organic: gdSum(rs, "o"), engaged: s ? gdSum(rs, "e") / s : 0, keyEvents: gdSum(rs, "k") }; };
-  return { range: p, cur: agg(inCur), prev: agg(inPrev), daily: inCur.map(function (r) { return { d: r.d, v: r.s, o: r.o, u: r.u }; }), prevDaily: inPrev.map(function (r) { return { d: r.d, v: r.s, o: r.o }; }) };
+  let anomalies = [];
+  try { anomalies = gdGaAnomalies(url, p); } catch (e) {}
+  return { range: p, cur: agg(inCur), prev: agg(inPrev), daily: inCur.map(function (r) { return { d: r.d, v: r.s, o: r.o, u: r.u }; }), prevDaily: inPrev.map(function (r) { return { d: r.d, v: r.s, o: r.o }; }), anomalies: anomalies };
+}
+// Bot traffic that pollutes a period (often e-commerce sites: data-centre crawlers, many from
+// Singapore): a country bringing a big share of the visits with almost nobody engaging. Known
+// data-centre locations are flagged at a lower share. [{ period: cur|prev, country, sessions, share, engaged }]
+const GD_DC_COUNTRIES = ["Singapore", "China", "Ireland", "Netherlands", "Hong Kong", "Vietnam", "Russia", "Seychelles"];
+function gdGaAnomalies(url, p) {
+  const j = gfetch(url, { dateRanges: [{ startDate: p.cur[0], endDate: p.cur[1], name: "cur" }, { startDate: p.prev[0], endDate: p.prev[1], name: "prev" }], dimensions: [{ name: "country" }], metrics: [{ name: "sessions" }, { name: "engagedSessions" }], limit: 250 });
+  const by = { cur: [], prev: [] };
+  (j.rows || []).forEach(function (r) {
+    const dims = r.dimensionValues.map(function (d) { return d.value; }), per = dims.indexOf("prev") >= 0 ? "prev" : "cur";
+    by[per].push({ country: dims.filter(function (v) { return v !== "cur" && v !== "prev" && !/^date_range_/.test(v); })[0] || "", s: +r.metricValues[0].value, e: +r.metricValues[1].value });
+  });
+  const out = [];
+  ["cur", "prev"].forEach(function (per) {
+    const total = by[per].reduce(function (a, x) { return a + x.s; }, 0);
+    by[per].forEach(function (x) {
+      if (!total || x.s < 100 || !x.country || x.country === "(not set)") return;
+      const share = x.s / total, eng = x.e / x.s, dc = GD_DC_COUNTRIES.indexOf(x.country) >= 0;
+      if (eng <= 0.2 && share >= (dc ? 0.05 : 0.25)) out.push({ period: per, country: x.country, sessions: x.s, share: Math.round(share * 100), engaged: Math.round(eng * 100), dc: dc });
+    });
+  });
+  return out.sort(function (a, b) { return b.sessions - a.sessions; }).slice(0, 4);
 }
 // One report for the properties the extension picked (q.gsc: a Search Console site, q.ga:
 // a GA4 property id) - each read here or by the data hub that can see it.

@@ -447,6 +447,8 @@
       (a && a.daily.length ? bigChart({ title: "Analytics: visits", labels: a.daily.map((x) => x.d), series: [
         { name: "Organic visits", color: "#1a9e5a", vals: col(a.daily, "o"), prev: col(a.prevDaily, "o"), axis: "l" },
         { name: "All visits", color: "#f29900", vals: col(a.daily, "v"), prev: col(a.prevDaily, "v"), axis: "l" }] }) : "") + "</div>";
+    // Bot traffic flagged by the hub (gdGaAnomalies): one red line each, under the Analytics chart.
+    if (a && a.anomalies && a.anomalies.length) h += a.anomalies.map((x) => '<div class="sd-anom">⚠ Data anomaly ' + (x.period === "prev" ? "in the 28 days before" : "in the last 28 days") + ": " + nf(x.sessions) + " visits from " + esc(x.country) + " (" + x.share + "% of all visits, " + x.engaged + "% engaged)" + (x.dc ? " - likely data-centre bots" : " - likely bot traffic") + ". All-visit numbers for that period are inflated; organic visits are less affected.</div>").join("");
     if (g && (g.queries.length || g.pages.length)) h += '<div class="sd-cols"><div class="sd-todo"><b>Top searches (28 days)</b><table class="sd-tbl"><tr><th>Search</th><th>Clicks</th><th>Impr.</th><th>Pos.</th></tr>' + g.queries.map((q) => "<tr><td>" + esc(q.q) + "</td><td>" + nf(q.clicks) + "</td><td>" + nf(q.imp) + "</td><td>" + q.pos.toFixed(1) + "</td></tr>").join("") + "</table></div>" +
       '<div class="sd-facts"><b>Top pages from Google</b>' + g.pages.map((p) => '<div><span>' + nf(p.clicks) + " clicks</span>" + esc(p.p.replace(/^https?:\/\/[^/]+/, "") || "/") + "</div>").join("") + "</div></div>";
     if (r.errs && r.errs.length) h += '<div class="sd-chnote">' + esc(r.errs.join(" · ")) + "</div>";
@@ -733,7 +735,9 @@
       const r = await chrome.runtime.sendMessage({ type: "PSI_TEST_NOW", url: c.site.url }).catch(() => null);
       if (!cur || cur.site.url !== c.site.url) return;
       open({ ...c, _testing: false, ps: (r && r.psi) || c.ps }, box && box.querySelector(".sd-panel").scrollTop);
-      if (r && !r.ok && box) box.querySelector(".sd-msg").textContent = r.error || "Couldn't test it - try again later.";
+      const msgEl = box && box.querySelector(".sd-msg");
+      // No answer at all (the background restarted mid-test, or an old copy): say so instead of nothing.
+      if (msgEl && (!r || !r.ok)) msgEl.textContent = (r && r.error) || "No answer from the extension - reload it (chrome://extensions › ↻) and try Test now again.";
     };
     document.addEventListener("keydown", onKey, true);
   }

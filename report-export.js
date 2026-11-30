@@ -346,7 +346,7 @@
     jobsEl.innerHTML = '<div class="rx-jobs-h"><b>Reports</b><button type="button" class="rx-jobs-min" title="Fold">' + (jobsEl.classList.contains("min") ? "▴" : "▾") + "</button></div>"
       + jobs.map((j) => '<div class="rx-job ' + j.state + '"><div class="rx-job-t"><b>' + esc(j.site || j.domain) + "</b> <small>" + esc(j.kinds.map((k) => (TECH_KINDS[k] || {}).title || k).join(" + ")) + "</small>"
         + (j.state === "running" ? '<button type="button" class="rx-job-cancel" data-id="' + esc(j.id) + '" title="Stop this report">Cancel</button>' : '<button type="button" class="rx-job-x" data-id="' + esc(j.id) + '" title="Remove from this list">✕</button>') + "</div>"
-        + (j.state !== "running" && j.steps.some((x) => x.st === "bad") ? '<button type="button" class="rx-job-retry" data-id="' + esc(j.id) + '" title="Run this report again (all its steps)">↻ Retry</button>' : "")
+        + (j.state !== "running" && j.steps.some((x) => x.st === "bad") ? '<button type="button" class="rx-job-retry" data-id="' + esc(j.id) + '" title="Run only the parts that failed again (the rest is kept)">↻ Retry</button>' : "")
         + j.steps.map((x) => '<div class="rx-step ' + x.st + '"><span>' + ic(x.st) + "</span>" + esc(x.label) + (x.note ? ' <small>- ' + esc(x.note) + "</small>" : "") + "</div>").join("")
         + j.links.map((l) => '<a class="rx-job-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + " ↗</a>").join("")
         + (j.state === "running" ? '<div class="rx-job-run">Running in the background - keep working; you\'ll get a notification.</div>' : "") + "</div>").join("");
@@ -357,7 +357,7 @@
       const j = jobs.find((y) => y.id === x.dataset.id);
       if (!j) return;
       x.disabled = true; x.textContent = "Starting…";
-      const r = await send({ type: "TECH_JOB_START", kinds: j.kinds, url: j.url, site: j.site, initialDoc: j.initialDoc || "", lines: j.lines !== false, retry: true });
+      const r = await send({ type: "TECH_JOB_START", kinds: j.kinds, url: j.url, site: j.site, initialDoc: j.initialDoc || "", lines: j.lines !== false, retry: true, retryOf: j.id });
       if (r && r.ok) send({ type: "TECH_JOB_HIDE", id: j.id }); else { x.disabled = false; x.textContent = "↻ Retry"; }
     }; });
   }

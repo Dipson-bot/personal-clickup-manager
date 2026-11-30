@@ -9542,6 +9542,10 @@ async function techGscShot(p) {
     for (let i = 0; i < techNum(c.gsc_wait_s, 8); i++) { await pg.pump(); await sleepMs(1000); }
     const state = await pg.ev("(() => { if (/accounts\\.google\\.com$/.test(location.host)) return 'signin'; const t = document.body ? document.body.innerText.toLowerCase() : ''; return t.includes('you do not have access to this property') || t.includes(\"you don't have access\") || t.includes('verify ownership') ? 'noaccess' : 'ok'; })()").catch(() => "ok");
     if (state !== "ok") return { ok: false, reason: state, error: state === "signin" ? "Search Console asked to sign in" : "no access to " + res };
+    // Another extension in that profile can draw its own panel over Crawl Stats (e.g. a "Response Code
+    // Distribution" visualiser): take it off the page so only Search Console's own charts are captured.
+    const strip = "(() => { let n = 0; for (const t of ['Response Code Distribution', 'File Type Distribution Summary', 'Googlebot Type Summary', 'Crawl Purpose Summary']) { const el = [...document.querySelectorAll('body *')].find((e) => e.children.length < 3 && (e.textContent || '').trim() === t); if (!el) continue; let box = el; while (box.parentElement && box.parentElement !== document.body && !/Crawl requests breakdown|By response/.test(box.parentElement.innerText || '')) box = box.parentElement; box.remove(); n++; } return n; })()";
+    for (let i = 0; i < 3; i++) { const n = Number(await pg.ev(strip).catch(() => 0)) || 0; if (!n) break; await sleepMs(500); }
     await pg.ev("(() => { const el = document.querySelector(" + JSON.stringify(c.gsc_score_selector) + "); if (el) { el.scrollIntoView(); window.scrollBy(0, -80); } })()");
     await sleepMs(1500);
     const top = await pg.shot(techNum(c.gsc_crop_left, 0), techNum(c.gsc_crop_right, 0.05), techNum(c.gsc_crop_top, 0), techNum(c.gsc_crop_bottom, 0));
@@ -9595,6 +9599,24 @@ function techJobSave(job) {
   return techSaveChain;
 }
 let techAlive = null, techJobsRunning = 0;
+// What a report already got right ({ psi: { mobile, desktop }, gsc, done: { checklist, initial, win } }),
+// kept 2 days in IndexedDB so ↻ Retry redoes only the parts that failed.
+function techPartsDb() { return new Promise((res, rej) => { const r = indexedDB.open("pcm-tech", 1); r.onupgradeneeded = () => r.result.createObjectStore("parts"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function techParts(id, val) {
+  const db = await techPartsDb();
+  try {
+    return await new Promise((res, rej) => {
+      const tx = db.transaction("parts", val === undefined ? "readonly" : "readwrite"), st = tx.objectStore("parts");
+      if (val === undefined) { const g = st.get(id); g.onsuccess = () => res(g.result || null); }
+      else {
+        if (val === null) st.delete(id); else st.put({ ...val, at: Date.now() }, id);
+        const all = st.openCursor(); all.onsuccess = () => { const c = all.result; if (!c) return; if (Date.now() - ((c.value && c.value.at) || 0) > 2 * 86400000) c.delete(); c.continue(); };
+        tx.oncomplete = () => res(true);
+      }
+      tx.onerror = () => rej(tx.error);
+    });
+  } finally { db.close(); }
+}
 let techQueue = Promise.resolve(), techQueued = 0; // one report at a time (the helper and the tabs aren't shared)
 const techLive = new Map(); // id -> job, while queued or running (Cancel)
 async function runTechJob(job, extra) {
@@ -9612,17 +9634,23 @@ async function runTechJob(job, extra) {
     const mon = (ms) => new Date(ms).toLocaleDateString("en-US", { month: "short", year: "numeric" });
     const lastMonth = (long) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return long ? d.toLocaleDateString("en-US", { month: "long", year: "numeric" }) : mon(d.getTime()); };
     // PageSpeed screenshots first, both at once, while the checks and Search Console run.
-    const psiShots = {};
+    // A retry starts from what the earlier run got right (prev) and redoes only the rest.
+    const prev = (extra && extra.prev) || {}, pd = prev.done || {}, keep = (x) => !!(x && x.ok);
+    const psiShots = { ...(prev.psi || {}) };
+    let retook = false; // a screenshot taken again: a doc written without it is written again
     // One PageSpeed test gives both: mobile first, then desktop from that same result (one tab at a time).
     const psiP = shots ? [(async () => {
-      const dm = step("PageSpeed mobile screenshots (pagespeed.web.dev)"), dd = step("PageSpeed desktop screenshots (same test)");
       const fail = (e) => ({ ok: false, error: String((e && e.message) || e) });
       const say = (done, r) => done(r && r.ok ? "ok" : "bad", r && r.ok ? (r.noData ? "no real-visitor data" : "captured") : (r && r.error) || "failed");
-      psiShots.mobile = await techPsiShot(job.url, "mobile", cfg).catch(fail); say(dm, psiShots.mobile);
-      psiShots.desktop = await techPsiShot(job.url, "desktop", cfg, psiShots.mobile && psiShots.mobile.ok ? psiShots.mobile.url : "").catch(fail); say(dd, psiShots.desktop);
+      if (keep(psiShots.mobile)) step("PageSpeed mobile screenshots")("ok", "kept from the earlier run");
+      else { const dm = step("PageSpeed mobile screenshots (pagespeed.web.dev)"); psiShots.mobile = await techPsiShot(job.url, "mobile", cfg).catch(fail); say(dm, psiShots.mobile); retook = true; }
+      if (keep(psiShots.desktop)) step("PageSpeed desktop screenshots")("ok", "kept from the earlier run");
+      else { const dd = step("PageSpeed desktop screenshots (same test)"); psiShots.desktop = await techPsiShot(job.url, "desktop", cfg, psiShots.mobile && psiShots.mobile.ok ? psiShots.mobile.url : "").catch(fail); say(dd, psiShots.desktop); retook = true; }
     })()] : [];
-    let gsc = null;
+    let gsc = keep(prev.gsc) ? prev.gsc : null;
     const gscP = shots ? (async () => {
+      if (gsc) { step("Search Console Crawl Stats")("ok", "kept from the earlier run · score " + gsc.score); return; }
+      retook = true;
       const done = step("Search Console Crawl Stats (helper profile)");
       gsc = await techGscForSite(job.url, cfg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
       if (!gsc.ok && /helpertimeout|helpernotaken|error/.test(String(gsc.reason || "error")) && gsc.reason !== "noaccount" && gsc.reason !== "nohelper") {
@@ -9631,7 +9659,8 @@ async function runTechJob(job, extra) {
       }
       done(gsc.ok ? "ok" : "bad", gsc.ok ? "score " + gsc.score + " · as " + gsc.account : gsc.error);
     })() : null;
-    if (want.has("checklist")) {
+    if (want.has("checklist") && pd.checklist) { step("Initial Technical Checklist")("ok", "already written"); job.links.push(pd.checklist); }
+    else if (want.has("checklist")) {
       const done = step("Initial Technical Checklist: 14 checks");
       let facts = null;
       const results = await runTechChecks(job.url, { psi: techPsiJson, gsc: async () => (facts = facts || (await techGscFacts(job.url))) }).catch((e) => ({ error: String((e && e.message) || e) }));
@@ -9641,7 +9670,7 @@ async function runTechJob(job, extra) {
         done("ok", pass + " of " + Object.keys(results).length + " passed");
         const w = step("Writing the checklist tab");
         const r = await hubCall("techSheet", { domain: job.domain, url: job.url, results, items: Object.keys(results), sheetId: mySheet || cfg.sheet_id || "", sheetName: cfg.sheet_name || "", worksheet: cfg.worksheet_name || "", folderId: cfg.drive_folder_id || "" }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-        if (r && r.ok) { w("ok", (r.made ? (r.why ? "made a new sheet because " + r.why + ": " : "new sheet in the reports folder: ") : "") + "“" + (r.sheet || "sheet") + "” › tab “" + r.tab + "”"); job.links.push({ label: "Checklist: “" + (r.sheet || "sheet") + "” › " + r.tab, url: r.url }); }
+        if (r && r.ok) { w("ok", (r.made ? (r.why ? "made a new sheet because " + r.why + ": " : "new sheet in the reports folder: ") : "") + "“" + (r.sheet || "sheet") + "” › tab “" + r.tab + "”"); job.links.push(pd.checklist = { label: "Checklist: “" + (r.sheet || "sheet") + "” › " + r.tab, url: r.url }); }
         else w("bad", (r && r.error) || "the team hub didn't answer");
       }
     }
@@ -9659,18 +9688,20 @@ async function runTechJob(job, extra) {
       const missing = 6 - sections.length;
       for (const kind of ["initial", "win"]) {
         if (!want.has(kind)) continue;
+        if (pd[kind] && !(retook && pd[kind].missing)) { step(kind === "win" ? "Technical Win doc" : "Initial Technical Stats doc")("ok", "already written"); job.links.push(pd[kind]); continue; }
         const w = step(kind === "win" ? "Writing the Technical Win doc" : "Writing the Initial Technical Stats doc");
         if (!sections.length) { w("bad", "no screenshots were taken"); continue; }
         const mine = myDoc ? { myDoc, client, tabTitle: "PCM · " + (kind === "win" ? "Technical Win · " + lastMonth() : "Initial Technical Stats · " + mon(Date.now())) } : {};
         const myInit = myDoc && kind === "win" && !job.initialDoc && myDocs[job.domain] ? { initialDoc: myDocs[job.domain].docId, initialTab: myDocs[job.domain].tabId } : {};
         const r = await hubCall(kind === "win" ? "techWinDoc" : "techInitialDoc", { ...base, ...mine, ...myInit, ...(kind === "win" && job.initialDoc ? { initialDoc: job.initialDoc } : {}), ...(kind === "win" && extra && extra.initialFile ? { initialFile: extra.initialFile } : {}) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
         if (r && r.ok && r.own && kind === "initial") { myDocs[job.domain] = { docId: r.docId, tabId: r.tabId }; await chrome.storage.local.set({ myTechDocs: myDocs }); }
-        if (r && r.ok) { w("ok", (r.own ? "new tab in your doc under " + client : "") + (missing ? (r.own ? " · " : "") + missing + " screenshot(s) missing" : "")); job.links.push({ label: (kind === "win" ? "Technical Win" : "Initial Technical Stats") + (r.own ? " (tab in your doc)" : " doc"), url: r.url }); }
+        if (r && r.ok) { w("ok", (r.own ? "new tab in your doc under " + client : "") + (missing ? (r.own ? " · " : "") + missing + " screenshot(s) missing" : "")); job.links.push(pd[kind] = { label: (kind === "win" ? "Technical Win" : "Initial Technical Stats") + (r.own ? " (tab in your doc)" : " doc"), url: r.url, missing }); }
         else w("bad", r && r.reason === "noinitial" ? "no Initial Technical Stats doc is known for " + job.domain + " - tick Technical Win again and paste its link" : (r && r.error) || "the team hub didn't answer");
       }
       await chrome.storage.local.remove("techCfgCache"); // its remembered docs changed
     }
     if (job.cancelled) throw new Error("Cancelled");
+    if (job.steps.some((x) => x.st === "bad")) await techParts(job.id, { psi: psiShots, gsc: keep(gsc) ? gsc : null, done: pd }).catch((e) => diagLog("tech", "parts: " + ((e && e.message) || e)));
     job.state = job.steps.some((x) => x.st === "bad") ? (job.links.length ? "done" : "failed") : "done";
   } catch (e) {
     job.state = "failed";
@@ -14723,7 +14754,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         techLive.set(job.id, job);
         await techJobSave(job);
         if (techQueued++ > 0) { job.steps.push({ label: "Waiting for the report before it to finish", st: "run", note: "" }); await techJobSave(job); }
-        techQueue = techQueue.then(() => { if (job.cancelled) return; if (job.steps.length && /^Waiting for the report/.test(job.steps[0].label)) job.steps.shift(); return runTechJob(job, { initialFile }); })
+        const prev = msg.retryOf ? await techParts(String(msg.retryOf)).catch(() => null) : null;
+        if (prev) techParts(String(msg.retryOf), null).catch(() => {});
+        techQueue = techQueue.then(() => { if (job.cancelled) return; if (job.steps.length && /^Waiting for the report/.test(job.steps[0].label)) job.steps.shift(); return runTechJob(job, { initialFile, prev }); })
           .catch((e) => diagLog("tech", "job: " + ((e && e.message) || e))).finally(() => { techQueued--; });
         sendResponse({ ok: true, id: job.id });
         break;
@@ -14809,7 +14842,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const u = String(msg.url || "");
         if (!/^https?:\/\//.test(u)) { sendResponse({ ok: false, error: "No site." }); break; }
         const at = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-        for (let i = 0; psiBusy && i < 300; i++) await sleepMs(1000); // the background run finishes first (one run at a time)
+        for (let i = 0; psiBusy && i < 60; i++) await sleepMs(1000); // the background run finishes first (one run at a time)
+        if (psiBusy) { sendResponse({ ok: false, error: "Another PageSpeed test is still running - try again in a minute or two." }); break; }
         const t0 = Date.now(), why = await pageSpeedScan([u], true).catch((e) => "error: " + ((e && e.message) || e));
         const g = await chrome.storage.local.get(["sitePsi", "psiPauseUntil", "psiKeyPause", "psiKey"]);
         const psi = (g.sitePsi || {})[u] || null, next = Math.min(...Object.values(g.psiKeyPause || {}).map(Number).filter((x) => x > Date.now()), Number(g.psiPauseUntil) > Date.now() ? Number(g.psiPauseUntil) : Infinity);
