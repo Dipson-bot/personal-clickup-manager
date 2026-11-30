@@ -10860,7 +10860,7 @@ function renderSiteMonitorStatus(cfg) {
     if (pruns) pruns.onchange = psiCfgSave;
     const ksave = el.querySelector("[data-sm-psisave]"), kdel = el.querySelector("[data-sm-psidel]");
     if (ksave) ksave.onclick = async () => { const ks = kp.querySelector("input").value.split(/[\s,;]+/).filter(Boolean), v = ks.join(","); if (!ks.length || ks.some((k) => !/^[A-Za-z0-9_-]{20,60}$/.test(k))) { kp.querySelector(".hint").textContent = "That doesn't look like an API key (each starts with AIza...; separate several with commas)."; return; } await chrome.storage.local.set({ psiKey: v, psiKeyFrom: "", psiPauseUntil: 0, psiKeyPause: {} }); send({ type: "PSI_SCAN_NOW" }).catch(() => {}); renderSiteMonitorStatus(cfg); };
-    if (kdel) kdel.onclick = async () => { await chrome.storage.local.remove("psiKey"); renderSiteMonitorStatus(cfg); };
+    if (kdel) kdel.onclick = async () => { await chrome.storage.local.remove(["psiKey", "psiKeyFrom", "psiPauseUntil", "psiKeyPause"]); await send({ type: "HUB_HELLO_NOW" }).catch(() => {}); renderSiteMonitorStatus(cfg); }; // the team key comes straight back
     const fSave = async (patch) => { await chrome.storage.local.set({ smFilter: { show: fShow, sort: fSort, ...patch } }).catch(() => {}); renderSiteMonitorStatus(cfg); };
     const fsh = el.querySelector("[data-sm-show]"), fso = el.querySelector("[data-sm-sort]"), fcl = el.querySelector("[data-sm-fclear]");
     if (fsh) fsh.onchange = () => fSave({ show: fsh.value });

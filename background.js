@@ -14842,6 +14842,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const u = String(msg.url || "");
         if (!/^https?:\/\//.test(u)) { sendResponse({ ok: false, error: "No site." }); break; }
         const at = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+        if (!psiKeyList((await chrome.storage.local.get("psiKey")).psiKey).length) await hubHello(true).catch(() => {}); // no key here: fetch the team key now (a check-in is otherwise ~once a day)
         for (let i = 0; psiBusy && i < 60; i++) await sleepMs(1000); // the background run finishes first (one run at a time)
         if (psiBusy) { sendResponse({ ok: false, error: "Another PageSpeed test is still running - try again in a minute or two." }); break; }
         const t0 = Date.now(), why = await pageSpeedScan([u], true).catch((e) => "error: " + ((e && e.message) || e));

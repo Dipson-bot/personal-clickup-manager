@@ -6,6 +6,7 @@
 - Site monitor › a client's page › Analytics chart: a red line under it when bot traffic polluted the last 28 days or the 28 before (for example data-centre visits from Singapore): how many visits, from where, their share and how few engaged.
 - Site monitor › PageSpeed Test now always shows a message: it no longer waits minutes behind the background run (it says one is running), and if no answer comes back it says to reload the extension.
 - Technical reports › ↻ Retry runs only the parts that failed: screenshots, the checklist and docs that worked are kept (for 2 days), and a doc that was missing a screenshot is written again once it's taken.
+- PageSpeed key › Remove: the team key is picked up straight away (it used to wait up to a day), and Test now fetches it if no key is set.
 
 ## v4.5.2
 - Sidebar › Slack: small counters for what's still waiting on your reply - @ someone tagged you, ✉ direct messages, # @channel / @here. Click one to open Slack filtered to it.
