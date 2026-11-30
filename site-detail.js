@@ -298,9 +298,15 @@
   }
   function taskFor(c, item, days) {
     const ps = c.ps || {}, n = siteName(c);
-    const md = "**Site:** " + c.site.url + "\n\n**What to fix:** " + item[1] + "\n\n" +
-      (ps.score != null ? "**PageSpeed:** mobile " + ps.score + (ps.d && ps.d.score != null ? ", desktop " + ps.d.score : "") + (ps.m ? " (LCP " + (ps.m.lcp != null ? (ps.m.lcp / 1000).toFixed(1) + "s" : "-") + ", CLS " + (ps.m.cls != null ? ps.m.cls : "-") + ", TBT " + (ps.m.tbt != null ? Math.round(ps.m.tbt) + "ms" : "-") + ")" : "") + "\n\n" : "") +
-      "**Check it:** https://pagespeed.web.dev/analysis?url=" + encodeURIComponent(c.site.url) + "\n\nFile: \"\"";
+    // The team's description format (Format 1, lib-descfmt.js): Client Description = the fix in plain
+    // words for the business; Pre Description = what to fix and the numbers now; Pre File = where to
+    // check it; Description and File are left for whoever does the work.
+    const speed = ps.score != null ? " PageSpeed now: mobile " + ps.score + (ps.d && ps.d.score != null ? ", desktop " + ps.d.score : "") + (ps.m ? " (LCP " + (ps.m.lcp != null ? (ps.m.lcp / 1000).toFixed(1) + "s" : "-") + ", CLS " + (ps.m.cls != null ? ps.m.cls : "-") + ", TBT " + (ps.m.tbt != null ? Math.round(ps.m.tbt) + "ms" : "-") + ")" : "") + "." : "";
+    const host = String(c.site.url).replace(/^https?:\/\/(www\.)?/i, "").replace(/\/+$/, "");
+    const md = "Client Description: “" + item[2] + " on " + host + ", so its pages load faster for visitors.”\n\n" +
+      "Pre Description: “" + c.site.url + " - " + item[1] + speed + "”\n\n" +
+      "Pre File: “https://pagespeed.web.dev/analysis?url=" + encodeURIComponent(c.site.url) + "”\n\n" +
+      "Description: “”\n\nFile: “”";
     return { name: n + ": " + item[2], md, focus: "people", clientQ: n.replace(/\s+SEO$/i, ""), priority: item[0] === 0 ? "high" : item[0] === 1 ? "normal" : "" };
   }
   function addTask(c, item, days, msg) {

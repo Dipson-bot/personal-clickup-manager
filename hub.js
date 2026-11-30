@@ -623,7 +623,7 @@
       };
       if ($("hubGdList")) hub("gdataHubs", {}, true).then(gdPaint).catch(() => {});
       const DATA_HUB_MANIFEST = JSON.stringify({ timeZone: "Asia/Kathmandu", runtimeVersion: "V8", exceptionLogging: "STACKDRIVER", webapp: { executeAs: "USER_DEPLOYING", access: "ANYONE_ANONYMOUS" },
-        oauthScopes: ["https://www.googleapis.com/auth/script.external_request", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/webmasters.readonly", "https://www.googleapis.com/auth/analytics.readonly"] }, null, 2);
+        oauthScopes: ["https://www.googleapis.com/auth/script.external_request", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/documents", "https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/webmasters.readonly", "https://www.googleapis.com/auth/analytics.readonly"] }, null, 2);
       const dataHubCode = async (key) => {
           const src = await (await fetch(chrome.runtime.getURL("team-hub.gs"))).text();
           const i = src.indexOf("// ---------- Google data for Site monitor"), k = src.indexOf("// Admin › Team hub › Google data hubs");
@@ -638,6 +638,8 @@
             "const setting = (k, d) => { const v = props().getProperty(k); return v == null ? d : v; };",
             "function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }",
             'function doGet() { return out({ ok: true, service: "pcm-data-hub" }); }',
+            "// Run this once after pasting (pick authorize, press Run, Allow): asks for every permission in appsscript.json.",
+            "function authorize() { ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); return \"Authorized\"; }",
             "function doPost(e) {",
             '  let q; try { q = JSON.parse(e.postData.contents); } catch (x) { return out({ ok: false, error: "bad request" }); }',
             '  if (!q || q.key !== KEY) return out({ ok: false, error: "wrong key" });',
@@ -646,10 +648,18 @@
             '    if (q.action === "gdataReport") return out(gdataReportHub(q, null, true));',
             '    if (q.action === "gdataMonthly") return out(gdataMonthlyHub(q, null, true));',
             '    if (q.action === "gdataGscCheck") return out(gdataGscCheckHub(q, null, true));',
+            '    if (q.action === "techSheet") return out(techSheet(q, null, true));',
+            '    if (q.action === "techInitialDoc") return out(techInitialDoc(q, null, true));',
+            '    if (q.action === "techWinDoc") return out(techWinDoc(q, null, true));',
+            '    if (q.action === "techLeadsTab") return out(techLeadsTab(q, null, true));',
+            '    if (q.action === "techFindInitial") return out(techFindInitial(q, null, true));',
             '    return out({ ok: false, error: "unknown action" });',
             "  } catch (err) { return out({ ok: false, error: String((err && err.message) || err) }); }",
             "}",
             src.slice(i, k).replace(/\r\n/g, "\n"),
+            // The report writers (Admin › Technical reports › Make Docs and Sheets as this account).
+            src.slice(src.indexOf("function bigPropGet(name)"), src.indexOf("function recipesGet(")).replace(/\r\n/g, "\n"),
+            src.slice(src.indexOf("// ---------- Technical reports (Site monitor › Export report: Initial Technical Checklist,"), src.indexOf("// After an export: { key, ym, total }")).replace(/\r\n/g, "\n"),
             "// A data hub answers only for its own account: it never asks other hubs.",
             "function gdataRemotes() { return []; }",
             "function gdataAllowed() { return true; }",
@@ -726,7 +736,15 @@
         accts.forEach((a) => trRow(a.email, a.domains));
         $("hubTrSheet").value = trSaved.sheet_id ? (/^https?:/.test(trSaved.sheet_id) ? trSaved.sheet_id : "https://docs.google.com/spreadsheets/d/" + trSaved.sheet_id + "/edit") : "";
         $("hubTrFolder").value = trSaved.drive_folder_id ? (/^https?:/.test(trSaved.drive_folder_id) ? trSaved.drive_folder_id : "https://drive.google.com/drive/folders/" + trSaved.drive_folder_id) : "";
-        const adv = { ...trSaved }; delete adv.accounts; delete adv.sheet_id; delete adv.drive_folder_id;
+        const wsel = $("hubTrWriter");
+        if (wsel) {
+          const h = await hub("gdataHubs", {}, true).catch(() => null);
+          wsel.innerHTML = "";
+          wsel.appendChild(Object.assign(document.createElement("option"), { value: "", textContent: "The team hub's own Google account" + (r.hubAccount ? " (" + r.hubAccount + ")" : "") }));
+          for (const x of ((h && h.hubs) || []).filter((x) => x.account)) wsel.appendChild(Object.assign(document.createElement("option"), { value: x.account.toLowerCase(), textContent: x.account + " (its data hub)" }));
+          wsel.value = String(trSaved.docs_account || "").toLowerCase();
+        }
+        const adv = { ...trSaved }; delete adv.accounts; delete adv.sheet_id; delete adv.drive_folder_id; delete adv.docs_account;
         $("hubTrAdv").value = JSON.stringify(adv, null, 2);
         trMsg(accts.length + " account" + (accts.length === 1 ? "" : "s") + ". A domain not listed uses whichever account the data hubs say can see its Search Console property.");
       };
@@ -750,7 +768,7 @@
         const folderId = ($("hubTrFolder").value.match(/folders\/([A-Za-z0-9_-]{10,})/) || [])[1] || adv.drive_folder_id || "";
         if ($("hubTrSheet").value.trim() && !sheetId) { b.disabled = false; trMsg("That sheet link doesn't look like a Google Sheets link.", true); return; }
         if ($("hubTrFolder").value.trim() && !folderId) { b.disabled = false; trMsg("That folder link doesn't look like a Google Drive folder link.", true); return; }
-        const r = await send({ type: "TECH_CFG_SAVE", json: JSON.stringify({ ...adv, sheet_id: sheetId, drive_folder_id: folderId, accounts }) }).catch(() => null);
+        const r = await send({ type: "TECH_CFG_SAVE", json: JSON.stringify({ ...adv, sheet_id: sheetId, drive_folder_id: folderId, docs_account: $("hubTrWriter") ? $("hubTrWriter").value : (adv.docs_account || ""), accounts }) }).catch(() => null);
         b.disabled = false;
         if (r && r.ok) { trMsg("Saved ✓ - everyone's technical reports use it within 10 minutes."); trLoad(); } else trMsg((r && r.error) || "Couldn't save.", true);
       };

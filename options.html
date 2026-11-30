@@ -1456,7 +1456,8 @@
   .rx-pick:hover { background: color-mix(in srgb, var(--indigo) 9%, transparent); }
   .rx-pick input { margin: 3px 0 0; flex: 0 0 auto; }
   .rx-pick span { display: grid; gap: 1px; font-size: 13px; color: var(--text); } .rx-pick small { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
-  .rx-initial { display: grid; gap: 6px; padding: 4px 10px 6px; } .rx-initial[hidden] { display: none; } .rx-initial small { color: var(--amber); font-size: 11.5px; } .rx-initial input { margin: 0; width: 100%; font-size: 12.5px; }
+  .rx-initial { display: grid; gap: 6px; padding: 2px 10px 8px 34px; } .rx-initial[hidden] { display: none; } .rx-initial small { color: var(--muted); font-size: 11.5px; line-height: 1.4; } .rx-initial.missing small { color: var(--amber); } .rx-initial input[type=url] { margin: 0; width: 100%; font-size: 12.5px; }
+  .rx-inifound { color: var(--muted); font-size: 11.5px; } .rx-inifound:empty { display: none; } .rx-inifile { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); margin: 0; font-weight: 400; } .rx-inifile input { margin: 0; font-size: 11.5px; max-width: 220px; }
   .rx-go { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px 4px; border-top: 1px solid var(--border); margin-top: 2px; }
   .rx-myfiles { font-size: 12px; white-space: nowrap; } .rx-dest { font-size: 11.5px; color: var(--muted); flex: 1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rx-go button { white-space: nowrap; }
   .rx-my { display: grid; gap: 6px; padding: 6px 10px 8px; border-top: 1px solid var(--border); } .rx-my[hidden] { display: none; } .rx-my small { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
@@ -1467,7 +1468,7 @@
   .rx-jobs-h { display: flex; justify-content: space-between; align-items: center; } .rx-jobs-h button, .rx-job-x { border: 0; background: none; box-shadow: none; cursor: pointer; color: var(--muted); padding: 0 4px; font-size: 13px; }
   .rx-job { border-top: 1px solid var(--border); padding-top: 8px; display: grid; gap: 4px; }
   .rx-job-t { display: flex; align-items: baseline; gap: 6px; } .rx-job-t small { color: var(--muted); flex: 1; } .rx-job .rx-step { font-size: 12.5px; } .rx-job .rx-step small { color: var(--muted); }
-  .rx-job-link { font-weight: 600; display: block; } .rx-job-run { color: var(--muted); font-size: 12px; }
+  .rx-job-link { font-weight: 600; display: block; } .rx-job-retry { justify-self: start; font-size: 12px; padding: 3px 10px; margin: 2px 0; } .rx-job-cancel { margin-left: auto; font-size: 11.5px; padding: 2px 9px; } .rx-lines { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; margin-top: 6px; } .rx-job-run { color: var(--muted); font-size: 12px; }
   .rx-jobs .sm-spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--indigo); border-right-color: transparent; border-radius: 50%; animation: cu-spin .7s linear infinite; }
   .rx-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
   .rx-shots:empty { display: none; }
@@ -3420,7 +3421,7 @@
       <div class="hub-guide hub-gd" id="hubTr">
         <b>Technical reports</b> <span class="hint">(Site monitor › 📄 Export report: Initial Technical Checklist, Initial Technical Stats, Technical Win)</span>
         <p class="hint" style="margin:4px 0 6px;">Each Google account and the domains it covers: the Search Console Crawl Stats screenshot is taken by that account's helper profile. A domain not listed uses whichever account the data hubs say can see its Search Console property. The checklist sheet and the Drive folder must be shared with the team hub's Google account (Editor).</p>
-        <div class="hub-tr-links"><label>Checklist sheet link (optional - only for one shared sheet with a tab per site; without it each site gets its own sheet in the folder) <input type="url" id="hubTrSheet" placeholder="https://docs.google.com/spreadsheets/d/…" /></label><label>Reports folder link <input type="url" id="hubTrFolder" placeholder="https://drive.google.com/drive/folders/…" /></label></div>
+        <div class="hub-tr-links"><label>Checklist sheet link (optional - only for one shared sheet with a tab per site; without it each site gets its own sheet in the folder) <input type="url" id="hubTrSheet" placeholder="https://docs.google.com/spreadsheets/d/…" /></label><label>Reports folder link <input type="url" id="hubTrFolder" placeholder="https://drive.google.com/drive/folders/…" /></label><label>Make the Docs and Sheets as <select id="hubTrWriter"></select><small class="hint" style="font-weight:400">Picking a data hub's account makes the files belong to it. That data hub then needs Docs, Sheets and Drive permission once: Google data hubs › 📋 Copy updated script and 📋 Copy the manifest into it, Save, run authorize, New version.</small></label></div>
         <div id="hubTrAccts"></div>
         <div class="hub-gd-row"><button type="button" id="hubTrAdd">+ Add account</button></div>
         <details class="hub-tr-adv"><summary>Advanced</summary><p class="hint" style="margin:4px 0;">Page selectors, crop % (of a 1920×1080 page), scrolls, waits, the sheet (sheet_id or sheet_name, worksheet_name) and the Drive folder (drive_folder_id). Anything left out uses the built-in value.</p><textarea id="hubTrAdv" rows="10" spellcheck="false" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px;"></textarea></details>

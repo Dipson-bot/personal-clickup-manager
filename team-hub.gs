@@ -112,7 +112,7 @@ const setting = (k, d) => { const v = props().getProperty(k); return v == null ?
 // ---------- web app ----------
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
-const HUB_VERSION = "2026-11-30g";
+const HUB_VERSION = "2026-12-01d";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -153,6 +153,7 @@ function doPost(e) {
       case "techInitialDoc": return out(techInitialDoc(q, meRow, owner));
       case "techWinDoc": return out(techWinDoc(q, meRow, owner));
       case "techLeadsTab": return out(techLeadsTab(q, meRow, owner));
+      case "techFindInitial": return out(techFindInitial(q, meRow, owner));
       case "cnotes": return out(cnotes(q));
       case "users": if (admin) { const r = users(); r.youOwner = !!q._owner; return out(r); } break;
       case "nudges": if (!nudgesWaiting(q)) return out({ ok: true, nudges: [] }); break; // most checks: nothing new, no lock
@@ -520,7 +521,9 @@ function recipesSave(q) {
 // each site's Initial Technical Stats doc so its Technical Win can copy it.
 function techCfgGet(q, meRow, owner) {
   if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
-  return { ok: true, cfg: js(bigPropGet("TECH_CFG"), {}), docs: js(bigPropGet("TECH_DOCS"), {}), account: Session.getEffectiveUser().getEmail() };
+  const cfg = js(bigPropGet("TECH_CFG"), {}), via = String(cfg.docs_account || "").toLowerCase();
+  const writer = via && gdataRemotes().some(function (x) { return String(x.account || "").toLowerCase() === via; }) ? via : Session.getEffectiveUser().getEmail();
+  return { ok: true, cfg: cfg, docs: js(bigPropGet("TECH_DOCS"), {}), account: writer, hubAccount: Session.getEffectiveUser().getEmail() };
 }
 function techCfgSave(q) {
   let c;
@@ -550,7 +553,7 @@ function techFolder(q) { const fid = (String(q.folderId || "").match(/folders\/(
 function techSpreadsheet(q, domain) {
   const id = techDocId(q.sheetId);
   if (id) { try { return { ss: SpreadsheetApp.openById(id) }; } catch (e) {} }
-  const known = (js(bigPropGet("TECH_DOCS"), {})[domain] || {}).sheetId;
+  const known = String(q.knownSheetId || "") || (js(bigPropGet("TECH_DOCS"), {})[domain] || {}).sheetId;
   if (known) { try { return { ss: SpreadsheetApp.openById(known), own: true }; } catch (e) {} }
   const f = techFolder(q);
   const ss = SpreadsheetApp.create("Initial Technical Checklist - " + domain);
@@ -575,6 +578,7 @@ function techSheet(q, meRow, owner) {
   if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
   const domain = techDomain(q);
   if (!domain) return { ok: false, error: "no domain" };
+  const fw = techFwd("techSheet", q); if (fw) { if (fw.ok) techRemember(domain, Object.assign({ sheet: fw.url }, fw.sheetId ? { sheetId: fw.sheetId } : {})); return fw; }
   try {
     const got = techSpreadsheet(q, domain), ss = got.ss;
     let sh, tabName;
@@ -615,7 +619,7 @@ function techSheet(q, meRow, owner) {
     }
     const url = ss.getUrl() + "#gid=" + sh.getSheetId();
     techRemember(domain, { sheet: url });
-    return { ok: true, url: url, tab: tabName, filled: filled, sheet: ss.getName(), made: !!got.made, why: got.why || "" };
+    return { ok: true, url: url, tab: tabName, filled: filled, sheet: ss.getName(), made: !!got.made, why: got.why || "", sheetId: got.own ? ss.getId() : "" };
   } catch (e) { return { ok: false, error: e.message }; }
 }
 const TECH_MAIN = ["CWV: Mobile", "CWV: Desktop", "PageSpeed: Mobile", "PageSpeed: Desktop", "PSI: Mobile", "PSI: Desktop", "GSC: Crawl Stats Score", "GSC: Crawl Stats", "Semrush", "Site Structure"];
@@ -628,6 +632,7 @@ function techInitialDoc(q, meRow, owner) {
   if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
   const domain = techDomain(q);
   if (!domain) return { ok: false, error: "no domain" };
+  const fw = techFwd("techInitialDoc", q); if (fw) { if (fw.ok && !fw.own) techRemember(domain, { initial: fw.id, scores: q.scores || null }); return fw; }
   try {
     if (q.myDoc) { const t = techMyTab(q); techWriteInitial(t.body, q); t.doc.saveAndClose(); return { ok: true, url: t.url, own: true, docId: t.docId, tabId: t.tabId }; }
     const folder = techFolder(q);
@@ -635,7 +640,7 @@ function techInitialDoc(q, meRow, owner) {
     if (folder) DriveApp.getFileById(doc.getId()).moveTo(folder);
     techWriteInitial(doc.getBody(), q);
     doc.saveAndClose();
-    techRemember(domain, { initial: doc.getId() });
+    techRemember(domain, { initial: doc.getId(), scores: q.scores || null });
     return { ok: true, url: doc.getUrl(), id: doc.getId() };
   } catch (e) { return { ok: false, error: e.message }; }
 }
@@ -669,59 +674,27 @@ function techWinDoc(q, meRow, owner) {
   if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
   const domain = techDomain(q);
   if (!domain) return { ok: false, error: "no domain" };
-  const id = techDocId(q.initialDoc) || ((js(bigPropGet("TECH_DOCS"), {})[domain] || {}).initial || "");
-  if (!id) return { ok: false, reason: "noinitial", error: "No Initial Technical Stats doc is known for " + domain + "." };
-  if (q.myDoc) { try { return techWinTab(q, id, String(q.initialTab || "")); } catch (e) { return { ok: false, error: e.message }; } }
+  let id = techDocId(q.initialDoc) || ((js(bigPropGet("TECH_DOCS"), {})[domain] || {}).initial || "");
+  const tab = String(q.initialTab || (String(q.initialDoc || "").match(/[?&]tab=([A-Za-z0-9._-]+)/) || [])[1] || "");
+  if (!id && !(q.initialFile && q.initialFile.b64)) return { ok: false, reason: "noinitial", error: "No Initial Technical Stats doc is known for " + domain + "." };
+  const known = js(bigPropGet("TECH_DOCS"), {})[domain] || {};
+  const initialScores = q.initialScores || (known.initial && known.initial === id ? known.scores : null) || null;
+  const fw = techFwd("techWinDoc", q, { initialDoc: id, initialScores: initialScores }); if (fw) { if (fw.ok && !q.myDoc) techRemember(domain, { win: fw.id, initial: fw.initial || id }); return fw; }
+  q.initialScores = initialScores;
+  // An attached Word file: made into a Google Doc first (that new Doc is the Initial from now on).
+  if (q.initialFile && q.initialFile.b64) { try { id = techImportDocx(q); } catch (e) { return { ok: false, error: "The attached file couldn't be opened as a Google Doc: " + e.message }; } }
+  if (q.myDoc) { try { const r0 = techWinTab(q, id, tab); r0.initial = id; return r0; } catch (e) { return { ok: false, error: e.message }; } }
   try {
-    const folder = techFolder(q);
-    const src = DriveApp.getFileById(id), name = "Win Report - " + domain;
-    const copy = folder ? src.makeCopy(name, folder) : src.makeCopy(name);
-    const doc = DocumentApp.openById(copy.getId()), body = doc.getBody(), H3 = DocumentApp.ParagraphHeading.HEADING3;
-    const isMain = function (el) { return el.getType() === DocumentApp.ElementType.PARAGRAPH && TECH_MAIN.indexOf(techKey(el.asParagraph().getText())) >= 0; };
-    const hasImg = function (el) { return el.getType() === DocumentApp.ElementType.PARAGRAPH && el.asParagraph().findElement(DocumentApp.ElementType.INLINE_IMAGE) != null; };
-    const textOf = function (el) { return el.getType() === DocumentApp.ElementType.PARAGRAPH ? el.asParagraph().getText().trim() : ""; };
-    const findHead = function (labels) { for (let i = 0; i < body.getNumChildren(); i++) { const el = body.getChild(i); if (el.getType() === DocumentApp.ElementType.PARAGRAPH && labels.indexOf(techKey(el.asParagraph().getText())) >= 0) return i; } return -1; };
-    const h3 = function (at, t) { body.insertParagraph(at, t).setHeading(H3); };
-    let done = 0;
-    (q.sections || []).forEach(function (s) {
-      const alias = [s.label, s.label.indexOf("PageSpeed:") === 0 ? s.label.replace("PageSpeed:", "PSI:") : s.label.replace("PSI:", "PageSpeed:")];
-      const hi = findHead(alias);
-      if (hi < 0 || !s.png) return;
-      let k = -1, hasInitial = false;
-      for (let j = hi + 1; j < body.getNumChildren(); j++) {
-        const el = body.getChild(j);
-        if (isMain(el)) break;
-        if (/^Initial (Status|Score)/.test(textOf(el))) hasInitial = true;
-        if (hasImg(el)) { k = j; break; }
-      }
-      if (k < 0) return;
-      if (!hasInitial && s.label !== "GSC: Crawl Stats Score") { h3(k, "Initial Status"); k++; }
-      let at = k + 1;
-      if (s.label === "GSC: Crawl Stats Score") { h3(at++, "Current Score: " + (q.gscScore || "N")); }
-      else {
-        h3(at++, "Current Status");
-        if (s.label === "GSC: Crawl Stats" && q.gscStats) { const t = body.insertParagraph(at++, String(q.gscStats)); t.setHeading(DocumentApp.ParagraphHeading.NORMAL); t.editAsText().setBold(true); }
-      }
-      techFit(body.insertParagraph(at++, "").setHeading(DocumentApp.ParagraphHeading.NORMAL).appendInlineImage(techBlob(s.png, s.label + ".png")), 600);
-      body.insertParagraph(at, "").setHeading(DocumentApp.ParagraphHeading.NORMAL);
-      done++;
-    });
-    // Semrush / Site Structure: a "Current Status" heading after the initial one (and its screenshot), to fill in by hand.
-    [["Semrush", "Current Status - [X Health Score]"], ["Site Structure", "Current Status"]].forEach(function (p) {
-      const hi = findHead([p[0]]);
-      if (hi < 0) return;
-      let after = -1;
-      for (let j = hi + 1; j < Math.min(body.getNumChildren(), hi + 50); j++) {
-        const el = body.getChild(j);
-        if (isMain(el)) break;
-        if (after < 0 && /^Initial Status/.test(textOf(el))) after = j;
-        else if (after >= 0 && hasImg(el)) { after = j; break; }
-      }
-      if (after >= 0) h3(after + 1, p[1]);
-    });
-    doc.saveAndClose();
-    techRemember(domain, { win: copy.getId() });
-    return { ok: true, url: doc.getUrl(), id: copy.getId(), sections: done };
+    const folder = techFolder(q), name = "Win Report " + (q.month ? String(q.month) + " " : "") + "- " + (String(q.client || "").trim() || domain);
+    // Always a new doc in the monthly report's layout, built from the Initial's screenshots (the
+    // Initial doc - or the tab of a bigger doc - is only read, never changed).
+    const parts = techInitialParts(id, tab);
+    const nd = DocumentApp.create(name);
+    if (folder) DriveApp.getFileById(nd.getId()).moveTo(folder);
+    techWriteWin(nd.getBody(), parts, q);
+    nd.saveAndClose();
+    techRemember(domain, { win: nd.getId(), initial: id });
+    return { ok: true, url: nd.getUrl(), id: nd.getId(), initial: id };
   } catch (e) { return { ok: false, error: e.message }; }
 }
 // ---- Someone's own reports doc (Export report, when they linked one): each export becomes a new
@@ -754,14 +727,17 @@ function techMyTab(q) {
 // The initial screenshots (first image under each section) and "Initial Score: N" of an Initial doc or tab.
 function techInitialParts(docId, tabId) {
   const doc = DocumentApp.openById(docId), body = tabId ? doc.getTab(tabId).asDocumentTab().getBody() : doc.getBody();
-  const out = { imgs: {}, score: "" };
+  const out = { imgs: {}, score: "", lines: {}, stats: "" };
   let cur = "";
   for (let i = 0; i < body.getNumChildren(); i++) {
     const el = body.getChild(i);
     if (el.getType() !== DocumentApp.ElementType.PARAGRAPH) continue;
     const p = el.asParagraph(), t = p.getText().trim(), k = techKey(t).replace(/^PSI:/, "PageSpeed:");
     if (TECH_MAIN.indexOf(k) >= 0 || TECH_MAIN.indexOf(techKey(t)) >= 0) { cur = k; continue; }
+    if (/^(current status|current score)/i.test(t)) { cur = cur ? "-" + cur : cur; continue; } // past the initial part of this section
     const m = t.match(/^Initial Score:\s*(\S+)/); if (m) out.score = m[1];
+    if (cur && /^Initial Status/i.test(t) && !out.lines[cur]) out.lines[cur] = t; // e.g. "Initial Status - [89 Health Score]"
+    if (cur === "GSC: Crawl Stats" && /\((200|301|404)\)\s*:/.test(t) && !out.imgs[cur]) out.stats += (out.stats ? "\n" : "") + t;
     const im = p.findElement(DocumentApp.ElementType.INLINE_IMAGE);
     if (cur && im && !out.imgs[cur]) out.imgs[cur] = im.getElement().asInlineImage().getBlob();
   }
@@ -769,37 +745,155 @@ function techInitialParts(docId, tabId) {
 }
 function techWinTab(q, initialId, initialTab) {
   const parts = techInitialParts(initialId, initialTab);
-  const t = techMyTab(q), body = t.body, H2 = DocumentApp.ParagraphHeading.HEADING2, H3 = DocumentApp.ParagraphHeading.HEADING3, N = DocumentApp.ParagraphHeading.NORMAL;
-  const first = body.getParagraphs()[0];
-  first.setText("PageSpeed Insight:"); first.editAsText().setBold(true);
-  if (q.psiLink) body.appendParagraph(String(q.psiLink)).editAsText().setBold(false).setLinkUrl(String(q.psiLink));
-  const img = function (blob, w) { techFit(body.appendParagraph("").setHeading(N).appendInlineImage(blob), w); };
-  (q.sections || []).forEach(function (s, i) {
-    if (i > 0) body.appendPageBreak();
-    body.appendParagraph(String(s.label)).setHeading(H2);
-    const crawl = s.label === "GSC: Crawl Stats Score";
-    body.appendParagraph(crawl ? "Initial Score: " + (parts.score || "N") : "Initial Status").setHeading(H3);
-    if (parts.imgs[s.label]) img(parts.imgs[s.label], 600); else body.appendParagraph("(no initial screenshot found)").setHeading(N);
-    body.appendParagraph(crawl ? "Current Score: " + (q.gscScore || "N") : "Current Status").setHeading(H3);
-    if (s.label === "GSC: Crawl Stats" && q.gscStats) body.appendParagraph(String(q.gscStats)).setHeading(N).editAsText().setBold(true);
-    if (s.png) img(techBlob(s.png, s.label + ".png"), 600);
-  });
-  [["Semrush", "Initial Status - [X Health Score]", "Current Status - [X Health Score]"], ["Site Structure", "Initial Status", "Current Status"]].forEach(function (p) {
-    body.appendPageBreak();
-    body.appendParagraph(p[0]).setHeading(H2);
-    body.appendParagraph(p[1]).setHeading(H3);
-    body.appendParagraph("").setHeading(N);
-    body.appendParagraph(p[2]).setHeading(H3);
-    body.appendParagraph("").setHeading(N);
-  });
+  const t = techMyTab(q);
+  techWriteWin(t.body, parts, q);
   t.doc.saveAndClose();
   return { ok: true, url: t.url, own: true, docId: t.docId, tabId: t.tabId };
+}
+// Technical Win laid out fresh: each section with its Initial (from the earlier doc / tab) and today's.
+// The Technical Win layout of the team's monthly report: Semrush, PageSpeed: Mobile, PageSpeed:
+// Desktop and Site Structure (each "Initial Status:" + screenshot, "Current Status:" + screenshot, one
+// "Overall, ..." line), then the GSC Crawl Stats part (no "don't keep" line: that's the reader's call).
+// Semrush / Site Structure screenshots and lines are added by hand (no Chrome profile reaches them);
+// their initial screenshots come across from the Initial doc when it has them.
+function techWriteWin(body, parts, q) {
+  const H2 = DocumentApp.ParagraphHeading.HEADING2, H3 = DocumentApp.ParagraphHeading.HEADING3, N = DocumentApp.ParagraphHeading.NORMAL;
+  const cur = {}; (q.sections || []).forEach(function (x) { cur[x.label] = x.png; });
+  const sc = q.scores || {}, ini = Object.assign({}, q.initialScores || {}), lines = q.lines !== false;
+  // The scores at the start, read off the Initial doc's PageSpeed screenshots (Drive's text recognition)
+  // when no earlier export remembered them - so the line says "from 56 / 100", never "X".
+  ["mobile", "desktop"].forEach(function (k) {
+    const im = parts.imgs[k === "mobile" ? "PageSpeed: Mobile" : "PageSpeed: Desktop"];
+    if (lines && im && !(ini[k] && ini[k].perf != null)) { try { const s = techOcrScores(im); if (s) ini[k] = s; } catch (e) {} }
+  });
+  let first = true;
+  const head = function (t) { if (first) { const p = body.getParagraphs()[0]; p.setText(t); p.setHeading(H2); first = false; } else { body.appendPageBreak(); body.appendParagraph(t).setHeading(H2); } };
+  const h3 = function (t) { body.appendParagraph(t).setHeading(H3); };
+  const para = function (t) { body.appendParagraph(lines ? t || "" : "").setHeading(N); }; // lines off: the summaries are left out
+  const img = function (blob) { techFit(body.appendParagraph("").setHeading(N).appendInlineImage(blob), 600); };
+  const pair = function (label, iniLine, curLine, curImg, line) {
+    head(label);
+    h3(parts.lines[label] || iniLine);
+    if (parts.imgs[label]) img(parts.imgs[label]); else para("");
+    h3(curLine);
+    if (curImg) img(techBlob(curImg, label + ".png")); else para("");
+    para(line);
+  };
+  pair("Semrush", "Initial Status:", "Current Status:", "", "");
+  pair("PageSpeed: Mobile", "Initial Status:", "Current Status:", cur["PageSpeed: Mobile"], techPsiLine("mobile", ini.mobile, sc.mobile));
+  pair("PageSpeed: Desktop", "Initial Status:", "Current Status:", cur["PageSpeed: Desktop"], techPsiLine("desktop", ini.desktop, sc.desktop));
+  pair("Site Structure", "Initial Status:", "Current Status:", "", "");
+  body.appendPageBreak(); // the GSC part comes after (whoever copies the report decides whether to keep it)
+  body.appendParagraph("GSC: Crawl Stats Score").setHeading(H2);
+  h3("Initial Score: " + (parts.score || "N"));
+  if (parts.imgs["GSC: Crawl Stats Score"]) img(parts.imgs["GSC: Crawl Stats Score"]);
+  h3("Current Score: " + (q.gscScore || "N"));
+  if (cur["GSC: Crawl Stats Score"]) img(techBlob(cur["GSC: Crawl Stats Score"], "crawl-score.png"));
+  para(techGscLine(q.gscScore, q.gscStats, parts.score));
+  body.appendParagraph("GSC: Crawl Stats").setHeading(H2);
+  h3("Initial Status:");
+  if (parts.stats) body.appendParagraph(parts.stats).setHeading(N).editAsText().setBold(true);
+  if (parts.imgs["GSC: Crawl Stats"]) img(parts.imgs["GSC: Crawl Stats"]);
+  h3("Current Status:");
+  if (q.gscStats) body.appendParagraph(String(q.gscStats)).setHeading(N).editAsText().setBold(true);
+  if (cur["GSC: Crawl Stats"]) img(techBlob(cur["GSC: Crawl Stats"], "crawl-stats.png"));
+}
+// The four PageSpeed scores (Performance, Accessibility, Best Practices, SEO) read off a screenshot:
+// Drive turns the image into a temporary Doc with its text, which is read and deleted straight away.
+function techOcrScores(blob) {
+  const bd = "pcmocr" + Date.now(), meta = { name: "pcm-ocr-temp", mimeType: "application/vnd.google-apps.document" };
+  const head = Utilities.newBlob("--" + bd + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + JSON.stringify(meta) + "\r\n--" + bd + "\r\nContent-Type: " + (blob.getContentType() || "image/png") + "\r\n\r\n").getBytes();
+  const tail = Utilities.newBlob("\r\n--" + bd + "--").getBytes();
+  const auth = { Authorization: "Bearer " + ScriptApp.getOAuthToken() };
+  const res = UrlFetchApp.fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&ocrLanguage=en&fields=id", { method: "post", contentType: "multipart/related; boundary=" + bd, payload: head.concat(blob.getBytes()).concat(tail), headers: auth, muteHttpExceptions: true });
+  const id = (js(res.getContentText(), {}) || {}).id;
+  if (!id) return null;
+  let text = "";
+  try { text = DocumentApp.openById(id).getBody().getText(); }
+  finally { UrlFetchApp.fetch("https://www.googleapis.com/drive/v3/files/" + id, { method: "delete", headers: auth, muteHttpExceptions: true }); }
+  return techScoresFromText(text);
+}
+function techScoresFromText(text) {
+  const t = String(text || "").replace(/\s+/g, " "), ok = function (n) { return n != null && n >= 0 && n <= 100; };
+  let m = t.match(/\b(\d{1,3}) (\d{1,3}) (\d{1,3}) (\d{1,3}) Performance Accessibility Best Practices SEO/i);
+  if (m && ok(+m[1])) return { perf: +m[1], acc: +m[2], bp: +m[3], seo: +m[4] };
+  const one = function (label) { const x = t.match(new RegExp("\\b(\\d{1,3}) " + label + "\\b", "i")); return x && ok(+x[1]) ? +x[1] : null; };
+  const perf = one("Performance");
+  return perf == null ? null : { perf: perf, acc: one("Accessibility"), bp: one("Best Practices"), seo: one("SEO") };
+}
+// The one-line summary under a PageSpeed section, only from real numbers (none: no line).
+// s = today's { perf, acc, bp }; i = the same at the start.
+function techPsiLine(kind, i, s) {
+  if (!s || s.perf == null) return "";
+  const a = i && i.perf != null ? Number(i.perf) : null, b = Number(s.perf);
+  const top = s.acc != null && s.bp != null ? ", with Accessibility at " + s.acc + " / 100 and Best Practices at " + s.bp + " / 100" : "";
+  if (a == null) return "Overall, the " + kind + " PageSpeed performance score is now " + b + " / 100" + top + ".";
+  if (b > a) return "Overall, the " + kind + " PageSpeed performance score rose from " + a + " / 100 to " + b + " / 100" + top + ".";
+  if (b === a) return "Overall, the " + kind + " PageSpeed performance score held at " + b + " / 100" + top + ".";
+  return "The " + kind + " PageSpeed performance score is " + b + " / 100, compared with " + a + " / 100 at the start" + top + ".";
+}
+function techGscLine(score, stats, initial) {
+  if (!score || score === "N") return "";
+  const pick = function (code) { const m = String(stats || "").match(new RegExp("\\(" + code + "\\)\\s*:\\s*([\\d.]+%)")); return m ? m[1] : ""; };
+  const ok = pick(200), mv = pick(301), nf = pick(404), a = /^\d+$/.test(String(initial || "")) ? Number(initial) : null, b = Number(score);
+  const parts = [ok && ok + " of crawl requests returned OK (200)", mv && mv + " were redirects (301)", nf && nf + " were not found (404)"].filter(function (x) { return x; });
+  const list = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts.join("");
+  const move = a == null ? "is " + b + " / 100" : b > a ? "rose from " + a + " / 100 to " + b + " / 100" : b === a ? "held at " + b + " / 100" : "is " + b + " / 100 (" + a + " / 100 at the start)";
+  return "Overall, the GSC Crawl Stats score " + move + (list ? ": " + list : "") + ".";
+}
+// Find a site's Initial Technical Stats doc in this account's Drive: a Google Doc whose name has
+// "Initial Technical Stats" and names the client, or sits (up to 4 folders up) in that client's folder.
+function techFindInitial(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const fw = techFwd("techFindInitial", q); if (fw) return fw;
+  const want = techNameKey(q.client), dk = techNameKey(String(techDomain(q)).replace(/\.[a-z.]+$/, ""));
+  const near = function (k) { return !!k && [want, dk].some(function (w) { return w && (k === w || (Math.min(k.length, w.length) >= 5 && (w.indexOf(k) === 0 || k.indexOf(w) === 0))); }); };
+  const it = DriveApp.searchFiles('title contains "Initial Technical Stats" and mimeType = "application/vnd.google-apps.document" and trashed = false');
+  let best = null, n = 0;
+  while (it.hasNext() && n++ < 300) {
+    const f = it.next(), name = f.getName();
+    let score = 0, where = "";
+    if (near(techNameKey(name.replace(/initial\s*technical\s*stats/i, "")))) { score = 3; where = "named for the client"; }
+    else {
+      let ps = f.getParents(), lvl = 0;
+      while (!score && ps.hasNext() && lvl++ < 4) { const p = ps.next(); if (near(techNameKey(p.getName()))) { score = 2; where = "in the folder “" + p.getName() + "”"; } ps = p.getParents(); }
+    }
+    const at = f.getLastUpdated().getTime();
+    if (score && (!best || score > best.score || (score === best.score && at > best.at))) best = { score: score, at: at, id: f.getId(), name: name, url: f.getUrl(), where: where };
+  }
+  return best ? { ok: true, found: true, id: best.id, name: best.name, url: best.url, where: best.where } : { ok: true, found: false };
+}
+// An attached Word file (q.initialFile { name, b64 }) uploaded as a Google Doc into the reports folder.
+function techImportDocx(q) {
+  const f = q.initialFile, fid = (String(q.folderId || "").match(/folders\/([A-Za-z0-9_-]{10,})/) || [])[1] || String(q.folderId || "").trim();
+  const b = "pcm" + Date.now(), meta = { name: String(f.name || "Initial Technical Stats").replace(/\.docx?$/i, "").slice(0, 120), mimeType: "application/vnd.google-apps.document" };
+  if (fid) meta.parents = [fid];
+  const head = Utilities.newBlob("--" + b + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + JSON.stringify(meta) + "\r\n--" + b + "\r\nContent-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document\r\n\r\n").getBytes();
+  const tail = Utilities.newBlob("\r\n--" + b + "--").getBytes();
+  const res = UrlFetchApp.fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", { method: "post", contentType: "multipart/related; boundary=" + b, payload: head.concat(Utilities.base64Decode(String(f.b64)), tail), headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  const j = js(res.getContentText(), {});
+  if (!j.id) throw new Error((j.error && j.error.message) || "Drive said HTTP " + res.getResponseCode());
+  return j.id;
+}
+// "Make Docs and Sheets as" (Admin › Technical reports, TECH_CFG.docs_account): the team hub hands the
+// writing to that account's data hub, so the files belong to it. null = write them here.
+function techFwd(action, q, extra) {
+  const acct = String((js(bigPropGet("TECH_CFG"), {}) || {}).docs_account || "").toLowerCase();
+  if (!acct) return null;
+  const h = gdataRemotes().find(function (x) { return String(x.account || "").toLowerCase() === acct; });
+  if (!h) return null;
+  const dom = techDomain(q), known = js(bigPropGet("TECH_DOCS"), {})[dom] || {};
+  const body = Object.assign({}, q, extra || {}, { action: action, knownSheetId: known.sheetId || "" });
+  delete body.key; delete body._owner;
+  try { return gdataAsk(h, body); }
+  catch (e) { return { ok: false, error: acct + " couldn't write it: " + e.message + (/unknown action|permission|insufficient|scope/i.test(e.message) ? " - update that data hub (Admin › Google data hubs › Copy updated script, its manifest, then run authorize)" : "") }; }
 }
 // The leads report (Export report › Leads report) as a tab in someone's own doc, in the report's
 // style: Lexend, black, H1 20 pt, body 11 pt, navy table header. q: title, png, caption, intro,
 // note, comparison, head, rows, tally.
 function techLeadsTab(q, meRow, owner) {
   if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const fw = techFwd("techLeadsTab", q); if (fw) return fw;
   try {
     const t = techMyTab(q), body = t.body, N = DocumentApp.ParagraphHeading.NORMAL;
     const f = function (p, size, bold, italic) { p.editAsText().setFontFamily("Lexend").setFontSize(size).setBold(!!bold).setItalic(!!italic).setForegroundColor("#000000"); return p; };

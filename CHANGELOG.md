@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.5.2
+- Sidebar › Slack: small counters for what's still waiting on your reply - @ someone tagged you, ✉ direct messages, # @channel / @here. Click one to open Slack filtered to it.
+- Technical reports: one PageSpeed test for both mobile and desktop (one tab at a time); reports for several clients queue up and run one after another; a step that fails has ↻ Retry, and the Search Console step tries once more by itself and says whether the helper never picked it up or got stuck.
+- Site monitor › a client's page › 👤 Assign to dev: the task description is filled in the team's format - Client Description, Pre Description (what to fix and the PageSpeed numbers now), Pre File (the PageSpeed link), with Description and File left for the developer.
+- Export report ▾ › Technical Win: the site's Initial Technical Stats doc is found in Drive by itself (named for the client, or inside its folder); if not, paste its link or attach the Word file. It's only read, never changed, and remembered for next month. The Win report is laid out like the team's monthly report: Semrush, PageSpeed Mobile and Desktop (initial and current screenshots, with an Overall line from the real scores), Site Structure, then the GSC part.
+- Admin › Team hub › Technical reports › Make the Docs and Sheets as: pick a data hub's Google account so the report files belong to it.
+- Technical reports: a running or waiting report has a Cancel button.
+- Technical Win doc is named "Win Report [Month Year] - Client". The one-line summaries are worded only from real numbers (the start score is read off the Initial doc's PageSpeed screenshot, e.g. from 56 / 100 to 94 / 100), and a tick box (off for now) adds them.
+- Search Console Crawl Stats through the helper profile: the helper now looks for work every few seconds, a page that stops answering can't block it any more, and each capture is limited to 3 minutes.
+- Site monitor › PageSpeed Test now says why nothing came back (no key, Google turning the key away and when it tries again, or the test's own error). A per-minute limit from Google now rests the key 10 minutes instead of 6 hours.
+- Slack in the sidebar: one plain count like the other tabs (tags and direct messages waiting on you); the tooltip splits it.
+
 ## v4.5.1
 - Team hub: a newly installed copy gets the clients' Search Console and Analytics numbers, the technical reports and the team PageSpeed key only after an admin presses ✓ Approve in Admin › Team hub › Users. Everyone already on the list keeps working.
 - Export report ▾ › My files: link your own reports doc and checklist sheet. Exports then go there instead: each report as a new tab under the client's tab in your doc (your own tabs are never changed), the checklist as a tab in your sheet.

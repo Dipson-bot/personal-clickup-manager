@@ -159,3 +159,26 @@
   });
   window.PcmNavBadges = { compute, refresh };
 })();
+
+// Slack in the sidebar: one count, like the other tabs - tags and direct messages still waiting on
+// your reply (the tooltip splits it; @channel / @here only there). A click opens the Slack tab.
+(() => {
+  "use strict";
+  const btn = document.querySelector('#sideNav button[data-tab="slack"]');
+  if (!btn) return;
+  const badge = document.createElement("span");
+  badge.className = "nb-badge sk-nb"; badge.hidden = true;
+  btn.appendChild(badge);
+  const paint = async () => {
+    const g = await chrome.storage.local.get(["slackMentions", "settings"]).catch(() => ({}));
+    const chanOn = !(g.settings && g.settings.slackTagChannel === false);
+    const open = ((g.slackMentions && g.slackMentions.items) || []).filter((x) => x && !x.answeredAt && !x.doneAt);
+    const you = open.filter((x) => x.kind === "you").length, dm = open.filter((x) => x.kind === "dm").length, ch = open.filter((x) => x.kind === "channel").length;
+    const n = you + dm;
+    badge.hidden = !n;
+    badge.textContent = n > 99 ? "99+" : String(n);
+    badge.title = "Waiting on your reply: " + you + " tagged you, " + dm + " direct message" + (dm === 1 ? "" : "s") + (chanOn && ch ? " (+ " + ch + " @channel / @here)" : "");
+  };
+  paint();
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.slackMentions || ch.settings)) paint(); });
+})();

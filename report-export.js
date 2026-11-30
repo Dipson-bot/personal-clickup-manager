@@ -250,8 +250,14 @@
     if (old) { old.remove(); return; }
     const m = document.createElement("div");
     m.className = "sd-sharemenu rx-menu";
-    m.innerHTML = Object.entries(TECH_KINDS).map(([k, v]) => '<label class="rx-pick"><input type="checkbox" value="' + k + '" /><span><b>' + esc(v.title) + "</b><small>" + esc(v.hint) + "</small></span></label>").join("")
-      + '<div class="rx-initial" hidden><small>No Initial Technical Stats doc is known for this site yet: paste the earlier one\'s link (tick Initial Technical Stats too to make one now).</small><input type="url" placeholder="https://docs.google.com/document/d/…" /></div>'
+    // Technical Win always needs the site's earlier Initial Technical Stats (a link or a Word file):
+    // without it the "Initial" screenshots would be today's too. It's never edited - a copy is used.
+    const iniBox = '<div class="rx-initial" hidden><small>Technical Win needs this site\'s <b>Initial Technical Stats</b> doc - its screenshots are the "Initial" ones. It isn\'t changed: a copy is used.</small>'
+      + '<input type="url" class="rx-inidoc" placeholder="Initial Technical Stats doc link (https://docs.google.com/document/d/…)" />'
+      + '<small class="rx-inifound"></small>'
+      + '<label class="rx-inifile">or attach the Word file <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" /></label>'
+      + '<label class="rx-lines"><input type="checkbox" /> Add the one-line summaries (e.g. "Overall, the mobile PageSpeed score rose from 56 / 100 to 94 / 100.")</label></div>';
+    m.innerHTML = Object.entries(TECH_KINDS).map(([k, v]) => '<label class="rx-pick"><input type="checkbox" value="' + k + '" /><span><b>' + esc(v.title) + "</b><small>" + esc(v.hint) + "</small></span></label>" + (k === "win" ? iniBox : "")).join("")
       + '<div class="rx-go"><a href="#" class="rx-myfiles">⚙ My files</a><span class="rx-dest"></span><button type="button" class="primary" disabled>Export selected</button></div>'
       + '<div class="rx-my" hidden><small>Keep your own files? Exports then go only there: the reports into a new tab under the client\'s tab in your doc, the checklist into a tab in your sheet. Your own tabs are never changed. Share them with <b class="rx-hubacct">the team hub\'s Google account</b> (Editor).</small>'
       + '<label>My reports doc <input type="url" class="rx-mydoc" placeholder="https://docs.google.com/document/d/…" /></label>'
@@ -276,17 +282,36 @@
       say.textContent = "Saved ✓"; dest();
     };
     const picked = () => [...m.querySelectorAll("input[type=checkbox]:checked")].map((x) => x.value);
-    let known = null; // this site's remembered Initial Technical Stats doc
+    const iniDoc = m.querySelector(".rx-inidoc"), iniFile = m.querySelector(".rx-inifile input");
+    // Pre-filled with the site's remembered Initial doc (the one given or made last time); it can be changed.
     send({ type: "TECH_CFG_GET" }).then(async (r) => {
       const mine = (await chrome.storage.local.get(["myReportsDoc", "myTechDocs"]).catch(() => ({})));
-      known = !!((r && r.docs && r.docs[siteDomain(c.site.url)]) || {}).initial || !!(mine.myReportsDoc && (mine.myTechDocs || {})[siteDomain(c.site.url)]);
+      const team = ((r && r.docs && r.docs[siteDomain(c.site.url)]) || {}).initial, own = mine.myReportsDoc && (mine.myTechDocs || {})[siteDomain(c.site.url)];
+      if (!iniDoc.value) iniDoc.value = own ? "https://docs.google.com/document/d/" + own.docId + "/edit?tab=" + own.tabId : team ? "https://docs.google.com/document/d/" + team + "/edit" : "";
       if (r && r.account) m.querySelector(".rx-hubacct").textContent = r.account;
-      upd();
+      if (iniDoc.value) m.querySelector(".rx-inifound").textContent = "The one used last time (change it if needed).";
+      cfgDone = true; upd();
     });
+    // Nothing remembered yet: look for it in Drive ("Initial Technical Stats" named for the client, or in its folder).
+    let cfgDone = false, searched = false;
+    const findInitial = async () => {
+      if (searched || !cfgDone || iniDoc.value) return;
+      searched = true;
+      const note = m.querySelector(".rx-inifound");
+      note.textContent = "Looking for it in Drive…";
+      const f = await send({ type: "TECH_FIND_INITIAL", url: c.site.url, client: c.site.name || "" });
+      if (!document.body.contains(m)) return;
+      if (f && f.ok && f.found && !iniDoc.value) { iniDoc.value = f.url; note.textContent = "Found in Drive: “" + f.name + "” (" + f.where + "). Change it if it's the wrong one."; }
+      else note.textContent = f && f.ok ? "Not found in Drive - paste its link or attach the file." : "Couldn't search Drive (" + ((f && f.error) || "no answer") + ") - paste its link or attach the file.";
+      upd();
+    };
     const upd = () => {
-      const p = picked(), needLink = p.includes("win") && !p.includes("initial") && known === false;
-      ini.hidden = !needLink;
-      go.disabled = !p.length || (needLink && !/\/document\/d\/[A-Za-z0-9_-]{20,}/.test(ini.querySelector("input").value));
+      const p = picked(), needInit = p.includes("win");
+      const hasInit = /\/document\/d\/[A-Za-z0-9_-]{20,}/.test(iniDoc.value) || !!(iniFile.files && iniFile.files.length);
+      ini.hidden = !needInit;
+      if (needInit) findInitial();
+      ini.classList.toggle("missing", needInit && !hasInit);
+      go.disabled = !p.length || (needInit && !hasInit);
       hint.textContent = (p.length ? p.length + " selected · " : "") + (m.dataset.dest === "mine" ? "to your files" : "to the team folder");
     };
     m.querySelectorAll("input").forEach((x) => { x.addEventListener("input", upd); x.addEventListener("change", upd); });
@@ -294,7 +319,16 @@
       const p = picked(), tech = p.filter((k) => k !== "leads");
       go.disabled = true;
       if (tech.length) {
-        const r = await send({ type: "TECH_JOB_START", kinds: tech, url: c.site.url, site: c.site.name || "", initialDoc: ini.hidden ? "" : ini.querySelector("input").value.trim() });
+        let initialFile = null;
+        const file = tech.includes("win") && iniFile.files && iniFile.files[0];
+        if (file) {
+          if (file.size > 15 * 1048576) { hint.textContent = "That Word file is over 15 MB."; go.disabled = false; return; }
+          const b64 = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.onerror = () => res(""); fr.readAsDataURL(file); });
+          if (!b64) { hint.textContent = "Couldn't read that file."; go.disabled = false; return; }
+          initialFile = { name: file.name, b64 };
+        }
+        const linesBox = m.querySelector(".rx-lines input");
+        const r = await send({ type: "TECH_JOB_START", kinds: tech, url: c.site.url, site: c.site.name || "", initialDoc: tech.includes("win") && !file ? iniDoc.value.trim() : "", initialFile, lines: !linesBox || linesBox.checked });
         if (!r || !r.ok) { hint.textContent = (r && r.error) || "Couldn't start it."; go.disabled = false; return; }
         jobsShow();
       }
@@ -311,12 +345,21 @@
     const ic = (st) => (st === "run" ? '<i class="sm-spin"></i>' : st === "ok" ? "✓" : st === "skip" ? "–" : "✕");
     jobsEl.innerHTML = '<div class="rx-jobs-h"><b>Reports</b><button type="button" class="rx-jobs-min" title="Fold">' + (jobsEl.classList.contains("min") ? "▴" : "▾") + "</button></div>"
       + jobs.map((j) => '<div class="rx-job ' + j.state + '"><div class="rx-job-t"><b>' + esc(j.site || j.domain) + "</b> <small>" + esc(j.kinds.map((k) => (TECH_KINDS[k] || {}).title || k).join(" + ")) + "</small>"
-        + (j.state === "running" ? "" : '<button type="button" class="rx-job-x" data-id="' + esc(j.id) + '" title="Remove from this list">✕</button>') + "</div>"
+        + (j.state === "running" ? '<button type="button" class="rx-job-cancel" data-id="' + esc(j.id) + '" title="Stop this report">Cancel</button>' : '<button type="button" class="rx-job-x" data-id="' + esc(j.id) + '" title="Remove from this list">✕</button>') + "</div>"
+        + (j.state !== "running" && j.steps.some((x) => x.st === "bad") ? '<button type="button" class="rx-job-retry" data-id="' + esc(j.id) + '" title="Run this report again (all its steps)">↻ Retry</button>' : "")
         + j.steps.map((x) => '<div class="rx-step ' + x.st + '"><span>' + ic(x.st) + "</span>" + esc(x.label) + (x.note ? ' <small>- ' + esc(x.note) + "</small>" : "") + "</div>").join("")
         + j.links.map((l) => '<a class="rx-job-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + " ↗</a>").join("")
         + (j.state === "running" ? '<div class="rx-job-run">Running in the background - keep working; you\'ll get a notification.</div>' : "") + "</div>").join("");
     jobsEl.querySelector(".rx-jobs-min").onclick = () => { jobsEl.classList.toggle("min"); jobsPaint(list); };
     jobsEl.querySelectorAll(".rx-job-x").forEach((x) => { x.onclick = () => send({ type: "TECH_JOB_HIDE", id: x.dataset.id }); });
+    jobsEl.querySelectorAll(".rx-job-cancel").forEach((x) => { x.onclick = async () => { x.disabled = true; x.textContent = "Cancelling…"; const r = await send({ type: "TECH_JOB_CANCEL", id: x.dataset.id }); if (!r || !r.ok) { x.disabled = false; x.textContent = "Cancel"; } }; });
+    jobsEl.querySelectorAll(".rx-job-retry").forEach((x) => { x.onclick = async () => {
+      const j = jobs.find((y) => y.id === x.dataset.id);
+      if (!j) return;
+      x.disabled = true; x.textContent = "Starting…";
+      const r = await send({ type: "TECH_JOB_START", kinds: j.kinds, url: j.url, site: j.site, initialDoc: j.initialDoc || "", lines: j.lines !== false, retry: true });
+      if (r && r.ok) send({ type: "TECH_JOB_HIDE", id: j.id }); else { x.disabled = false; x.textContent = "↻ Retry"; }
+    }; });
   }
   function jobsShow() { if (jobsEl) jobsEl.classList.remove("min"); chrome.storage.local.get("techJobs").then((g) => jobsPaint(g.techJobs)).catch(() => {}); }
   try {

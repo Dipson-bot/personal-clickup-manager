@@ -1253,7 +1253,7 @@ async function psiRun(url, strategy, key) {
   const timer = setTimeout(() => ctl.abort(), 90000);
   try {
     const r = await fetch("https://www.googleapis.com/pagespeedonline/v5/runPagespeed?strategy=" + strategy + "&category=performance&key=" + encodeURIComponent(key) + "&url=" + encodeURIComponent(url), { cache: "no-store", credentials: "omit", signal: ctl.signal });
-    if (r.status === 429) return "429";
+    if (r.status === 429) { const t = await r.text().catch(() => ""); return /per ?day|daily/i.test(t) ? "429d" : "429"; } // per-minute vs used up for the day
     const j = r.ok ? await r.json() : null;
     const lh = j && j.lighthouseResult;
     const cat = lh && lh.categories && lh.categories.performance;
@@ -1292,7 +1292,8 @@ async function pageSpeedScan(urls, force) {
   const keyPause = { ...(g.psiKeyPause || {}) };
   const keys = psiKeyList(g.psiKey).filter((k) => !(Number(keyPause[k]) > Date.now()));
   let key = keys[0] || "";
-  if (!key || Number(g.psiPauseUntil) > Date.now()) return; // no key: Google turns keyless tests away (shared daily quota)
+  if (!key) return psiKeyList(g.psiKey).length ? "keyspaused" : "nokey"; // no key: Google turns keyless tests away (shared daily quota)
+  if (Number(g.psiPauseUntil) > Date.now()) return "paused";
   const cfg = await psiSettings(), every = cfg.days * PSI_EVERY;
   const runsOf = (u) => Math.min(5, Math.max(1, Number(cfg.site[u] && cfg.site[u].runs) || cfg.runs));
   const psi0 = g.sitePsi || {};
@@ -1313,19 +1314,19 @@ async function pageSpeedScan(urls, force) {
       for (let i = 0; i < runsOf(url) && !limited; i++) {
         for (const strat of ["mobile", "desktop"]) {
           let r = await psiRun(url, strat, key);
-          while (r === "429") { // this key's quota is used up: rest it, try the next one
-            keyPause[key] = Date.now() + 6 * 3600000;
+          while (r === "429" || r === "429d") { // this key is turned away: rest it (10 min, or 6 h when used up for the day), try the next one
+            keyPause[key] = Date.now() + (r === "429d" ? 6 * 3600000 : 10 * 60000);
             await chrome.storage.local.set({ psiKeyPause: { ...((await chrome.storage.local.get("psiKeyPause")).psiKeyPause || {}), [key]: keyPause[key] } });
             keys.shift(); key = keys[0] || "";
             if (!key) break;
             r = await psiRun(url, strat, key);
           }
-          if (r === "429") { limited = true; break; }
+          if (r === "429" || r === "429d") { limited = r; break; }
           res[strat].push(r);
         }
         if (i + 1 < runsOf(url)) await new Promise((x) => setTimeout(x, 1000));
       }
-      if (limited) { await chrome.storage.local.set({ psiPauseUntil: Date.now() + 6 * 3600000 }); if (!res.mobile.length) break; }
+      if (limited) { await chrome.storage.local.set({ psiPauseUntil: Date.now() + (limited === "429d" ? 6 * 3600000 : 10 * 60000) }); if (!res.mobile.length) break; }
       const mob = psiAverage(res.mobile), desk = psiAverage(res.desktop);
       // Read again before saving: the page (or another run) may have saved meanwhile.
       const psi = { ...((await chrome.storage.local.get("sitePsi")).sitePsi || {}) };
@@ -1340,6 +1341,7 @@ async function pageSpeedScan(urls, force) {
       if (limited) break;
       if (left.length) await new Promise((x) => setTimeout(x, 1500));
     }
+    return limited ? "limited" : "";
   } finally {
     psiBusy = false;
     await chrome.storage.local.set({ psiRunning: null }).catch(() => {});
@@ -9472,6 +9474,7 @@ async function techGscFacts(url) {
 }
 // A page opened in a background tab under the debugger at 1920x1080 (2x pixels): ev() runs a
 // script there, shot(crop) captures the visible window cropped by % like the earlier tool.
+const techPagesOpen = new Set(); // close() of each tab a capture has open (closed on time-out / cancel)
 async function techPage(url) {
   const tab = await chrome.tabs.create({ url, active: false });
   const t = { tabId: tab.id };
@@ -9480,17 +9483,19 @@ async function techPage(url) {
   catch (e) { await chrome.tabs.remove(tab.id).catch(() => {}); throw e; }
   try { await chrome.debugger.sendCommand(t, "Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 2, mobile: false }); }
   catch (e) { await chrome.debugger.detach(t).catch(() => {}); await chrome.tabs.remove(tab.id).catch(() => {}); throw e; }
-  const ev = async (expr) => { const r = await chrome.debugger.sendCommand(t, "Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }); return r && r.result ? r.result.value : null; };
+  const cmd = (m, p, ms) => Promise.race([chrome.debugger.sendCommand(t, m, p), new Promise((_, no) => setTimeout(() => no(new Error("the page stopped answering (" + m + ")")), ms || 30000))]);
+  const ev = async (expr) => { const r = await cmd("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }); return r && r.result ? r.result.value : null; };
   const shot = async (l, r, top, b) => {
     const sy = Number(await ev("window.scrollY").catch(() => 0)) || 0;
     const clip = { x: 1920 * l, y: sy + 1080 * top, width: 1920 * Math.max(0.05, 1 - l - r), height: 1080 * Math.max(0.05, 1 - top - b), scale: 1 };
-    const res = await chrome.debugger.sendCommand(t, "Page.captureScreenshot", { format: "png", fromSurface: true, clip });
+    const res = await cmd("Page.captureScreenshot", { format: "png", fromSurface: true, clip }, 45000);
     return res && res.data ? { png: res.data, w: Math.round(clip.width * 2), h: Math.round(clip.height * 2) } : null;
   };
-  const close = async () => { if (attached) await chrome.debugger.detach(t).catch(() => {}); await chrome.tabs.remove(tab.id).catch(() => {}); };
+  const close = async () => { techPagesOpen.delete(close); if (attached) await chrome.debugger.detach(t).catch(() => {}); await chrome.tabs.remove(tab.id).catch(() => {}); };
+  techPagesOpen.add(close);
   // A tab in the background gets no new frames, so a page that draws on the next frame (or when
   // something scrolls into view) never finishes. A tiny low-quality capture makes Chrome draw one.
-  const pump = async () => { await chrome.debugger.sendCommand(t, "Page.setWebLifecycleState", { state: "active" }).catch(() => {}); await chrome.debugger.sendCommand(t, "Page.captureScreenshot", { format: "jpeg", quality: 5, clip: { x: 0, y: 0, width: 8, height: 8, scale: 1 } }).catch(() => {}); };
+  const pump = async () => { await cmd("Page.setWebLifecycleState", { state: "active" }, 10000).catch(() => {}); await cmd("Page.captureScreenshot", { format: "jpeg", quality: 5, clip: { x: 0, y: 0, width: 8, height: 8, scale: 1 } }, 10000).catch(() => {}); };
   await chrome.debugger.sendCommand(t, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
   return { ev, shot, close, pump };
 }
@@ -9512,6 +9517,8 @@ async function techPsiShot(target, strat, cfg, fromUrl) {
     }
     if (!ready) return { ok: false, error: "PageSpeed didn't finish within " + techNum(c.psi_wait_s, 240) + " seconds" };
     for (let i = 0; i < techNum(c.psi_score_load_delay_s, 5); i++) { await pg.pump(); await sleepMs(1000); }
+    // The scores shown on the page (the same run as the screenshot): Performance, Accessibility, Best Practices, SEO.
+    const scores = (await pg.ev("(() => { const o = {}; for (const w of [...document.querySelectorAll('.lh-gauge__wrapper')].filter((e) => e.offsetWidth > 0 && e.offsetHeight > 0)) { const l = ((w.querySelector('.lh-gauge__label') || {}).textContent || '').toLowerCase(); const v = parseInt(((w.querySelector('.lh-gauge__percentage') || {}).textContent || '').trim(), 10); const k = /performance/.test(l) ? 'perf' : /accessib/.test(l) ? 'acc' : /best/.test(l) ? 'bp' : /seo/.test(l) ? 'seo' : ''; if (k && Number.isFinite(v) && o[k] == null) o[k] = v; } return o; })()").catch(() => null)) || {};
     const noData = !!(await pg.ev("(() => [...document.querySelectorAll(" + JSON.stringify(c.psi_nodata_selector) + ")].filter((e) => e.offsetWidth > 0 && e.offsetHeight > 0).some((e) => e.textContent.includes('No Data')) || document.body.innerText.includes('does not have sufficient real-world speed data'))()").catch(() => false));
     const k = (n) => techNum(c[(noData ? "nodata_" : "") + n], DEFAULT_TECH_CFG[(noData ? "nodata_" : "") + n]);
     await pg.ev("window.scrollTo(0, " + k("psi_cwv_scroll_px") + ")"); await pg.pump(); await sleepMs(2000); await pg.pump();
@@ -9519,7 +9526,7 @@ async function techPsiShot(target, strat, cfg, fromUrl) {
     await pg.ev("window.scrollTo(0, " + k("psi_metrics_scroll_px") + ")"); await pg.pump(); await sleepMs(2000); await pg.pump();
     const metrics = await pg.shot(k("psi_metrics_crop_left"), k("psi_metrics_crop_right"), k("psi_metrics_crop_top"), k("psi_metrics_crop_bottom"));
     const href = await pg.ev("location.href").catch(() => url);
-    return cwv && metrics ? { ok: true, cwv, metrics, url: String(href || url), noData } : { ok: false, error: "the screenshot failed" };
+    return cwv && metrics ? { ok: true, cwv, metrics, url: String(href || url), noData, scores } : { ok: false, error: "the screenshot failed" };
   } finally { await pg.close(); }
 }
 // Search Console › Settings › Crawl stats for one property: the top (health score) and the
@@ -9542,7 +9549,7 @@ async function techGscShot(p) {
       + " const d = document.querySelector('.health-score-details'); const m = d && d.textContent.trim().match(/^(\\d+)\\//); if (m) return m[1];"
       + " for (const l of [...document.querySelectorAll('div')].filter((x) => x.textContent.trim() === 'Health Score')) { const s = l.previousElementSibling && l.previousElementSibling.textContent.trim(); if (s && /^\\d+$/.test(s)) return s; } return ''; })()";
     let score = "";
-    for (let i = 0; i < 8 && !score; i++) { score = String((await pg.ev(scoreExpr).catch(() => "")) || ""); if (!score) await sleepMs(2000); }
+    for (let i = 0; i < 8 && !score; i++) { await pg.pump(); score = String((await pg.ev(scoreExpr).catch(() => "")) || ""); if (!score) await sleepMs(2000); }
     await pg.ev("window.scrollTo(0, 15000)"); await sleepMs(2000);
     await pg.ev("(() => { const el = document.querySelector(" + JSON.stringify(c.gsc_breakdown_selector) + "); if (el) { el.scrollIntoView(); window.scrollBy(0, -80); } })()");
     await sleepMs(2000);
@@ -9588,11 +9595,13 @@ function techJobSave(job) {
   return techSaveChain;
 }
 let techAlive = null, techJobsRunning = 0;
-async function runTechJob(job) {
+let techQueue = Promise.resolve(), techQueued = 0; // one report at a time (the helper and the tabs aren't shared)
+const techLive = new Map(); // id -> job, while queued or running (Cancel)
+async function runTechJob(job, extra) {
   techJobsRunning++;
   // Keep the worker awake while a long Doc write waits on the hub.
   if (!techAlive) techAlive = setInterval(() => { chrome.runtime.getPlatformInfo().catch(() => {}); }, 20000);
-  const step = (label) => { const s = { label, st: "run", note: "" }; job.steps.push(s); techJobSave(job); return (st, note) => { s.st = st; s.note = note || ""; techJobSave(job); }; };
+  const step = (label) => { if (job.cancelled) throw new Error("Cancelled"); const s = { label, st: "run", note: "" }; job.steps.push(s); techJobSave(job); return (st, note) => { if (job.cancelled) return; s.st = st; s.note = note || ""; techJobSave(job); }; };
   try {
     const want = new Set(job.kinds), shots = want.has("initial") || want.has("win");
     const { cfg } = await techCfg(false);
@@ -9601,18 +9610,25 @@ async function runTechJob(job) {
     const myDoc = String(my.myReportsDoc || ""), mySheet = String(my.myChecklistSheet || ""), myDocs = my.myTechDocs || {};
     const client = String(job.site || job.domain).replace(/[^\p{L}\p{N}&' .-]+/gu, " ").replace(/\s+seo\s*$/i, "").replace(/\s+/g, " ").trim() || job.domain;
     const mon = (ms) => new Date(ms).toLocaleDateString("en-US", { month: "short", year: "numeric" });
-    const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return mon(d.getTime()); };
+    const lastMonth = (long) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return long ? d.toLocaleDateString("en-US", { month: "long", year: "numeric" }) : mon(d.getTime()); };
     // PageSpeed screenshots first, both at once, while the checks and Search Console run.
     const psiShots = {};
-    const psiP = shots ? ["mobile", "desktop"].map((strat) => {
-      const done = step("PageSpeed " + strat + " screenshots (pagespeed.web.dev)");
-      return techPsiShot(job.url, strat, cfg).then((r) => { psiShots[strat] = r; done(r && r.ok ? "ok" : "bad", r && r.ok ? (r.noData ? "no real-visitor data" : "captured") : (r && r.error) || "failed"); })
-        .catch((e) => { psiShots[strat] = { ok: false }; done("bad", String((e && e.message) || e)); });
-    }) : [];
+    // One PageSpeed test gives both: mobile first, then desktop from that same result (one tab at a time).
+    const psiP = shots ? [(async () => {
+      const dm = step("PageSpeed mobile screenshots (pagespeed.web.dev)"), dd = step("PageSpeed desktop screenshots (same test)");
+      const fail = (e) => ({ ok: false, error: String((e && e.message) || e) });
+      const say = (done, r) => done(r && r.ok ? "ok" : "bad", r && r.ok ? (r.noData ? "no real-visitor data" : "captured") : (r && r.error) || "failed");
+      psiShots.mobile = await techPsiShot(job.url, "mobile", cfg).catch(fail); say(dm, psiShots.mobile);
+      psiShots.desktop = await techPsiShot(job.url, "desktop", cfg, psiShots.mobile && psiShots.mobile.ok ? psiShots.mobile.url : "").catch(fail); say(dd, psiShots.desktop);
+    })()] : [];
     let gsc = null;
     const gscP = shots ? (async () => {
       const done = step("Search Console Crawl Stats (helper profile)");
       gsc = await techGscForSite(job.url, cfg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+      if (!gsc.ok && /helpertimeout|helpernotaken|error/.test(String(gsc.reason || "error")) && gsc.reason !== "noaccount" && gsc.reason !== "nohelper") {
+        done("run", "trying once more (" + gsc.error + ")");
+        gsc = await techGscForSite(job.url, cfg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+      }
       done(gsc.ok ? "ok" : "bad", gsc.ok ? "score " + gsc.score + " · as " + gsc.account : gsc.error);
     })() : null;
     if (want.has("checklist")) {
@@ -9637,7 +9653,9 @@ async function runTechJob(job) {
       const order = ["CWV: Mobile", "CWV: Desktop", "PageSpeed: Mobile", "PageSpeed: Desktop", "GSC: Crawl Stats Score", "GSC: Crawl Stats"];
       sections.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
       const psiLink = (psiShots.mobile && psiShots.mobile.url) || "https://pagespeed.web.dev/analysis?url=" + job.url;
-      const base = { domain: job.domain, url: job.url, psiLink, sections, gscScore: gsc && gsc.ok ? gsc.score : "", gscStats: gsc && gsc.ok ? gsc.stats : "", folderId: cfg.drive_folder_id || "" };
+      const scores = { mobile: (psiShots.mobile && psiShots.mobile.scores) || null, desktop: (psiShots.desktop && psiShots.desktop.scores) || null };
+      if (job.cancelled) throw new Error("Cancelled");
+      const base = { domain: job.domain, url: job.url, client, month: lastMonth(true), lines: job.lines !== false, psiLink, sections, scores, gscScore: gsc && gsc.ok ? gsc.score : "", gscStats: gsc && gsc.ok ? gsc.stats : "", folderId: cfg.drive_folder_id || "" };
       const missing = 6 - sections.length;
       for (const kind of ["initial", "win"]) {
         if (!want.has(kind)) continue;
@@ -9645,23 +9663,25 @@ async function runTechJob(job) {
         if (!sections.length) { w("bad", "no screenshots were taken"); continue; }
         const mine = myDoc ? { myDoc, client, tabTitle: "PCM · " + (kind === "win" ? "Technical Win · " + lastMonth() : "Initial Technical Stats · " + mon(Date.now())) } : {};
         const myInit = myDoc && kind === "win" && !job.initialDoc && myDocs[job.domain] ? { initialDoc: myDocs[job.domain].docId, initialTab: myDocs[job.domain].tabId } : {};
-        const r = await hubCall(kind === "win" ? "techWinDoc" : "techInitialDoc", { ...base, ...mine, ...myInit, ...(kind === "win" && job.initialDoc ? { initialDoc: job.initialDoc } : {}) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+        const r = await hubCall(kind === "win" ? "techWinDoc" : "techInitialDoc", { ...base, ...mine, ...myInit, ...(kind === "win" && job.initialDoc ? { initialDoc: job.initialDoc } : {}), ...(kind === "win" && extra && extra.initialFile ? { initialFile: extra.initialFile } : {}) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
         if (r && r.ok && r.own && kind === "initial") { myDocs[job.domain] = { docId: r.docId, tabId: r.tabId }; await chrome.storage.local.set({ myTechDocs: myDocs }); }
         if (r && r.ok) { w("ok", (r.own ? "new tab in your doc under " + client : "") + (missing ? (r.own ? " · " : "") + missing + " screenshot(s) missing" : "")); job.links.push({ label: (kind === "win" ? "Technical Win" : "Initial Technical Stats") + (r.own ? " (tab in your doc)" : " doc"), url: r.url }); }
         else w("bad", r && r.reason === "noinitial" ? "no Initial Technical Stats doc is known for " + job.domain + " - tick Technical Win again and paste its link" : (r && r.error) || "the team hub didn't answer");
       }
       await chrome.storage.local.remove("techCfgCache"); // its remembered docs changed
     }
+    if (job.cancelled) throw new Error("Cancelled");
     job.state = job.steps.some((x) => x.st === "bad") ? (job.links.length ? "done" : "failed") : "done";
   } catch (e) {
     job.state = "failed";
-    job.steps.push({ label: "Stopped: " + String((e && e.message) || e), st: "bad", note: "" });
+    if (!job.cancelled) job.steps.push({ label: "Stopped: " + String((e && e.message) || e), st: "bad", note: "" });
   } finally {
-    job.end = Date.now();
+    techLive.delete(job.id);
+    job.end = job.end || Date.now();
     await techJobSave(job);
     if (--techJobsRunning <= 0 && techAlive) { clearInterval(techAlive); techAlive = null; techJobsRunning = 0; }
     const bad = job.steps.filter((x) => x.st === "bad").length;
-    await notify("tech-job-" + job.id, (job.links.length ? "Technical reports ready" : "Technical reports didn't finish") + " - " + (job.site || job.domain),
+    if (!job.cancelled) await notify("tech-job-" + job.id, (job.links.length ? "Technical reports ready" : "Technical reports didn't finish") + " - " + (job.site || job.domain),
       job.links.length ? job.links.map((l) => l.label).join(" · ") + (bad ? " (" + bad + " step(s) had a problem - see Site monitor)" : "") : "See Site monitor for what went wrong.",
       undefined, job.links.length ? job.links[0].url : null).catch(() => {});
   }
@@ -11557,26 +11577,34 @@ async function wpHelperTake() {
     const r = await deskFiles({ op: "phpTake", install: me, account: String(g.helperAccount || ""), wp }, 3000);
     if (r && r.ok && r.job) { const job = r.job; wpPhpRead(job.urls, (url, res) => deskFiles({ op: "phpDone", install: "", id: job.id, results: { [url]: res } }, 5000)).catch(() => {}); }
   }
-  await helperJobs(me).catch(() => {});
+  helperJobs(me).catch(() => {}); // not awaited: it keeps looking for ~50 s
 }
 // Screenshot jobs left for this helper's Google account (Export report): only the kinds
 // below, and only pages of the tool itself (e.g. analytics.google.com) - never a free URL.
-let helperJobBusy = false;
+let helperJobBusy = 0, helperRunId = 0;
+const HELPER_JOB_MS = 180000;
 async function helperJobs(me) {
-  if (helperJobBusy) return;
-  helperJobBusy = true;
+  if (helperJobBusy && Date.now() - helperJobBusy < HELPER_JOB_MS + 60000) return; // an older run that hung longer is ignored
+  const run = ++helperRunId;
+  helperJobBusy = Date.now();
+  const fail = (e) => ({ ok: false, reason: "error", error: String((e && e.message) || e) });
   try {
-    for (let n = 0; n < 3; n++) {
+    for (let n = 0, idle = 0; n < 6 && idle < 10 && run === helperRunId;) {
       const r = await deskFiles({ op: "jobTake", install: me }, 3000);
-      if (!r || !r.ok || !r.job) return;
+      if (!r || !r.ok) return;
+      if (!r.job) { idle++; await sleepMs(5000); continue; }
+      n++; helperJobBusy = Date.now();
       const j = r.job, p = j.params || {};
-      let out;
-      if (j.kind === "gsc-crawl") out = await techGscShot(p).catch((e) => ({ ok: false, reason: "error", error: String((e && e.message) || e) }));
-      else if (j.kind === "ga-proof") out = await gaProofCapture({ propertyId: String(p.propertyId || ""), ym: String(p.ym || ""), account: String(p.account || ""), expect: String(p.account || ""), organicOnly: !!p.organicOnly }).catch((e) => ({ ok: false, reason: "error", error: String((e && e.message) || e) }));
-      else out = { ok: false, reason: "error", error: "This helper is older than the job - update the extension in that profile." };
+      const work = j.kind === "gsc-crawl" ? techGscShot(p)
+        : j.kind === "ga-proof" ? gaProofCapture({ propertyId: String(p.propertyId || ""), ym: String(p.ym || ""), account: String(p.account || ""), expect: String(p.account || ""), organicOnly: !!p.organicOnly })
+        : Promise.resolve({ ok: false, reason: "error", error: "This helper is older than the job - update the extension in that profile." });
+      let timer;
+      const out = await Promise.race([work.catch(fail), new Promise((res) => { timer = setTimeout(() => res({ ok: false, reason: "error", error: "the page in the helper profile didn't finish within 3 minutes" }), HELPER_JOB_MS); })]);
+      clearTimeout(timer);
+      if (out && out.reason === "error" && /3 minutes/.test(out.error)) for (const c of [...techPagesOpen]) await c().catch(() => {});
       await deskFiles({ op: "jobDone", install: me, id: j.id, result: out }, 60000);
     }
-  } finally { helperJobBusy = false; }
+  } finally { if (run === helperRunId) helperJobBusy = 0; }
 }
 // Main profile: a screenshot through the helper signed in as the account ({ none } = no such helper running).
 async function helperJob(kind, account, params, waitMs) {
@@ -11584,14 +11612,18 @@ async function helperJob(kind, account, params, waitMs) {
   const put = await deskFiles({ op: "jobPut", install: me, kind, account, params }, 3000);
   if (!put) return { none: true, why: "noapp" };
   if (!put.ok) return { none: true, why: put.why || "oldapp", helpers: put.helpers || [] };
-  const until = Date.now() + wait;
+  const started = Date.now(), until = started + wait;
+  let taken = 0;
   while (Date.now() < until) {
     await sleepMs(2000);
     const g = await deskFiles({ op: "jobGet", install: me, id: put.id }, 60000);
     if (!g || g.gone) return { ok: false, reason: "error", error: "The taskbar app lost the job - try again." };
     if (g.done) return { ...(g.result || { ok: false }), via: "helper" };
+    if (g.takenAt) taken = g.takenAt;
+    // It looks for work every few seconds once its alarm (each minute) wakes it: not picked up after 130 s means that copy isn't running.
+    if (!taken && Date.now() - started > 130000) return { ok: false, reason: "helpernotaken", error: "the " + account + " helper didn't pick it up - is that Chrome profile open, with its extension up to date (reload it there)?" };
   }
-  return { ok: false, reason: "helpertimeout", error: "The helper for " + account + " didn't finish within " + Math.round(wait / 1000) + " seconds (is that Chrome profile open?)." };
+  return { ok: false, reason: "helpertimeout", error: "the " + account + " helper started but didn't finish within " + Math.round(wait / 1000) + " seconds" };
 }
 async function wpRelayCollect() {
   const { wpPhpRelay: rl } = await chrome.storage.local.get("wpPhpRelay");
@@ -12440,7 +12472,7 @@ async function plainTimerDone() {
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === PLAIN_TIMER_ALARM) { await plainTimerDone().catch(() => {}); return; }
   if (await isHelperOnly()) { // helper only: updates and the WordPress relay, nothing else
-    if (alarm.name === UPDATE_ALARM) { await checkForUpdate().catch(() => {}); await maybeAutoUpdate().catch(() => {}); await wpRelayTick().catch(() => {}); }
+    if (alarm.name === UPDATE_ALARM) { await wpRelayTick().catch(() => {}); await checkForUpdate().catch(() => {}); await maybeAutoUpdate().catch(() => {}); }
     return;
   }
   if (alarm.name === CHECK_ALARM) {
@@ -14685,9 +14717,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const kinds = ["checklist", "initial", "win"].filter((k) => (msg.kinds || []).includes(k));
         const u = techNormUrl(String(msg.url || ""));
         if (!kinds.length || !/^https?:\/\//.test(u)) { sendResponse({ ok: false, error: "Nothing to export." }); break; }
-        const job = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), site: String(msg.site || "").slice(0, 120), url: u, domain: techDomainOf(u), kinds, initialDoc: String(msg.initialDoc || "").slice(0, 300), steps: [], links: [], state: "running", at: Date.now() };
+        const job = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), site: String(msg.site || "").slice(0, 120), url: u, domain: techDomainOf(u), kinds, initialDoc: String(msg.initialDoc || "").slice(0, 300), lines: msg.lines !== false, steps: [], links: [], state: "running", at: Date.now() };
+        const initialFile = msg.initialFile && msg.initialFile.b64 && kinds.includes("win") ? { name: String(msg.initialFile.name || "Initial Technical Stats.docx").slice(0, 150), b64: String(msg.initialFile.b64) } : null;
+        if (kinds.includes("win") && !job.initialDoc && !initialFile && !msg.retry) { sendResponse({ ok: false, error: "Technical Win needs the site's Initial Technical Stats doc (a link or the Word file)." }); break; }
+        techLive.set(job.id, job);
         await techJobSave(job);
-        runTechJob(job).catch((e) => diagLog("tech", "job: " + ((e && e.message) || e)));
+        if (techQueued++ > 0) { job.steps.push({ label: "Waiting for the report before it to finish", st: "run", note: "" }); await techJobSave(job); }
+        techQueue = techQueue.then(() => { if (job.cancelled) return; if (job.steps.length && /^Waiting for the report/.test(job.steps[0].label)) job.steps.shift(); return runTechJob(job, { initialFile }); })
+          .catch((e) => diagLog("tech", "job: " + ((e && e.message) || e))).finally(() => { techQueued--; });
         sendResponse({ ok: true, id: job.id });
         break;
       }
@@ -14696,6 +14733,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!myReportsDoc) { sendResponse({ ok: false, error: "No reports doc is linked." }); break; }
         sendResponse(await hubCall("techLeadsTab", { ...(msg.payload || {}), myDoc: myReportsDoc }, false, 300000).catch((e) => ({ ok: false, error: String((e && e.message) || e) })));
         break;
+      }
+      case "TECH_FIND_INITIAL": { // the site's Initial Technical Stats doc in Drive (by name, or in the client's folder)
+        const u = techNormUrl(String(msg.url || ""));
+        sendResponse(await hubCall("techFindInitial", { domain: techDomainOf(u), client: String(msg.client || "").replace(/s+seos*$/i, "") }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) })));
+        break;
+      }
+      case "TECH_JOB_CANCEL": { // the jobs card › Cancel: stops at the next step (a Doc already being written may still appear)
+        const job = techLive.get(String(msg.id || ""));
+        if (!job) { sendResponse({ ok: false }); break; }
+        job.cancelled = true; job.state = "failed"; job.end = Date.now();
+        job.steps = job.steps.map((x) => (x.st === "run" ? { ...x, st: "bad", note: "cancelled" } : x)).concat({ label: "Cancelled", st: "bad", note: "" });
+        await techJobSave(job);
+        for (const c of [...techPagesOpen]) await c().catch(() => {}); // its PageSpeed tab
+        sendResponse({ ok: true }); break;
       }
       case "TECH_JOB_HIDE": {
         techSaveChain = techSaveChain.then(async () => { const { techJobs } = await chrome.storage.local.get("techJobs"); await chrome.storage.local.set({ techJobs: (techJobs || []).filter((j) => j.state === "running" || (msg.id ? j.id !== msg.id : false)) }); }).catch(() => {});
@@ -14757,13 +14808,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "PSI_TEST_NOW": { // Site monitor › a site's detail: test this one site now (uses the user's PageSpeed key)
         const u = String(msg.url || "");
         if (!/^https?:\/\//.test(u)) { sendResponse({ ok: false, error: "No site." }); break; }
-        const { psiKey } = await chrome.storage.local.get("psiKey");
-        if (!psiKey) { sendResponse({ ok: false, error: "Add a PageSpeed key first (Site monitor › Tools › PageSpeed key)." }); break; }
-        const { psiPauseUntil } = await chrome.storage.local.get("psiPauseUntil");
-        if (Number(psiPauseUntil) > Date.now()) { sendResponse({ ok: false, error: "Google asked to slow down; tests start again at " + new Date(psiPauseUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "." }); break; }
+        const at = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
         for (let i = 0; psiBusy && i < 300; i++) await sleepMs(1000); // the background run finishes first (one run at a time)
-        await pageSpeedScan([u], true).catch(() => {});
-        sendResponse({ ok: true, psi: ((await chrome.storage.local.get("sitePsi")).sitePsi || {})[u] || null });
+        const t0 = Date.now(), why = await pageSpeedScan([u], true).catch((e) => "error: " + ((e && e.message) || e));
+        const g = await chrome.storage.local.get(["sitePsi", "psiPauseUntil", "psiKeyPause", "psiKey"]);
+        const psi = (g.sitePsi || {})[u] || null, next = Math.min(...Object.values(g.psiKeyPause || {}).map(Number).filter((x) => x > Date.now()), Number(g.psiPauseUntil) > Date.now() ? Number(g.psiPauseUntil) : Infinity);
+        // Say why nothing new came back (it used to answer ok with nothing to show).
+        const err = why === "nokey" ? "No PageSpeed key yet - add one in Site monitor › Tools › PageSpeed key (or ask the admin to set the team key)."
+          : why === "keyspaused" || why === "paused" || why === "limited" ? "Google is turning the PageSpeed key away for now (too many tests)" + (Number.isFinite(next) ? "; it tries again at " + at(next) : "") + "."
+          : /^error/.test(String(why)) ? "PageSpeed couldn't run: " + why.slice(7)
+          : !psi || (psi.at || 0) < t0 ? "PageSpeed didn't answer - try again in a minute."
+          : psi.ok === false ? "PageSpeed couldn't test the site: " + (psi.err || "no result") + "." : "";
+        sendResponse(err ? { ok: false, error: err, psi } : { ok: true, psi });
         break;
       }
       // ---- Site monitor › Google data (Search Console + GA4), lib-gdata.js ----
