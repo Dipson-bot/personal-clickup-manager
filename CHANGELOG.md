@@ -1,5 +1,18 @@
 # Changelog
 
+## v4.5.1
+- Team hub: a newly installed copy gets the clients' Search Console and Analytics numbers, the technical reports and the team PageSpeed key only after an admin presses ✓ Approve in Admin › Team hub › Users. Everyone already on the list keeps working.
+- Export report ▾ › My files: link your own reports doc and checklist sheet. Exports then go there instead: each report as a new tab under the client's tab in your doc (your own tabs are never changed), the checklist as a tab in your sheet.
+- Site monitor › a client's page › 📄 Export report ▾: tick the reports you want and press Export selected - Initial Technical Checklist (14 checks with the mobile and desktop PageSpeed scores, in a Google Sheet made for the site in the reports folder), Initial Technical Stats (PageSpeed and Search Console Crawl Stats screenshots in a new Google Doc), Technical Win [Monthly Report] (today's screenshots next to the initial ones) and the Leads report. They run in the background: keep working, a small card shows the steps and links, and a notification says when they're ready. Admins set the reports folder and each Google account's domains in Admin › Team hub › Technical reports.
+- Admin › Google data hubs: each data hub has Copy updated script, which keeps its own key - paste, Save, New version, nothing to add again.
+- PageSpeed key for everyone: an admin pastes it once in Admin › Team hub and every copy without its own key uses it, with nothing to paste. Several keys can be given (separated by commas): when Google says one is used up for the day, the next one is used.
+- Site monitor › Google data: when it can't load, it now says why (the team hub's own answer) instead of only "Couldn't connect".
+- Weekly Extra Task: when it closes by itself on Friday, its start date is first set back to the Monday of that week if it was on another day.
+- Export report: the Google Analytics screenshot comes only from the helper profile of the report's Google account; it never opens Analytics in your own profile, and when the helper can't be reached it says exactly why (taskbar app not running or too old, or the helper profile not open).
+- Site monitor: each client's Search & traffic and Client Wins are read in the background (a few clients every 10 minutes), so a client's page opens with its charts already there instead of Loading.
+- Site monitor › a client's Search & traffic and Client Wins show up as soon as the team hub can read Google data, instead of up to 6-12 hours later for someone who looked before it was set up.
+- Menus that open near the bottom of a card (like Site monitor › Tools ⋯) are no longer hidden behind the next card.
+
 ## v4.5.0
 - Export report now has no choices: each client follows its own report recipe (kept in the team hub, edited by admins in Admin › Team hub › Report recipes), always for last month, and downloads two files: the client report and an internal copy with every number, the reasoning and the unedited screenshot. Screenshots are real captures only (no drawn panel), showing just the rows in the report; the Google Analytics screenshot is taken by a helper profile (another Chrome profile on this computer signed in as the report's Google account), so nothing has to be added to your own profile. Last month's figure always matches what the client was sent. Title 20 pt and body 11 pt, all Lexend black.
 - Helper profile (Site monitor): one or more other Chrome profiles can work for your main profile through the ClickUp Tracker app, each with its own Google account: report screenshots go to the helper of that account, WordPress reads only to a helper signed in to WordPress. The card shows every helper the app can see.

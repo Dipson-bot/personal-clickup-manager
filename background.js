@@ -33,6 +33,7 @@ import {
 } from "./lib-drive.js";
 import { driveFree, newMoveJob, moveStep, remapSyncState, readMoved, writeMoved } from "./lib-drivemove.js"; // two Google accounts in Drive Sync
 import { runAllAccounts, runAccountLogin, readAgentRouterLogin, URLS, GITHUB_KEEP_COOKIES } from "./lib-automation.js";
+import { runTechChecks, bestGscProperty, accountForSite, normUrl as techNormUrl } from "./lib-techcheck.js";
 import { fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, setPausedClients, setExtraEvenSplit } from "./lib-clickup.js";
 import { resolveRelayKey, pickProbeModel, probeRelay } from "./lib-availability.js";
 import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
@@ -1282,10 +1283,15 @@ async function psiSettings() {
   return { days: Math.min(30, Math.max(1, Number(c.days) || 3)), runs: Math.min(5, Math.max(1, Number(c.runs) || 1)), site: c.site || {} };
 }
 const PSI_BUDGET = 8; // Google requests per monitor run (every 5 minutes), whatever the settings
+const psiKeyList = (v) => [...new Set(String(v || "").split(/[\s,;]+/).filter((k) => /^[A-Za-z0-9_-]{20,60}$/.test(k)))];
 async function pageSpeedScan(urls, force) {
   if (psiBusy) return;
-  const g = await chrome.storage.local.get(["sitePsi", "psiPauseUntil", "psiKey"]).catch(() => ({}));
-  const key = String(g.psiKey || "").trim();
+  const g = await chrome.storage.local.get(["sitePsi", "psiPauseUntil", "psiKey", "psiKeyPause"]).catch(() => ({}));
+  // psiKey may hold several keys (comma-separated): a key Google says is used up (429) rests
+  // 6 h on its own (psiKeyPause) and the next one carries on; all used up = psiPauseUntil.
+  const keyPause = { ...(g.psiKeyPause || {}) };
+  const keys = psiKeyList(g.psiKey).filter((k) => !(Number(keyPause[k]) > Date.now()));
+  let key = keys[0] || "";
   if (!key || Number(g.psiPauseUntil) > Date.now()) return; // no key: Google turns keyless tests away (shared daily quota)
   const cfg = await psiSettings(), every = cfg.days * PSI_EVERY;
   const runsOf = (u) => Math.min(5, Math.max(1, Number(cfg.site[u] && cfg.site[u].runs) || cfg.runs));
@@ -1306,7 +1312,14 @@ async function pageSpeedScan(urls, force) {
       const res = { mobile: [], desktop: [] };
       for (let i = 0; i < runsOf(url) && !limited; i++) {
         for (const strat of ["mobile", "desktop"]) {
-          const r = await psiRun(url, strat, key);
+          let r = await psiRun(url, strat, key);
+          while (r === "429") { // this key's quota is used up: rest it, try the next one
+            keyPause[key] = Date.now() + 6 * 3600000;
+            await chrome.storage.local.set({ psiKeyPause: { ...((await chrome.storage.local.get("psiKeyPause")).psiKeyPause || {}), [key]: keyPause[key] } });
+            keys.shift(); key = keys[0] || "";
+            if (!key) break;
+            r = await psiRun(url, strat, key);
+          }
           if (r === "429") { limited = true; break; }
           res[strat].push(r);
         }
@@ -7992,6 +8005,14 @@ async function maybeCloseExtraTask() {
   if (skip ? !extraWeekAllHoliday(fresh) : !extraCloseDue(fresh, now)) return; // (its dates moved meanwhile: left alone)
   const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId).catch(() => null);
   if (cur && String(cur.taskId) === fresh.id) return; // still tracking on it: wait until it's stopped
+  // Before it closes, its start date goes back to Monday of its week if it was set to another day
+  // (owner, 2026-11-30). Only the start: moving the due date could change whether it closes now.
+  const fixDates = extraWeekDates({ ...fresh, done: false, startDateMs: Number(t.startDateMs) || 0 });
+  let startFixed = "";
+  if (fixDates && fixDates.startMs < new Date(fresh.dueDateMs).setHours(0, 0, 0, 0) && new Date(fixDates.startMs).setHours(0, 0, 0, 0) !== new Date(Number(t.startDateMs) || 0).setHours(0, 0, 0, 0)) {
+    try { await setTaskStartDate(cfg.token, fresh.id, fixDates.startMs); startFixed = new Date(fixDates.startMs).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); }
+    catch (e) { diagLog("extra", "start date fix: " + String(e && e.message ? e.message : e)); } // still closes: a wrong start date isn't worth leaving it open
+  }
   try { await setTaskStatus(cfg.token, fresh.id, "complete"); }
   catch (e) { await chrome.storage.local.set({ extraCloseTry: { id: fresh.id, at: now, failed: String(e && e.message ? e.message : e).slice(0, 200) } }); return; }
   done[fresh.id] = now;
@@ -8006,7 +8027,7 @@ async function maybeCloseExtraTask() {
   setTimeout(() => { extraTaskCache.clear(); clearFilterCache(); refreshClickup({ includeTasks: true, forceWeeks: true, forceWeekly: true }).catch(() => {}); }, 90000);
   await notify("cu-extra-closed-" + now, skip ? "Week off: Extra Task skipped" : "Extra Task closed for this week",
     skip ? (ex.name || "Your Extra Task") + " was for a week of office holidays or your leave, so it was closed straight away. ClickUp now creates the one for the next working week."
-      : (ex.name || "Your Extra Task") + " was still open after 5 PM on its due day, so it was marked complete. ClickUp now creates next week's one.",
+      : (ex.name || "Your Extra Task") + " was still open after 5 PM on its due day, so it was marked complete" + (startFixed ? " (its start date was set back to " + startFixed + ", the Monday of that week)" : "") + ". ClickUp now creates next week's one.",
     undefined, t.url || ex.url || null);
 }
 // ---------- the Extra Task's dates: Monday to Friday of one week ----------
@@ -9321,11 +9342,12 @@ async function hubAdminKey() {
 // failure is remembered 10 minutes so a page full of sites doesn't ask again and again).
 async function gdataHubProps(force) {
   const { gdataHub: c } = await chrome.storage.local.get("gdataHub");
-  if (!force && c && c.ok && Date.now() - (c.at || 0) < 6 * 3600000) return c;
+  // an empty answer (data hubs not set up yet) is asked again after 10 min, a full one after 6 h
+  if (!force && c && c.ok && Date.now() - (c.at || 0) < ((c.gsc || []).length + (c.ga || []).length ? 6 * 3600000 : 10 * 60000)) return c;
   if (!force && c && !c.ok && Date.now() - (c.at || 0) < 10 * 60000) return null;
   if (!(await hubUrl())) return null;
   const r = await hubCall("gdataProps", { force: !!force }).catch(() => null);
-  if (!r || !r.ok) { await chrome.storage.local.set({ gdataHub: { ok: false, at: Date.now(), error: String((r && r.error) || "no answer").slice(0, 200) } }); return null; }
+  if (!r || !r.ok) { await chrome.storage.local.set({ gdataHub: { ok: false, at: Date.now(), error: r && r.error === "not allowed" ? "this copy is waiting for an admin to approve it (Admin › Team hub › Users › Approve)" : String((r && r.error) || "no answer").slice(0, 200) } }); return null; }
   const v = { ok: true, at: Date.now(), account: String(r.account || ""), gsc: r.gsc || [], gscAcct: r.gscAcct || {}, ga: r.ga || [], errs: r.errs || [] };
   await chrome.storage.local.set({ gdataHub: v });
   return v;
@@ -9333,7 +9355,7 @@ async function gdataHubProps(force) {
 async function gdataReportViaHub(url, force, props) {
   const g = await chrome.storage.local.get(["gdataCache", "gdataMap"]);
   const cache = g.gdataCache || {}, hit = cache[url];
-  if (!force && hit && hit.src === "hub" && Date.now() - (hit.at || 0) < 12 * 3600000) return { ...hit, cached: true };
+  if (!force && hit && hit.src === "hub" && (hit.gsc || hit.ga) && Date.now() - (hit.at || 0) < 12 * 3600000) return { ...hit, cached: true };
   const pick = gdataPick(url, props, g.gdataMap || {});
   let out = { ok: true, at: Date.now(), pick, gsc: null, ga: null, errs: [], src: "hub" };
   if (pick.gsc || pick.ga) {
@@ -9346,12 +9368,35 @@ async function gdataReportViaHub(url, force, props) {
   await chrome.storage.local.set({ gdataCache: c2 });
   return out;
 }
+// Background warm-up: every 10 min, up to 3 clients whose Search & traffic (and Client Wins)
+// copy is missing or over 11 h old are read through the team hub, one at a time, so a
+// client's page opens with its charts already there. Team hub only (no personal sign-in
+// pop-ups), never in a helper profile.
+let gdataWarmAt = 0;
+async function gdataWarm() {
+  if (Date.now() - gdataWarmAt < 10 * 60000 || (await isHelperOnly())) return;
+  gdataWarmAt = Date.now();
+  const hp = await gdataHubProps(false).catch(() => null);
+  if (!hp || !(hp.gsc.length + hp.ga.length)) return;
+  const cfg = await getSiteMonitorConfig().catch(() => null);
+  const urls = [...new Set(((cfg && cfg.sites) || []).map((x) => x && x.url).filter(Boolean))];
+  const g = await chrome.storage.local.get(["gdataCache", "gdataMonthCache", "gdataWarmFrom"]);
+  const fresh = (x) => x && x.src === "hub" && (x.gsc || x.ga) && Date.now() - (x.at || 0) < 11 * 3600000;
+  const wf = g.gdataWarmFrom && g.gdataWarmFrom.ym === new Date().toISOString().slice(0, 7) ? g.gdataWarmFrom.from : "";
+  const age = (u) => Math.min(((g.gdataCache || {})[u] || {}).at || 0, wf ? (((g.gdataMonthCache || {})[u + "|" + wf] || {}).at || 0) : Infinity);
+  const todo = urls.filter((u) => !fresh((g.gdataCache || {})[u]) || (wf && !fresh((g.gdataMonthCache || {})[u + "|" + wf]))).sort((a, b) => age(a) - age(b)).slice(0, 3);
+  for (const u of todo) {
+    if (!fresh((g.gdataCache || {})[u])) await gdataReportViaHub(u, false, hp).catch(() => null);
+    if (wf && !fresh((g.gdataMonthCache || {})[u + "|" + wf])) await gdataMonthlyViaHub(u, wf, false, hp).catch(() => null);
+    await sleepMs(3000);
+  }
+}
 // Client Wins (site-detail.js): whole calendar months from msg.from, through the team hub
 // (as with Search & traffic), else a personal connection. storage gdataMonthCache 12h.
 async function gdataMonthlyViaHub(url, from, force, props, gaId) {
   const g = await chrome.storage.local.get(["gdataMonthCache", "gdataMap"]);
   const ck = url + "|" + from + (gaId ? "|" + gaId : ""), hit = (g.gdataMonthCache || {})[ck];
-  if (!force && hit && hit.src === "hub" && Date.now() - (hit.at || 0) < 12 * 3600000) return { ...hit, cached: true };
+  if (!force && hit && hit.src === "hub" && (hit.gsc || hit.ga) && Date.now() - (hit.at || 0) < 12 * 3600000) return { ...hit, cached: true };
   const pick = { ...gdataPick(url, props, g.gdataMap || {}), ...(gaId ? { ga: gaId } : {}) };
   let out = { ok: true, at: Date.now(), from, today: new Date().toISOString().slice(0, 10), pick, gsc: null, ga: null, errs: [], src: "hub" };
   if (pick.gsc || pick.ga) {
@@ -9369,6 +9414,258 @@ async function gdataMonthlyViaHub(url, from, force, props, gaId) {
 // session source / medium), opened in a hidden tab of THIS Chrome profile, signed in as
 // `account` when known. GA4 doesn't document its deep-link parameters; these are the ones
 // its own share links use - if GA ignores one, the capture still shows the month's Events.
+// ---------- Technical reports (Site monitor › Export report: Initial Technical Checklist,
+// Initial Technical Stats, Technical Win) ----------
+// Settings: these defaults (the earlier checklist tool's) under whatever admins saved in the
+// team hub (Admin › Technical reports): selectors, crop % (of a 1920x1080 page), scrolls,
+// waits, the checklist sheet and Drive folder, and each Google account's domains.
+const DEFAULT_TECH_CFG = {
+  sheet_name: "Initial Technical Checklist", worksheet_name: "Checklist", sheet_id: "", drive_folder_id: "", accounts: [],
+  gsc_wait_s: 8, gsc_crop_left: 0.2, gsc_crop_right: 0.08, gsc_crop_top: 0, gsc_crop_bottom: 0,
+  gsc_score_selector: "div.iv5Awd", gsc_health_score_selector: "div[style*='font-size: 24px']", gsc_bottom_selector: "div.vcq2lb", gsc_breakdown_selector: "div.kCD3ue",
+  psi_wait_s: 240, psi_score_load_delay_s: 5, psi_cwv_scroll_px: 0, psi_cwv_crop_left: 0.2, psi_cwv_crop_right: 0.2, psi_cwv_crop_top: 0.11, psi_cwv_crop_bottom: 0.35,
+  psi_metrics_scroll_px: 650, psi_metrics_crop_left: 0.2, psi_metrics_crop_right: 0.2, psi_metrics_crop_top: 0.05, psi_metrics_crop_bottom: 0.12,
+  psi_report_selector: ".lh-report, .lh-gauge__wrapper, #field-data", psi_nodata_selector: "span.MBb0be, div.MBb0be",
+  nodata_psi_cwv_scroll_px: 0, nodata_psi_cwv_crop_left: 0.2, nodata_psi_cwv_crop_right: 0.2, nodata_psi_cwv_crop_top: 0.05, nodata_psi_cwv_crop_bottom: 0.2,
+  nodata_psi_metrics_scroll_px: 250, nodata_psi_metrics_crop_left: 0.2, nodata_psi_metrics_crop_right: 0.2, nodata_psi_metrics_crop_top: 0.05, nodata_psi_metrics_crop_bottom: 0.18,
+};
+async function techCfg(force) {
+  const { techCfgCache: c } = await chrome.storage.local.get("techCfgCache");
+  if (!force && c && c.ok && Date.now() - (c.at || 0) < 10 * 60000) return c;
+  const r = await hubCall("techCfg", {}).catch(() => null);
+  if (r && r.ok) {
+    const v = { ok: true, at: Date.now(), saved: r.cfg || {}, cfg: { ...DEFAULT_TECH_CFG, ...(r.cfg || {}) }, docs: r.docs || {} };
+    await chrome.storage.local.set({ techCfgCache: v });
+    return v;
+  }
+  if (c && c.ok) return { ...c, stale: true };
+  return { ok: false, error: (r && r.error) || "The team hub didn't answer.", cfg: { ...DEFAULT_TECH_CFG }, saved: {}, docs: {} };
+}
+const techNum = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+const techSiteHost = (u) => { try { return new URL(techNormUrl(u)).host.toLowerCase(); } catch (e) { return ""; } };
+// PageSpeed API (mobile) with the PageSpeed key(s): the next key when Google says one is used up.
+async function techPsiJson(url, strategy) {
+  const g = await chrome.storage.local.get(["psiKey", "psiKeyPause"]);
+  const pause = { ...(g.psiKeyPause || {}) };
+  const keys = psiKeyList(g.psiKey).filter((k) => !(Number(pause[k]) > Date.now()));
+  if (!psiKeyList(g.psiKey).length) return { error: "no key" };
+  for (const key of keys) {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 90000);
+    try {
+      const res = await fetch("https://www.googleapis.com/pagespeedonline/v5/runPagespeed?strategy=" + (strategy === "desktop" ? "desktop" : "mobile") + "&category=performance&key=" + encodeURIComponent(key) + "&url=" + encodeURIComponent(url), { cache: "no-store", credentials: "omit", signal: ctl.signal });
+      if (res.status === 429) { await chrome.storage.local.set({ psiKeyPause: { ...((await chrome.storage.local.get("psiKeyPause")).psiKeyPause || {}), [key]: Date.now() + 6 * 3600000 } }); continue; }
+      if (!res.ok) return { error: String(res.status) };
+      return await res.json();
+    } catch (e) { return { error: e && e.name === "AbortError" ? "timed out" : "couldn't reach it" }; }
+    finally { clearTimeout(tm); }
+  }
+  return { error: "every PageSpeed key is used up for today" };
+}
+// The two Search Console answers for a site through the team hub ({ site, sitemaps, pages, low }).
+async function techGscFacts(url) {
+  const hp = await gdataHubProps(false).catch(() => null);
+  const site = hp ? bestGscProperty(url, hp.gsc || []) : "";
+  if (!site) return { site: "" };
+  const r = await hubCall("gdataGscCheck", { gsc: site }, false, 120000).catch(() => null);
+  if (!r || !r.ok) return { site, error: (r && r.error) || "the team hub didn't answer" };
+  return { site, sitemaps: r.sitemaps || [], pages: Number(r.pages) || 0, low: Number(r.low) || 0 };
+}
+// A page opened in a background tab under the debugger at 1920x1080 (2x pixels): ev() runs a
+// script there, shot(crop) captures the visible window cropped by % like the earlier tool.
+async function techPage(url) {
+  const tab = await chrome.tabs.create({ url, active: false });
+  const t = { tabId: tab.id };
+  let attached = false;
+  try { await chrome.debugger.attach(t, "1.3"); attached = true; }
+  catch (e) { await chrome.tabs.remove(tab.id).catch(() => {}); throw e; }
+  try { await chrome.debugger.sendCommand(t, "Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 2, mobile: false }); }
+  catch (e) { await chrome.debugger.detach(t).catch(() => {}); await chrome.tabs.remove(tab.id).catch(() => {}); throw e; }
+  const ev = async (expr) => { const r = await chrome.debugger.sendCommand(t, "Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }); return r && r.result ? r.result.value : null; };
+  const shot = async (l, r, top, b) => {
+    const sy = Number(await ev("window.scrollY").catch(() => 0)) || 0;
+    const clip = { x: 1920 * l, y: sy + 1080 * top, width: 1920 * Math.max(0.05, 1 - l - r), height: 1080 * Math.max(0.05, 1 - top - b), scale: 1 };
+    const res = await chrome.debugger.sendCommand(t, "Page.captureScreenshot", { format: "png", fromSurface: true, clip });
+    return res && res.data ? { png: res.data, w: Math.round(clip.width * 2), h: Math.round(clip.height * 2) } : null;
+  };
+  const close = async () => { if (attached) await chrome.debugger.detach(t).catch(() => {}); await chrome.tabs.remove(tab.id).catch(() => {}); };
+  // A tab in the background gets no new frames, so a page that draws on the next frame (or when
+  // something scrolls into view) never finishes. A tiny low-quality capture makes Chrome draw one.
+  const pump = async () => { await chrome.debugger.sendCommand(t, "Page.setWebLifecycleState", { state: "active" }).catch(() => {}); await chrome.debugger.sendCommand(t, "Page.captureScreenshot", { format: "jpeg", quality: 5, clip: { x: 0, y: 0, width: 8, height: 8, scale: 1 } }).catch(() => {}); };
+  await chrome.debugger.sendCommand(t, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+  return { ev, shot, close, pump };
+}
+// pagespeed.web.dev for one form factor: its Core Web Vitals and Metrics views, as the
+// earlier tool cropped them. Public page, so this profile takes it. fromUrl = the mobile
+// result's address, so desktop opens the same test instead of running a new one.
+async function techPsiShot(target, strat, cfg, fromUrl) {
+  const c = cfg || DEFAULT_TECH_CFG;
+  const url = fromUrl ? String(fromUrl).replace(/form_factor=\w+/, "form_factor=" + strat) : "https://pagespeed.web.dev/analysis?url=" + encodeURIComponent(techNormUrl(target)) + "&form_factor=" + strat;
+  const pg = await techPage(url);
+  try {
+    const until = Date.now() + techNum(c.psi_wait_s, 240) * 1000;
+    let ready = false;
+    while (Date.now() < until) {
+      await sleepMs(2000);
+      await pg.pump();
+      ready = await pg.ev("(() => { if (location.search.indexOf('url=') >= 0) return false; return [...document.querySelectorAll(" + JSON.stringify(c.psi_report_selector) + ")].some((e) => e.offsetWidth > 0 && e.offsetHeight > 0); })()").catch(() => false);
+      if (ready) break;
+    }
+    if (!ready) return { ok: false, error: "PageSpeed didn't finish within " + techNum(c.psi_wait_s, 240) + " seconds" };
+    for (let i = 0; i < techNum(c.psi_score_load_delay_s, 5); i++) { await pg.pump(); await sleepMs(1000); }
+    const noData = !!(await pg.ev("(() => [...document.querySelectorAll(" + JSON.stringify(c.psi_nodata_selector) + ")].filter((e) => e.offsetWidth > 0 && e.offsetHeight > 0).some((e) => e.textContent.includes('No Data')) || document.body.innerText.includes('does not have sufficient real-world speed data'))()").catch(() => false));
+    const k = (n) => techNum(c[(noData ? "nodata_" : "") + n], DEFAULT_TECH_CFG[(noData ? "nodata_" : "") + n]);
+    await pg.ev("window.scrollTo(0, " + k("psi_cwv_scroll_px") + ")"); await pg.pump(); await sleepMs(2000); await pg.pump();
+    const cwv = await pg.shot(k("psi_cwv_crop_left"), k("psi_cwv_crop_right"), k("psi_cwv_crop_top"), k("psi_cwv_crop_bottom"));
+    await pg.ev("window.scrollTo(0, " + k("psi_metrics_scroll_px") + ")"); await pg.pump(); await sleepMs(2000); await pg.pump();
+    const metrics = await pg.shot(k("psi_metrics_crop_left"), k("psi_metrics_crop_right"), k("psi_metrics_crop_top"), k("psi_metrics_crop_bottom"));
+    const href = await pg.ev("location.href").catch(() => url);
+    return cwv && metrics ? { ok: true, cwv, metrics, url: String(href || url), noData } : { ok: false, error: "the screenshot failed" };
+  } finally { await pg.close(); }
+}
+// Search Console › Settings › Crawl stats for one property: the top (health score) and the
+// breakdown (OK 200 / 301 / 404 %), cropped, with the score and those percentages as text.
+// Runs in the helper profile of the account that can see the property.
+async function techGscShot(p) {
+  const c = { ...DEFAULT_TECH_CFG, ...((p && p.cfg) || {}) };
+  const res = String((p && p.resource) || ""), host = String((p && p.host) || "").replace(/[^a-z0-9.-]/gi, "");
+  if (!res) return { ok: false, reason: "error", error: "no Search Console property" };
+  const url = "https://search.google.com/search-console/settings/crawl-stats?resource_id=" + encodeURIComponent(res) + (res.startsWith("sc-domain:") && host ? "&hostname=" + encodeURIComponent(host) : "");
+  const pg = await techPage(url);
+  try {
+    for (let i = 0; i < techNum(c.gsc_wait_s, 8); i++) { await pg.pump(); await sleepMs(1000); }
+    const state = await pg.ev("(() => { if (/accounts\\.google\\.com$/.test(location.host)) return 'signin'; const t = document.body ? document.body.innerText.toLowerCase() : ''; return t.includes('you do not have access to this property') || t.includes(\"you don't have access\") || t.includes('verify ownership') ? 'noaccess' : 'ok'; })()").catch(() => "ok");
+    if (state !== "ok") return { ok: false, reason: state, error: state === "signin" ? "Search Console asked to sign in" : "no access to " + res };
+    await pg.ev("(() => { const el = document.querySelector(" + JSON.stringify(c.gsc_score_selector) + "); if (el) { el.scrollIntoView(); window.scrollBy(0, -80); } })()");
+    await sleepMs(1500);
+    const top = await pg.shot(techNum(c.gsc_crop_left, 0), techNum(c.gsc_crop_right, 0.05), techNum(c.gsc_crop_top, 0), techNum(c.gsc_crop_bottom, 0));
+    const scoreExpr = "(() => { const el = document.querySelector(" + JSON.stringify(c.gsc_health_score_selector) + "); if (el && /^\\d+$/.test(el.textContent.trim())) return el.textContent.trim();"
+      + " const d = document.querySelector('.health-score-details'); const m = d && d.textContent.trim().match(/^(\\d+)\\//); if (m) return m[1];"
+      + " for (const l of [...document.querySelectorAll('div')].filter((x) => x.textContent.trim() === 'Health Score')) { const s = l.previousElementSibling && l.previousElementSibling.textContent.trim(); if (s && /^\\d+$/.test(s)) return s; } return ''; })()";
+    let score = "";
+    for (let i = 0; i < 8 && !score; i++) { score = String((await pg.ev(scoreExpr).catch(() => "")) || ""); if (!score) await sleepMs(2000); }
+    await pg.ev("window.scrollTo(0, 15000)"); await sleepMs(2000);
+    await pg.ev("(() => { const el = document.querySelector(" + JSON.stringify(c.gsc_breakdown_selector) + "); if (el) { el.scrollIntoView(); window.scrollBy(0, -80); } })()");
+    await sleepMs(2000);
+    const stats = String((await pg.ev("(() => ['OK (200)', 'Moved permanently (301)', 'Not found (404)'].map((t) => { const el = [...document.querySelectorAll('div, span')].find((d) => d.textContent.trim() === t); const row = el ? (el.closest('[role=row]') || el.parentElement.parentElement) : null; const m = row ? row.textContent.match(/(\\d+(?:\\.\\d+)?%)/) : null; return m ? t + ' : ' + m[1] : null; }).filter((x) => x).join('\\n'))()").catch(() => "")) || "");
+    const bottom = await pg.shot(techNum(c.gsc_crop_left, 0), techNum(c.gsc_crop_right, 0.05), techNum(c.gsc_crop_top, 0), techNum(c.gsc_crop_bottom, 0));
+    return top && bottom ? { ok: true, top, bottom, score: score || "N", stats } : { ok: false, reason: "error", error: "the screenshot failed" };
+  } finally { await pg.close(); }
+}
+// Search Console Crawl Stats for a site: the helper profile of the account that covers it.
+async function techGscForSite(url, cfg) {
+  const u = techNormUrl(String(url || ""));
+  const hp = await gdataHubProps(false).catch(() => null);
+  const extra = (cfg.accounts || []).flatMap((a) => (a && a.domains) || []).filter((d) => /^sc-domain:|^https?:\/\//.test(d));
+  const prop = bestGscProperty(u, [...((hp && hp.gsc) || []), ...extra]);
+  const acct = accountForSite(u, cfg.accounts, (hp && hp.gscAcct) || {}, prop);
+  if (!acct) return { ok: false, reason: "noaccount", error: "No Google account is set for " + techSiteHost(u) + " (add it in Admin › Technical reports)." };
+  const keep = {}; for (const k of Object.keys(DEFAULT_TECH_CFG)) if (/^gsc_/.test(k)) keep[k] = cfg[k];
+  const h = await helperJob("gsc-crawl", acct, { resource: prop || u, host: techSiteHost(u), cfg: keep }, 240000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+  if (h && h.none) return { ok: false, reason: "nohelper", account: acct, error: h.why === "noapp" ? "the ClickUp Tracker app isn't running" : h.why === "oldapp" ? "the ClickUp Tracker app is older than 0.5.1" : "the " + acct + " helper profile isn't open" };
+  const r = { ...(h || { ok: false }), account: acct, resource: prop };
+  if (!r.ok && !r.error) r.error = r.reason === "noaccess" ? acct + " has no access to this Search Console property" : r.reason === "signin" ? "Search Console asked " + acct + " to sign in" : "the capture failed";
+  return r;
+}
+// ---- Background jobs (Export report ▾ › Export selected) ----
+// storage techJobs: the last few jobs [{ id, site, url, domain, kinds, steps: [{ label, st, note }],
+// links: [{ label, url }], state: running | done | failed, at, end }] - the Site monitor page
+// shows them in a small card and keeps working meanwhile; a notification says when it's done.
+const techDomainOf = (u) => { try { return new URL(techNormUrl(u)).hostname.replace(/^www\./, "").toLowerCase(); } catch (e) { return ""; } };
+let techSaveChain = Promise.resolve();
+// A job still "running" when the worker starts was cut off by a restart (jobs run in memory only).
+techSaveChain = techSaveChain.then(async () => {
+  const { techJobs } = await chrome.storage.local.get("techJobs");
+  if (!(techJobs || []).some((j) => j.state === "running")) return;
+  await chrome.storage.local.set({ techJobs: techJobs.map((j) => (j.state === "running" ? { ...j, state: "failed", end: Date.now(), steps: [...(j.steps || []).map((x) => (x.st === "run" ? { ...x, st: "bad", note: "stopped" } : x)), { label: "Stopped: the extension restarted - export again", st: "bad", note: "" }] } : j)) });
+}).catch(() => {});
+function techJobSave(job) {
+  techSaveChain = techSaveChain.then(async () => {
+    const { techJobs } = await chrome.storage.local.get("techJobs");
+    const list = (techJobs || []).filter((j) => j.id !== job.id);
+    list.unshift(JSON.parse(JSON.stringify(job)));
+    await chrome.storage.local.set({ techJobs: list.slice(0, 8) });
+  }).catch(() => {});
+  return techSaveChain;
+}
+let techAlive = null, techJobsRunning = 0;
+async function runTechJob(job) {
+  techJobsRunning++;
+  // Keep the worker awake while a long Doc write waits on the hub.
+  if (!techAlive) techAlive = setInterval(() => { chrome.runtime.getPlatformInfo().catch(() => {}); }, 20000);
+  const step = (label) => { const s = { label, st: "run", note: "" }; job.steps.push(s); techJobSave(job); return (st, note) => { s.st = st; s.note = note || ""; techJobSave(job); }; };
+  try {
+    const want = new Set(job.kinds), shots = want.has("initial") || want.has("win");
+    const { cfg } = await techCfg(false);
+    // Someone's own files (Export report ▾ › My files): then the exports go only there.
+    const my = await chrome.storage.local.get(["myReportsDoc", "myChecklistSheet", "myTechDocs"]);
+    const myDoc = String(my.myReportsDoc || ""), mySheet = String(my.myChecklistSheet || ""), myDocs = my.myTechDocs || {};
+    const client = String(job.site || job.domain).replace(/[^\p{L}\p{N}&' .-]+/gu, " ").replace(/\s+seo\s*$/i, "").replace(/\s+/g, " ").trim() || job.domain;
+    const mon = (ms) => new Date(ms).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+    const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return mon(d.getTime()); };
+    // PageSpeed screenshots first, both at once, while the checks and Search Console run.
+    const psiShots = {};
+    const psiP = shots ? ["mobile", "desktop"].map((strat) => {
+      const done = step("PageSpeed " + strat + " screenshots (pagespeed.web.dev)");
+      return techPsiShot(job.url, strat, cfg).then((r) => { psiShots[strat] = r; done(r && r.ok ? "ok" : "bad", r && r.ok ? (r.noData ? "no real-visitor data" : "captured") : (r && r.error) || "failed"); })
+        .catch((e) => { psiShots[strat] = { ok: false }; done("bad", String((e && e.message) || e)); });
+    }) : [];
+    let gsc = null;
+    const gscP = shots ? (async () => {
+      const done = step("Search Console Crawl Stats (helper profile)");
+      gsc = await techGscForSite(job.url, cfg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+      done(gsc.ok ? "ok" : "bad", gsc.ok ? "score " + gsc.score + " · as " + gsc.account : gsc.error);
+    })() : null;
+    if (want.has("checklist")) {
+      const done = step("Initial Technical Checklist: 14 checks");
+      let facts = null;
+      const results = await runTechChecks(job.url, { psi: techPsiJson, gsc: async () => (facts = facts || (await techGscFacts(job.url))) }).catch((e) => ({ error: String((e && e.message) || e) }));
+      if (results.error) done("bad", results.error);
+      else {
+        const pass = Object.values(results).filter((x) => x.status === "Pass").length;
+        done("ok", pass + " of " + Object.keys(results).length + " passed");
+        const w = step("Writing the checklist tab");
+        const r = await hubCall("techSheet", { domain: job.domain, url: job.url, results, items: Object.keys(results), sheetId: mySheet || cfg.sheet_id || "", sheetName: cfg.sheet_name || "", worksheet: cfg.worksheet_name || "", folderId: cfg.drive_folder_id || "" }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+        if (r && r.ok) { w("ok", (r.made ? (r.why ? "made a new sheet because " + r.why + ": " : "new sheet in the reports folder: ") : "") + "“" + (r.sheet || "sheet") + "” › tab “" + r.tab + "”"); job.links.push({ label: "Checklist: “" + (r.sheet || "sheet") + "” › " + r.tab, url: r.url }); }
+        else w("bad", (r && r.error) || "the team hub didn't answer");
+      }
+    }
+    if (shots) {
+      await Promise.all([...psiP, gscP]);
+      const sections = [];
+      for (const [strat, S] of [["mobile", "Mobile"], ["desktop", "Desktop"]]) { const r = psiShots[strat]; if (r && r.ok) sections.push({ label: "CWV: " + S, png: r.cwv.png }, { label: "PageSpeed: " + S, png: r.metrics.png }); }
+      if (gsc && gsc.ok) sections.push({ label: "GSC: Crawl Stats Score", png: gsc.top.png }, { label: "GSC: Crawl Stats", png: gsc.bottom.png });
+      const order = ["CWV: Mobile", "CWV: Desktop", "PageSpeed: Mobile", "PageSpeed: Desktop", "GSC: Crawl Stats Score", "GSC: Crawl Stats"];
+      sections.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+      const psiLink = (psiShots.mobile && psiShots.mobile.url) || "https://pagespeed.web.dev/analysis?url=" + job.url;
+      const base = { domain: job.domain, url: job.url, psiLink, sections, gscScore: gsc && gsc.ok ? gsc.score : "", gscStats: gsc && gsc.ok ? gsc.stats : "", folderId: cfg.drive_folder_id || "" };
+      const missing = 6 - sections.length;
+      for (const kind of ["initial", "win"]) {
+        if (!want.has(kind)) continue;
+        const w = step(kind === "win" ? "Writing the Technical Win doc" : "Writing the Initial Technical Stats doc");
+        if (!sections.length) { w("bad", "no screenshots were taken"); continue; }
+        const mine = myDoc ? { myDoc, client, tabTitle: "PCM · " + (kind === "win" ? "Technical Win · " + lastMonth() : "Initial Technical Stats · " + mon(Date.now())) } : {};
+        const myInit = myDoc && kind === "win" && !job.initialDoc && myDocs[job.domain] ? { initialDoc: myDocs[job.domain].docId, initialTab: myDocs[job.domain].tabId } : {};
+        const r = await hubCall(kind === "win" ? "techWinDoc" : "techInitialDoc", { ...base, ...mine, ...myInit, ...(kind === "win" && job.initialDoc ? { initialDoc: job.initialDoc } : {}) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+        if (r && r.ok && r.own && kind === "initial") { myDocs[job.domain] = { docId: r.docId, tabId: r.tabId }; await chrome.storage.local.set({ myTechDocs: myDocs }); }
+        if (r && r.ok) { w("ok", (r.own ? "new tab in your doc under " + client : "") + (missing ? (r.own ? " · " : "") + missing + " screenshot(s) missing" : "")); job.links.push({ label: (kind === "win" ? "Technical Win" : "Initial Technical Stats") + (r.own ? " (tab in your doc)" : " doc"), url: r.url }); }
+        else w("bad", r && r.reason === "noinitial" ? "no Initial Technical Stats doc is known for " + job.domain + " - tick Technical Win again and paste its link" : (r && r.error) || "the team hub didn't answer");
+      }
+      await chrome.storage.local.remove("techCfgCache"); // its remembered docs changed
+    }
+    job.state = job.steps.some((x) => x.st === "bad") ? (job.links.length ? "done" : "failed") : "done";
+  } catch (e) {
+    job.state = "failed";
+    job.steps.push({ label: "Stopped: " + String((e && e.message) || e), st: "bad", note: "" });
+  } finally {
+    job.end = Date.now();
+    await techJobSave(job);
+    if (--techJobsRunning <= 0 && techAlive) { clearInterval(techAlive); techAlive = null; techJobsRunning = 0; }
+    const bad = job.steps.filter((x) => x.st === "bad").length;
+    await notify("tech-job-" + job.id, (job.links.length ? "Technical reports ready" : "Technical reports didn't finish") + " - " + (job.site || job.domain),
+      job.links.length ? job.links.map((l) => l.label).join(" · ") + (bad ? " (" + bad + " step(s) had a problem - see Site monitor)" : "") : "See Site monitor for what went wrong.",
+      undefined, job.links.length ? job.links[0].url : null).catch(() => {});
+  }
+}
 function gaProofUrl(propertyId, ym, account) {
   const [y, m] = String(ym).split("-"), last = new Date(Date.UTC(Number(y), Number(m), 0)).getUTCDate();
   const d0 = y + m + "01", d1 = y + m + String(last).padStart(2, "0");
@@ -9477,9 +9774,9 @@ async function gaProofCapture(msg) {
     if (tab) await chrome.tabs.remove(tab.id).catch(() => {});
   }
 }
-async function hubPost(url, body) {
+async function hubPost(url, body, ms) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 60000);
+  const timer = setTimeout(() => ctl.abort(), ms || 60000);
   try {
     const res = await fetch(url, { method: "POST", body: JSON.stringify(body), signal: ctl.signal, cache: "no-store" });
     const txt = await res.text();
@@ -9520,7 +9817,7 @@ async function hubDaySnap() {
     };
   } catch (e) { return null; }
 }
-async function hubCall(action, payload, asAdmin) {
+async function hubCall(action, payload, asAdmin, ms) {
   const url = await hubUrl();
   if (!url) return { ok: false, reason: "not-set-up", error: "Help & issues isn't set up yet - ask your admin." };
   // act: when this person last used the computer (presence for the admin's
@@ -9535,7 +9832,7 @@ async function hubCall(action, payload, asAdmin) {
     if (key) body.key = key;
     else if (!(hubMe && hubMe.role === "admin")) return { ok: false, error: "Save the admin key first (Admin > Team hub)." };
   }
-  return hubPost(url, body);
+  return hubPost(url, body, ms);
 }
 // Check in with the Team hub: name, photo, version, last active. At least daily
 // (gapMs), hourly when the popup / options is opened, and straight away when the
@@ -9556,7 +9853,17 @@ async function hubHello(force, gapMs = HUB_HELLO_MS) {
   const r = await hubCall("hello", { ...p, version, ...(sum ? { perf: JSON.stringify(sum).slice(0, 900) } : {}) });
   if (r && r.ok) await chrome.storage.local.set({ hubHelloVer: version });
   if (r && r.ok) await chrome.storage.local.set({ hubMe: { state: r.state, mutedUntil: r.mutedUntil || 0, settings: r.settings || {}, role: r.role === "owner" || r.role === "admin" ? r.role : "user", at: Date.now() } });
+  if (r && r.ok) await usePsiTeamKey(r.settings || {}).catch(() => {});
   return r;
+}
+// The team's PageSpeed key from the hub (Admin › Team hub): used when this copy has no key
+// of its own (psiKeyFrom "team" marks one that came from the hub, so it follows the hub's).
+async function usePsiTeamKey(settings) {
+  const team = String(settings.psiKey || "").trim();
+  const { psiKey, psiKeyFrom } = await chrome.storage.local.get(["psiKey", "psiKeyFrom"]);
+  if (psiKey && psiKeyFrom !== "team") return; // their own key wins
+  if (team && team !== psiKey) { await chrome.storage.local.set({ psiKey: team, psiKeyFrom: "team", psiPauseUntil: 0, psiKeyPause: {} }); return; }
+  if (!team && psiKey && psiKeyFrom === "team") await chrome.storage.local.remove(["psiKey", "psiKeyFrom"]);
 }
 // Notices from the admin (maintenance break, sudden holiday...): checked every
 // 10 minutes, kept in storage for the pages' banner (notices.js) and the Help &
@@ -11264,7 +11571,8 @@ async function helperJobs(me) {
       if (!r || !r.ok || !r.job) return;
       const j = r.job, p = j.params || {};
       let out;
-      if (j.kind === "ga-proof") out = await gaProofCapture({ propertyId: String(p.propertyId || ""), ym: String(p.ym || ""), account: String(p.account || ""), expect: String(p.account || ""), organicOnly: !!p.organicOnly }).catch((e) => ({ ok: false, reason: "error", error: String((e && e.message) || e) }));
+      if (j.kind === "gsc-crawl") out = await techGscShot(p).catch((e) => ({ ok: false, reason: "error", error: String((e && e.message) || e) }));
+      else if (j.kind === "ga-proof") out = await gaProofCapture({ propertyId: String(p.propertyId || ""), ym: String(p.ym || ""), account: String(p.account || ""), expect: String(p.account || ""), organicOnly: !!p.organicOnly }).catch((e) => ({ ok: false, reason: "error", error: String((e && e.message) || e) }));
       else out = { ok: false, reason: "error", error: "This helper is older than the job - update the extension in that profile." };
       await deskFiles({ op: "jobDone", install: me, id: j.id, result: out }, 60000);
     }
@@ -12224,6 +12532,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     // Logged, never swallowed: a silent .catch(() => {}) here is how the monitor
     // could stop for hours with nothing in Copy diagnostics to say why.
     await checkSites().catch((e) => diagLog("sites", "alarm: " + ((e && e.message) || e)));
+    await gdataWarm().catch((e) => diagLog("gdata", "warm: " + ((e && e.message) || e)));
   } else if (alarm.name === WRAPUP_ALARM) {
     await onWrapUpAlarm().catch(() => {});
   } else if (alarm.name.startsWith(REM_PREFIX)) {
@@ -14369,6 +14678,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case "WP_PHP_START": { sendResponse(await wpPhpStart(msg.urls, !!msg.local).catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; }
       case "WP_RELAY_COLLECT": { sendResponse((await wpRelayCollect().catch(() => null)) || { state: "" }); break; }
+      // ---- Technical reports (Site monitor › Export report) ----
+      case "TECH_CFG_GET": { sendResponse(await techCfg(!!msg.force).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "TECH_CFG_SAVE": { const r = await hubCall("techCfgSave", { json: String(msg.json || "") }, true).catch((e) => ({ ok: false, error: String((e && e.message) || e) })); if (r && r.ok) await chrome.storage.local.remove("techCfgCache"); sendResponse(r); break; }
+      case "TECH_JOB_START": { // Export report ▾ › Export selected: runs in the background, progress in storage techJobs
+        const kinds = ["checklist", "initial", "win"].filter((k) => (msg.kinds || []).includes(k));
+        const u = techNormUrl(String(msg.url || ""));
+        if (!kinds.length || !/^https?:\/\//.test(u)) { sendResponse({ ok: false, error: "Nothing to export." }); break; }
+        const job = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), site: String(msg.site || "").slice(0, 120), url: u, domain: techDomainOf(u), kinds, initialDoc: String(msg.initialDoc || "").slice(0, 300), steps: [], links: [], state: "running", at: Date.now() };
+        await techJobSave(job);
+        runTechJob(job).catch((e) => diagLog("tech", "job: " + ((e && e.message) || e)));
+        sendResponse({ ok: true, id: job.id });
+        break;
+      }
+      case "LEADS_TO_DOC": { // Leads report into someone's own reports doc (a new tab under the client's)
+        const { myReportsDoc } = await chrome.storage.local.get("myReportsDoc");
+        if (!myReportsDoc) { sendResponse({ ok: false, error: "No reports doc is linked." }); break; }
+        sendResponse(await hubCall("techLeadsTab", { ...(msg.payload || {}), myDoc: myReportsDoc }, false, 300000).catch((e) => ({ ok: false, error: String((e && e.message) || e) })));
+        break;
+      }
+      case "TECH_JOB_HIDE": {
+        techSaveChain = techSaveChain.then(async () => { const { techJobs } = await chrome.storage.local.get("techJobs"); await chrome.storage.local.set({ techJobs: (techJobs || []).filter((j) => j.state === "running" || (msg.id ? j.id !== msg.id : false)) }); }).catch(() => {});
+        await techSaveChain; sendResponse({ ok: true }); break;
+      }
+      case "HUB_HELLO_NOW": { sendResponse(await hubHello(true).catch(() => null) || { ok: false }); break; } // Admin saved a team setting: pick it up now
       case "HELPER_STATUS": { const ps = await deskFiles({ op: "phpStatus", install: await installId() }, 3000); sendResponse({ ok: !!ps, app: !!(ps && ps.ok), helpers: (ps && ps.helpers) || null }); break; }
       case "WP_HELPER_SET": {
         const acct = String(msg.account == null ? (await chrome.storage.local.get("helperAccount")).helperAccount || "" : msg.account).trim().toLowerCase();
@@ -14452,7 +14785,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         try {
           const p = await gdataProps(!!msg.force), m = (await chrome.storage.local.get("gdataMap")).gdataMap || {};
           sendResponse({ ok: true, accounts: p.accounts || [], gsc: p.gsc, gscAcct: p.gscAcct || {}, ga: p.ga.map((x) => ({ id: x.id, name: x.name, account: x.account, acct: x.acct })), errs: p.errs || [], picks: Object.fromEntries((msg.urls || []).map((u) => [u, gdataPick(u, p, m)])) });
-        } catch (e) { sendResponse({ ok: false, error: String(e && e.message || e) }); }
+        } catch (e) {
+          const { gdataHub: hs } = await chrome.storage.local.get("gdataHub");
+          const why = String(e && e.message || e);
+          sendResponse({ ok: false, error: /not connected/i.test(why) ? "The team hub couldn't give Google data: " + ((hs && hs.error) || "it didn't answer") + "." : why });
+        }
         break;
       }
       case "GDATA_SET_MAP": { // a property picked by hand for one site ("" = none, null = back to automatic)
@@ -14482,16 +14819,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         let h = null;
         if (msg.account && !(await isHelperOnly())) {
           h = await helperJob("ga-proof", String(msg.account).toLowerCase(), { propertyId: String(msg.propertyId || ""), ym: String(msg.ym || ""), account: String(msg.account), organicOnly: !!msg.organicOnly }).catch(fail);
-          if (h && !h.none) { sendResponse(h); break; }
+          // The account's helper or nothing: this profile isn't signed in as that account, so
+          // trying here only opens Analytics in the wrong profile (owner, 2026-11-30).
+          sendResponse(h && h.none ? { ok: false, reason: "nohelper", helperWhy: h.why, helpers: h.helpers || [] } : h);
+          break;
         }
-        const local = await gaProofCapture(msg).catch(fail);
-        sendResponse(h && h.none ? { ...local, helperWhy: h.why, helpers: h.helpers || [] } : local);
+        sendResponse(await gaProofCapture(msg).catch(fail)); // a recipe with no account: this profile's own
         break;
       }
       case "GDATA_MONTHLY": {
         const u = String(msg.url || ""), from = /^\d{4}-\d{2}$/.test(String(msg.from || "")) ? String(msg.from) : "";
         const hp = await gdataHubProps(false).catch(() => null);
         const gaId = String(msg.ga || "").replace(/\D/g, "");
+        if (from && !gaId) chrome.storage.local.set({ gdataWarmFrom: { from, ym: new Date().toISOString().slice(0, 7) } }).catch(() => {});
         sendResponse(await (hp ? gdataMonthlyViaHub(u, from, !!msg.force, hp, gaId) : gdataMonthly(u, from, !!msg.force, gaId)).catch((e) => ({ ok: false, err: String(e && e.message || e) })));
         break;
       }

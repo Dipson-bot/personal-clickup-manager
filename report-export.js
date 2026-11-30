@@ -124,12 +124,18 @@
     const r = await chrome.runtime.sendMessage({ type: "GA_PROOF", propertyId: pid, ym, account: recipe.profile || "", expect: recipe.profile || "", organicOnly: true }).catch(() => null);
     if (!r || !r.ok) {
       const who = recipe.profile || "an account that can see this client's Analytics";
-      const where = r && r.via === "helper" ? "In the " + who + " Chrome profile, " : "Here, ";
+      if (r && r.reason === "nohelper") {
+        const seen = (r.helpers || []).filter((x) => x.fresh).map((x) => x.account || "a helper with no account entered");
+        const why = r.helperWhy === "noapp" ? "The ClickUp Tracker taskbar app isn't running on this computer. Start it (0.5.1 or newer), then export again."
+          : r.helperWhy === "oldapp" ? "The ClickUp Tracker app on this computer is older than 0.5.1, so it can't pass the screenshot to the " + who + " helper profile. Update it (Site monitor › Get the taskbar timer), then export again."
+          : "The " + who + " helper profile isn't running on this computer" + (seen.length ? " (the app sees: " + seen.join(", ") + ")" : "") + ". Open the " + who + " Chrome profile and check Site monitor › Helper profile there: Use this Chrome profile as a helper ticked, account " + who + ". Wait a minute, then export again.";
+        return { ok: false, why };
+      }
+      const where = r && r.via === "helper" ? "In the " + who + " Chrome profile, " : "";
       const why = !r ? "The screenshot didn't come back." : r.reason === "helpertimeout" ? r.error : r.reason === "permission" ? where + "Google Analytics showed Missing permissions." : r.reason === "signin" || r.reason === "account" ? where + "Google Analytics isn't signed in as " + who + "." : r.reason === "timeout" ? where + "Google Analytics didn't load within 20 seconds - try again." : "The capture failed" + (r.error ? " (" + r.error + ")" : "") + ".";
-      const fix = r && r.via === "helper" ? "" : r && r.helperWhy === "noapp" ? " Start the ClickUp Tracker taskbar app, then export again." : r && r.helperWhy === "oldapp" ? " Update the ClickUp Tracker app, then export again." : recipe.profile ? " Set up the helper once: in the Chrome profile signed in as " + who + ", install this extension, open Site monitor › Helper profile, tick Use this profile as a helper and enter " + who + ". Keep that profile open." : "";
-      return { ok: false, why: why + fix };
+      return { ok: false, why };
     }
-    return { ok: true, client: b64Img(r.png, r.w, r.h), raw: r.raw ? b64Img(r.raw, r.rawW, r.rawH) : null, as: (r.via === "helper" ? "helper " : "") + (r.account || "") };
+    return { ok: true, client: { ...b64Img(r.png, r.w, r.h), b64: r.png }, raw: r.raw ? b64Img(r.raw, r.rawW, r.rawH) : null, as: (r.via === "helper" ? "helper " : "") + (r.account || "") };
   }
   async function keepRaw(recipe, ym, raw) { // unedited capture -> the client's files (internal records)
     try {
@@ -212,11 +218,110 @@
       download(await docxBlob(r, shot, true), base + " (internal).docx");
       if (r.nothing) { s("ok", "internal only"); return stop("Nothing positive for " + recipe.name + " in " + monthName(ym) + ". Internal file saved for your lead."); }
       if (problems.length) { s("bad", "internal only"); if (box) $(".rx-sum").insertAdjacentHTML("beforeend", '<div class="rx-problems"><b>Client file not made - fix in the recipe first:</b><ul>' + problems.map((p) => "<li>" + esc(p) + "</li>").join("") + "</ul></div>"); return; }
+      const { myReportsDoc } = await chrome.storage.local.get("myReportsDoc").catch(() => ({}));
+      if (myReportsDoc) { // linked their own reports doc: the client report goes there as a new tab, not a Word file
+        const t = await send({ type: "LEADS_TO_DOC", payload: { client: recipe.name, tabTitle: "PCM · Leads · " + monthName(ym).slice(0, 3) + " " + ym.slice(0, 4), title: r.title, png: shot.client.b64, caption: r.caption, intro: r.intro, note: r.note, comparison: r.comparison, head: ["Source", "Organic leads"], rows: r.sources.map(([x, n]) => [x, n.toLocaleString()]), tally: r.tally } });
+        if (!t || !t.ok) { s("bad", "your doc: " + ((t && t.error) || "no answer")); return; }
+        await chrome.runtime.sendMessage({ type: "DELIVERED_SAVE", key: recipe.key, ym, total: r.leads }).catch(() => null);
+        s("ok", "new tab in your reports doc + internal file");
+        msg("");
+        if (box) $(".rx-sum").insertAdjacentHTML("beforeend", '<div class="rx-done">✓ Added to your reports doc under ' + esc(recipe.name) + '. <a href="' + esc(t.url) + '" target="_blank" rel="noopener">Open it ↗</a></div>');
+        return;
+      }
       download(await docxBlob(r, shot, false), base + ".docx");
       await chrome.runtime.sendMessage({ type: "DELIVERED_SAVE", key: recipe.key, ym, total: r.leads }).catch(() => null);
       s("ok", "client + internal downloaded");
       msg("Saved " + base + ".docx and the internal copy. " + monthName(ym) + "'s total (" + r.leads + ") is recorded for next month's comparison.");
     } catch (e) { s("bad"); stop("Couldn't build the Word files: " + ((e && e.message) || e)); }
   }
-  window.PcmReportExport = { open, close, build, check, recipeFor, withDelivered, BANNED, _docx: docxBlob };
+  // ---- Export report ▾ (the client page's button): tick the reports, Export selected. The
+  // technical ones run in the background (background.js runTechJob): a small card at the bottom
+  // right shows their steps and links, and a notification says when they're ready.
+  const TECH_KINDS = {
+    checklist: { title: "Initial Technical Checklist", hint: "14 technical checks into the checklist sheet (a tab for this site)" },
+    initial: { title: "Initial Technical Stats", hint: "PageSpeed and Search Console Crawl Stats screenshots into a new Google Doc" },
+    win: { title: "Technical Win [Monthly Report]", hint: "Today's screenshots next to the Initial Technical Stats ones, in a copy of that Doc" },
+    leads: { title: "Leads report [Monthly Report]", hint: "The organic leads report from this client's recipe, as Word files" },
+  };
+  const send = (msg) => chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+  const siteDomain = (u) => { try { return new URL(/^https?:/i.test(u) ? u : "https://" + u).hostname.replace(/^www\./, "").toLowerCase(); } catch (e) { return ""; } };
+  function menu(btn, c) {
+    const old = document.querySelector(".rx-menu");
+    if (old) { old.remove(); return; }
+    const m = document.createElement("div");
+    m.className = "sd-sharemenu rx-menu";
+    m.innerHTML = Object.entries(TECH_KINDS).map(([k, v]) => '<label class="rx-pick"><input type="checkbox" value="' + k + '" /><span><b>' + esc(v.title) + "</b><small>" + esc(v.hint) + "</small></span></label>").join("")
+      + '<div class="rx-initial" hidden><small>No Initial Technical Stats doc is known for this site yet: paste the earlier one\'s link (tick Initial Technical Stats too to make one now).</small><input type="url" placeholder="https://docs.google.com/document/d/…" /></div>'
+      + '<div class="rx-go"><a href="#" class="rx-myfiles">⚙ My files</a><span class="rx-dest"></span><button type="button" class="primary" disabled>Export selected</button></div>'
+      + '<div class="rx-my" hidden><small>Keep your own files? Exports then go only there: the reports into a new tab under the client\'s tab in your doc, the checklist into a tab in your sheet. Your own tabs are never changed. Share them with <b class="rx-hubacct">the team hub\'s Google account</b> (Editor).</small>'
+      + '<label>My reports doc <input type="url" class="rx-mydoc" placeholder="https://docs.google.com/document/d/…" /></label>'
+      + '<label>My checklist sheet <input type="url" class="rx-mysheet" placeholder="https://docs.google.com/spreadsheets/d/…" /></label>'
+      + '<div class="rx-mybtns"><span class="rx-mymsg"></span><button type="button" class="rx-mysave">Save</button></div></div>';
+    btn.parentElement.appendChild(m);
+    const off = (e) => { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener("mousedown", off, true); } };
+    document.addEventListener("mousedown", off, true);
+    const go = m.querySelector(".rx-go button"), hint = m.querySelector(".rx-dest"), ini = m.querySelector(".rx-initial");
+    // My files: someone's own reports doc / checklist sheet (this computer only).
+    const myBox = m.querySelector(".rx-my"), dest = () => chrome.storage.local.get(["myReportsDoc", "myChecklistSheet"]).then((g) => {
+      m.querySelector(".rx-mydoc").value = g.myReportsDoc || ""; m.querySelector(".rx-mysheet").value = g.myChecklistSheet || "";
+      m.dataset.dest = g.myReportsDoc || g.myChecklistSheet ? "mine" : "team"; upd();
+    }).catch(() => {});
+    dest();
+    m.querySelector(".rx-myfiles").onclick = (e) => { e.preventDefault(); myBox.hidden = !myBox.hidden; };
+    m.querySelector(".rx-mysave").onclick = async () => {
+      const d = m.querySelector(".rx-mydoc").value.trim(), sh = m.querySelector(".rx-mysheet").value.trim(), say = m.querySelector(".rx-mymsg");
+      if (d && !/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]{20,}/.test(d)) { say.textContent = "That isn't a Google Docs link."; return; }
+      if (sh && !/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]{20,}/.test(sh)) { say.textContent = "That isn't a Google Sheets link."; return; }
+      await chrome.storage.local.set({ myReportsDoc: d, myChecklistSheet: sh });
+      say.textContent = "Saved ✓"; dest();
+    };
+    const picked = () => [...m.querySelectorAll("input[type=checkbox]:checked")].map((x) => x.value);
+    let known = null; // this site's remembered Initial Technical Stats doc
+    send({ type: "TECH_CFG_GET" }).then(async (r) => {
+      const mine = (await chrome.storage.local.get(["myReportsDoc", "myTechDocs"]).catch(() => ({})));
+      known = !!((r && r.docs && r.docs[siteDomain(c.site.url)]) || {}).initial || !!(mine.myReportsDoc && (mine.myTechDocs || {})[siteDomain(c.site.url)]);
+      if (r && r.account) m.querySelector(".rx-hubacct").textContent = r.account;
+      upd();
+    });
+    const upd = () => {
+      const p = picked(), needLink = p.includes("win") && !p.includes("initial") && known === false;
+      ini.hidden = !needLink;
+      go.disabled = !p.length || (needLink && !/\/document\/d\/[A-Za-z0-9_-]{20,}/.test(ini.querySelector("input").value));
+      hint.textContent = (p.length ? p.length + " selected · " : "") + (m.dataset.dest === "mine" ? "to your files" : "to the team folder");
+    };
+    m.querySelectorAll("input").forEach((x) => { x.addEventListener("input", upd); x.addEventListener("change", upd); });
+    go.onclick = async () => {
+      const p = picked(), tech = p.filter((k) => k !== "leads");
+      go.disabled = true;
+      if (tech.length) {
+        const r = await send({ type: "TECH_JOB_START", kinds: tech, url: c.site.url, site: c.site.name || "", initialDoc: ini.hidden ? "" : ini.querySelector("input").value.trim() });
+        if (!r || !r.ok) { hint.textContent = (r && r.error) || "Couldn't start it."; go.disabled = false; return; }
+        jobsShow();
+      }
+      m.remove(); document.removeEventListener("mousedown", off, true);
+      if (p.includes("leads")) open(c);
+    };
+  }
+  // The jobs card (Site monitor page): live from storage techJobs.
+  let jobsEl = null;
+  function jobsPaint(list) {
+    const jobs = (list || []).filter((j) => j.state === "running" || Date.now() - (j.end || j.at) < 6 * 3600000);
+    if (!jobs.length) { if (jobsEl) { jobsEl.remove(); jobsEl = null; } return; }
+    if (!jobsEl) { jobsEl = document.createElement("div"); jobsEl.className = "rx-jobs"; document.body.appendChild(jobsEl); }
+    const ic = (st) => (st === "run" ? '<i class="sm-spin"></i>' : st === "ok" ? "✓" : st === "skip" ? "–" : "✕");
+    jobsEl.innerHTML = '<div class="rx-jobs-h"><b>Reports</b><button type="button" class="rx-jobs-min" title="Fold">' + (jobsEl.classList.contains("min") ? "▴" : "▾") + "</button></div>"
+      + jobs.map((j) => '<div class="rx-job ' + j.state + '"><div class="rx-job-t"><b>' + esc(j.site || j.domain) + "</b> <small>" + esc(j.kinds.map((k) => (TECH_KINDS[k] || {}).title || k).join(" + ")) + "</small>"
+        + (j.state === "running" ? "" : '<button type="button" class="rx-job-x" data-id="' + esc(j.id) + '" title="Remove from this list">✕</button>') + "</div>"
+        + j.steps.map((x) => '<div class="rx-step ' + x.st + '"><span>' + ic(x.st) + "</span>" + esc(x.label) + (x.note ? ' <small>- ' + esc(x.note) + "</small>" : "") + "</div>").join("")
+        + j.links.map((l) => '<a class="rx-job-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + " ↗</a>").join("")
+        + (j.state === "running" ? '<div class="rx-job-run">Running in the background - keep working; you\'ll get a notification.</div>' : "") + "</div>").join("");
+    jobsEl.querySelector(".rx-jobs-min").onclick = () => { jobsEl.classList.toggle("min"); jobsPaint(list); };
+    jobsEl.querySelectorAll(".rx-job-x").forEach((x) => { x.onclick = () => send({ type: "TECH_JOB_HIDE", id: x.dataset.id }); });
+  }
+  function jobsShow() { if (jobsEl) jobsEl.classList.remove("min"); chrome.storage.local.get("techJobs").then((g) => jobsPaint(g.techJobs)).catch(() => {}); }
+  try {
+    chrome.storage.local.get("techJobs").then((g) => jobsPaint(g.techJobs)).catch(() => {});
+    chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.techJobs) jobsPaint(ch.techJobs.newValue); });
+  } catch (e) {}
+  window.PcmReportExport = { open, close, build, check, recipeFor, withDelivered, BANNED, menu, _docx: docxBlob };
 })();

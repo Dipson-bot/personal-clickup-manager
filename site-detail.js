@@ -657,7 +657,7 @@
     box.className = "sd-back" + (wasOpen ? " sd-noanim" : "");
     box.innerHTML = '<div class="sd-panel" role="dialog" aria-label="' + esc(c.site.name || c.site.url) + '">' +
       '<div class="sd-head"><div><h3>' + esc(c.site.name || c.site.url) + '</h3><a href="' + esc(c.site.url) + '" target="_blank" rel="noopener" class="hint">' + esc(c.site.url) + ' ↗</a></div><span class="sd-st ' + status[0] + '">' + status[1] + '</span><span class="sd-sp"></span><span class="sd-msg" aria-live="polite"></span>' +
-      '<button type="button" class="sd-export" title="Build the monthly client report as a Word file (.docx)">📄 Export report</button><span class="sd-sharewrap"><button type="button" class="sd-share" title="Share this site\'s report: open it as a page, save it as PDF or HTML, or copy it">🔗 Share ▾</button></span><button type="button" class="sd-check">Check now</button><button type="button" class="sd-x" title="Close (Esc)">✕</button></div>' +
+      '<span class="sd-sharewrap"><button type="button" class="sd-export" title="Technical checklist, technical stats and win reports, or the monthly leads report">📄 Export report ▾</button></span><span class="sd-sharewrap"><button type="button" class="sd-share" title="Share this site\'s report: open it as a page, save it as PDF or HTML, or copy it">🔗 Share ▾</button></span><button type="button" class="sd-check">Check now</button><button type="button" class="sd-x" title="Close (Esc)">✕</button></div>' +
       '<div class="sd-verdict ' + v.k + '">' + (v.k === "better" ? "📈 " : v.k === "worse" ? "📉 " : "➖ ") + esc(v.text) + "</div>" +
       perfCard(c.ps, !!sg.psiKey, running, runs) +
       '<div class="sd-gd" data-gd><div class="sd-perf-h"><span>SEARCH &amp; TRAFFIC</span><small>Google Search Console + Analytics 4</small><span class="sd-sp"></span><button type="button" class="sd-gdref" title="Read it again now">↻ Refresh</button></div><div class="sd-gd-b"></div></div>' +
@@ -693,7 +693,7 @@
     chk.disabled = !!c.isOff;
     chk.onclick = () => { chk.disabled = true; chk.textContent = "Checking…"; if (c.onCheck) c.onCheck(); setTimeout(close, 600); };
     const exBtn = box.querySelector(".sd-export");
-    if (exBtn) exBtn.onclick = () => { if (window.PcmReportExport && window.docx) window.PcmReportExport.open(c); else say("The report builder didn't load - reload the extension."); };
+    if (exBtn) exBtn.onclick = () => { if (window.PcmReportExport && window.docx) window.PcmReportExport.menu(exBtn, c); else say("The report builder didn't load - reload the extension."); };
     const shareBtn = box.querySelector(".sd-share");
     shareBtn.onclick = () => shareMenu(shareBtn, c, days, say);
     box.querySelectorAll(".sd-add").forEach((b) => { b.onclick = () => addTask(c, items[Number(b.dataset.i)], days, say); });

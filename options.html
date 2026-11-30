@@ -1451,6 +1451,35 @@
   .rx-preview { display: grid; gap: 12px; align-content: start; min-width: 0; }
   .rx-img { border: 1px solid var(--border); border-radius: 12px; padding: 10px; background: #fff; min-height: 120px; display: grid; place-items: center; max-height: 520px; overflow: auto; color: #555; font-size: 13px; }
   .rx-img[hidden] { display: none; }
+  .sd-sharemenu.rx-menu { width: 380px; }
+  .rx-pick { display: flex; gap: 10px; align-items: flex-start; padding: 7px 10px; border-radius: 8px; cursor: pointer; margin: 0; font-weight: 400; }
+  .rx-pick:hover { background: color-mix(in srgb, var(--indigo) 9%, transparent); }
+  .rx-pick input { margin: 3px 0 0; flex: 0 0 auto; }
+  .rx-pick span { display: grid; gap: 1px; font-size: 13px; color: var(--text); } .rx-pick small { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+  .rx-initial { display: grid; gap: 6px; padding: 4px 10px 6px; } .rx-initial[hidden] { display: none; } .rx-initial small { color: var(--amber); font-size: 11.5px; } .rx-initial input { margin: 0; width: 100%; font-size: 12.5px; }
+  .rx-go { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px 4px; border-top: 1px solid var(--border); margin-top: 2px; }
+  .rx-myfiles { font-size: 12px; white-space: nowrap; } .rx-dest { font-size: 11.5px; color: var(--muted); flex: 1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rx-go button { white-space: nowrap; }
+  .rx-my { display: grid; gap: 6px; padding: 6px 10px 8px; border-top: 1px solid var(--border); } .rx-my[hidden] { display: none; } .rx-my small { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+  .rx-my label { display: grid; gap: 3px; font-size: 12px; font-weight: 600; margin: 0; color: var(--text); } .rx-my input { margin: 0; font-size: 12px; width: 100%; }
+  .rx-mybtns { display: flex; justify-content: flex-end; align-items: center; gap: 8px; } .rx-mymsg { font-size: 11.5px; color: var(--muted); }
+  .rx-jobs { position: fixed; right: 18px; bottom: 18px; z-index: 2147483600; width: min(400px, calc(100vw - 36px)); max-height: 60vh; overflow: auto; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 16px 40px rgba(0,0,0,.22); padding: 10px 12px; display: grid; gap: 8px; font-size: 12.5px; }
+  .rx-jobs.min .rx-job { display: none; }
+  .rx-jobs-h { display: flex; justify-content: space-between; align-items: center; } .rx-jobs-h button, .rx-job-x { border: 0; background: none; box-shadow: none; cursor: pointer; color: var(--muted); padding: 0 4px; font-size: 13px; }
+  .rx-job { border-top: 1px solid var(--border); padding-top: 8px; display: grid; gap: 4px; }
+  .rx-job-t { display: flex; align-items: baseline; gap: 6px; } .rx-job-t small { color: var(--muted); flex: 1; } .rx-job .rx-step { font-size: 12.5px; } .rx-job .rx-step small { color: var(--muted); }
+  .rx-job-link { font-weight: 600; display: block; } .rx-job-run { color: var(--muted); font-size: 12px; }
+  .rx-jobs .sm-spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--indigo); border-right-color: transparent; border-radius: 50%; animation: cu-spin .7s linear infinite; }
+  .rx-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .rx-shots:empty { display: none; }
+  .rx-shots figure { margin: 0; border: 1px solid var(--border); border-radius: 10px; padding: 6px; background: #fff; }
+  .rx-shots img { width: 100%; height: 90px; object-fit: cover; object-position: top; display: block; border-radius: 6px; }
+  .rx-shots figcaption { font-size: 11.5px; color: #444; margin-top: 4px; }
+  .rx-done { border: 1px solid color-mix(in srgb, var(--green) 45%, var(--border)); background: color-mix(in srgb, var(--green) 9%, transparent); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+  .rx-done a { font-weight: 600; margin-left: 6px; }
+  .rx-ask { display: grid; gap: 8px; font-size: 13px; } .rx-ask p { margin: 0; } .rx-ask input { margin: 0; width: 100%; }
+  .rx-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .rx-tbl td { border-top: 1px solid var(--border); padding: 6px 8px; vertical-align: top; }
+  .rx-tbl td:first-child { font-weight: 600; width: 34%; } .rx-tbl td.pass { color: var(--green); font-weight: 700; } .rx-tbl td.fail { color: var(--red); font-weight: 700; }
   .rx-img img { width: 100%; height: auto; display: block; }
   .rx-imgnote { font-size: 12px; color: #555; margin-top: 8px; text-align: left; width: 100%; }
   .rx-imgwarn { color: #b45309; }
@@ -1626,6 +1655,11 @@
   .hub-guide pre.hub-scopes { white-space: pre-wrap; word-break: break-all; font-size: 11px; background: var(--bg2, rgba(0,0,0,.04)); padding: 6px 8px; border-radius: 6px; margin: 6px 0; user-select: all; }
   .hub-gd { margin-top: 12px; }
   #hubRrJson { resize: vertical; margin: 4px 0; }
+  .hub-tr-acct { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin: 6px 0; display: grid; gap: 6px; }
+  .hub-tr-top { display: flex; gap: 8px; align-items: center; } .hub-tr-top input { flex: 1; margin: 0; }
+  .hub-tr-acct textarea { width: 100%; margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; resize: vertical; }
+  .hub-tr-links { display: grid; gap: 6px; margin: 6px 0 8px; } .hub-tr-links label { display: grid; gap: 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 0; } .hub-tr-links input { margin: 0; }
+  .hub-tr-adv { margin: 6px 0; } .hub-tr-adv summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
   .hub-gd-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
   .hub-gd-row input { flex: 1 1 320px; width: auto; margin: 0; }
   .hub-gd-item { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; margin: 4px 0; font-size: 13px; }
@@ -3353,7 +3387,7 @@
           <ol>
             <li>Press <b>📋 Copy the latest script &amp; open the editor</b> above. The script is copied for you.</li>
             <li>In the Apps Script editor, click <b>Code.gs</b> on the left, press <b>Ctrl+A</b>, then <b>Ctrl+V</b> to paste, then <b>Ctrl+S</b> to save.</li>
-            <li><b>Once only, for Google data</b> (Search Console + Analytics for Site monitor): Project Settings (⚙ on the left) › tick <b>Show "appsscript.json" manifest file in editor</b>. Open <b>appsscript.json</b> and, keeping everything else, add this line before the last <code>}</code> (put a comma after the line above it):<pre class="hub-scopes">"oauthScopes": ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/script.external_request", "https://www.googleapis.com/auth/script.send_mail", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/webmasters.readonly", "https://www.googleapis.com/auth/analytics.readonly"]</pre>Save. The hub reads Google data as <b>your</b> Google account, so it must see every client's Search Console and Analytics (add it as a user on any property it can't see yet). Nobody else ever signs in to Google.</li>
+            <li><b>Once only, for Google data</b> (Search Console + Analytics for Site monitor): Project Settings (⚙ on the left) › tick <b>Show "appsscript.json" manifest file in editor</b>. Open <b>appsscript.json</b> and, keeping everything else, add this line before the last <code>}</code> (put a comma after the line above it):<pre class="hub-scopes">"oauthScopes": ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/documents", "https://www.googleapis.com/auth/script.external_request", "https://www.googleapis.com/auth/script.send_mail", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/webmasters.readonly", "https://www.googleapis.com/auth/analytics.readonly"]</pre>Save. The hub reads Google data as <b>your</b> Google account, so it must see every client's Search Console and Analytics (add it as a user on any property it can't see yet). Nobody else ever signs in to Google.</li>
             <li>Top right: <b>Deploy</b> › <b>Manage deployments</b>.</li>
             <li>On the active deployment, click the <b>✏️ pencil</b> (Edit).</li>
             <li>Under <b>Version</b>, pick <b>New version</b> (a description is optional), then press <b>Deploy</b>.</li>
@@ -3382,6 +3416,15 @@
         <p class="hint" style="margin:4px 0 6px;">One entry per client: <code>key</code>, <code>name</code>, <code>domain</code>, <code>format</code> (<code>ga-organic</code>, or <code>skip</code> to hide it), <code>title</code>, <code>profile</code> (the Chrome profile's Google account), <code>ga</code> (e.g. <code>a123p456</code>), <code>note</code> and <code>history</code> (totals already sent, e.g. <code>{"2026-10": 2}</code>). Kept in the team hub only, never in the extension. The note is what the client report says under "Note:" - edit it here.</p>
         <textarea id="hubRrJson" rows="10" spellcheck="false" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px;"></textarea>
         <div class="hub-gd-row"><button type="button" class="primary" id="hubRrSave">Save recipes</button> <button type="button" id="hubRrLoad">Reload</button> <span class="hint" id="hubRrMsg"></span></div>
+      </div>
+      <div class="hub-guide hub-gd" id="hubTr">
+        <b>Technical reports</b> <span class="hint">(Site monitor › 📄 Export report: Initial Technical Checklist, Initial Technical Stats, Technical Win)</span>
+        <p class="hint" style="margin:4px 0 6px;">Each Google account and the domains it covers: the Search Console Crawl Stats screenshot is taken by that account's helper profile. A domain not listed uses whichever account the data hubs say can see its Search Console property. The checklist sheet and the Drive folder must be shared with the team hub's Google account (Editor).</p>
+        <div class="hub-tr-links"><label>Checklist sheet link (optional - only for one shared sheet with a tab per site; without it each site gets its own sheet in the folder) <input type="url" id="hubTrSheet" placeholder="https://docs.google.com/spreadsheets/d/…" /></label><label>Reports folder link <input type="url" id="hubTrFolder" placeholder="https://drive.google.com/drive/folders/…" /></label></div>
+        <div id="hubTrAccts"></div>
+        <div class="hub-gd-row"><button type="button" id="hubTrAdd">+ Add account</button></div>
+        <details class="hub-tr-adv"><summary>Advanced</summary><p class="hint" style="margin:4px 0;">Page selectors, crop % (of a 1920×1080 page), scrolls, waits, the sheet (sheet_id or sheet_name, worksheet_name) and the Drive folder (drive_folder_id). Anything left out uses the built-in value.</p><textarea id="hubTrAdv" rows="10" spellcheck="false" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px;"></textarea></details>
+        <div class="hub-gd-row"><button type="button" class="primary" id="hubTrSave">Save</button> <span class="hint" id="hubTrMsg"></span></div>
       </div>
       <div id="hubAdmUsers" style="margin-top:12px;"></div>
     </div>

@@ -603,6 +603,19 @@
         for (const x of r.hubs) {
           const row = el("div", "hub-gd-item");
           row.append(el("b", "", x.account || "data hub " + (x.i + 1)), el("span", "hint", x.url));
+          const up = el("button", "", "📋 Copy updated script"); up.type = "button";
+          up.title = "This data hub's script with the latest code and ITS OWN key: in that hub's Apps Script editor paste it over Code.gs, Save, then Deploy › Manage deployments › ✏️ › New version › Deploy. Same link, nothing to add again.";
+          up.onclick = async () => {
+            up.disabled = true;
+            try {
+              const r = await hub("gdataHubs", { keyFor: x.i }, true);
+              if (!r || !r.ok || !r.key) throw new Error((r && r.error) || "update the team hub first");
+              await navigator.clipboard.writeText(await dataHubCode(r.key));
+              gdMsg("Updated script for " + (x.account || "data hub " + (x.i + 1)) + " copied ✓ - in its Apps Script editor: Code.gs, Ctrl+A, Ctrl+V, Save, then Deploy › Manage deployments › ✏️ › New version › Deploy.");
+            } catch (e) { gdMsg("Couldn't copy it: " + e.message, true); }
+            up.disabled = false;
+          };
+          row.appendChild(up);
           const rm = el("button", "", "Remove"); rm.type = "button";
           rm.onclick = async () => { rm.disabled = true; gdPaint(await hub("gdataHubs", { remove: x.i }, true)); send({ type: "GDATA_PROPS", force: true, urls: [] }).catch(() => {}); };
           row.appendChild(rm); box.appendChild(row);
@@ -611,14 +624,11 @@
       if ($("hubGdList")) hub("gdataHubs", {}, true).then(gdPaint).catch(() => {});
       const DATA_HUB_MANIFEST = JSON.stringify({ timeZone: "Asia/Kathmandu", runtimeVersion: "V8", exceptionLogging: "STACKDRIVER", webapp: { executeAs: "USER_DEPLOYING", access: "ANYONE_ANONYMOUS" },
         oauthScopes: ["https://www.googleapis.com/auth/script.external_request", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/webmasters.readonly", "https://www.googleapis.com/auth/analytics.readonly"] }, null, 2);
-      if ($("hubGdCopy")) $("hubGdCopy").onclick = async () => {
-        try {
+      const dataHubCode = async (key) => {
           const src = await (await fetch(chrome.runtime.getURL("team-hub.gs"))).text();
           const i = src.indexOf("// ---------- Google data for Site monitor"), k = src.indexOf("// Admin › Team hub › Google data hubs");
           if (i < 0 || k < i) throw new Error("the Google data part wasn't found in team-hub.gs");
-          const key = Array.from(crypto.getRandomValues(new Uint8Array(30)), (b) => "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"[b % 56]).join("");
-          await chrome.storage.local.set({ hubGdKey: key });
-          const code = [
+          return [
             "// PCM data hub: reads THIS Google account's Search Console + Analytics for the PCM team hub.",
             "// Only the team hub may ask (it holds KEY). Deploy as a web app: Execute as Me, access Anyone.",
             'const KEY = "' + key + '";',
@@ -635,6 +645,7 @@
             '    if (q.action === "gdataProps") return out(gdataPropsHub(q, null, true));',
             '    if (q.action === "gdataReport") return out(gdataReportHub(q, null, true));',
             '    if (q.action === "gdataMonthly") return out(gdataMonthlyHub(q, null, true));',
+            '    if (q.action === "gdataGscCheck") return out(gdataGscCheckHub(q, null, true));',
             '    return out({ ok: false, error: "unknown action" });',
             "  } catch (err) { return out({ ok: false, error: String((err && err.message) || err) }); }",
             "}",
@@ -644,6 +655,12 @@
             "function gdataAllowed() { return true; }",
             "",
           ].join("\n");
+      };
+      if ($("hubGdCopy")) $("hubGdCopy").onclick = async () => {
+        try {
+          const key = Array.from(crypto.getRandomValues(new Uint8Array(30)), (b) => "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"[b % 56]).join("");
+          await chrome.storage.local.set({ hubGdKey: key });
+          const code = await dataHubCode(key);
           await navigator.clipboard.writeText(code);
           gdMsg("Data hub script copied (with its own secret key) ✓ - paste it into the new project's Code.gs.");
         } catch (e) { gdMsg("Couldn't copy it: " + e.message, true); }
@@ -683,6 +700,59 @@
         b.disabled = false;
         if (r && r.ok) rrMsg("Saved ✓ " + r.count + " recipe" + (r.count === 1 ? "" : "s") + " - everyone's Export report uses them now.");
         else rrMsg((r && r.error) || "Couldn't save.", true);
+      };
+      // Technical reports (team-hub.gs techCfg / techCfgSave): each Google account's domains, and
+      // the hidden settings (selectors, crops, sheet, folder) under "Advanced".
+      const trMsg = (t, bad) => { const m = $("hubTrMsg"); if (m) { m.textContent = t || ""; m.style.color = bad ? "var(--red, #dc2626)" : ""; } };
+      let trSaved = {};
+      const trRow = (email, domains) => {
+        const row = el("div", "hub-tr-acct");
+        const em = el("input"); em.type = "email"; em.placeholder = "name@company.com"; em.value = email || ""; em.className = "hub-tr-email";
+        const ta = el("textarea"); ta.rows = 4; ta.placeholder = "One domain per line (example.com, https://www.example.com/ or sc-domain:example.com)"; ta.value = (domains || []).join("\n"); ta.className = "hub-tr-doms";
+        const rm = el("button", "", "Remove"); rm.type = "button"; rm.onclick = () => row.remove();
+        const top = el("div", "hub-tr-top"); top.append(em, rm);
+        row.append(top, ta);
+        $("hubTrAccts").appendChild(row);
+      };
+      const trLoad = async () => {
+        if (!$("hubTrAccts")) return;
+        trMsg("Loading…");
+        const r = await send({ type: "TECH_CFG_GET", force: true }).catch(() => null);
+        if (!r || !r.ok) { trMsg((r && /unknown action/i.test(r.error || "")) ? "Update the team hub first (How to update the hub, above)." : (r && r.error) || "Couldn't read the settings.", true); return; }
+        trSaved = r.saved || {};
+        $("hubTrAccts").innerHTML = "";
+        let accts = Array.isArray(trSaved.accounts) ? trSaved.accounts : [];
+        if (!accts.length) { const h = await hub("gdataHubs", {}, true).catch(() => null); accts = ((h && h.hubs) || []).filter((x) => x.account).map((x) => ({ email: x.account, domains: [] })); }
+        accts.forEach((a) => trRow(a.email, a.domains));
+        $("hubTrSheet").value = trSaved.sheet_id ? (/^https?:/.test(trSaved.sheet_id) ? trSaved.sheet_id : "https://docs.google.com/spreadsheets/d/" + trSaved.sheet_id + "/edit") : "";
+        $("hubTrFolder").value = trSaved.drive_folder_id ? (/^https?:/.test(trSaved.drive_folder_id) ? trSaved.drive_folder_id : "https://drive.google.com/drive/folders/" + trSaved.drive_folder_id) : "";
+        const adv = { ...trSaved }; delete adv.accounts; delete adv.sheet_id; delete adv.drive_folder_id;
+        $("hubTrAdv").value = JSON.stringify(adv, null, 2);
+        trMsg(accts.length + " account" + (accts.length === 1 ? "" : "s") + ". A domain not listed uses whichever account the data hubs say can see its Search Console property.");
+      };
+      if ($("hubTrAccts")) { trLoad(); $("hubTrAdd").onclick = () => trRow("", []); }
+      if ($("hubTrSave")) $("hubTrSave").onclick = async () => {
+        let adv = {};
+        const txt = $("hubTrAdv").value.trim();
+        if (txt) { try { adv = JSON.parse(txt); } catch (e) { trMsg("Advanced settings aren't valid JSON: " + e.message, true); return; } }
+        if (!adv || typeof adv !== "object" || Array.isArray(adv)) { trMsg("Advanced settings must be one { … } object.", true); return; }
+        const accounts = [...$("hubTrAccts").querySelectorAll(".hub-tr-acct")].map((row) => ({
+          email: row.querySelector(".hub-tr-email").value.trim().toLowerCase(),
+          domains: [...new Set(row.querySelector(".hub-tr-doms").value.split(/[\s,]+/).map((d) => d.trim()).filter(Boolean))],
+        })).filter((a) => a.email || a.domains.length);
+        // A whole settings file pasted into Advanced (with its own accounts) and no rows filled in: use its list.
+        if (!accounts.length && Array.isArray(adv.accounts)) accounts.push(...adv.accounts.map((a) => ({ email: String((a && a.email) || "").trim().toLowerCase(), domains: [...new Set(((a && a.domains) || []).map(String))] })));
+        const bad = accounts.find((a) => !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(a.email));
+        if (bad) { trMsg("Each account needs its Google email" + (bad.email ? " (\"" + bad.email + "\" isn't one)" : "") + ".", true); return; }
+        const b = $("hubTrSave"); b.disabled = true; trMsg("Saving…");
+        // The two links win over the same keys in Advanced; stored as plain ids.
+        const sheetId = ($("hubTrSheet").value.match(/\/d\/([A-Za-z0-9_-]{20,})/) || [])[1] || adv.sheet_id || "";
+        const folderId = ($("hubTrFolder").value.match(/folders\/([A-Za-z0-9_-]{10,})/) || [])[1] || adv.drive_folder_id || "";
+        if ($("hubTrSheet").value.trim() && !sheetId) { b.disabled = false; trMsg("That sheet link doesn't look like a Google Sheets link.", true); return; }
+        if ($("hubTrFolder").value.trim() && !folderId) { b.disabled = false; trMsg("That folder link doesn't look like a Google Drive folder link.", true); return; }
+        const r = await send({ type: "TECH_CFG_SAVE", json: JSON.stringify({ ...adv, sheet_id: sheetId, drive_folder_id: folderId, accounts }) }).catch(() => null);
+        b.disabled = false;
+        if (r && r.ok) { trMsg("Saved ✓ - everyone's technical reports use it within 10 minutes."); trLoad(); } else trMsg((r && r.error) || "Couldn't save.", true);
       };
       const vb = $("hubVerCheck"), vm = $("hubVerMsg");
       if (vb) vb.onclick = async () => {
@@ -1079,7 +1149,23 @@
     pubL.title = "When someone reports a problem in Help & issues with a screenshot, the other people reading that thread see it too when this is ticked. Unticked, only admins see screenshots - safer, because a screenshot can show a client's data.";
     const saveSet = async () => { await hub("settings", { slowMin: Number(slow.value), filesPublic: pub.checked }, true); };
     slow.onchange = saveSet; pub.onchange = saveSet;
-    set.append(slow, pubL);
+    // The team's PageSpeed key: every copy without its own key uses it (Site monitor's Page column).
+    const psiL = el("label"); psiL.style.cssText = "font-size:12.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;";
+    const psi = el("input"); psi.type = "password"; psi.autocomplete = "off"; psi.placeholder = st.psiKey ? (st.psiKey.split(",").length > 1 ? st.psiKey.split(",").length + " keys saved" : "A key is saved") + " - paste to replace" : "AIza…, AIza… (one or more)"; psi.style.cssText = "width:300px;margin:0;";
+    const psiSave = el("button", "", "Save"); psiSave.type = "button";
+    const psiMsg = el("span", "hint", st.psiKey ? "✓ Everyone uses " + (st.psiKey.split(",").length > 1 ? "these " + st.psiKey.split(",").length + " keys (the next when one is used up)" : "it") : "");
+    psiSave.onclick = async () => {
+      const ks = psi.value.split(/[\s,;]+/).filter(Boolean), v = ks.join(",");
+      if (!ks.length || ks.some((k) => !/^[A-Za-z0-9_-]{20,60}$/.test(k))) { psiMsg.textContent = "That doesn't look like an API key (each starts with AIza…; separate several with commas)."; return; }
+      psiSave.disabled = true; psiMsg.textContent = "Saving…";
+      const r = await hub("settings", { psiKey: v }, true).catch(() => null);
+      psiSave.disabled = false;
+      psiMsg.textContent = r && r.ok ? "✓ Saved " + ks.length + " key" + (ks.length > 1 ? "s" : "") + " - everyone's extension uses " + (ks.length > 1 ? "them (the next when one is used up)" : "it") + " from their next check-in (straight after updating)." : (r && r.error) || "Couldn't save (update the team hub first).";
+      if (r && r.ok) { psi.value = ""; send({ type: "HUB_HELLO_NOW" }).catch(() => {}); }
+    };
+    psiL.append("PageSpeed key for everyone:", psi, psiSave, psiMsg);
+    psiL.title = "Site monitor's Page column and each client's Performance card need a free Google PageSpeed Insights API key. Saved here, every copy that has no key of its own uses it. Paste several keys separated by commas: when Google says one is used up for the day, the next is used. In Google Cloud, restrict the key to the PageSpeed Insights API only.";
+    set.append(slow, pubL, psiL);
     box.appendChild(set);
     // One line under the table for whatever the row buttons have to report, so a
     // ↻ that found nothing new or a send that was refused doesn't vanish.
@@ -1247,6 +1333,8 @@
         () => { const open = noteRow.style.display === "none"; noteRow.style.display = open ? "" : "none"; if (open) ta.focus(); });
       nb.disabled = !canNotify;
       const act = (label, o) => mini(label, "", async (b) => { b.disabled = true; const rr = await hub("mod", { install: u.install, ...o }, true); if (!(rr && rr.ok)) { b.disabled = false; say(hubErr(rr), true); return; } loadUsers(); });
+      // Approval: a new copy gets the clients' Google data, technical reports and the PageSpeed key only once approved.
+      if (u.role === "user") { if (u.approved) act("Unapprove", { op: "unapprove" }); else act("✓ Approve", { op: "approve" }); }
       if (u.state === "banned") act("Unban", { op: "unban" }); else act("Ban", { op: "ban" });
       if (u.state === "muted") act("Unmute", { op: "unmute" }); else if (u.state !== "banned") act("Mute 24 h", { op: "mute", hours: 24 });
       mini("✕", "Remove this copy from the list. It comes back the next time that computer opens the extension.", async (b) => {
