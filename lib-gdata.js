@@ -82,7 +82,7 @@ export function gdataHost(u) {
 
 // Every Search Console property and GA4 property the connected accounts can see (once a
 // day). A property both accounts can see is listed once (the first account reads it).
-export async function gdataProps(force) {
+export async function gdataProps(force, onProgress) {
   const { gdataProps: c } = await chrome.storage.local.get("gdataProps");
   if (!force && c && c.gscAcct && Date.now() - (c.at || 0) < PROPS_MS) return c;
   const accounts = await gdataAccounts();
@@ -108,7 +108,8 @@ export async function gdataProps(force) {
         page = j.nextPageToken || "";
       } while (page && ++n < 5);
       // Each property's website (its web data stream), to match it to a client's site.
-      for (const p of mine.slice(0, 150)) {
+      for (const [k, p] of mine.slice(0, 150).entries()) {
+        if (onProgress && k % 10 === 0) await onProgress(k + 1, Math.min(mine.length, 150));
         try { const j = await gget(token, "https://analyticsadmin.googleapis.com/v1beta/properties/" + p.id + "/dataStreams?pageSize=20"); p.uris = (j.dataStreams || []).map((d) => d.webStreamData && d.webStreamData.defaultUri).filter(Boolean); } catch (e) {}
       }
       out.ga.push(...mine); nA = mine.length;

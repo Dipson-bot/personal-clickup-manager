@@ -4329,7 +4329,7 @@ function wireCuClientMenu() {
   menu.addEventListener("change", (e) => {
     const el = e.target;
     if (!el || el.tagName !== "INPUT" || el === search) return;
-    if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = el.checked ? [...menu.querySelectorAll("#cuFilterClientList input[data-cf-client]")].map((x) => x.getAttribute("data-cf-client")) : [];
+    if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = []; // All = no client filter, so a newly assigned client shows too (a saved list would leave it out)
     else if (el.hasAttribute("data-cf-client")) { cuSingleClearGroup(el); cuToggleArrayVal(cuFilter, "clients", el.getAttribute("data-cf-client"), el.checked); }
     else return;
     chrome.storage.local.set({ cuFilter }).catch(() => {});
@@ -4503,7 +4503,7 @@ function cuAddAllClientsBox(box, values, checked) {
   const input = document.createElement("input");
   input.type = "checkbox";
   input.setAttribute("data-cf-client-all", "");
-  input.checked = n === values.length;
+  input.checked = !checked.length || n === values.length;
   input.indeterminate = n > 0 && n < values.length;
   const span = document.createElement("span");
   span.textContent = "All";
@@ -4696,9 +4696,7 @@ function openCuFilterMenu(open) {
     else if (el.hasAttribute("data-cf-status")) cuToggleArrayVal(cuFilter, "statuses", el.getAttribute("data-cf-status"), el.checked);
     else if (el.hasAttribute("data-cf-priority")) cuToggleArrayVal(cuFilter, "priorities", el.getAttribute("data-cf-priority"), el.checked);
     else if (el.hasAttribute("data-cf-color")) cuToggleArrayVal(cuFilter, "colors", el.getAttribute("data-cf-color"), el.checked);
-    else if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = el.checked
-      ? [...menu.querySelectorAll("input[data-cf-client]")].map((x) => x.getAttribute("data-cf-client"))
-      : [];
+    else if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = []; // All = no client filter (new clients included)
     else if (el.hasAttribute("data-cf-client")) cuToggleArrayVal(cuFilter, "clients", el.getAttribute("data-cf-client"), el.checked);
     else return;
     chrome.storage.local.set({ cuFilter }).catch(() => {});

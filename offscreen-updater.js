@@ -49,3 +49,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   });
   return true; // answer asynchronously
 });
+
+// Built-in tracking: a copy of the kept time entries in the extension's own folder
+// (pcm-data/builtin-time.json), so a reinstall from the same folder gets them back (the
+// background reads it through the extension's URL - no permission needed for that).
+// Writing needs the folder chosen on the update page, already allowed: never asks.
+let btFolderOk = null; // the remembered folder was checked to be the running one (once a session)
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.target !== "offscreen" || msg.type !== "BUILTIN_WRITE") return;
+  (async () => {
+    try {
+      const root = await kvGet("extDir").catch(() => null);
+      if (!root) return { ok: false, reason: "no-folder" };
+      if ((await root.queryPermission({ mode: "readwrite" })) !== "granted") return { ok: false, reason: "permission" };
+      if (btFolderOk !== root.name) { if (!(await isRunningFolder(root))) return { ok: false, reason: "moved" }; btFolderOk = root.name; }
+      const dir = await root.getDirectoryHandle("pcm-data", { create: true });
+      const w = await (await dir.getFileHandle("builtin-time.json", { create: true })).createWritable();
+      await w.write(JSON.stringify(msg.payload || {}));
+      await w.close();
+      return { ok: true };
+    } catch (e) { return { ok: false, reason: "failed", error: String(e && e.message ? e.message : e) }; }
+  })().then((r) => { try { sendResponse(r); } catch (e) {} });
+  return true;
+});

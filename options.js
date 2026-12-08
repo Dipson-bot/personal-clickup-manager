@@ -1718,6 +1718,13 @@ function cuSplitByWeekOpt(sorted, opts) {
 // week still moves the due date; Ctrl+click / Ctrl+drag still pick several.
 let cuListOrders = {}; // storage cuListOrder: key -> [ids]
 chrome.storage.local.get("cuListOrder").then((g) => { if (g && g.cuListOrder && typeof g.cuListOrder === "object") cuListOrders = g.cuListOrder; }).catch(() => {});
+// Site monitor › Google data: the reader's progress line updates live.
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== "local" || !ch.gdataReader) return;
+  const rd = ch.gdataReader.newValue || {}, m = document.querySelector("[data-sm-gdreadmsg]"), btn = document.querySelector("[data-sm-gdreadnow]");
+  if (m) m.textContent = rd.running ? (rd.note || "Reading…") : (rd.note || "") + (rd.at ? " (" + new Date(rd.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ")" : "");
+  if (btn) btn.disabled = !!rd.running;
+});
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.cuListOrder && ch.cuListOrder.newValue && typeof ch.cuListOrder.newValue === "object") cuListOrders = ch.cuListOrder.newValue; });
 function cuListOrderFor(key) { const a = cuListOrders && cuListOrders[key]; return Array.isArray(a) && a.length ? a : null; }
 function cuDayKey(ts) { const d = new Date(Number(ts)); return "wk:" + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
@@ -8187,7 +8194,7 @@ function cuClientPaintSearch() {
   menu.addEventListener("change", (e) => {
     const el = e.target;
     if (!el || el.tagName !== "INPUT" || el === search) return;
-    if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = el.checked ? [...menu.querySelectorAll("#optCuFilterClientList input[data-cf-client]")].map((x) => x.getAttribute("data-cf-client")) : [];
+    if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = []; // All = no client filter, so a newly assigned client shows too (a saved list would leave it out)
     else if (el.hasAttribute("data-cf-client")) { cuSingleClearGroup(el); cuToggleArrayVal(cuFilter, "clients", el.getAttribute("data-cf-client"), el.checked); }
     else return;
     chrome.storage.local.set({ cuFilter }).catch(() => {});
@@ -8220,7 +8227,7 @@ function cuAddAllClientsBox(box, values, checked) {
   const input = document.createElement("input");
   input.type = "checkbox";
   input.setAttribute("data-cf-client-all", "");
-  input.checked = n === values.length;
+  input.checked = !checked.length || n === values.length;
   input.indeterminate = n > 0 && n < values.length;
   const span = document.createElement("span");
   span.textContent = "All";
@@ -9364,6 +9371,15 @@ function repOpenFile(fileId) {
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.reportLinks) renderReports(); });
   chrome.storage.local.get("slackChannels").then(function (g) { var m = (g && g.slackChannels) || {}; Object.keys(m).forEach(function (k) { if (m[k] && m[k].client) insSlackClientsSeen[m[k].client] = 1; }); renderReports(); }).catch(function () {});
 })();
+(function wireSlackNotify() {
+  if (typeof document === "undefined") return;
+  var on = document.getElementById("slackNotifyOn"), min = document.getElementById("slackNotifyMin");
+  if (!on || !min) return;
+  chrome.storage.local.get("slackNotify").then(function (g) { var c = (g && g.slackNotify) || {}; on.checked = c.on !== false; min.value = String(c.min || 2); }).catch(function () {}); // on unless switched off
+  // Switching it on starts from now: messages already waiting never all fire at once.
+  var save = function () { var m = Math.max(1, Math.min(60, Math.round(Number(min.value) || 2))); min.value = String(m); chrome.storage.local.get("slackNotify").then(function (g) { var p = (g && g.slackNotify) || {}; chrome.storage.local.set({ slackNotify: { on: on.checked, min: m, since: on.checked ? (p.on !== false && p.since ? p.since : Date.now()) : 0 } }); }).catch(function () {}); };
+  on.onchange = save; min.onchange = save;
+})();
 (function wireSlackSla() {
   if (typeof document === "undefined") return;
   var on = document.getElementById("slackSlaOn"), min = document.getElementById("slackSlaMin");
@@ -9969,9 +9985,7 @@ function insOpenDrill(drill, client) {
     else if (el.hasAttribute("data-cf-status")) cuToggleArrayVal(cuFilter, "statuses", el.getAttribute("data-cf-status"), el.checked);
     else if (el.hasAttribute("data-cf-priority")) cuToggleArrayVal(cuFilter, "priorities", el.getAttribute("data-cf-priority"), el.checked);
     else if (el.hasAttribute("data-cf-color")) cuToggleArrayVal(cuFilter, "colors", el.getAttribute("data-cf-color"), el.checked);
-    else if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = el.checked
-      ? [...menu.querySelectorAll("input[data-cf-client]")].map((x) => x.getAttribute("data-cf-client"))
-      : [];
+    else if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = []; // All = no client filter (new clients included)
     else if (el.hasAttribute("data-cf-client")) cuToggleArrayVal(cuFilter, "clients", el.getAttribute("data-cf-client"), el.checked);
     else return;
     chrome.storage.local.set({ cuFilter }).catch(() => {});
@@ -10551,7 +10565,7 @@ function renderSiteMonitorStatus(cfg) {
     return;
   }
   // Background replies { ok, state } - read the state object, not the wrapper.
-  Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub"]).catch(() => ({})),
+  Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub", "gdataReader"]).catch(() => ({})),
     window.PcmMyClients ? window.PcmMyClients().catch(() => []) : Promise.resolve([])]).then(([resp, sg, mineNames]) => {
     // Only my clients (the Clients tab's list): just their sites are shown, counted
     // and checked (the background skips the rest too); the others stay saved.
@@ -10618,8 +10632,8 @@ function renderSiteMonitorStatus(cfg) {
     };
     // Show / Sort (storage smFilter, remembered): which sites the table lists, in what order.
     const smF = (sg && sg.smFilter) || {};
-    const fShow = String(smF.show || ""), fSort = String(smF.sort || "");
-    const SM_SHOW = [["", "All sites"], ["nogtm", "No GTM"], ["multigtm", "More than one GTM"], ["noga", "No GA"], ["noclarity", "No Clarity"], ["claritygtm", "Clarity via GTM"], ["wpold", "WordPress out of date"], ["wphidden", "WordPress version hidden"], ["phpbad", "PHP not patched / at risk"], ["slow", "Slow (over 2s)"], ["problem", "Down or a problem"], ["lowscore", "Page score under 50"], ["bigdom", "DOM over 1,500 elements"], ["unread", "Tags not read yet"]];
+    const fShow = String(smF.show || ""), fSort = String(smF.sort || ""), fRev = smF.dir === "rev";
+    const SM_SHOW = [["", "All sites"], ["nogtm", "No GTM"], ["multigtm", "More than one GTM"], ["noga", "No GA"], ["noclarity", "No Clarity"], ["claritygtm", "Clarity via GTM"], ["wpold", "WordPress out of date"], ["wphidden", "WordPress version hidden"], ["phpbad", "PHP not patched / at risk"], ["slow", "Slow (over 2s)"], ["problem", "Down or a problem"], ["lowscore", "Page score under 80"], ["bigdom", "DOM over 1,500 elements"], ["unread", "Tags not read yet"]];
     const psiMap = (sg && sg.sitePsi) || {};
     const psiOk = (url) => (psiMap[url] && psiMap[url].score != null ? psiMap[url] : null);
     const showOk = (s) => {
@@ -10636,20 +10650,28 @@ function renderSiteMonitorStatus(cfg) {
         case "phpbad": return !!rec && phpOf(s.url).k === "bad";
         case "slow": return Number(st.lastMs) > 2000;
         case "problem": return st.up === false || !!st.lastError || !!st.blocked;
-        case "lowscore": return !!psiOk(s.url) && psiOk(s.url).score < 50;
+        case "lowscore": return !!psiOk(s.url) && psiOk(s.url).score < 80;
         case "bigdom": return ((psiOk(s.url) || {}).dom || (rec && rec.pageDom) || 0) > 1500;
         case "unread": return !x;
         default: return true;
       }
     };
     const num = (v) => Number(v) || 0;
+    const tagMiss = (x) => { const t = tagsOf(phpMap[x.url], x.url); return !t ? -1 : (t.ga && t.ga.length ? 0 : 1) + ((t.gtm || []).length || t.gtmHand ? 0 : 1) + (t.clarity || t.clarityHand ? 0 : 1); };
+    const hostOf = (x) => { const h = ((sg && sg.siteHosting) || {})[x.url]; return String((h && h.provider) || "~").toLowerCase(); };
     const smCmp = fSort === "slow" ? (a, b) => num((state[b.url] || {}).lastMs) - num((state[a.url] || {}).lastMs)
       : fSort === "size" ? (a, b) => num((phpMap[b.url] || {}).pageKb) - num((phpMap[a.url] || {}).pageKb)
       : fSort === "score" ? (a, b) => (psiOk(a.url) ? psiOk(a.url).score : 101) - (psiOk(b.url) ? psiOk(b.url).score : 101)
       : fSort === "dom" ? (a, b) => num((psiOk(b.url) || {}).dom || (phpMap[b.url] || {}).pageDom) - num((psiOk(a.url) || {}).dom || (phpMap[a.url] || {}).pageDom)
-      : fSort === "name" ? (a, b) => String(a.name || a.url).localeCompare(String(b.name || b.url)) : null;
+      : fSort === "name" ? (a, b) => String(a.name || a.url).localeCompare(String(b.name || b.url))
+      // Column headers (click to sort, again to reverse): status = down first then slowest, WP / PHP, tags = most missing first, hosting, last check = oldest first.
+      : fSort === "status" ? (a, b) => (((state[a.url] || {}).up === false) ? 0 : 1) - (((state[b.url] || {}).up === false) ? 0 : 1) || num((state[b.url] || {}).lastMs) - num((state[a.url] || {}).lastMs)
+      : fSort === "wp" ? (a, b) => String((phpMap[a.url] || {}).wp || "~").localeCompare(String((phpMap[b.url] || {}).wp || "~"), undefined, { numeric: true })
+      : fSort === "tags" ? (a, b) => tagMiss(b) - tagMiss(a)
+      : fSort === "host" ? (a, b) => hostOf(a).localeCompare(hostOf(b)) || 0
+      : fSort === "checked" ? (a, b) => num((state[a.url] || {}).lastCheck) - num((state[b.url] || {}).lastCheck) : null;
     const shownSites = vSites.filter(showOk);
-    if (smCmp) shownSites.sort(smCmp);
+    if (smCmp) { shownSites.sort(smCmp); if (fRev) shownSites.reverse(); }
     const kbTxt = (kb) => (kb >= 1024 ? (kb / 1024).toFixed(1) + " MB" : kb + " KB");
     const smCtx = new Map(); // a site's detail view (site-detail.js) reads what its row knew
     const rows = shownSites.map((s) => {
@@ -10704,9 +10726,12 @@ function renderSiteMonitorStatus(cfg) {
       const psK = ps && ps.score != null ? (ps.score >= 90 ? "ok" : ps.score >= 50 ? "check" : "bad") : "hidden";
       const psTip = ps && ps.score != null ? "Google PageSpeed score (mobile)" + (ps.lcp ? ", largest paint " + ps.lcp : "") + ", tested " + new Date(ps.at).toLocaleString() + (ps.ok === false ? ". The last test failed (" + ps.err + "); this score is from the one before." : ".") + " Each site is tested again every few days (Tools › PageSpeed settings)."
         : !psiOn ? "The PageSpeed score needs a free key: Tools › PageSpeed settings." : ps && ps.err ? "The PageSpeed test failed (" + ps.err + "). It tries again at its next turn." : "Not tested yet: a few sites are tested every 5 minutes.";
-      const domN = Number((ps && ps.dom) || (pRec && pRec.pageDom)) || 0;
+      const domN = Number((ps && ps.dom) || (pRec && pRec.pageDom)) || 0, domServed = Number(pRec && pRec.pageDom) || 0, domPsi = Number(ps && ps.dom) || 0, domPsiD = Number(ps && ps.d && ps.d.dom) || 0;
       const domTip = "Elements on the page (Google suggests under 1,500)" + (ps && ps.dom ? ", measured by PageSpeed." : ", counted from the page as served, before its scripts run.");
       const pageLine = domN || pk ? '<div class="sm-pgline">' + (domN ? '<span class="sm-dom' + (domN > 1500 ? " big" : "") + '" title="' + escapeHtml(domTip) + '">DOM ' + domN.toLocaleString() + "</span>" : "")
+        // Both counts when they differ: PageSpeed's (after the page's scripts run, mobile / desktop) and the page as served.
+        + (domPsi && domServed && domServed !== domPsi ? '<span class="hint" title="DOM elements counted from the page as served (before its scripts run). The first number is from PageSpeed (mobile' + (domPsiD ? ", then desktop " + domPsiD.toLocaleString() : "") + ').">' + " · served " + domServed.toLocaleString() + "</span>" : "")
+        + (domPsiD && domPsiD !== domPsi ? '<span class="hint" title="PageSpeed DOM size, desktop">' + " · desktop " + domPsiD.toLocaleString() + "</span>" : "")
         + (pk ? '<span class="hint" title="The HTML page alone, not its images or scripts: ' + kbTxt(pk) + (pRec.pageGzKb ? ", " + kbTxt(pRec.pageGzKb) + " sent over the network (compressed, what DevTools calls transferred)" : "") + '">' + (domN ? " · " : "") + kbTxt(pk) + "</span>" : "") + "</div>" : "";
       const pageCell = isOff ? '<span class="hint">-</span>' : (ps && ps.score != null ? (window.PcmSiteDetail ? '<div class="sm-psring" title="' + escapeHtml(psTip + " Click the site's name for LCP, CLS and TBT.") + '">' + '<span class="sm-psone" title="Mobile PageSpeed ' + ps.score + '">' + window.PcmSiteDetail.ring(ps.score, 32) + "</span>" + (ps.d && ps.d.score != null ? '<span class="sm-psone" title="Desktop PageSpeed ' + ps.d.score + '">' + window.PcmSiteDetail.ring(ps.d.score, 32) + "</span>" : "") + "</div>" : '<div><span class="sm-php ' + psK + '" title="' + escapeHtml(psTip) + '">Score ' + ps.score + "</span></div>") : psiOn ? '<div class="hint" title="' + escapeHtml(psTip) + '">' + (ps && ps.err ? "test failed" : "score soon") + "</div>" : "")
         + (pageLine || (ps && ps.score != null ? "" : '<span class="hint" title="' + escapeHtml(psTip) + '">-</span>'));
@@ -10802,10 +10827,14 @@ function renderSiteMonitorStatus(cfg) {
         ? "✓ <b>The team hub reads it</b> as " + escapeHtml(gdHub.account || "its owner") + " - " + gdHub.gsc.length + " Search Console · " + gdHub.ga.length + " Analytics properties. Nobody needs to sign in to Google." + (gdHub.gsc.length + gdHub.ga.length ? "" : " <b>It sees no client properties</b>: add a data hub run by the Google account that has them (Admin › Team hub › Google data hubs).")
         : "<b>Team hub:</b> " + (gdHub ? "can't read Google data yet (" + escapeHtml(gdHub.error || "") + "). Whoever runs the hub updates it once (Admin › Team hub › How to update the hub) - then everyone gets it with no Google sign-in." : "not checked yet."))
       + ' <button type="button" class="sm-act" data-sm-gdre="1">Check again</button></div>';
+    const rd = (sg && sg.gdataReader) || {};
+    const gdReader = gdAccs.length ? '<div class="sm-gdreader"><label class="checkbox"><input type="checkbox" data-sm-gdreader' + (rd.on ? " checked" : "") + '> <b>Read Google data for the whole team from this Chrome profile</b></label>'
+      + '<div class="hint">Every 4 hours this profile reads the connected accounts\' Search Console and Analytics with its own sign-in and sends the numbers to the team hub, which shares them with everyone. Browser reads aren\'t counted against Apps Script\'s daily limit, so the team\'s numbers keep coming when the data hubs\' allowance runs out. Keep this profile open on one computer.'
+      + (rd.on ? ' <button type="button" class="sm-act" data-sm-gdreadnow>Read now</button> <span data-sm-gdreadmsg>' + escapeHtml(rd.running && Date.now() - (Number(rd.started) || 0) < 3600000 ? (rd.note || "Reading…") : (rd.note || "") + (rd.at ? " (" + new Date(rd.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ")" : "")) + "</span>" : "") + "</div></div>" : "";
     const gdPanel = '<div class="sm-gdpanel sm-panel"' + (smGdPanelOpen ? "" : " hidden") + '>' + gdHubLine + '<div class="hint" style="margin:8px 0 4px">Or use your own Google account (only needed if the hub can\'t):</div><div class="sm-sheetrow">'
       + (gdAccs.length ? '<div class="sm-gdaccs">' + gdAccs.map((e) => '<div class="sm-gdacc"><b>' + escapeHtml(e) + '</b><span class="hint">' + (gdCounts[e] ? gdCounts[e].gsc + " Search Console · " + gdCounts[e].ga + " Analytics" : "properties not read yet") + '</span><button type="button" class="sm-act" data-sm-gdoff="' + escapeHtml(e) + '">Disconnect</button></div>').join("") + "</div>"
           + '<button type="button" class="sm-act" data-sm-gdon="1">+ Connect another Google account</button>'
-        : '<button type="button" class="sm-act" data-sm-gdon="1">Connect Google (Search Console + Analytics)</button>') + ' <span class="hint" data-sm-gdmsg></span></div>'
+        : '<button type="button" class="sm-act" data-sm-gdon="1">Connect Google (Search Console + Analytics)</button>') + ' <span class="hint" data-sm-gdmsg></span></div>' + gdReader
       + '<div class="hint">Read-only. Connect every Google account that has some of your clients\' Search Console or Analytics (each client uses the account that can see its property). Each client\'s site is matched to its properties by its domain (change it on the client\'s page). Click a client\'s name to see its Google clicks, rankings and visits for the last 28 days against the 28 before; it\'s read again every 12 hours.</div>'
       + '<details class="sm-gdsetup"><summary>Google says the app isn\x27t allowed for you?</summary><div class="hint">The Google data connection is in testing, so each Google account has to be added once as a test user: ask the person who manages the extension\x27s Google Cloud project to add your Google account under Google Auth Platform › Audience › Test users. Google shows a "Google hasn\x27t verified this app" screen the first time: press Continue - it only reads your Search Console and Analytics.</div></details></div>';
     const psiC = (sg && sg.psiCfg) || {}, psiDays = Number(psiC.days) || 3, psiRuns = Number(psiC.runs) || 1;
@@ -10815,7 +10844,8 @@ function renderSiteMonitorStatus(cfg) {
       + ' and average <select data-sm-psiruns>' + [1, 2, 3, 4, 5].map((n) => '<option value="' + n + '"' + (n === psiRuns ? " selected" : "") + ">" + n + " run" + (n === 1 ? "" : "s") + "</option>").join("") + "</select> into one score (mobile and desktop)</div>"
       + '<div class="hint">Tests run by themselves in the background, a few sites every 5 minutes (at most 8 requests per 5 minutes, far inside Google\'s free limit); results stay shown until the next test. More runs give a steadier score but take longer to cover every site. A client can have its own number of runs on its page (click its name). Test now on a site\'s page re-tests it straight away.</div></div>';
     const wpNote = wpStatusText(sg && sg.wpPhpRelay, sg && sg.wpPhpProgress);
-    const thead = '<div class="imp-row sm-tr sm-thead"><div>Site</div><div>Status</div><div title="WordPress version, and PHP (PHP2Shell: patched from 8.5.12, 8.4.27, 8.3.36, 8.2.35)">WP / PHP</div><div title="Google PageSpeed score (mobile, needs a key: Tools › PageSpeed key), DOM size and page size">Page</div><div title="Google Analytics, Google Tag Manager and Microsoft Clarity">Tags</div><div>Hosting</div><div>Last check</div><div></div></div>';
+    const th = (key, label, tip) => '<div' + (tip ? ' title="' + tip + " · click to sort, again to reverse\"" : ' title="Click to sort, again to reverse"') + '><button type="button" class="sm-thsort' + (fSort === key ? " on" : "") + '" data-sm-thsort="' + key + '">' + label + (fSort === key ? (fRev ? " ▲" : " ▼") : "") + "</button></div>";
+    const thead = '<div class="imp-row sm-tr sm-thead">' + th("name", "Site") + th("status", "Status") + th("wp", "WP / PHP", "WordPress version, and PHP (PHP2Shell: patched from 8.5.12, 8.4.27, 8.3.36, 8.2.35)") + th("score", "Page", "Google PageSpeed score (mobile, needs a key: Tools › PageSpeed key), DOM size and page size") + th("tags", "Tags", "Google Analytics, Google Tag Manager and Microsoft Clarity") + th("host", "Hosting") + th("checked", "Last check") + "<div></div></div>";
     const mineBox = mineCount || (sg && sg.smMineOnly) ? '<label class="sm-mine" title="Show, count and check only the sites of the clients on your Clients tab (from your tasks). The other ' + (cfg.sites.length - mineCount) + ' sites stay saved; untick to see and check them again."><input type="checkbox" data-sm-mine="1"' + (mineOnly ? " checked" : "") + " /> Only my clients (" + mineCount + ")</label>" : "";
     el.innerHTML = '<div class="sm-headrow"><div class="cu-subhead">Current status</div>' + mineBox + '<button type="button" class="sm-act" data-sm-add="1">+ Add site</button></div>' + banner + summary + '<div id="smBlankLine" class="hint"></div><div id="smAddSlot"></div>' +
       '<div class="sm-filter"><label>Show <select data-sm-show>' + SM_SHOW.map(([v, l]) => '<option value="' + v + '"' + (v === fShow ? " selected" : "") + ">" + escapeHtml(l) + "</option>").join("") + "</select></label>" +
@@ -10851,6 +10881,9 @@ function renderSiteMonitorStatus(cfg) {
       gdMsg((r.source === "hub" ? "Team hub: " : "") + "found " + (r.gsc && r.gsc.length != null ? r.gsc.length : r.gsc) + " Search Console and " + (r.ga && r.ga.length != null ? r.ga.length : r.ga) + " Analytics properties" + (r.errs && r.errs.length ? " · " + r.errs.join(" · ") : "") + ".");
     };
     if (gdOn) gdOn.onclick = () => gdConnect(gdOn, "GDATA_CONNECT");
+    const gdRd = el.querySelector("[data-sm-gdreader]"), gdRdNow = el.querySelector("[data-sm-gdreadnow]");
+    if (gdRd) gdRd.onchange = async () => { await send({ type: "GDATA_READER_SET", on: gdRd.checked }).catch(() => {}); renderSiteMonitorStatus(cfg); };
+    if (gdRdNow) gdRdNow.onclick = async () => { gdRdNow.disabled = true; await send({ type: "GDATA_READER_NOW" }).catch(() => {}); const m = el.querySelector("[data-sm-gdreadmsg]"); if (m) m.textContent = "Reading… (a few minutes; this line updates as it goes)"; };
     if (gdRe) gdRe.onclick = () => gdConnect(gdRe, "GDATA_PROPS");
     el.querySelectorAll("[data-sm-gdoff]").forEach((b) => { b.onclick = async () => { b.disabled = true; await send({ type: "GDATA_DISCONNECT", email: b.dataset.smGdoff }).catch(() => {}); renderSiteMonitorStatus(cfg); }; });
     // PageSpeed settings for every site (a site's own runs are set on its page).
@@ -10861,10 +10894,11 @@ function renderSiteMonitorStatus(cfg) {
     const ksave = el.querySelector("[data-sm-psisave]"), kdel = el.querySelector("[data-sm-psidel]");
     if (ksave) ksave.onclick = async () => { const ks = kp.querySelector("input").value.split(/[\s,;]+/).filter(Boolean), v = ks.join(","); if (!ks.length || ks.some((k) => !/^[A-Za-z0-9_-]{20,60}$/.test(k))) { kp.querySelector(".hint").textContent = "That doesn't look like an API key (each starts with AIza...; separate several with commas)."; return; } await chrome.storage.local.set({ psiKey: v, psiKeyFrom: "", psiPauseUntil: 0, psiKeyPause: {} }); send({ type: "PSI_SCAN_NOW" }).catch(() => {}); renderSiteMonitorStatus(cfg); };
     if (kdel) kdel.onclick = async () => { await chrome.storage.local.remove(["psiKey", "psiKeyFrom", "psiPauseUntil", "psiKeyPause"]); await send({ type: "HUB_HELLO_NOW" }).catch(() => {}); renderSiteMonitorStatus(cfg); }; // the team key comes straight back
-    const fSave = async (patch) => { await chrome.storage.local.set({ smFilter: { show: fShow, sort: fSort, ...patch } }).catch(() => {}); renderSiteMonitorStatus(cfg); };
+    const fSave = async (patch) => { await chrome.storage.local.set({ smFilter: { show: fShow, sort: fSort, dir: fRev ? "rev" : "", ...patch } }).catch(() => {}); renderSiteMonitorStatus(cfg); };
     const fsh = el.querySelector("[data-sm-show]"), fso = el.querySelector("[data-sm-sort]"), fcl = el.querySelector("[data-sm-fclear]");
     if (fsh) fsh.onchange = () => fSave({ show: fsh.value });
-    if (fso) fso.onchange = () => fSave({ sort: fso.value });
+    if (fso) fso.onchange = () => fSave({ sort: fso.value, dir: "" });
+    el.querySelectorAll("[data-sm-thsort]").forEach((b) => { b.onclick = () => { const k = b.dataset.smThsort; fSave({ sort: k, dir: fSort === k && !fRev ? "rev" : "" }); }; });
     if (fcl) fcl.onclick = () => fSave({ show: "" });
     const mb = el.querySelector("[data-sm-mine]");
     if (mb) mb.onchange = async () => { await chrome.storage.local.set({ smMineOnly: mb.checked }); renderSiteMonitorStatus(cfg); };
@@ -11276,6 +11310,28 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if (area === "local" && (ch.extrasStamps || ch.driveLastSync)) renderSiteBackup();
 });
 
+// Update from live: each listed address that now redirects to another one (http -> https, bare -> www,
+// a new domain) is replaced by where it ends up with HTTP 200, then the list is saved as usual.
+if ($("siteMonitorBulk")) $("siteMonitorBulk").addEventListener("click", () => { if (window.PcmReportExport && window.PcmReportExport.bulk) window.PcmReportExport.bulk(); });
+const smLive = $("siteMonitorLive");
+if (smLive) smLive.addEventListener("click", async () => {
+  const ta = $("siteMonitorUrls"), hint = $("siteMonitorDiscoverHint");
+  const urlOf = (line) => { const m = line.match(/(https?:\/\/[^\s|]+|[a-z0-9.-]+\.[a-z]{2,}[^\s|]*)\s*$/i); return m ? (/^https?:/i.test(m[1]) ? m[1] : "https://" + m[1]) : ""; };
+  const lines = ta.value.split(/\r?\n/), urls = [...new Set(lines.map(urlOf).filter(Boolean))];
+  if (!urls.length) return;
+  smLive.disabled = true; smLive.textContent = "Checking " + urls.length + " sites…";
+  const r = await chrome.runtime.sendMessage({ type: "SITES_LIVE_URLS", urls }).catch(() => null);
+  smLive.disabled = false; smLive.textContent = "Update from live";
+  if (!r || !r.ok) { hint.style.display = ""; hint.textContent = "Couldn't check the sites - reload the extension and try again."; return; }
+  const moved = r.results.filter((x) => x.live), odd = r.results.filter((x) => x.note);
+  if (moved.length) {
+    const map = new Map(moved.map((x) => [x.url, x.live]));
+    ta.value = lines.map((l) => { const u = urlOf(l); const m = u && l.match(/(https?:\/\/[^\s|]+|[a-z0-9.-]+\.[a-z]{2,}[^\s|]*)\s*$/i); return u && map.has(u) ? l.slice(0, m.index) + map.get(u) : l; }).join("\n");
+    await saveSiteMonitorConfig();
+  }
+  hint.style.display = "";
+  hint.textContent = (moved.length ? "Updated " + moved.length + ": " + moved.map((x) => x.url + " → " + x.live).join(", ") + "." : "Every address is already the live one.") + (odd.length ? " Not changed: " + odd.map((x) => x.url + " (" + x.note + ")").join(", ") + "." : "");
+});
 const smDiscover = $("siteMonitorDiscover");
 if (smDiscover) smDiscover.addEventListener("click", () => {
   if (smDiscover.disabled) return;
@@ -11309,7 +11365,7 @@ setInterval(() => { if (!document.hidden) syncClickupRunning(); }, 60000);
 // ---------- Sidebar navigation (tabbed layout) ----------
 // One section visible at a time; the choice is remembered (per browser) and can
 // be deep-linked with #dashboard / #clickup / #agent / #sites / #general.
-const OPT_TABS = ["dashboard", "insights", "slack", "clickup", "agent", "sites", "hub", "guide", "reminders", "files", "bulk", "admin", "general", "automation"];
+const OPT_TABS = ["dashboard", "insights", "slack", "clickup", "builtin", "agent", "sites", "whatsnext", "hub", "guide", "reminders", "files", "bulk", "admin", "general", "automation"];
 function showOptTab(name) {
   // "insights/plan" = the Insights tab on its Plan sub-tab (links, notifications).
   const subM = /^insights\/(health|plan|performance|descriptions)$/.exec(String(name || ""));
@@ -11322,6 +11378,8 @@ function showOptTab(name) {
   try { renderDashStrip(); } catch (e) {}
   if (name === "insights") { try { renderInsights(); } catch (e) {} }
   if (name === "slack") { try { renderSlackTab(); } catch (e) {} }
+  if (name === "builtin") { try { window.PcmBuiltin && window.PcmBuiltin.render(); } catch (e) {} }
+  if (name === "whatsnext") { try { window.PcmWhatsNext && window.PcmWhatsNext.render(); } catch (e) {} }
   try { localStorage.setItem("optTab", name); } catch (e) {}
   const want = "#" + name + (name === "insights" && insSub !== "health" ? "/" + insSub : "");
   if (location.hash !== want) history.replaceState(null, "", want);
@@ -11774,7 +11832,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -12489,7 +12547,15 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.5.1";
+const DESK_TAG = "desktop-v0.5.2";
+// Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
+document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
+document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {
+  document.querySelectorAll("[data-gd-os]").forEach((x) => x.classList.toggle("on", x === b));
+  document.querySelectorAll("[data-gd-pane]").forEach((p) => { p.hidden = p.dataset.gdPane !== b.dataset.gdOs; });
+}; });
+{ const mac = /Mac/i.test(navigator.platform || navigator.userAgent), lin = !mac && /Linux/i.test(navigator.platform || ""); const pick = document.querySelector('[data-gd-os="' + (mac ? "mac" : lin ? "linux" : "win") + '"]'); if (pick) pick.click(); }
+document.querySelectorAll("[data-gd-copy]").forEach((b) => { b.onclick = async () => { await navigator.clipboard.writeText(b.dataset.gdCopy).catch(() => {}); b.textContent = "Copied ✓"; setTimeout(() => { b.textContent = "Copy"; }, 1500); }; });
 let deskOs = "";
 async function deskPlatform() {
   if (deskOs) return deskOs;

@@ -192,14 +192,18 @@
   }
 
   // ---------- views ----------
+  let creating = null; // New task form: { f: fields, lists, q, open, msg }
   function view() {
     if (st === null) return "setup";
+    if (creating) return "new";
     if (stripMode()) return big && st.running ? "big" : "strip";
     if (big && st.running) return "big";
     if (!st.running) return full ? "idle-full" : "idle";
     return full ? "full" : "mini";
   }
   function render(force) {
+    keepDraft();
+    if (creating && force) keepNew();
     const v = view();
     const k = v + ":" + (peek.on ? peek.dir : "") + ":" + settings.style + ":" + (st && st.running ? st.running.taskId + ":" + st.running.startMs : "") + ":" + settings.size + ":" + !!settings.dock + ":" + (st && st.last ? st.last.id : "") + ":" + (st && st.nexts ? st.nexts.map((n) => n.id).join(",") : "");
     if (!force && k === key) { patch(); return; }
@@ -208,8 +212,8 @@
     if (c) draft.text = c.value;
     if (n) draft.note = n.value;
     key = k;
-    card.className = v === "big" ? "big" : v === "setup" ? "setup" : v === "strip" ? "stripwrap " + (peek.dir === "down" ? "down" : "up") + (peek.on ? " peek" : "") : "";
-    card.innerHTML = v === "setup" ? setupHtml() : v === "big" ? bigHtml() : v === "strip" ? stripHtml() : v.startsWith("idle") ? idleHtml(v === "idle-full") : runHtml(v === "full");
+    card.className = v === "big" || v === "new" ? "big" : v === "setup" ? "setup" : v === "strip" ? "stripwrap " + (peek.dir === "down" ? "down" : "up") + (peek.on ? " peek" : "") : "";
+    card.innerHTML = v === "setup" ? setupHtml() : v === "new" ? newHtml() : v === "big" ? bigHtml() : v === "strip" ? stripHtml() : v.startsWith("idle") ? idleHtml(v === "idle-full") : runHtml(v === "full");
     wire(v);
     patch();
     if (v === "strip") refitPeek();
@@ -224,6 +228,185 @@
     const pk = '<div class="pk">' + peekHtml() + "</div>";
     return peek.dir === "up" ? pk + row : row + pk;
   }
+  // "1h 30m", "1:30", "90" (minutes), "1.5h", "45m" -> ms (null when it can't be read).
+  function parseDur(v) {
+    const s = String(v || "").trim().toLowerCase();
+    if (!s) return null;
+    let m = s.match(/^(\d+):(\d{1,2})$/); if (m) return (+m[1] * 60 + +m[2]) * 60000;
+    if (/^\d+(\.\d+)?$/.test(s)) return Math.round(parseFloat(s) * 60000);
+    let ms = 0, any = false;
+    for (const x of s.matchAll(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)/g)) { any = true; ms += parseFloat(x[1]) * (x[2][0] === "h" ? 3600000 : 60000); }
+    return any ? Math.round(ms) : null;
+  }
+  const dShort = (ms) => new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });
+  // The app's own small calendar (never the system date picker): cal = { k: "start" | "due", y, m, where }.
+  let cal = null;
+  function calOpen(k, cur, where) { const d = cur ? new Date(cur) : new Date(); cal = { k, y: d.getFullYear(), m: d.getMonth(), cur: cur || 0, where }; }
+  function calHtml() {
+    if (!cal) return "";
+    const first = new Date(cal.y, cal.m, 1), lead = (first.getDay() + 6) % 7, days = new Date(cal.y, cal.m + 1, 0).getDate();
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const cur = cal.cur ? new Date(cal.cur).setHours(0, 0, 0, 0) : 0;
+    let cells = "";
+    for (let i = 0; i < lead; i++) cells += "<span></span>";
+    for (let d = 1; d <= days; d++) {
+      const t = new Date(cal.y, cal.m, d).getTime();
+      cells += '<button class="cd' + (t === today.getTime() ? " td" : "") + (t === cur ? " on" : "") + '" data-act="calpick" data-ms="' + t + '">' + d + "</button>";
+    }
+    return '<div class="cal"><div class="row"><b class="calt">' + (cal.k === "start" ? "Start date" : "Due date") + " · " + first.toLocaleDateString([], { month: "long", year: "numeric" }) + '</b><span class="btns"><button class="x" data-act="calnav" data-d="-1">&#8249;</button><button class="x" data-act="calnav" data-d="1">&#8250;</button></span></div>' +
+      '<div class="cgrid">' + ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((w) => '<span class="cw">' + w + "</span>").join("") + cells + "</div>" +
+      '<div class="row"><button class="x" data-act="calpick" data-ms="' + today.getTime() + '">Today</button><button class="x" data-act="calclear">Clear</button><span class="sp"></span><button class="x" data-act="calclose">Close</button></div></div>';
+  }
+  // Bigger view › Details: the task as the dashboard's task panel shows it, editable here.
+  let det = null; // { task, msg }
+  const PRIO = [[1, "Urgent"], [2, "High"], [3, "Normal"], [4, "Low"], [0, "No priority"]];
+  const fold = (k, def) => { try { const v = localStorage.getItem("fold:" + k); return v == null ? def : v === "1"; } catch (e) { return def; } };
+  const setFold = (k, on) => { try { localStorage.setItem("fold:" + k, on ? "1" : "0"); } catch (e) {} };
+  function detailsHtml() {
+    const open = fold("details", true);
+    const head = '<div class="bh fh"><button class="x fold" data-act="fold" data-k="details">' + (open ? "&#9662; Hide" : "&#9656; Show") + '</button> Details</div>';
+    if (!open) return '<div class="bsec">' + head + "</div>";
+    const t = det && det.task;
+    if (!t) return '<div class="bsec">' + head + '<div class="sub">' + esc((det && det.msg) || "Loading…") + "</div></div>";
+    const dr = det.draft || {}, sel = { status: det.sel && det.sel.status != null ? det.sel.status : t.status, priority: det.sel && det.sel.priority != null ? det.sel.priority : t.priority };
+    return '<div class="bsec" id="det">' + head +
+      '<div class="dg"><label>Name</label><input class="xin" id="dName" value="' + esc(dr.name != null ? dr.name : t.name) + '" />' +
+      '<label>Status</label>' + ddHtml("status", sel.status, (t.statuses.length ? t.statuses : [{ name: t.status }]).map((s) => [s.name, s.name, s.color])) +
+      '<label>Priority</label>' + ddHtml("priority", sel.priority, PRIO.map(([v, l]) => [v, l])) +
+      '<label>Dates</label><span class="row"><button class="x datebtn" data-act="date" data-k="start" data-where="det">&#128197; Start ' + (t.startMs ? dShort(t.startMs) : "-") + '</button><button class="x datebtn" data-act="date" data-k="due" data-where="det">&#128197; Due ' + (t.dueMs ? dShort(t.dueMs) : "-") + "</button></span>" +
+      (cal && cal.where === "det" ? '<span></span><div>' + calHtml() + "</div>" : "") +
+      '<label>Estimate</label><input class="xin" id="dEst" value="' + esc(dr.est != null ? dr.est : t.estimateMs ? fmt(t.estimateMs) : "") + '" placeholder="e.g. 1h 30m" />' +
+      '<label>Tracked</label><span class="row"><span class="sub">' + fmt(t.spentMs) + ' in all</span><input class="xin" id="dAdd" value="' + esc(dr.add || "") + '" placeholder="+ add time, e.g. 30m" style="flex:1" /></span>' +
+      (t.assignees.length || t.tags.length ? '<label>People</label><span class="sub">' + esc(t.assignees.join(", ")) + (t.tags.length ? " · tags: " + esc(t.tags.join(", ")) : "") + "</span>" : "") +
+      '</div><div class="bh fh" style="margin-top:8px">Description' + (det.editDesc ? "" : ' <button class="x fold" data-act="descedit">&#9998; Edit</button>') + "</div>" +
+      (det.editDesc ? '<textarea class="xin" id="dDesc" rows="7">' + esc(dr.desc != null ? dr.desc : plainDesc(t.description)) + '</textarea><div class="desclinks" id="dLinks">' + descLinks(dr.desc != null ? dr.desc : plainDesc(t.description)) + "</div>"
+        : '<div class="desc" title="Double-click to edit">' + (t.description.trim() ? descHtml(t.description) : '<span class="sub">No description - double-click to write one.</span>') + "</div>") +
+      '<div class="row"><span class="sub" id="dmsg">' + esc(det.msg || "") + '</span><span class="btns"><button class="x pri" data-act="detsave">Save</button></span></div></div>';
+  }
+  // ClickUp's Markdown made plain to read and edit: [link](link) -> link, [text](link) -> text (link),
+  // escapes (\- \_ \*) dropped. Saved back as Markdown, which keeps bare links and the line breaks.
+  const plainDesc = (md) => String(md || "")
+    .replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, (m, t, u) => (!t || t.replace(/\\/g, "") === u ? u : t + " (" + u + ")"))
+    .replace(/\\([\\`*_{}\[\]()#+\-.!>~|])/g, "$1");
+  // The links in a description being edited, clickable under the box.
+  const descLinks = (txt) => { const u = [...new Set(String(txt || "").match(/https?:\/\/[^\s<>"]+[^\s<>")\].,;:!?']/g) || [])]; return u.length ? '<span class="sub">Links:</span>' + u.map((x) => '<a href="#" data-url="' + esc(x) + '" title="' + esc(x) + '">' + esc(x.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60)) + "</a>").join("") : ""; };
+  // Read view: bold, links that open, line breaks.
+  const descHtml = (md) => plainDesc(md).split(/(https?:\/\/[^\s<>"]+[^\s<>")\].,;:!?'])/).map((p, i) => (i % 2 ? '<a href="#" data-url="' + esc(p) + '">' + esc(p) + "</a>" : esc(p).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>"))).join("");
+  // A dropdown drawn by the app: a button and, when open, its options right under it.
+  function ddHtml(k, cur, opts) {
+    const o = opts.find((x) => String(x[0]) === String(cur)) || [cur, cur];
+    const dot = (c) => (c ? '<i class="dot" style="background:' + esc(c) + '"></i>' : "");
+    return '<span class="dd"><button class="x ddb" data-act="dd" data-k="' + k + '">' + dot(o[2]) + esc(o[1]) + '<span class="chev">&#9662;</span></button>' +
+      (det.dd === k ? '<span class="ddl">' + opts.map((x) => '<button class="x ddo' + (String(x[0]) === String(cur) ? " on" : "") + '" data-act="ddpick" data-k="' + k + '" data-v="' + esc(x[0]) + '">' + dot(x[2]) + esc(x[1]) + "</button>").join("") + "</span>" : "") + "</span>";
+  }
+  // What's typed in Details survives a redraw (a calendar, a dropdown, a timer update).
+  function keepDraft() {
+    if (!(big && det && det.task && $("dName"))) return;
+    det.draft = { name: $("dName").value, est: $("dEst") ? $("dEst").value : null, add: $("dAdd") ? $("dAdd").value : "", desc: $("dDesc") ? $("dDesc").value : null };
+  }
+  // ---- New task (as the dashboard's): name, list, priority, dates (own calendar), estimate, description ----
+  async function openNew() {
+    if (peek.on) { peek = { on: false, dir: peek.dir, h: peek.h, busy: false }; await T.peek(false).catch(() => {}); }
+    peekWant = false; clearTimeout(peekT);
+    const tk = (st && st.task) || {};
+    // The team's task description format, ready to fill in.
+    const DESC0 = "Client Description: \u201c\u201d\n\nPre Description: \u201c\u201d\n\nPre File: \u201c\u201d\n\nDescription: \u201c\u201d\n\nFile: \u201c\u201d";
+    creating = { f: { name: "", listId: tk.listId || "", priority: 0, startMs: null, dueMs: null, est: "", desc: DESC0, me: true, start: false }, lists: listsCache, q: "", open: "", msg: "", listErr: "" };
+    cal = null;
+    big = true; await T.expand(true); render(true);
+    setTimeout(() => { const n = $("nName"); if (n) n.focus(); }, 60);
+    if (!listsCache) await loadLists();
+    if (!creating) return;
+    creating.lists = listsCache;
+    keepNew(); render(true);
+  }
+  // The clients (ClickUp lists), read once and kept while the app runs (the app also keeps them 6 hours).
+  let listsCache = null, listsErr = "", listsP = null;
+  function loadLists(force) {
+    if (listsP && !force) return listsP;
+    listsP = T.action({ type: "lists", force: !!force }).then((r) => {
+      if (r && r.ok && Array.isArray(r.lists)) { listsCache = r.lists; listsErr = ""; } else { listsErr = (r && r.error) || "Couldn't read your clients from ClickUp."; listsP = null; }
+      if (creating) { creating.lists = listsCache; creating.listErr = listsErr; keepNew(); render(true); }
+    });
+    return listsP;
+  }
+  async function closeNew() {
+    creating = null; cal = null; big = false;
+    await T.expand(false); render(true); learnRoom();
+  }
+  function keepNew() {
+    if (!creating || !$("nName")) return;
+    const f = creating.f;
+    f.name = $("nName").value; f.est = $("nEst").value; f.desc = $("nDesc").value;
+    if ($("nListQ")) creating.q = $("nListQ").value;
+  }
+  function newHtml() {
+    const f = creating.f, lists = creating.lists, cur = (lists || []).find((l) => l.id === f.listId);
+    const q = creating.q.trim().toLowerCase();
+    const shown = (lists || []).filter((l) => !q || (l.name + " " + l.where).toLowerCase().includes(q)).slice(0, 60);
+    const listBtn = '<button class="x ddb wide" data-act="nopen" data-k="list">' + (cur ? esc(cur.name) + ' <span class="sub">' + esc(cur.where) + "</span>" : lists ? "Pick the client…" : creating.listErr ? "Couldn't load clients" : "Loading your clients…") + '<span class="chev">&#9662;</span></button>';
+    const listDd = creating.open === "list" ? '<div class="ddl"><input class="xin" id="nListQ" placeholder="Search clients (name or folder)…" value="' + esc(creating.q) + '" />' +
+      (!lists ? '<span class="sub">' + (creating.listErr ? esc(creating.listErr) + ' <button class="x" data-act="nlists">Try again</button>' : "Loading your clients from ClickUp…") + "</span>" : shown.length ? shown.map((l) => '<button class="x ddo' + (l.id === f.listId ? " on" : "") + '" data-act="npick" data-k="list" data-v="' + esc(l.id) + '">' + esc(l.name) + ' <span class="sub">' + esc(l.where) + "</span></button>").join("") : '<span class="sub">No client matches.</span>') + "</div>" : "";
+    const pr = PRIO.find((x) => x[0] === f.priority) || PRIO[4];
+    const prBtn = '<button class="x ddb wide" data-act="nopen" data-k="priority">' + pr[1] + '<span class="chev">&#9662;</span></button>' +
+      (creating.open === "priority" ? '<div class="ddl">' + PRIO.map(([v, l]) => '<button class="x ddo' + (v === f.priority ? " on" : "") + '" data-act="npick" data-k="priority" data-v="' + v + '">' + l + "</button>").join("") + "</div>" : "");
+    return '<div class="bhead"><div class="col"><div class="row"><b class="ttl2">New task</b><span class="sp"></span><button class="x" data-act="ncancel" title="Close without creating">&#10005;</button></div><div class="sub">Created in ClickUp, the same as the dashboard\'s New task.</div></div></div>' +
+      '<div class="bsec card2"><div class="dg">' +
+      '<label>Name</label><input class="xin" id="nName" maxlength="500" placeholder="What needs doing?" value="' + esc(f.name) + '" />' +
+      '<label>Client</label><div class="dd">' + listBtn + listDd + "</div>" +
+      '<label>Priority</label><div class="dd">' + prBtn + "</div>" +
+      '<label>Dates</label><span class="row"><button class="x datebtn" data-act="date" data-k="start" data-where="new">&#128197; Start ' + (f.startMs ? dShort(f.startMs) : "-") + '</button><button class="x datebtn" data-act="date" data-k="due" data-where="new">&#128197; Due ' + (f.dueMs ? dShort(f.dueMs) : "-") + "</button></span>" +
+      (cal && cal.where === "new" ? "<span></span><div>" + calHtml() + "</div>" : "") +
+      '<label>Estimate</label><input class="xin" id="nEst" placeholder="e.g. 30m or 1h 30m" value="' + esc(f.est) + '" />' +
+      "</div>" +
+      '<div class="bh" style="margin-top:10px">Description</div><textarea class="xin" id="nDesc" rows="5" placeholder="Optional - what, where, links">' + esc(f.desc) + "</textarea>" +
+      '<div class="checks"><label class="chk"><input type="checkbox" id="nMe"' + (f.me ? " checked" : "") + '> Assign it to me</label><label class="chk"><input type="checkbox" id="nStart"' + (f.start ? " checked" : "") + "> Start its timer now</label></div>" +
+      '<div class="row actions"><span class="sub" id="nmsg">' + esc(creating.msg || "") + '</span><span class="btns"><button data-act="ncancel">Cancel</button><button class="pri" data-act="ncreate">Create task</button></span></div></div>';
+  }
+  async function createNew(btn) {
+    keepNew();
+    const f = creating.f;
+    f.me = !!($("nMe") && $("nMe").checked); f.start = !!($("nStart") && $("nStart").checked);
+    if (!f.name.trim()) { msg("nmsg", "Give the task a name.", true); $("nName").focus(); return; }
+    if (!f.listId) { msg("nmsg", "Pick the client it's for.", true); return; }
+    const est = f.est.trim() ? parseDur(f.est) : 0;
+    if (est == null) { msg("nmsg", "Estimate: write it like 30m or 1h 30m", true); return; }
+    btn.disabled = true; msg("nmsg", "Creating…");
+    const r = await T.action({ type: "create", listId: f.listId, start: f.start, fields: { name: f.name, description: f.desc, me: f.me, priority: f.priority, startMs: f.startMs, dueMs: f.dueMs, estimateMs: est } });
+    if (!(r && r.ok)) { btn.disabled = false; msg("nmsg", (r && r.error) || "Not created", true); return; }
+    creating.msg = "Created ✓ " + r.task.name;
+    msg("nmsg", creating.msg);
+    setTimeout(() => { if (creating) closeNew(); }, 900);
+  }
+  async function loadDetails() {
+    if (!(st && st.running)) return;
+    det = { task: null, msg: "Loading…" };
+    const r = await T.action({ type: "details", taskId: st.running.taskId });
+    det = r && r.ok ? { task: r.task, msg: "" } : { task: null, msg: (r && r.error) || "Couldn't load the task." };
+    if (big) render(true);
+  }
+  async function saveDetails() {
+    const t = det && det.task;
+    if (!t) return;
+    const f = {}, v = (id) => ($(id) ? $(id).value : "");
+    if (v("dName").trim() && v("dName").trim() !== t.name) f.name = v("dName").trim();
+    const sel = det.sel || {};
+    if (sel.status != null && sel.status !== t.status) f.status = sel.status;
+    if (sel.priority != null && Number(sel.priority) !== t.priority) f.priority = Number(sel.priority);
+    if (det.editDesc && $("dDesc") && v("dDesc") !== plainDesc(t.description)) f.description = v("dDesc");
+    const est = v("dEst").trim() ? parseDur(v("dEst")) : 0;
+    if (est == null) { msg("dmsg", "Estimate: write it like 1h 30m", true); return; }
+    if (est !== t.estimateMs) f.estimateMs = est;
+    const add = v("dAdd").trim() ? parseDur(v("dAdd")) : 0;
+    if (add == null) { msg("dmsg", "Add time: write it like 30m", true); return; }
+    if (!Object.keys(f).length && !add) { msg("dmsg", "Nothing changed"); return; }
+    msg("dmsg", "Saving…");
+    let r = Object.keys(f).length ? await T.action({ type: "update", taskId: t.id, fields: f }) : { ok: true };
+    if (r && r.ok && add) r = await T.action({ type: "addTime", taskId: t.id, ms: add });
+    if (!(r && r.ok)) { msg("dmsg", (r && r.error) || "Not saved", true); return; }
+    await loadDetails();
+    if (det) { det.msg = "Saved ✓"; render(true); }
+  }
   function peekHtml() {
     if (!st.running) {
       const nexts = (st.nexts || []).slice(0, 2);
@@ -237,11 +420,12 @@
     // "Task name… | Client…": each cut short to fit, the whole of it on hover.
     return '<div class="row"><span class="ttl"><a class="nm" data-url="' + esc(t.url || "") + '" title="' + esc(run.taskName) + '">' + esc(run.taskName || "(task)") + '</a>' +
       (t.client ? '<span class="sep">|</span><span class="cl" title="' + esc(t.client) + '">' + esc(t.client) + "</span>" : "") + '</span><button class="x" data-act="big" title="Bigger view: note, comments, files">&#10529;</button></div>' +
-      '<div class="sub"><span id="pkAll"></span>' + (meta ? " \u00b7 " + esc(meta) : "") +
+      '<div class="sub"><span id="pkAll" title="Double-click the tracked time to add time you forgot to track, or the estimate to change it"></span>' + (meta ? " \u00b7 " + esc(meta) : "") +
       (st.autoMode ? ' \u00b7 <span class="am" title="' + esc(st.autoMode) + ' - change it in the \u25be menu">\u23f1 ' + esc(st.autoMode.replace(/^Auto-complete /, "auto ")) + "</span>" : "") + "</div>" +
       '<div class="btns">' + (t.isExtra ? (st.last ? '<button class="pri" data-act="resume" title="Stop the Extra Task and go back to: ' + esc(st.last.name) + '">&#8617; Back to task</button>' : "")
-        : '<button data-act="doneToday" title="Done today: complete it and set its due date to today (stops the timer)">&#10003; Today</button>' + (st.extra ? '<button data-act="extra" title="Stop this timer and start the Extra Task now">&#8644; Extra</button>' : "")) +
-      '<span class="sp"></span><button data-act="stop">&#9632; Stop</button>' + (t.isExtra ? "" : '<button data-act="complete">&#10003; Done</button>') + '<button data-act="menu" title="More">&#9662;</button></div>';
+        : '<button data-act="date" data-k="start" title="Change the start date' + (t.startDateMs ? " (now " + esc(dShort(t.startDateMs)) + ")" : "") + '">&#128197; Start</button><button data-act="date" data-k="due" title="Change the due date' + (t.dueDateMs ? " (now " + esc(dShort(t.dueDateMs)) + ")" : "") + '">&#128197; Due</button>' +
+          (st.extra ? '<button data-act="extra" title="Stop this timer and start the Extra Task now">Extra</button><button data-act="meeting" title="Stop this timer and track a meeting on the daily Extra Task">&#128101; Meeting</button>' : "")) +
+      '<span class="sp"></span><button data-act="menu" title="More">&#9662;</button></div>' + (cal && cal.where !== "det" ? calHtml() : "");
   }
   function stripRowHtml() {
     const menu = '<button class="x menu" data-act="menu" title="More: Extra Task, bigger view, open in ClickUp…">&#9662;</button>';
@@ -253,7 +437,7 @@
     const t = st.task || {};
     return '<div class="face" id="face"></div><div class="ssbox" id="ssbox"></div>' +
       '<button class="x" data-act="stop" title="Stop the timer">&#9632;</button>' +
-      (t.isExtra ? (st.last ? '<button class="x" data-act="resume" title="Back to: ' + esc(st.last.name) + '">&#8617;</button>' : "") : '<button class="x done" data-act="complete" title="Done - mark the task complete">&#10003;</button>');
+      (t.isExtra ? (st.last ? '<button class="x" data-act="resume" title="Back to: ' + esc(st.last.name) + '">&#8617;</button>' : "") : '<button class="x done" data-act="doneToday" title="Done: stops the timer, sets the due date to today and completes the task">&#10003;</button>');
   }
   function setupHtml() {
     return '<h1>Connect ClickUp</h1><p><b>Signing in by itself…</b> Keep Chrome (or Edge / Brave) open with the Personal ClickUp Manager extension - it connects this app within a minute. Or paste your ClickUp personal API token: in ClickUp, your avatar &rarr; Settings &rarr; Apps &rarr; API Token. It\'s stored encrypted by your computer and only sent to ClickUp.</p>' +
@@ -271,14 +455,14 @@
       '<div class="row"><div class="trk"><b id="bar"></b></div><span class="tm" id="time"></span></div>' +
       (compact() ? "" : '<div class="row"><input class="xin" id="cmt" maxlength="2000" placeholder="Comment + Enter" title="Paste screenshots with Ctrl+V, drop files here, or use the paperclip" /><button class="x" data-act="pick" id="pick" title="Attach files">&#128206;</button><button class="x" data-act="clearfiles" id="clr" hidden>&#10005;</button><span class="sub" id="cmsg"></span></div>') +
       '<div class="row"><span class="sub" id="today" style="font-size:11.5px"></span><span class="btns"><button data-act="stop">&#9632; Stop</button>' +
-      (t.isExtra ? "" : '<button data-act="doneToday" title="Done today: complete it and set its due date to today (stops the timer)">&#10003; Today</button>' + '<button data-act="complete">&#10003; Done</button>') + "</span></div></div>";
+      (t.isExtra ? "" : (st.extra ? '<button data-act="meeting" title="Stop this timer and track a meeting on the daily Extra Task">&#128101; Meeting</button>' : "") + '<button data-act="doneToday" title="Done: stops the timer, sets the due date to today and completes the task">&#10003; Done</button>') + "</span></div></div>";
   }
   function idleHtml(isFull) {
     const nexts = (st.nexts || []).slice(0, compact() ? 1 : 2);
     return '<div class="face">' + face("sleep", compact() ? 38 : 46) + '</div><div class="col"><div class="lab" style="color:var(--amber)">No timer running</div>' +
       (isFull
         ? nexts.map((n) => '<div class="row"><button class="x" data-act="start" data-id="' + esc(n.id) + '" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left" title="Start: ' + esc(n.name) + '">&#9654; ' + esc(n.name) + "</button></div>").join("") +
-          '<div class="row"><span class="btns" style="margin-left:0">' + (st.extra ? '<button data-act="xopen">Start Extra Task</button>' : "") + (st.last ? '<button data-act="resume" title="' + esc(st.last.name) + '">Resume last</button>' : "") + "</span></div>"
+          '<div class="row"><span class="btns" style="margin-left:0"><button data-act="newtask">&#65291; New task</button>' + (st.extra ? '<button data-act="xopen">Start Extra Task</button>' : "") + (st.last ? '<button data-act="resume" title="' + esc(st.last.name) + '">Resume last</button>' : "") + "</span></div>"
         : (nexts[0] ? '<div class="sub">Next: ' + esc(nexts[0].name) + "</div>" : "") + '<div class="sub" id="today"></div>') +
       (st.error ? '<div class="sub err">' + esc(st.error) + "</div>" : "") + "</div>";
   }
@@ -286,13 +470,16 @@
     const t = st.task || {}, run = st.running;
     seenBefore = comments.seen || 0;
     return '<div class="bhead"><span class="face" id="face"></span><div class="col">' +
-      '<div class="row"><a class="nm" data-url="' + esc(t.url || "") + '">' + esc(run.taskName) + '</a><button class="x" data-act="small">&#10530; Smaller</button></div>' +
+      '<div class="row"><a class="nm" data-url="' + esc(t.url || "") + '">' + esc(run.taskName) + '</a><button class="x" data-act="newtask" title="Create a task">&#65291; New task</button><button class="x" data-act="small">&#10530; Smaller</button></div>' +
       '<div class="row">' + (t.client ? '<span class="chip">' + esc(t.client) + "</span>" : "") + '<span class="sub">' + esc([t.status ? "Status " + t.status : "", t.dueDateMs ? "Due " + new Date(t.dueDateMs).toLocaleDateString([], { month: "short", day: "numeric" }) : "", t.estimateMs ? "Est " + fmt(t.estimateMs) : ""].filter(Boolean).join(" · ")) + "</span></div>" +
       '<div class="row"><div class="trk"><b id="bar"></b></div><span class="tm" id="time"></span></div></div></div>' +
+      detailsHtml() +
+      '<div class="bsec"><div class="bh fh"><button class="x fold" data-act="fold" data-k="talk">' + (fold("talk", false) ? "&#9662; Hide" : "&#9656; Show") + '</button> Note &amp; comments</div></div>' +
+      (fold("talk", false) ? "" : '<div hidden>') +
       '<div class="bsec"><div class="bh">Note on this time entry</div><div class="row"><input class="xin" id="note" maxlength="500" placeholder="Shows in your ClickUp Timesheet (Enter saves)" /><span class="sub" id="nmsg"></span></div></div>' +
       '<div class="bsec" id="drop"><div class="bh">Comment on the task</div><textarea class="xin" id="cmt" placeholder="Write a comment. Paste a screenshot with Ctrl+V, or drop files here. Ctrl+Enter posts."></textarea>' +
       '<div class="files" id="files"></div><div class="row"><button class="x" data-act="pick">&#128206; Attach</button><span class="sub" id="cmsg"></span><span class="btns"><button class="x pri" data-act="post">Comment</button></span></div></div>' +
-      '<div class="bsec"><div class="bh">Comments</div><div id="clist" class="sub" style="white-space:normal">Loading…</div></div>' +
+      '<div class="bsec"><div class="bh">Comments</div><div id="clist" class="sub" style="white-space:normal">Loading…</div></div>' + (fold("talk", false) ? "" : "</div>") +
       '<div class="bfoot"><span class="btns" style="margin-left:0"><button data-act="stop">&#9632; Stop</button>' + (t.isExtra ? "" : '<button data-act="doneToday" title="Done today: complete it and set its due date to today (stops the timer)">&#10003; Today</button>' + '<button data-act="complete">&#10003; Done</button>') +
       (t.isExtra && st.last ? '<button class="pri" data-act="resume">&#8617; Back to task</button>' : "") + "</span></div>";
   }
@@ -312,7 +499,12 @@
     const n = numbers();
     const fp = stripMode() && !big ? n.dp : n.p; // the strip measures today against the day's share
     const f = $("face"); if (f) { f.innerHTML = face(fp, stripMode() && !big ? 22 : big ? 36 : full ? 42 : compact() ? 40 : 50); f.className = faceCls(fp, settings.anim); ssPhase(f); }
-    const pa = $("pkAll"); if (pa) pa.textContent = n.overall;
+    const pa = $("pkAll");
+    if (pa && !pa.querySelector("input")) {
+      const rest = n.overall.indexOf(" \u00b7 ") >= 0 ? n.overall.slice(n.overall.indexOf(" \u00b7 ")) : "";
+      const html = 'Overall <span class="ed" data-ed="spent" title="Double-click to add time you worked but didn\'t track">' + fmt(n.tracked) + '</span> / <span class="ed" data-ed="est" title="Double-click to change the estimate">' + (n.est > 0 ? fmt(n.est) : "no estimate") + "</span>" + esc(rest);
+      if (pa._html !== html) { pa._html = html; pa.innerHTML = html; }
+    }
     card.title = "";
     const ss = $("ssbox");
     if (ss) {
@@ -408,7 +600,8 @@
   document.addEventListener("click", async (e) => {
     const link = e.target.closest("[data-url]");
     if (link) { e.preventDefault(); if (link.dataset.url) T.open(link.dataset.url); return; }
-    if (big && (e.target === card || e.target.classList.contains("bfoot"))) { setBig(false); return; } // blank space shrinks it
+    if (big && !creating && (e.target === card || e.target.classList.contains("bfoot"))) { setBig(false); return; }
+    if (stripMode() && !big && e.target.closest(".srow") && !e.target.closest("button")) return; // handled on press (below) // blank space shrinks it
     const b = e.target.closest("button[data-act]");
     if (!b || busy) return;
     const act = b.dataset.act;
@@ -420,12 +613,71 @@
     if (act === "post") return postComment();
     if (act === "xopen") return extraPanel();
     if (act === "menu") return T.menu();
+    if (act === "fold") { keepDraft(); setFold(b.dataset.k, !fold(b.dataset.k, b.dataset.k === "details")); if (b.dataset.k === "details" && fold("details", true) && !det) loadDetails(); return render(true); }
+    if (act === "date" && b.dataset.where === "new") { keepNew(); const f = creating.f; if (cal && cal.k === b.dataset.k && cal.where === "new") cal = null; else calOpen(b.dataset.k, b.dataset.k === "start" ? f.startMs : f.dueMs, "new"); return render(true); }
+    if (act === "date") { const tt = (b.dataset.where === "det" && det && det.task) ? { s: det.task.startMs, d: det.task.dueMs } : { s: (st.task || {}).startDateMs, d: (st.task || {}).dueDateMs }; if (cal && cal.k === b.dataset.k && cal.where === (b.dataset.where || "")) cal = null; else calOpen(b.dataset.k, b.dataset.k === "start" ? tt.s : tt.d, b.dataset.where || ""); render(true); return refitPeek(); }
+    if (act === "calnav") { const d = new Date(cal.y, cal.m + Number(b.dataset.d), 1); cal.y = d.getFullYear(); cal.m = d.getMonth(); render(true); return refitPeek(); }
+    if (act === "calclose") { cal = null; render(true); return refitPeek(); }
+    if (act === "calpick" || act === "calclear") {
+      const k = cal.k, where = cal.where, d = act === "calclear" ? null : new Date(Number(b.dataset.ms));
+      if (d) d.setHours(k === "start" ? 8 : 17, 0, 0, 0); // the team's day: 8 AM in, 5 PM out
+      if (where === "new") { keepNew(); creating.f[k === "start" ? "startMs" : "dueMs"] = d ? d.getTime() : null; cal = null; return render(true); }
+      cal = null; busy = true;
+      const r = await T.action({ type: "update", taskId: (where === "det" && det && det.task && det.task.id) || (st.running && st.running.taskId), fields: { [k === "start" ? "startMs" : "dueMs"]: d ? d.getTime() : null } });
+      busy = false;
+      if (where === "det") await loadDetails(); else { render(true); refitPeek(); }
+      if (r && !r.ok) { if (where === "det") msg("dmsg", r.error, true); else { const col = card.querySelector(".col") || card; const m = document.createElement("div"); m.className = "sub err"; m.textContent = r.error; col.appendChild(m); } }
+      return;
+    }
+    if (act === "detsave") return saveDetails();
+    if (act === "newtask") return openNew();
+    if (act === "ncancel") return closeNew();
+    if (act === "nlists") { creating.listErr = ""; render(true); return loadLists(true); }
+    if (act === "ncreate") return createNew(b);
+    if (act === "nopen") { keepNew(); creating.open = creating.open === b.dataset.k ? "" : b.dataset.k; render(true); if (creating.open === "list") { const s = $("nListQ"); if (s) { s.focus(); s.oninput = () => { keepNew(); const pos = s.selectionStart; render(true); const s2 = $("nListQ"); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } }; } } return; }
+    if (act === "npick") { keepNew(); if (b.dataset.k === "list") creating.f.listId = b.dataset.v; else creating.f.priority = Number(b.dataset.v); creating.open = ""; return render(true); }
+    if (act === "dd") { keepDraft(); det.dd = det.dd === b.dataset.k ? null : b.dataset.k; return render(true); }
+    if (act === "ddpick") { keepDraft(); det.sel = { ...(det.sel || {}), [b.dataset.k]: b.dataset.k === "priority" ? Number(b.dataset.v) : b.dataset.v }; det.dd = null; return render(true); }
+    if (act === "descedit") { keepDraft(); if (det) det.editDesc = true; render(true); const d = $("dDesc"); if (d) d.focus(); return; }
+    if (act === "meeting") { busy = true; b.disabled = true; if (pending()) await postComment(); const r = await T.action({ type: "extra", note: "Meeting" }); busy = false; if (r && !r.ok) { const col = card.querySelector(".col") || card; const m = document.createElement("div"); m.className = "sub err"; m.textContent = r.error; col.appendChild(m); } return; }
     busy = true; b.disabled = true;
     if (act === "stop" || act === "complete" || act === "doneToday" || act === "resume") { if (pending()) await postComment(); }
     const r = await T.action({ type: act, taskId: b.dataset.id });
     busy = false;
     if (r && !r.ok) { const col = card.querySelector(".col") || card; const m = document.createElement("div"); m.className = "sub err"; m.textContent = r.error; col.appendChild(m); }
     if (big && act !== "resume") setBig(false);
+  });
+  // The strip: a press anywhere on it (not its ■ / ✓) opens the small card above it; pressing again closes it.
+  let peekOpenedAt = 0;
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !stripMode() || big || !e.target.closest(".srow") || e.target.closest("button")) return;
+    const open = !(peek.on || peekWant);
+    if (open) peekOpenedAt = Date.now();
+    wantPeek(open);
+  });
+  // Double-click the tracked time to add time you forgot to track, or the estimate to change it.
+  document.addEventListener("input", (e) => { if (e.target && e.target.id === "dDesc") { const l = $("dLinks"); if (l) l.innerHTML = descLinks(e.target.value); } });
+  document.addEventListener("dblclick", (e) => {
+    if (e.target.closest(".desc") && det && det.task && !det.editDesc) { keepDraft(); det.editDesc = true; render(true); const d = $("dDesc"); if (d) d.focus(); return; }
+    const sp = e.target.closest("[data-ed]");
+    if (!sp || !(st && st.running) || sp.querySelector("input")) return;
+    const kind = sp.dataset.ed, inp = document.createElement("input");
+    inp.className = "xin edin";
+    inp.placeholder = kind === "spent" ? "+ time, e.g. 30m" : "e.g. 1h 30m";
+    inp.value = kind === "est" && (st.task || {}).estimateMs ? fmt(st.task.estimateMs) : "";
+    sp.textContent = ""; sp.appendChild(inp); inp.focus(); inp.select();
+    const done = () => { const pa = $("pkAll"); if (pa) pa._html = ""; patch(); };
+    inp.onkeydown = async (ev) => {
+      if (ev.key === "Escape") return done();
+      if (ev.key !== "Enter") return;
+      const ms = parseDur(inp.value);
+      if (ms == null || (kind === "spent" && ms < 60000)) { inp.style.borderColor = "var(--red)"; return; }
+      inp.disabled = true;
+      const r = kind === "spent" ? await T.action({ type: "addTime", taskId: st.running.taskId, ms }) : await T.action({ type: "update", taskId: st.running.taskId, fields: { estimateMs: ms } });
+      if (r && !r.ok) { inp.disabled = false; inp.title = r.error; inp.style.borderColor = "var(--red)"; return; }
+      done();
+    };
+    inp.onblur = () => setTimeout(() => { if (inp.isConnected && !inp.disabled) done(); }, 150);
   });
   // Ctrl+Shift+` opens the bigger view with the box ready for a command.
   document.addEventListener("keydown", (e) => {
@@ -442,7 +694,7 @@
   // Pointing at it shows the full view (the app watches the cursor and sets the opacity).
   T.on("pointer", (inside) => {
     // The strip: pointing at it opens the hover card (name, Extra Task, Stop, Done).
-    if (stripMode() && !big) { wantPeek(inside); return; }
+    if (stripMode() && !big) { if (!inside && Date.now() - peekOpenedAt > 900) wantPeek(false); return; } // opened by a press on the strip; closed when the pointer leaves (not while it's growing)
     if (inside) { if (!full && !big && key !== "extra") { full = true; render(); } return; }
     if (big || !full || key === "extra") return;
     const a = document.activeElement;
@@ -518,15 +770,16 @@
     T.peek(true, need);
   }
   async function setBig(on) {
+    if (on && big) return; // already open: a second "open" must not redraw it (it closed what was being picked)
     if (on) { peekWant = false; clearTimeout(peekT); }
     if (on && peek.on) { peek = { on: false, dir: peek.dir, h: peek.h, busy: false }; await T.peek(false); }
     if (on && !(st && st.running)) return;
     big = on;
     await T.expand(on);
-    if (on) { T.comments(true); if (st.running) T.seen(st.running.taskId); }
+    if (on) { T.comments(true); if (st.running) T.seen(st.running.taskId); cal = null; if (fold("details", true)) loadDetails(); }
     render(true);
     if (!on) learnRoom(); // back to the strip with its room
-    if (on) setTimeout(() => { const c = $("cmt"); if (c) c.focus(); }, 60);
+    if (on && fold("talk", false)) setTimeout(() => { const c = $("cmt"); if (c) c.focus(); }, 60);
   }
   function extraPanel() {
     key = "extra";
@@ -552,6 +805,8 @@
   T.on("comments", (c) => { comments = c; patch(); if (big) paintComments(); });
   T.on("settings", (s) => { settings = s; render(true); learnRoom(); });
   T.on("big", (on) => { setBig(!!on); });
+  T.on("newtask", () => { openNew(); });
+  setTimeout(() => { if (st && st !== null) loadLists(); }, 8000);
   (async () => {
     settings = (await T.settings()) || settings;
     st = await T.state();

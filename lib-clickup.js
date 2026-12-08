@@ -212,7 +212,9 @@ async function cuFetch(token, path, params) {
     err.status = res.status;
     throw err;
   }
-  return res.json();
+  const j = await res.json();
+  if (path.includes("/task")) await addKeptSpent(j);
+  return j;
 }
 
 // Wraps one ClickUp POST (JSON body). Same typed-error mapping as cuFetch so
@@ -316,14 +318,14 @@ async function cuFetchTimeEntries(token, teamId, params, assigneeIds) {
     try {
       const j = await cuFetch(token, "/team/" + teamId + "/time_entries", scoped);
       if (j && typeof j === "object") j.__scoped = true;
-      return j;
+      return addKeptEntries(j, params, assigneeIds);
     } catch (e) {
       if (e.status === 401 || e.status === 429) throw e;
     }
   }
   const j = await cuFetch(token, "/team/" + teamId + "/time_entries", params);
   if (j && typeof j === "object") j.__scoped = !want; // unscoped request = nothing was asked for
-  return j;
+  return addKeptEntries(j, params, null); // the token owner's own entries: all kept ones count
 }
 
 // ---------- identity + workspaces ----------
@@ -2077,6 +2079,8 @@ function isWeekday(ts) {
 // live timer running right now for this token's user, and when it started.
 // Returns null if nothing is currently running or it isn't attached to a task.
 export async function getCurrentTimeEntry(token, teamId) {
+  const lt = await localTimerGet();
+  if (lt) return { taskId: lt.taskId, taskName: lt.taskName || "", startMs: lt.startMs, id: lt.id, description: lt.description || "", local: true };
   const j = await cuFetch(token, "/team/" + teamId + "/time_entries/current");
   const d = j && j.data;
   if (!d || !d.task || !d.task.id) return null;
@@ -2093,8 +2097,162 @@ export async function startTimer(token, teamId, taskId, description) {
   // Optional description shows on the time entry in ClickUp (e.g. "Meeting").
   const body = { tid: String(taskId) };
   if (description && String(description).trim()) body.description = String(description).trim().slice(0, 500);
-  const j = await cuPost(token, "/team/" + teamId + "/time_entries/start", body);
-  return (j && j.data) || null;
+  if (await localTimerGet()) await stopTimer(token, teamId).catch(() => {}); // one timer at a time
+  const mode = await builtinMode();
+  let why = "";
+  if (mode !== "always") {
+    try { const j = await cuPost(token, "/team/" + teamId + "/time_entries/start", body); return (j && j.data) || null; }
+    catch (e) { if (mode !== "fallback") throw e; why = String((e && e.message) || e).slice(0, 200); }
+  }
+  // Built-in tracking: ClickUp refused (e.g. the Free plan's limit), or "always" - the extension keeps the timer.
+  const now = Date.now();
+  const t = await getTaskById(token, taskId).catch(() => null);
+  const me = await getUser(token).catch(() => null);
+  const lt = { id: LOCAL_ENTRY + now, taskId: String(taskId), taskName: (t && t.name) || "", userId: me && me.id != null ? String(me.id) : "", startMs: now, description: body.description || "", why };
+  await chrome.storage.local.set({ localTimer: lt });
+  return { id: lt.id, start: now, task: { id: lt.taskId, name: lt.taskName }, local: true };
+}
+
+// ---------- Built-in tracking (Options › Built-in tracking) ----------
+// Settings clickupInbuiltMode: "off" | "fallback" (when ClickUp refuses the timer) | "always".
+// The running one is storage "localTimer"; getCurrentTimeEntry reports it like a ClickUp
+// timer, so every screen shows it. Stopped ones go to storage "builtinTime" and STAY there
+// (nothing is sent by itself) until they're sent from the Built-in tracking tab.
+// Entry: { k, taskId, taskName, userId, startMs, durationMs, description, at (last change),
+// sentAt + cuId once sent, del once deleted }. Deleted / sent ones are kept as markers so
+// the copies (this Chrome, the extension folder, Drive) merge right: newest `at` wins.
+// Not sent and not deleted = "kept": it counts in every total, like ClickUp's own time.
+const LOCAL_ENTRY = "local-";
+export const isLocalEntryId = (id) => String(id || "").startsWith(LOCAL_ENTRY);
+async function localTimerGet() {
+  try { const g = await chrome.storage.local.get("localTimer"); return (g && g.localTimer && g.localTimer.taskId) ? g.localTimer : null; } catch (e) { return null; }
+}
+async function builtinMode() {
+  try {
+    const g = await chrome.storage.local.get("settings");
+    const m = g && g.settings && g.settings.clickupInbuiltMode;
+    return m === "fallback" || m === "always" ? m : "off";
+  } catch (e) { return "off"; }
+}
+export const builtinKept = (list) => (Array.isArray(list) ? list : []).filter((e) => e && e.k && !e.del && !e.sentAt);
+// Merge two copies of the log: per entry the newest change wins. Markers (deleted / sent)
+// older than 180 days are dropped. Pure - also used for the folder and Drive copies.
+const BT_KEEP_MARKERS_MS = 180 * 86400000;
+export function mergeBuiltin(a, b, now = Date.now()) {
+  const m = new Map();
+  for (const e of [].concat(Array.isArray(a) ? a : [], Array.isArray(b) ? b : [])) {
+    if (!e || !e.k) continue;
+    const had = m.get(e.k);
+    if (!had || (Number(e.at) || 0) > (Number(had.at) || 0)) m.set(e.k, e);
+  }
+  return [...m.values()].filter((e) => !((e.del || e.sentAt) && now - (Number(e.at) || 0) > BT_KEEP_MARKERS_MS)).sort((x, y) => x.startMs - y.startMs);
+}
+export async function builtinGet() {
+  try { const g = await chrome.storage.local.get("builtinTime"); return Array.isArray(g && g.builtinTime) ? g.builtinTime : []; } catch (e) { return []; }
+}
+let btChain = Promise.resolve();
+// Every write goes through here, one after another (no lost updates).
+export function builtinUpdate(fn) {
+  const run = btChain.then(async () => {
+    const list = await builtinGet();
+    const next = await fn(list.slice());
+    if (next) await chrome.storage.local.set({ builtinTime: next });
+    return next || list;
+  });
+  btChain = run.catch(() => {});
+  return run;
+}
+// Add or change one entry ({ k } changes that one; no k = new). Sent ones can't change here.
+export async function builtinSave(e) {
+  const now = Date.now();
+  let out = null;
+  await builtinUpdate((list) => {
+    const i = e.k ? list.findIndex((x) => x.k === e.k) : -1;
+    if (e.k && i < 0) throw new Error("That entry isn't in the extension any more.");
+    const old = i >= 0 ? list[i] : null;
+    if (old && (old.sentAt || old.del)) throw new Error(old.sentAt ? "It's already in ClickUp - change it there (task details › Time tracked)." : "That entry was deleted.");
+    const startMs = Number(e.startMs != null ? e.startMs : old && old.startMs), durationMs = Number(e.durationMs != null ? e.durationMs : old && old.durationMs);
+    if (!(startMs > 0) || !(durationMs >= 0) || durationMs > 24 * 3600000) throw new Error("Pick a start and an end (up to 24 hours apart).");
+    out = { ...(old || { k: LOCAL_ENTRY + now + "-" + Math.random().toString(36).slice(2, 6) }),
+      taskId: String(e.taskId || (old && old.taskId) || ""), taskName: String(e.taskName != null ? e.taskName : (old && old.taskName) || ""),
+      userId: String(e.userId || (old && old.userId) || ""), startMs, durationMs,
+      description: String(e.description != null ? e.description : (old && old.description) || "").slice(0, 500), at: now };
+    if (!out.taskId) throw new Error("Pick a task.");
+    if (i >= 0) list[i] = out; else list.push(out);
+    return list;
+  });
+  return out;
+}
+export async function builtinDelete(keys) {
+  const ks = new Set([].concat(keys || []).map(String)), now = Date.now();
+  let n = 0;
+  await builtinUpdate((list) => list.map((e) => (ks.has(e.k) && !e.del && !e.sentAt ? (n++, { k: e.k, startMs: e.startMs, taskId: e.taskId, del: true, at: now }) : e)));
+  return n;
+}
+async function finishLocalTimer(token, teamId, lt, endMs) {
+  await chrome.storage.local.remove("localTimer");
+  const durationMs = Math.max(0, endMs - lt.startMs);
+  if (durationMs >= 1000) await builtinSave({ k: null, taskId: lt.taskId, taskName: lt.taskName || "", userId: lt.userId || "", startMs: lt.startMs, durationMs, description: lt.description || "" });
+  return { id: lt.id, start: lt.startMs, end: endMs, duration: durationMs, local: true };
+}
+// Send the chosen kept entries to ClickUp as finished time entries, one by one. Each one is
+// marked sent the moment ClickUp takes it (so a retry never sends it twice); the first
+// refusal stops the run and says why.
+let btSending = null;
+export function builtinSend(token, teamId, keys) {
+  if (btSending) return Promise.resolve({ sent: 0, ms: 0, error: "Already sending - wait a moment." });
+  btSending = (async () => {
+    const want = new Set([].concat(keys || []).map(String));
+    const todo = builtinKept(await builtinGet()).filter((e) => want.has(e.k));
+    let sent = 0, ms = 0;
+    for (const e of todo) {
+      let r;
+      try { r = await addTimeEntry(token, teamId, e.taskId, e.startMs, e.durationMs, e.description); }
+      catch (err) { return { sent, ms, left: todo.length - sent, error: String((err && err.message) || err).slice(0, 200) }; }
+      const now = Date.now();
+      await builtinUpdate((list) => list.map((x) => (x.k === e.k ? { ...x, sentAt: now, cuId: r && r.id != null ? String(r.id) : "", at: now } : x)));
+      sent++; ms += e.durationMs;
+    }
+    return { sent, ms, left: 0 };
+  })().finally(() => { btSending = null; });
+  return btSending;
+}
+// "+ Add missed time": "always" keeps it in the extension; "fallback" tries ClickUp first.
+export async function addTimeEntryOrKeep(token, teamId, taskId, startMs, durationMs, description) {
+  const mode = await builtinMode();
+  if (mode !== "always") {
+    try { return await addTimeEntry(token, teamId, taskId, startMs, durationMs, description); }
+    catch (err) { if (mode !== "fallback") throw err; }
+  }
+  const t = await getTaskById(token, taskId).catch(() => null);
+  const me = await getUser(token).catch(() => null);
+  const e = await builtinSave({ taskId: String(taskId), taskName: (t && t.name) || "", userId: me && me.id != null ? String(me.id) : "", startMs: Number(startMs), durationMs: Number(durationMs), description: String(description || "") });
+  return { id: e.k, kept: true };
+}
+// Kept time counts like ClickUp's own: added to time-entry lists (own entries, in the
+// asked range / task) and to tasks' time_spent.
+async function keptList() { return builtinKept(await builtinGet()); }
+async function addKeptEntries(j, params, onlyUsers) {
+  if (!j || typeof j !== "object") return j;
+  const kept = await keptList();
+  if (!kept.length) return j;
+  const p = Object.fromEntries(params || []);
+  const from = Number(p.start_date) || 0, to = Number(p.end_date) || Infinity;
+  const who = Array.isArray(onlyUsers) && onlyUsers.length ? new Set(onlyUsers.map(String)) : null;
+  const add = kept.filter((e) => e.startMs >= from && e.startMs <= to && (!p.task_id || String(p.task_id) === String(e.taskId)) && (!who || who.has(String(e.userId || ""))))
+    .map((e) => ({ id: e.k, task: { id: e.taskId, name: e.taskName || "" }, user: { id: e.userId ? Number(e.userId) : undefined }, start: String(e.startMs), end: String(e.startMs + e.durationMs), duration: String(e.durationMs), description: e.description || "", kept: true }));
+  if (add.length) j.data = (Array.isArray(j.data) ? j.data : []).concat(add);
+  return j;
+}
+async function addKeptSpent(j) {
+  if (!j || typeof j !== "object") return;
+  const kept = await keptList();
+  if (!kept.length) return;
+  const by = new Map();
+  for (const e of kept) by.set(String(e.taskId), (by.get(String(e.taskId)) || 0) + (Number(e.durationMs) || 0));
+  const fix = (t) => { if (t && typeof t === "object" && t.id != null && by.has(String(t.id)) && ("time_spent" in t || "status" in t)) t.time_spent = (Number(t.time_spent) || 0) + by.get(String(t.id)); };
+  const tasks = [].concat(Array.isArray(j.tasks) ? j.tasks : [], j.task ? [j.task] : [], j.tasks || j.task ? [] : [j]);
+  for (const t of tasks) { fix(t); if (Array.isArray(t && t.subtasks)) t.subtasks.forEach(fix); }
 }
 
 // Add time afterwards (a meeting you forgot to track): a finished entry.
@@ -2107,6 +2265,23 @@ export async function addTimeEntry(token, teamId, taskId, startMs, durationMs, d
 
 // Edit a time entry (e.g. end it earlier to drop away-from-desk time).
 export async function updateTimeEntry(token, teamId, entryId, body) {
+  if (isLocalEntryId(entryId)) {
+    const lt = await localTimerGet();
+    const b = body || {};
+    if (!lt || lt.id !== String(entryId)) {
+      // A stopped one the extension still keeps: change it there.
+      const old = (await builtinGet()).find((e) => e.k === String(entryId));
+      if (!old) throw new Error("That entry isn't in the extension any more - refresh the list.");
+      const st = Number(b.start) || old.startMs, en = Number(b.end) || (old.startMs + old.durationMs);
+      await builtinSave({ k: old.k, startMs: st, durationMs: Math.max(0, en - st), description: b.description !== undefined ? String(b.description || "") : undefined, taskId: b.tid ? String(b.tid) : undefined });
+      return { data: { id: entryId } };
+    }
+    if (b.description !== undefined) lt.description = String(b.description || "");
+    if (Number(b.start)) lt.startMs = Number(b.start);
+    if (Number(b.end)) return finishLocalTimer(token, teamId, lt, Number(b.end)); // ended earlier (e.g. away time removed)
+    await chrome.storage.local.set({ localTimer: lt });
+    return { data: lt };
+  }
   return cuPut(token, "/team/" + teamId + "/time_entries/" + encodeURIComponent(entryId), body || {});
 }
 // DELETE sibling of cuPut (same auth + error mapping).
@@ -2133,10 +2308,16 @@ export async function getTaskTimeEntries(token, teamId, taskId, now = Date.now()
   const j = await cuFetchTimeEntries(token, teamId, [["start_date", String(start)], ["end_date", String(end)], ["task_id", String(taskId)]], null);
   return ((j && j.data) || []).map((e) => {
     const s = Number(e.start) || 0, en = Number(e.end) || 0, dur = Number(e.duration) || 0;
-    return { id: String(e.id), startMs: s, endMs: en, durationMs: dur > 0 ? dur : en > s ? en - s : 0, running: !en || dur < 0, description: String(e.description || "") };
+    return { id: String(e.id), startMs: s, endMs: en, durationMs: dur > 0 ? dur : en > s ? en - s : 0, running: !en || dur < 0, description: String(e.description || ""), kept: isLocalEntryId(e.id) };
   }).filter((e) => e.id && e.startMs).sort((a, b) => b.startMs - a.startMs);
 }
 export async function deleteTimeEntry(token, teamId, entryId) {
+  if (isLocalEntryId(entryId)) {
+    const lt = await localTimerGet();
+    if (lt && lt.id === String(entryId)) await chrome.storage.local.remove("localTimer");
+    else await builtinDelete([String(entryId)]);
+    return {};
+  }
   return cuDelete(token, "/team/" + teamId + "/time_entries/" + encodeURIComponent(entryId));
 }
 
@@ -2180,6 +2361,8 @@ export async function getListStatuses(token, listId) {
 // Stop the currently-running timer for the token owner. Only call when something
 // is actually running - ClickUp errors ("no time entry running") otherwise.
 export async function stopTimer(token, teamId) {
+  const lt = await localTimerGet();
+  if (lt) return finishLocalTimer(token, teamId, lt, Date.now());
   const j = await cuPost(token, "/team/" + teamId + "/time_entries/stop", {});
   return (j && j.data) || null;
 }

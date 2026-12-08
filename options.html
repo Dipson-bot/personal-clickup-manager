@@ -1468,7 +1468,96 @@
   .rx-jobs-h { display: flex; justify-content: space-between; align-items: center; } .rx-jobs-h button, .rx-job-x { border: 0; background: none; box-shadow: none; cursor: pointer; color: var(--muted); padding: 0 4px; font-size: 13px; }
   .rx-job { border-top: 1px solid var(--border); padding-top: 8px; display: grid; gap: 4px; }
   .rx-job-t { display: flex; align-items: baseline; gap: 6px; } .rx-job-t small { color: var(--muted); flex: 1; } .rx-job .rx-step { font-size: 12.5px; } .rx-job .rx-step small { color: var(--muted); }
+  .sm-thsort { all: unset; cursor: pointer; font: inherit; color: inherit; } .sm-thsort:hover, .sm-thsort.on { text-decoration: underline; }
   .sd-anom { color: var(--red, #dc2626); font-size: 12px; margin: 4px 0 0; }
+  .rx-inilist { display: flex; flex-direction: column; gap: 3px; margin: 4px 0; max-height: 170px; overflow: auto; }
+  .rx-inipick { text-align: left; font-size: 12px; padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hub-gd-check { margin: 6px 0; }
+  .hub-gd-ver { font-size: 12px; font-weight: 600; white-space: nowrap; } .hub-gd-ver.ok { color: #15803d; } .hub-gd-ver.old { color: #b45309; }
+  .rx-bulk { margin: 12px 0; padding: 14px; }
+  .rx-bulk-h, .rx-bulk-go, .rx-bulk-tools { display: flex; align-items: center; gap: 10px; }
+  .rx-bulk-h b { flex: 1; } .rx-bulk-go { justify-content: flex-end; margin-top: 10px; } .rx-bulk-msg { flex: 1; font-size: 12.5px; color: var(--muted); }
+  .rx-bulk-kind { display: flex; gap: 18px; margin: 8px 0; font-size: 13px; }
+  .rx-bulk-cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; }
+  @media (max-width: 800px) { .rx-bulk-cols { grid-template-columns: 1fr; } }
+  .rx-bulk-q { flex: 1; } .rx-bulk-urls { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: 12.5px; }
+  .rx-bulk-list { max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; margin-top: 6px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+  .rx-bulk-list small { color: var(--muted); }
+  .rx-wn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; font: inherit; font-size: 13px; padding: 8px 10px; margin: 4px 0; border: 1px dashed var(--border); border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; }
+  .rx-wn:hover { border-color: var(--indigo); } .rx-wn small { color: var(--muted); font-size: 11.5px; }
+  .wn-page input:not([type=checkbox]):not([type=file]), .wn-job input:not([type=checkbox]), .wn-page textarea, .wn-job textarea, .wn-page select, .wn-job select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--field, #fff); color: var(--text); font: inherit; font-size: 13px; box-sizing: border-box; }
+  .wn-page input:focus, .wn-job input:focus, .wn-page textarea:focus, .wn-job textarea:focus { outline: 2px solid rgba(79,70,229,.35); border-color: var(--indigo); }
+  .wn-page h2, .wn-rh h2 { margin: 0; } .wn-intro { margin: 6px 0 14px; }
+  .wn-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .wn-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 3px; background: var(--bg2, #f6f2ec); }
+  .wn-seg button { border: 0; background: transparent; padding: 6px 14px; border-radius: 7px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+  .wn-seg button.on { background: var(--card, #fff); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .wn-grid { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(260px, 2fr); gap: 12px; align-items: end; margin-bottom: 12px; }
+  .wn-fld { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .wn-fld input, .wn-fld select { width: 100%; box-sizing: border-box; font-weight: 400; }
+  .wn-inl { display: flex; gap: 6px; } .wn-inl select { flex: 1; }
+  .wn-drop { border: 2px dashed var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; transition: border-color .15s, background .15s; }
+  .wn-drop.over { border-color: var(--indigo); background: rgba(79,70,229,.06); }
+  .wn-drop-in { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; } .wn-drop-in small { color: var(--muted); }
+  .wn-pick { display: inline-block; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--indigo); color: var(--indigo); font-weight: 600; font-size: 13px; cursor: pointer; }
+  .wn-links { width: 100%; box-sizing: border-box; resize: vertical; }
+  .wn-chosen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .wn-chosen:empty { display: none; }
+  .wn-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--bg2, #f1ece4); font-size: 12px; }
+  .wn-chip button { border: 0; background: transparent; cursor: pointer; color: var(--muted); padding: 0 4px; }
+  .wn-opts { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; padding: 12px; border-radius: 10px; background: var(--bg2, #f6f2ec); }
+  .wn-opts > label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .wn-opts .wn-per { width: 70px; } .wn-checks { display: flex; gap: 16px; margin-left: auto; font-size: 13px; } .wn-checks label { display: flex; align-items: center; gap: 6px; }
+  .wn-go-row { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; } .wn-msg { font-size: 12.5px; color: var(--muted); flex: 1; text-align: right; }
+  .wn-go-row .primary, .wn-jf .primary, .wn-fillall { padding: 9px 18px; border-radius: 9px; }
+  .wn-master-box { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; } .wn-master-box summary { cursor: pointer; font-weight: 600; font-size: 13px; } .wn-master-box summary small { color: var(--muted); font-weight: 400; }
+  .wn-mstat { color: var(--muted); }
+  .wn-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; } .wn-tbl th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); padding: 6px 8px; border-bottom: 2px solid var(--border); position: sticky; top: 0; background: var(--card, #fff); z-index: 1; }
+  .wn-tbl td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; } .wn-tbl input, .wn-tbl select, .wn-tbl textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 12.5px; }
+  .wn-mt { margin-bottom: 12px; } .wn-lnk { color: var(--muted); }
+  .wn-tbl .wn-miss, .wn-tbl tr.wn-miss td { background: rgba(250, 204, 21, .18); } .wn-tbl .wn-soft { background: rgba(250, 204, 21, .08); }
+  .wn-rh { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 22px 0 10px; } .wn-rh .hint { margin: 4px 0 0; }
+  .wn-job { margin-bottom: 16px; } .wn-jh { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; } .wn-jh h3 { margin: 0 0 2px; font-size: 16px; } .wn-jh small { color: var(--muted); }
+  .wn-jb { display: flex; gap: 6px; } .wn-notes { margin: 0 0 10px; font-size: 12.5px; } .wn-notes summary { cursor: pointer; color: var(--muted); } .wn-notes ul { margin: 2px 0 6px 18px; padding: 0; }
+  .wn-tw { max-height: 62vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .wn-rt th:nth-child(3) { min-width: 230px; } .wn-rt th:nth-child(4) { min-width: 120px; } .wn-rt th:nth-child(7) { min-width: 130px; } .wn-rt th:nth-child(8) { min-width: 280px; } .wn-rt th:nth-child(10) { min-width: 96px; } .wn-rt th:nth-child(11) { min-width: 110px; }
+  .wn-wk { white-space: nowrap; font-weight: 600; } .wn-wk small { display: block; font-weight: 400; color: var(--muted); }
+  .wn-tt { display: flex; gap: 6px; align-items: center; white-space: nowrap; } .wn-tt input { width: auto; }
+  .wn-rt pre { white-space: pre-wrap; font: inherit; font-size: 12px; max-width: 360px; margin: 6px 0 0; } .wn-rt details summary { cursor: pointer; color: var(--indigo); }
+  .wn-bulk { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 12px; margin: 0 0 10px; border-radius: 10px; background: var(--bg2, #f6f2ec); font-size: 12.5px; }
+  .wn-bulk .wn-bgrp { display: inline-flex; align-items: center; gap: 6px; } .wn-bulk input:not([type=checkbox]), .wn-bulk select { padding: 5px 8px; font-size: 12.5px; max-width: 150px; } .wn-bwho { min-width: 170px; }
+  .wn-bulk { flex-direction: column; align-items: stretch; gap: 8px; } .wn-brow { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; } .wn-brow2 { padding-top: 8px; border-top: 1px dashed var(--border); }
+  .wn-bulk button { padding: 5px 10px; font-size: 12.5px; border-radius: 7px; } .wn-bv { display: inline-flex; } .wn-bv input, .wn-bv select { min-width: 120px; }
+  .wn-link { border: 0 !important; background: none !important; color: var(--indigo); padding: 0 4px !important; cursor: pointer; text-decoration: underline; }
+  .wn-danger { color: #b91c1c !important; border-color: #fca5a5 !important; } .wn-danger[data-sure] { background: #fee2e2 !important; font-weight: 600; }
+  .wn-fr summary { cursor: pointer; color: var(--muted); font-size: 12.5px; } .wn-fr[open] summary { margin-bottom: 6px; } .wn-fr .wn-bgrp { flex-wrap: wrap; }
+  .wn-wkbtn { border: 1px dashed transparent; background: none; padding: 2px 4px; text-align: left; font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; color: inherit; } .wn-wkbtn:hover { border-color: var(--border); background: var(--bg2, #f6f2ec); }
+  .wn-ract { white-space: nowrap; } .wn-ract button { border: 1px solid var(--border); background: transparent; border-radius: 6px; padding: 2px 6px; cursor: pointer; margin: 0 2px; font-size: 12px; }
+  .wn-add { margin-top: 8px; border: 1px dashed var(--border); background: transparent; border-radius: 8px; padding: 6px 14px; cursor: pointer; color: var(--indigo); font-weight: 600; } .wn-add:hover { background: var(--bg2, #f6f2ec); }
+  .wn-rt th:nth-child(5) { min-width: 112px; } .wn-rt th:nth-child(6) { min-width: 110px; } .wn-rt th:nth-child(12) { width: 70px; }
+  .wn-rt th:first-child, .wn-rt td:first-child { width: 26px; text-align: center; } .wn-rt tr.wn-skip td { opacity: .45; } .wn-out { color: #b45309 !important; font-weight: 600; }
+  .wn-rt .wn-desc { min-width: 320px; margin-top: 6px; } .wn-tabnote { font-weight: 400; color: var(--muted); }
+  .wn-dest { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; } .wn-dest > small { color: var(--muted); }
+  .wn-radio { display: flex; gap: 8px; align-items: flex-start; } .wn-radio span { line-height: 1.4; } .wn-stlink { margin-left: 24px; }
+  .wn-write { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; font-size: 13px; } .wn-write b { color: #b91c1c; } .wn-write small { color: var(--muted); }
+  .wn-alert { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; border: 1px solid #f59e0b; background: rgba(245, 158, 11, .12); font-size: 12.5px; } .wn-alert ul { margin: 4px 0 0 18px; padding: 0; } .wn-warn { color: #b45309; }
+  .wn-ex { margin: 4px 0 0; } .wn-ex td.v b { color: inherit; } #wnStageEx td { text-align: left; } .wn-dest .md-ex-n li { margin: 2px 0; }
+  .wn-sheetpic { margin-top: 8px; } .wn-sheetpic small { display: block; color: var(--muted); margin-top: 4px; } .wn-sp-tabs { display: flex; gap: 2px; border-top: 1px solid var(--border); padding-top: 4px; } .wn-sp-tabs span { padding: 3px 10px; font-size: 11.5px; border-radius: 0 0 6px 6px; background: var(--bg2, #f1ece4); color: var(--muted); } .wn-sp-tabs span.on { background: #fff; color: #188038; font-weight: 700; box-shadow: inset 0 -2px 0 #188038; }
+  .wn-cs { max-width: 460px; } .wn-cs td, .wn-cs th { text-align: left !important; } .wn-cs u { color: #1a73e8; }
+  .wn-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; } .wn-flow span { padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg2, #f6f2ec); } .wn-flow small { display: block; color: var(--muted); font-size: 10.5px; } .wn-flow i { font-style: normal; color: var(--muted); }
+  .wn-prev { margin-top: 10px; } .wn-prev summary { cursor: pointer; color: var(--indigo); font-weight: 600; font-size: 13px; } .wn-prev .hint { display: block; margin-top: 6px; }
+  .wn-sp { overflow: auto; max-height: 340px; margin-top: 8px; border: 1px solid #c7c7c7; } .wn-sp table { border-collapse: collapse; font: 12px Arial, sans-serif; background: #fff; color: #202124; min-width: 900px; }
+  .wn-sp th { background: #f8f9fa; font-weight: 700; text-align: left; border: 1px solid #e2e3e3; padding: 3px 6px; } .wn-sp td { border: 1px solid #e2e3e3; padding: 3px 6px; vertical-align: top; }
+  .wn-sp td:first-child { white-space: nowrap; } .wn-sp-sep td { background: #cce5ff; height: 10px; padding: 0; } .wn-sp-old td { color: #80868b; font-style: italic; text-align: center; }
+  .wn-exd { margin-top: 6px; } .wn-exd > summary { cursor: pointer; color: var(--indigo); font-size: 12.5px; width: max-content; } .wn-exd[open] > summary { margin-bottom: 4px; }
+  .wn-stgrid { margin-top: 8px; } .wn-stopen { font-weight: 400; margin-left: 8px; font-size: 12px; } .wn-stnote { color: var(--muted); font-size: 12px; align-self: center; margin: 0; } p.wn-stnote { margin: 8px 0 0; }
+  .wn-rt tr.wn-wkh td:first-child { text-align: left; width: auto; } .wn-wkhs { position: sticky; left: 10px; }
+  .wn-wkh td { background: var(--bg2, #f6f2ec); font-size: 12.5px; padding: 6px 10px !important; border-top: 2px solid var(--border); } .wn-wkh small { color: var(--muted); } .wn-wkh.wn-empty td { color: #b45309; background: rgba(245, 158, 11, .08); } .wn-wkh.wn-spare td { color: var(--muted); font-style: italic; background: transparent; }
+  .wn-orow td { background: #e8f0fe; color: #3c4043; font-size: 12px; } .wn-otag { font-size: 10.5px; font-weight: 700; color: #1a73e8; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; } .wn-okey { display: inline-block; width: 12px; height: 10px; background: #e8f0fe; border: 1px solid #aecbfa; vertical-align: middle; }
+  .wn-drag { cursor: grab; color: var(--muted); padding: 0 4px 0 0; user-select: none; font-size: 14px; } .wn-rt td:first-child { white-space: nowrap; } tr.wn-dragging { opacity: .4; } tr.wn-over td { box-shadow: inset 0 3px 0 var(--indigo, #6366f1); }
+  .wn-origline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; } .wn-gaps { padding: 4px 10px; border-radius: 7px; font-size: 12.5px; border: 1px solid #f59e0b; background: rgba(245, 158, 11, .12); cursor: pointer; }
+  .wn-ttall { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; } .wn-tid { display: block; color: var(--muted); font-size: 11px; } .wn-forcel { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--muted); }
+  .wn-jf { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; } .wn-jmsg { flex: 1; font-size: 12.5px; color: var(--muted); } .wn-done { color: #15803d; }
+  @media (max-width: 760px) { .wn-grid { grid-template-columns: 1fr; } .wn-checks { margin-left: 0; } }
   .rx-job-link { font-weight: 600; display: block; } .rx-job-retry { justify-self: start; font-size: 12px; padding: 3px 10px; margin: 2px 0; } .rx-job-cancel { margin-left: auto; font-size: 11.5px; padding: 2px 9px; } .rx-lines { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; margin-top: 6px; } .rx-job-run { color: var(--muted); font-size: 12px; }
   .rx-jobs .sm-spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--indigo); border-right-color: transparent; border-radius: 50%; animation: cu-spin .7s linear infinite; }
   .rx-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
@@ -1721,6 +1810,22 @@
   .gd-connect { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 22px; align-items: center; }
   @media (max-width: 1000px) { .gd-connect { grid-template-columns: minmax(0, 1fr); } }
   .gd-steps { margin: 0; padding-left: 20px; line-height: 1.7; font-size: 14px; }
+  .gd-os { display: inline-flex; gap: 4px; margin: 6px 0 12px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; }
+  .gd-os button { border: 0; background: none; padding: 5px 14px; border-radius: 7px; font: inherit; font-weight: 600; cursor: pointer; color: inherit; }
+  .gd-os button.on { background: var(--accent, #6d5efc); color: #fff; }
+  .gd-ospane { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+  .gd-ospane[hidden] { display: none; }
+  @media (max-width: 900px) { .gd-ospane { grid-template-columns: 1fr; } }
+  .gd-cmd { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  .gd-cmd code { flex: 1; padding: 6px 10px; border-radius: 8px; background: var(--bg2, #f3f3f5); font-size: 12.5px; overflow-x: auto; white-space: nowrap; }
+  .gd-cmd button { font-size: 12px; padding: 4px 10px; }
+  .gd-mock { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 12.5px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+  .gd-mock-h { color: #fff; padding: 10px 12px; font-weight: 700; }
+  .gd-mock-b { padding: 10px 12px; line-height: 1.5; }
+  .gd-mock-link { color: #0063b1; text-decoration: underline; margin: 6px 0; }
+  .gd-mock-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+  .gd-mock-btns span { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; }
+  .gd-mock-btns span.hl { border-color: #0063b1; box-shadow: 0 0 0 2px rgba(0,99,177,.35); }
   .gd-steps li { margin: 0 0 6px; }
   .gd-link { align-self: center; font-size: 13.5px; color: var(--indigo); }
   .gd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
@@ -1847,8 +1952,10 @@
     <button type="button" data-tab="insights"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 14l3-4 3 3 5-7"/></svg><span>Insights</span></button>
     <button type="button" data-tab="slack"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="10" width="4" height="9" rx="2"/><rect x="10" y="3" width="4" height="9" rx="2"/><rect x="17" y="12" width="4" height="9" rx="2"/><path d="M3 10h4M10 12h4M17 12h4"/></svg><span>Slack</span></button>
     <button type="button" data-tab="clickup"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3l8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg><span>ClickUp setup</span></button>
+    <button type="button" data-tab="builtin"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2"/><path d="M10 2h4"/></svg><span>Built-in tracking</span></button>
     <button type="button" data-tab="agent"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15L19 4"/><path d="M18 5l2 2"/><path d="M15 8l2 2"/></svg><span>Agent Router</span></button>
     <button type="button" data-tab="sites"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/></svg><span>Site monitor</span></button>
+    <button type="button" data-tab="whatsnext"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 2v4M16 2v4M4 10h16"/><path d="M8 14l2 2 4-4"/></svg><span>What's Next</span></button>
     <button type="button" data-tab="files"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 13h6M12 10v6"/></svg><span>Clients</span></button>
     <button type="button" data-tab="reminders"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M5 3L2 6M19 3l3 3"/></svg><span>Reminders</span></button>
     <button type="button" data-tab="hub"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.3-1.1 1-1.1 1.8M12 16.5v.01"/></svg><span>Help &amp; issues</span></button>
@@ -2266,6 +2373,7 @@
             <p class="hint">Copy for AI, Ask with and Plan with AI add each task's dependencies, task links, parent, siblings and the tasks it mentions or shares an ID with (Q-8, AP-20, ACT-070.S2, EEAT-18, BLOG 4… - also written as cro02, TEC_6 or tec06, as long as the client's tasks use that prefix), with their status and last comments - so an answer already given in a closed task isn't missed. Only reads from ClickUp. Turn it off for one client in Clients.</p></div>
           <div class="set-line indent"><span class="grow">At most</span><input type="number" id="cuRelatedCap" min="1" max="60" style="width:64px" /><span>related tasks per task</span></div>
           <div class="set-line indent"><span class="grow">More ID patterns <small>(one per line, e.g. TKT-\d+)</small></span><textarea id="cuRelatedIds" rows="2" style="width:220px" placeholder="TKT-\d+"></textarea></div>
+          <div class="set-line"><span class="grow">Time tracking when ClickUp won't (Free plan limit): see <a href="#builtin" data-goto="builtin">Built-in tracking</a>.</span></div>
           <div class="set-line"><input type="checkbox" id="cuWarnEmpty" /><label for="cuWarnEmpty">Ask before completing a task with nothing to show for it</label>
             <p class="hint">No filled Description: "…" or File: "…" in its description and no comment yet. You can still complete it.</p></div>
           <div class="set-line"><input type="checkbox" id="cuTidyNotify" /><label for="cuTidyNotify">Daily "needs tidying" summary at</label><input type="time" id="cuTidyTime" /></div>
@@ -2467,6 +2575,15 @@
 
   <!-- ===================== Task files ===================== -->
   <!-- ===================== Slack ===================== -->
+  <!-- ===================== Built-in tracking (builtin-tracking.js) ===================== -->
+  <section class="panel" data-panel="builtin">
+  <div class="card" id="btCard">
+    <h2>Built-in tracking</h2>
+    <p class="hint" style="margin:0 0 12px;line-height:1.55;">For when ClickUp won't track your time (for example the Free plan's time tracking is used up). The extension times your tasks itself and keeps every entry here: it counts in your totals and each task's Time tracked like ClickUp time. Nothing goes to ClickUp by itself - check and adjust the entries, then send the ones you want.</p>
+    <div id="btRoot"><div class="hint" style="padding:14px;">Loading…</div></div>
+  </div>
+  </section>
+
   <section class="panel" data-panel="slack">
     <div class="card" id="slackWaitCard">
       <h2>Waiting on your reply</h2>
@@ -2480,6 +2597,7 @@
     </div>
     <div class="card" id="slackSetCard">
       <h2>Slack settings</h2>
+      <div class="checkbox" style="margin-top:0;"><input type="checkbox" id="slackNotifyOn" /><label for="slackNotifyOn" style="margin:0;font-weight:400;">Notify me when a message tags me or I get a DM, with quick buttons: <b>👀</b> (react) and <b>On it</b> (replies “Looking into it”) - click the notification itself for a card with <b>👀</b>, <b>✅</b> and <b>On it</b>. Check Slack every <input type="number" id="slackNotifyMin" min="1" max="60" style="width:64px;display:inline-block;padding:4px 6px;" /> minutes <span class="hint">- 2 by default; set more (e.g. 5 or 10) for a slower check. Only messages that arrive after it's switched on</span></label></div>
       <div class="checkbox" style="margin-top:0;"><input type="checkbox" id="slackSlaOn" /><label for="slackSlaOn" style="margin:0;font-weight:400;">Remind me when a message that tags me, or a DM, is still unanswered after <input type="number" id="slackSlaMin" min="1" max="240" style="width:64px;display:inline-block;padding:4px 6px;" /> minutes <span class="hint">- off by default (Slack already notifies you). Once on: one notification per new message, with Already addressed / Remind me later; it never repeats by itself and never fires for messages from before you switched it on</span></label></div>
       <div class="checkbox" style="margin-top:0;">
       <input type="checkbox" id="slackTagChannel" />
@@ -2588,6 +2706,43 @@
         <div class="gd-tile"><b>📌 Pin the extension</b><span>Chrome's puzzle icon › pin Personal ClickUp Manager, for the popup in one click.</span></div>
         <div class="gd-tile"><b>⏱ Taskbar timer</b><span>The ClickUp Tracker app shows the running task in your taskbar (Windows), menu bar (Mac) or a small strip (Linux).</span><button type="button" data-goto="general">General › Floating tracker</button></div>
       </div>
+    </div>
+
+    <div class="card" id="gdTracker">
+      <h2>Install the ClickUp Tracker (taskbar app)</h2>
+      <p class="hint">The app isn't signed by Microsoft or Apple (that costs a yearly fee), so both warn the first time you open it. It's safe: it's built from this project's public code. Pick your computer:</p>
+      <div class="gd-os" role="tablist">
+        <button type="button" class="on" data-gd-os="win">Windows</button><button type="button" data-gd-os="mac">Mac</button><button type="button" data-gd-os="linux">Linux</button>
+      </div>
+      <div class="gd-ospane" data-gd-pane="win">
+        <ol class="gd-steps">
+          <li>Download <a data-desk-asset="ClickUp-Tracker-Setup.exe" href="#" target="_blank" rel="noopener"><b>ClickUp-Tracker-Setup.exe</b></a> and open it.</li>
+          <li>Windows shows <b>“Windows protected your PC”</b>. Click <b>More info</b>, then <b>Run anyway</b>.</li>
+          <li>If Chrome or Edge says the download “isn't commonly downloaded”, open the downloads list (Ctrl+J), click <b>⋯ › Keep › Keep anyway</b> first.</li>
+          <li>It installs by itself and starts. The timer shows in the taskbar; it starts with Windows from now on.</li>
+        </ol>
+        <div class="gd-mock" aria-hidden="true"><div class="gd-mock-h" style="background:#0063b1">Windows protected your PC</div><div class="gd-mock-b">Microsoft Defender SmartScreen prevented an unrecognized app from starting…<div class="gd-mock-link">More info</div><div class="gd-mock-btns"><span class="hl">Run anyway</span><span>Don't run</span></div></div></div>
+      </div>
+      <div class="gd-ospane" data-gd-pane="mac" hidden>
+        <ol class="gd-steps">
+          <li>Download the Mac file: <a data-desk-asset="ClickUp-Tracker-arm64.dmg" href="#" target="_blank" rel="noopener"><b>Apple chip (M1 and newer)</b></a> or <a data-desk-asset="ClickUp-Tracker-x64.dmg" href="#" target="_blank" rel="noopener"><b>Intel</b></a> ( › About This Mac says which).</li>
+          <li>Open the .dmg and drag <b>ClickUp Tracker</b> into <b>Applications</b>.</li>
+          <li>Open <b>Terminal</b> (Spotlight: Cmd+Space, type Terminal), paste this and press Enter - it removes the “downloaded from the internet” block that otherwise says the app “is damaged”:
+            <div class="gd-cmd"><code>xattr -cr "/Applications/ClickUp Tracker.app"</code><button type="button" data-gd-copy='xattr -cr "/Applications/ClickUp Tracker.app"'>Copy</button></div></li>
+          <li>Open ClickUp Tracker from Applications. If macOS still says it can't check the developer: <b>right-click the app › Open › Open</b> (or System Settings › Privacy &amp; Security › <b>Open Anyway</b>).</li>
+          <li>The timer shows in the menu bar at the top.</li>
+        </ol>
+        <div class="gd-mock" aria-hidden="true"><div class="gd-mock-h" style="background:#3a3a3c">“ClickUp Tracker” is damaged and can't be opened.</div><div class="gd-mock-b">This message goes away after the Terminal line above.<div class="gd-mock-btns"><span>Move to Trash</span><span class="hl">Cancel</span></div></div></div>
+      </div>
+      <div class="gd-ospane" data-gd-pane="linux" hidden>
+        <ol class="gd-steps">
+          <li>Download <a data-desk-asset="ClickUp-Tracker-linux.AppImage" href="#" target="_blank" rel="noopener"><b>AppImage</b></a> (any Linux), or <a data-desk-asset="ClickUp-Tracker-linux.deb" href="#" target="_blank" rel="noopener"><b>.deb</b></a> (Ubuntu / Debian) or <a data-desk-asset="ClickUp-Tracker-linux.rpm" href="#" target="_blank" rel="noopener"><b>.rpm</b></a> (Fedora).</li>
+          <li>AppImage: make it runnable once, then open it:
+            <div class="gd-cmd"><code>chmod +x ClickUp-Tracker-linux.AppImage</code><button type="button" data-gd-copy="chmod +x ClickUp-Tracker-linux.AppImage">Copy</button></div></li>
+          <li>.deb / .rpm: double-click to install with your software centre.</li>
+        </ol>
+      </div>
+      <p class="hint">After it's running, the extension finds it by itself (General › Floating tracker shows it as connected).</p>
     </div>
 
     <div class="card">
@@ -3068,6 +3223,8 @@
         <div class="btns" style="margin-top: 12px;">
           <button class="primary" id="siteMonitorSave">Save sites</button>
           <button class="primary" id="siteMonitorDiscover" style="margin-left: 8px;">Auto-detect from ClickUp</button>
+          <button id="siteMonitorBulk" style="margin-left: 8px;" title="Initial Technical Stats or Technical Win for many sites at once">Bulk reports</button>
+          <button id="siteMonitorLive" style="margin-left: 8px;" title="Open each listed site, follow its redirects and, where it now lives at another address (e.g. https://www. instead of https://), update the address in the list">Update from live</button>
           <button id="siteMonitorCheckAll" style="margin-left: 8px;" title="Check every site right now instead of waiting for the next 5-minute check">Check all now</button>
           <button id="smSendTeam" class="adm-only" style="margin-left: 8px;" title="Admin: send this list to everyone's extension, or to chosen people">📣 Send sites to…</button>
           <span class="saved" id="siteMonitorSaved" style="display:none;">Saved ✓</span>
@@ -3165,6 +3322,9 @@
 
   <!-- ===================== General ===================== -->
   <!-- ===================== Admin ===================== -->
+  <!-- ===================== What's Next (whats-next.js) ===================== -->
+  <section class="panel" data-panel="whatsnext"><div id="wnRoot"><div class="hint" style="padding:14px;">Loading…</div></div></section>
+
   <section class="panel" data-panel="admin">
     <div class="card">
       <h2>Publish a new version</h2>
@@ -3388,7 +3548,7 @@
           <b>How to update the hub</b> <span class="hint">(about a minute; everyone keeps the same link)</span>
           <ol>
             <li>Press <b>📋 Copy the latest script &amp; open the editor</b> above. The script is copied for you.</li>
-            <li>In the Apps Script editor, click <b>Code.gs</b> on the left, press <b>Ctrl+A</b>, then <b>Ctrl+V</b> to paste, then <b>Ctrl+S</b> to save.</li>
+            <li>In the Apps Script editor, click <b>Code.gs</b> on the left, press <b>Ctrl+A</b>, then <b>Ctrl+V</b> to paste, then <b>Ctrl+S</b> to save. Paste over the old code in <b>Code.gs</b> - never into a new file: two files with the hub's code stop the whole hub (“has already been declared”). If there is a second code file (e.g. “Copy of Code”), delete it.</li>
             <li><b>Once only, for Google data</b> (Search Console + Analytics for Site monitor): Project Settings (⚙ on the left) › tick <b>Show "appsscript.json" manifest file in editor</b>. Open <b>appsscript.json</b> and, keeping everything else, add this line before the last <code>}</code> (put a comma after the line above it):<pre class="hub-scopes">"oauthScopes": ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/documents", "https://www.googleapis.com/auth/script.external_request", "https://www.googleapis.com/auth/script.send_mail", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/webmasters.readonly", "https://www.googleapis.com/auth/analytics.readonly"]</pre>Save. The hub reads Google data as <b>your</b> Google account, so it must see every client's Search Console and Analytics (add it as a user on any property it can't see yet). Nobody else ever signs in to Google.</li>
             <li>Top right: <b>Deploy</b> › <b>Manage deployments</b>.</li>
             <li>On the active deployment, click the <b>✏️ pencil</b> (Edit).</li>
@@ -3411,7 +3571,7 @@
         </ol>
         <div class="hub-gd-row"><button type="button" id="hubGdCopy">📋 Copy the data hub script</button> <button type="button" id="hubGdMan">📋 Copy the manifest</button></div>
         <div class="hub-gd-row"><input type="url" id="hubGdUrl" placeholder="https://script.google.com/macros/s/…/exec" /> <button type="button" class="primary" id="hubGdAdd">Add</button></div>
-        <div id="hubGdList"></div><span class="hint" id="hubGdMsg"></span>
+        <div class="hub-gd-check"><button type="button" id="hubGdCheck" title="Ask each data hub which script version it runs">Check data hub versions</button></div><div id="hubGdList"></div><span class="hint" id="hubGdMsg"></span>
       </div>
       <div class="hub-guide hub-gd" id="hubRr">
         <b>Report recipes</b> <span class="hint">(Site monitor › 📄 Export report: each client's fixed monthly report)</span>
@@ -3819,6 +3979,7 @@
 <script src="site-detail.js"></script>
 <script src="vendor/docx.iife.js"></script>
 <script src="report-export.js"></script>
+<script src="whats-next.js"></script>
 <script src="options.js"></script>
 <script src="insights-plus.js"></script>
 <script src="lib-descfmt.js"></script>
@@ -3832,6 +3993,7 @@
 <script src="paused-clients.js"></script>
 <script src="client-notices.js"></script>
 <script src="plain-timer.js"></script>
+<script src="builtin-tracking.js"></script>
 <script src="header-ui.js"></script>
 <script src="studio.js"></script>
 <script src="guide-demo.js"></script>

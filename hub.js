@@ -599,10 +599,16 @@
         const box = $("hubGdList"); if (!box) return;
         box.innerHTML = "";
         if (!r || !r.ok) { if (r && r.error && !/unknown action/i.test(r.error)) gdMsg(r.error, true); else if (r && /unknown action/i.test(r.error || "")) gdMsg("Update the team hub first (How to update the hub, above).", true); return; }
-        if (!r.hubs.length) { box.appendChild(el("div", "hint", "No data hub yet.")); return; }
+        if (!(r.hubs || []).length) { box.appendChild(el("div", "hint", "No data hub yet.")); return; }
         for (const x of r.hubs) {
           const row = el("div", "hub-gd-item");
           row.append(el("b", "", x.account || "data hub " + (x.i + 1)), el("span", "hint", x.url));
+          if (r.checked) {
+            const ok = !!x.version && x.version === gdWant;
+            const v = el("span", "hub-gd-ver " + (ok ? "ok" : "old"), ok ? "✓ Up to date (" + x.version + ")" : x.version ? "⚠ Older (" + x.version + ") - Copy updated script" : x.verErr ? "⚠ Didn't answer (" + x.verErr + ")" : "⚠ Older (no version) - Copy updated script");
+            v.title = ok ? "This data hub runs the same script version as this extension's team hub script." : "Paste this data hub's updated script (the button) into its Apps Script editor, Save, then Manage deployments › Edit › New version.";
+            row.appendChild(v);
+          }
           const up = el("button", "", "📋 Copy updated script"); up.type = "button";
           up.title = "This data hub's script with the latest code and ITS OWN key: in that hub's Apps Script editor paste it over Code.gs, Save, then Deploy › Manage deployments › ✏️ › New version › Deploy. Same link, nothing to add again.";
           up.onclick = async () => {
@@ -621,8 +627,19 @@
           row.appendChild(rm); box.appendChild(row);
         }
       };
-      if ($("hubGdList")) hub("gdataHubs", {}, true).then(gdPaint).catch(() => {});
+      // The version this extension's team-hub.gs has: what an up-to-date data hub says too.
+      let gdWant = "";
+      const gdCheck = async () => {
+        if (!gdWant) { try { gdWant = ((await (await fetch(chrome.runtime.getURL("team-hub.gs"))).text()).match(/const HUB_VERSION = "([^"]+)"/) || [])[1] || ""; } catch (e) {} }
+        const r = await hub("gdataHubs", { check: true }, true).catch(() => null);
+        gdPaint(r);
+        if (r && r.ok && (r.hubs || []).length && !r.checked) gdMsg("Update the team hub first to see each data hub's version (How to update the hub, above).", true);
+      };
+      if ($("hubGdList")) gdCheck();
+      if ($("hubGdCheck")) $("hubGdCheck").onclick = () => { gdMsg("Checking…"); gdCheck().then(() => { if (($("hubGdMsg") || {}).textContent === "Checking…") gdMsg(""); }); };
       const DATA_HUB_MANIFEST = JSON.stringify({ timeZone: "Asia/Kathmandu", runtimeVersion: "V8", exceptionLogging: "STACKDRIVER", webapp: { executeAs: "USER_DEPLOYING", access: "ANYONE_ANONYMOUS" },
+        // Analytics through Apps Script's services: not counted against the account's daily outside-request limit.
+        dependencies: { enabledAdvancedServices: [{ userSymbol: "AnalyticsData", serviceId: "analyticsdata", version: "v1beta" }, { userSymbol: "AnalyticsAdmin", serviceId: "analyticsadmin", version: "v1beta" }] },
         oauthScopes: ["https://www.googleapis.com/auth/script.external_request", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/documents", "https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/webmasters.readonly", "https://www.googleapis.com/auth/analytics.readonly"] }, null, 2);
       const dataHubCode = async (key) => {
           const src = await (await fetch(chrome.runtime.getURL("team-hub.gs"))).text();
@@ -637,7 +654,8 @@
             "const js = (s, d) => { try { const v = JSON.parse(s); return v == null ? d : v; } catch (e) { return d; } };",
             "const setting = (k, d) => { const v = props().getProperty(k); return v == null ? d : v; };",
             "function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }",
-            'function doGet() { return out({ ok: true, service: "pcm-data-hub" }); }',
+            'const DATA_HUB_VERSION = "' + ((src.match(/const HUB_VERSION = "([^"]+)"/) || [])[1] || "") + '"; // the team hub script it was copied from',
+            'function doGet() { return out({ ok: true, service: "pcm-data-hub", version: DATA_HUB_VERSION }); }',
             "// Run this once after pasting (pick authorize, press Run, Allow): asks for every permission in appsscript.json.",
             "function authorize() { ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); return \"Authorized\"; }",
             "function doPost(e) {",
@@ -653,6 +671,9 @@
             '    if (q.action === "techWinDoc") return out(techWinDoc(q, null, true));',
             '    if (q.action === "techLeadsTab") return out(techLeadsTab(q, null, true));',
             '    if (q.action === "techFindInitial") return out(techFindInitial(q, null, true));',
+            '    if (q.action === "wnFillHere") return out(wnFillHere(q));',
+            '    if (q.action === "wnFileHere") return out(wnFileHere(q));',
+            '    if (q.action === "wnClientsHere") return out(wnClientsHere(q));',
             '    return out({ ok: false, error: "unknown action" });',
             "  } catch (err) { return out({ ok: false, error: String((err && err.message) || err) }); }",
             "}",
@@ -744,7 +765,7 @@
           for (const x of ((h && h.hubs) || []).filter((x) => x.account)) wsel.appendChild(Object.assign(document.createElement("option"), { value: x.account.toLowerCase(), textContent: x.account + " (its data hub)" }));
           wsel.value = String(trSaved.docs_account || "").toLowerCase();
         }
-        const adv = { ...trSaved }; delete adv.accounts; delete adv.sheet_id; delete adv.drive_folder_id; delete adv.docs_account;
+        const adv = { ...(r.cfg || {}), ...trSaved }; delete adv.accounts; delete adv.sheet_id; delete adv.drive_folder_id; delete adv.docs_account; // every setting, built-in values included, so admins see what they can change
         $("hubTrAdv").value = JSON.stringify(adv, null, 2);
         trMsg(accts.length + " account" + (accts.length === 1 ? "" : "s") + ". A domain not listed uses whichever account the data hubs say can see its Search Console property.");
       };

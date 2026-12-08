@@ -160,8 +160,13 @@
     const live = st.sw.running || st.cd.running;
     if (!live) return;
     tick = setInterval(() => {
-      if (st.cd.running && cdLeft() <= 0) { st.cd = Object.assign({}, st.cd, { running: false, remainingMs: 0, done: true }); save(); run(); } // the background rings
-      paint();
+      if (st.cd.running && cdLeft() <= 0) { st.cd = Object.assign({}, st.cd, { running: false, remainingMs: 0, done: true }); save(); run(); paint(); return; } // the background rings
+      // Only the numbers: rebuilding the panel 10 times a second replaced the Pause
+      // button between mouse-down and mouse-up, so most clicks on it were lost.
+      const big = open && panel.querySelector(".pt-big");
+      if (big) big.textContent = st.tab === "sw" ? fmt(swNow(), true) : fmt(cdLeft());
+      if (st.cd.running) lbl.textContent = fmt(cdLeft());
+      else if (st.sw.running) lbl.textContent = fmt(swNow());
     }, open ? 100 : 1000);
   }
   // Load, and follow changes made in another window (popup and side panel together).

@@ -476,6 +476,12 @@ const TASKFILES_FILENAME = "pcm-task-files.json";
 export async function pushTaskFiles(token, payload) { return writeFile(token, TASKFILES_FILENAME, payload); }
 export async function pullTaskFiles(token) { return readFile(token, TASKFILES_FILENAME); }
 
+// Built-in tracking (Options > Built-in tracking): the kept time entries, one JSON file in
+// the hidden app-data area, merged both ways (newest change per entry wins).
+const BUILTIN_FILENAME = "pcm-builtin-time.json";
+export async function pushBuiltinTime(token, payload) { return writeFile(token, BUILTIN_FILENAME, payload); }
+export async function pullBuiltinTime(token) { return readFile(token, BUILTIN_FILENAME); }
+
 // True if we currently hold (or can silently get) a Google token.
 export async function isSignedIn() {
   const token = await getValidToken(false);

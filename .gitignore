@@ -25,3 +25,6 @@ dev-tools/
 # Desktop tracker app: dependencies and build output
 desktop-tracker/node_modules/
 desktop-tracker/release/
+
+# Built-in tracking keeps your own time entries here (local only)
+pcm-data/

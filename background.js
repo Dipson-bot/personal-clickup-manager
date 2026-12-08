@@ -23,6 +23,8 @@ import {
   getDriveAccount,
   pushTaskFiles,
   pullTaskFiles,
+  pushBuiltinTime,
+  pullBuiltinTime,
   driveQuota,
   linkifySheet,
   accountToken,
@@ -34,7 +36,7 @@ import {
 import { driveFree, newMoveJob, moveStep, remapSyncState, readMoved, writeMoved } from "./lib-drivemove.js"; // two Google accounts in Drive Sync
 import { runAllAccounts, runAccountLogin, readAgentRouterLogin, URLS, GITHUB_KEEP_COOKIES } from "./lib-automation.js";
 import { runTechChecks, bestGscProperty, accountForSite, normUrl as techNormUrl } from "./lib-techcheck.js";
-import { fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, setPausedClients, setExtraEvenSplit } from "./lib-clickup.js";
+import { fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, setPausedClients, setExtraEvenSplit } from "./lib-clickup.js";
 import { resolveRelayKey, pickProbeModel, probeRelay } from "./lib-availability.js";
 import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
 import { tidyCollect, tidyLines, tidyResolved, tidyDayOk, tidyUrgent, tidyDateShort, tidyComments, tidyClip } from "./lib-tidy.js";
@@ -54,7 +56,7 @@ let helperOnly = false;
 chrome.storage.local.get("wpHelper").then((g) => { helperOnly = !!(g && g.wpHelper); }).catch(() => {});
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.wpHelper) helperOnly = !!ch.wpHelper.newValue; });
 async function isHelperOnly() { try { helperOnly = !!(await chrome.storage.local.get("wpHelper")).wpHelper; } catch (e) {} return helperOnly; }
-const HELPER_BLOCKED = new Set(["RUN_ALL", "RUN_ONE", "SLACK_CONNECT", "GDATA_CONNECT", "GDATA_REPORT", "SLACK_MENTION_REPLY", "SLACK_REPORTS_COLLECT", "SLACK_POLL_NOW", "SLACK_TASK_LOOKUP", "SLACK_FILE_GET", "CNOTE_REFRESH", "DAILY_UPDATE_SEND", "SLACK_OUT_NOW", "SLACK_AWAY_SET", "SLACK_AHEAD_SYNC", "SITE_MONITOR_CHECK_NOW", "SYNC_NOW", "CLICKUP_SAVE_TOKEN", "CLICKUP_SAVE_ADMIN_TOKEN"]);
+const HELPER_BLOCKED = new Set(["RUN_ALL", "RUN_ONE", "SLACK_CONNECT", "GDATA_REPORT", "SLACK_MENTION_REPLY", "SLACK_QUICK_ACT", "SLACK_REPORTS_COLLECT", "SLACK_POLL_NOW", "SLACK_TASK_LOOKUP", "SLACK_FILE_GET", "CNOTE_REFRESH", "DAILY_UPDATE_SEND", "SLACK_OUT_NOW", "SLACK_AWAY_SET", "SLACK_AHEAD_SYNC", "SITE_MONITOR_CHECK_NOW", "SYNC_NOW", "CLICKUP_SAVE_TOKEN", "CLICKUP_SAVE_ADMIN_TOKEN"]);
 const CHECK_ALARM = "dailyLoginCheck";
 const CLICKUP_ALARM = "clickupRefresh";
 const SYNC_ALARM = "driveAutoSync";
@@ -818,6 +820,80 @@ chrome.storage.onChanged.addListener((ch, area) => {
 // Any Drive write refused because the Drive is full (lib-drive sets driveFullAt).
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area === "local" && ch.driveFullAt && ch.driveFullAt.newValue) notifyDriveFull(null, "").catch(() => {});
+});
+// ---------- Built-in tracking: copies outside this Chrome profile ----------
+// The kept time entries (storage builtinTime, see lib-clickup) are also saved to
+// (1) the extension's own folder, pcm-data/builtin-time.json - written by the offscreen
+// page with the folder chosen for updates, READ back through the extension's URL, so a
+// reinstall from the same folder restores them; (2) Google Drive's hidden app data when
+// signed in. All copies merge per entry (newest change wins). Status: builtinBackup.
+const BT_FILE = "pcm-data/builtin-time.json";
+async function btSetLocalIfChanged(merged) {
+  const cur = await builtinGet();
+  if (JSON.stringify(cur) === JSON.stringify(merged)) return false;
+  await builtinUpdate((list) => mergeBuiltin(list, merged)); // merge again inside the queue: a change may have landed meanwhile
+  return true;
+}
+async function btStatus(patch) {
+  const { builtinBackup } = await chrome.storage.local.get("builtinBackup");
+  await chrome.storage.local.set({ builtinBackup: { ...(builtinBackup || {}), ...patch } });
+}
+async function btFromFolder() {
+  try {
+    const res = await fetch(chrome.runtime.getURL(BT_FILE) + "?t=" + Date.now(), { cache: "no-store" });
+    if (!res.ok) return [];
+    const j = await res.json();
+    return Array.isArray(j && j.entries) ? j.entries : [];
+  } catch (e) { return []; }
+}
+let btBackingUp = null;
+function builtinBackup({ drive = true } = {}) {
+  if (btBackingUp) return btBackingUp;
+  btBackingUp = (async () => {
+    const out = {};
+    // Folder: merge what's in the file (another profile on this computer may have written it), then write.
+    try {
+      await btSetLocalIfChanged(mergeBuiltin(await builtinGet(), await btFromFolder()));
+      const entries = await builtinGet();
+      await ensureOffscreenDocument();
+      let r = null;
+      for (let i = 0; i < 4 && !r; i++) {
+        r = await new Promise((ok) => chrome.runtime.sendMessage({ target: "offscreen", type: "BUILTIN_WRITE", payload: { v: 1, at: Date.now(), entries } }, (x) => { void chrome.runtime.lastError; ok(x || null); }));
+        if (!r) await new Promise((ok) => setTimeout(ok, 150));
+      }
+      out.folder = r || { ok: false, reason: "failed" };
+      await btStatus(r && r.ok ? { folderAt: Date.now(), folderErr: "" } : { folderErr: (r && (r.reason || r.error)) || "failed" });
+    } catch (e) { out.folder = { ok: false, error: String(e && e.message ? e.message : e) }; }
+    if (drive && !(await isHelperOnly().catch(() => false))) {
+      try {
+        const tok = await getValidToken(false).catch(() => null);
+        if (!tok) { await btStatus({ driveErr: "signed-out" }); out.drive = { ok: false, reason: "signed-out" }; }
+        else {
+          const remote = await pullBuiltinTime(tok).catch(() => null);
+          const rEntries = Array.isArray(remote && remote.entries) ? remote.entries : [];
+          await btSetLocalIfChanged(mergeBuiltin(await builtinGet(), rEntries));
+          const entries = await builtinGet();
+          if (JSON.stringify(mergeBuiltin(rEntries, [])) !== JSON.stringify(entries)) await pushBuiltinTime(tok, { v: 1, at: Date.now(), entries });
+          await btStatus({ driveAt: Date.now(), driveErr: "" });
+          out.drive = { ok: true };
+        }
+      } catch (e) { await btStatus({ driveErr: String(e && e.message ? e.message : e).slice(0, 200) }); out.drive = { ok: false }; }
+    }
+    return out;
+  })().finally(() => { btBackingUp = null; });
+  return btBackingUp;
+}
+// On every start of the background: entries saved in the folder come back (a reinstall
+// leaves the folder alone; Chrome's own storage is empty then).
+(async () => {
+  const f = await btFromFolder();
+  if (f.length && (await btSetLocalIfChanged(mergeBuiltin(await builtinGet(), f)))) diagLog("builtin", "restored entries from the extension folder");
+})().catch(() => {});
+let btTimer = null;
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== "local" || !ch.builtinTime) return;
+  clearTimeout(btTimer);
+  btTimer = setTimeout(() => { builtinBackup().catch(() => {}); }, 4000);
 });
 let tfTimer = null;
 chrome.storage.onChanged.addListener((ch, area) => {
@@ -1590,6 +1666,8 @@ async function smMyClientKeys(sites) {
     const c = String((t && (t.client || (t.container && t.container.listName))) || "").trim();
     if (c && !/extra tasks?|daily tracking/i.test(c)) keys.add(k(c));
   }
+  const oc = (await chrome.storage.local.get("myOpenClients").catch(() => ({}))).myOpenClients;
+  for (const x of (oc && Array.isArray(oc.list) ? oc.list : [])) if (x && x.client) keys.add(k(x.client));
   for (const c of Array.isArray(set.tfAdded) ? set.tfAdded : []) keys.add(k(c));
   for (const h of Array.isArray(set.tfHidden) ? set.tfHidden : []) keys.delete(h);
   const out = [...keys].filter((x) => x.length >= 3);
@@ -2250,6 +2328,13 @@ async function getOpenTasks(cfg, force, tag, assignee) {
   const data = { tasks, deadlineTasks: [], trackedTasks: [] };
   await annotateClients(token, data, settings.cuClientLevel || "auto").catch(() => {});
   openTasksCache = { at: Date.now(), data, tag: tagKey, who: whoKey };
+  // My clients from ALL my open tasks (Clients tab, Site monitor › Only my clients): a newly assigned
+  // client counts even when its tasks are due later or have no date.
+  if (isMe && !tagKey) {
+    const seen = new Map();
+    for (const t of tasks) { const c = String(t.client || (t.container && t.container.listName) || "").trim(); if (c && !/extra tasks?|daily tracking/i.test(c) && !seen.has(c.toLowerCase())) seen.set(c.toLowerCase(), { client: c, task: String(t.name || "").slice(0, 90) }); }
+    chrome.storage.local.set({ myOpenClients: { at: Date.now(), list: [...seen.values()] } }).catch(() => {});
+  }
   return { ok: true, data };
 }
 // Insights > Descriptions: every open task assigned to me with its description,
@@ -2952,6 +3037,7 @@ const DEFAULT_SETTINGS = {
   clickupWrapUp: true,
   // ---- Close the weekly Extra Task (see maybeCloseExtraTask) ----
   clickupExtraAutoClose: true,
+  clickupInbuiltMode: "off", // Built-in tracking: off | fallback (ClickUp refuses the timer) | always
   clickupWarnEmptyComplete: true,
   clickupOverRepeatMin: 15, // repeat "still over the estimate" every N minutes (0 = once)
   clickupRelatedOn: true, // AI briefs look up related tasks (open and closed)
@@ -5329,6 +5415,7 @@ async function clickupPublic() {
     awayMin: Number(settings.clickupAwayMin) || 15,
     wrapUp: settings.clickupWrapUp !== false,
     extraAutoClose: settings.clickupExtraAutoClose !== false,
+    inbuiltMode: ["fallback", "always"].includes(settings.clickupInbuiltMode) ? settings.clickupInbuiltMode : "off",
     extraEven: settings.clickupExtraEven === true,
     warnEmptyComplete: settings.clickupWarnEmptyComplete !== false,
     overRepeatMin: Number.isFinite(Number(settings.clickupOverRepeatMin)) ? Number(settings.clickupOverRepeatMin) : 15,
@@ -6867,6 +6954,10 @@ async function refreshClickupImpl({ includeTasks = false, viaAlarm = false, forc
     if (gen !== settingsGen) return { ok: false, reason: "superseded" };
     let running = null;
     try { running = await getCurrentTimeEntry(cfg.token, cfg.teamId); } catch (e) { running = null; }
+    // A note only the person writes: the old auto-run label on a running entry is cleared (once; it showed in ClickUp's timesheet).
+    if (running && running.id && !running.local && /^Auto-run queue \(\d+ of \d+\)$/.test(String(running.description || "").trim())) {
+      await updateTimeEntry(cfg.token, cfg.teamId, running.id, { description: "" }).then(() => { running.description = ""; }).catch(() => {});
+    }
     const state = {
       estimateMs: data.estimateMs,
       spentMs: data.spentMs,
@@ -7325,14 +7416,13 @@ async function maybeNotifyClickup(state, { viaAlarm }) {
 // ---------- auto-run queue (console /autorun) ----------
 // autoRunQueue { ids: [taskId...] (the current one first), names: {id: name},
 // total, current }. Each task runs until its tracked time reaches its estimate,
-// is completed (the auto-complete path below), and the next one starts. Every
-// time entry it starts is labelled "Auto-run queue (k of n)", so ClickUp's
-// timesheet shows it was started automatically.
-async function startQueuedTask(cfg, taskId, label) {
+// is completed (the auto-complete path below), and the next one starts. Its time
+// entries carry no note: a label here showed on every entry in ClickUp's timesheet.
+async function startQueuedTask(cfg, taskId) {
   const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId).catch(() => null);
   if (cur && String(cur.taskId) !== String(taskId)) { await stopTimer(cfg.token, cfg.teamId).catch(() => {}); cuStoppedToDo(cfg, cur.taskId, 0); }
   await setTaskStatus(cfg.token, taskId, "in progress").catch(() => {});
-  await startTimer(cfg.token, cfg.teamId, taskId, label);
+  await startTimer(cfg.token, cfg.teamId, taskId);
   // A task already warned about today must still complete when it reaches its estimate.
   const { clickupNotified: cn } = await chrome.storage.local.get("clickupNotified");
   if (cn && cn.runningMet && cn.runningMet[String(taskId)]) { delete cn.runningMet[String(taskId)]; await chrome.storage.local.set({ clickupNotified: cn }); }
@@ -7356,7 +7446,7 @@ async function advanceAutoRun(cfg, doneId) {
     if (!marks[next]) marks[next] = { name: (q.names && q.names[next]) || "", at: Date.now() };
     await chrome.storage.local.set({ autoRunQueue: { ...q, ids: rest, current: next }, autoCompleteTasks: marks });
     try {
-      await startQueuedTask(cfg, next, "Auto-run queue (" + k + " of " + q.total + ")");
+      await startQueuedTask(cfg, next);
       await notify("autorun-next-" + Date.now(), "Started next (" + k + " of " + q.total + ")", "\"" + ((q.names && q.names[next]) || "next task") + "\" is running and completes at its estimate.", undefined, taskUrlFor(next));
     } catch (e) {
       await chrome.storage.local.set({ autoRunQueue: { ...q, ids: rest, current: next, paused: true } });
@@ -7886,7 +7976,8 @@ async function removeAwayTime() {
   try {
     const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId).catch(() => null);
     const stillRunning = !!(cur && String(cur.id) === String(p.entryId));
-    if (stillRunning) await stopTimer(cfg.token, cfg.teamId);
+    // An in-built timer is ended at the away moment by updateTimeEntry itself (stopping it first would send the whole time).
+    if (stillRunning && !isLocalEntryId(p.entryId)) await stopTimer(cfg.token, cfg.teamId);
     await updateTimeEntry(cfg.token, cfg.teamId, p.entryId, { start: p.startMs, end: p.since, duration: p.since - p.startMs, tid: p.taskId });
     if (stillRunning) await startTimer(cfg.token, cfg.teamId, p.taskId, p.description);
     clearFilterCache();
@@ -9077,6 +9168,7 @@ async function autoSyncIfSignedIn(opts) {
     await followDriveMove().catch(() => {}); // the other computer moved Drive Sync to another account
     await syncNow(opts);
     syncTaskFiles().catch(() => {}); // Task files backup / restore
+    builtinBackup().catch(() => {}); // Built-in tracking entries: folder + Drive, both ways
     if (!(opts && opts.light)) runSyncAll(false).catch(() => {}); // Sync everything: client folders
   } catch (e) {}
 }
@@ -9354,16 +9446,74 @@ async function gdataHubProps(force) {
   await chrome.storage.local.set({ gdataHub: v });
   return v;
 }
+// ---- Google data reader: this Chrome profile reads Search Console + Analytics with its own Google sign-in
+// (Site monitor › Google data › "Read Google data for the whole team") and sends it to the team hub, a few
+// times a day. Browser requests aren't counted against Apps Script's daily limit, so the team's numbers
+// don't depend on the data hubs' allowance. storage gdataReader { on, at, note, sites }.
+const GDATA_READ_EVERY = 4 * 3600000;
+let gdataReading = false;
+async function gdataReaderTick(force) {
+  const { gdataReader: rd } = await chrome.storage.local.get("gdataReader");
+  if (!rd || !rd.on || gdataReading || (!force && Date.now() - (Number(rd.at) || 0) < GDATA_READ_EVERY)) return rd || null;
+  if (!(await hubUrl())) return rd;
+  gdataReading = true;
+  // Chrome stops an idle worker after 30 s and plain Google requests don't count as activity: a cheap call keeps it up.
+  const keepAlive = setInterval(() => { chrome.runtime.getPlatformInfo(() => {}); }, 20000);
+  const save = async (patch) => { const cur = (await chrome.storage.local.get("gdataReader")).gdataReader || {}; await chrome.storage.local.set({ gdataReader: { ...cur, ...patch } }); };
+  try {
+    await save({ running: true, started: Date.now(), note: "Checking the team hub…" });
+    // An unapproved copy (or an old hub) would read for minutes and then be refused: ask first.
+    const ping = await hubCall("gdataPush", { kind: "ping" }, false, 30000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+    if (!ping || ping.error === "not allowed") throw new Error("the team hub hasn't approved this copy yet - an admin approves it in Admin › Team hub › Users");
+    if (ping.error !== "unknown kind" && !ping.ok) throw new Error("the team hub didn't answer" + (ping.error ? " (" + ping.error + ")" : "") + " - update it to the latest script");
+    await save({ note: "Reading your Google properties…" });
+    const p = await gdataProps(true, (n, of) => save({ note: "Reading your Google properties… (Analytics " + n + " of " + of + ")" })); // this profile's own Google sign-in
+    const pr = await hubCall("gdataPush", { kind: "props", gsc: p.gsc, gscAcct: p.gscAcct || {}, ga: (p.ga || []).map((x) => ({ id: x.id, name: x.name, account: x.account, uris: x.uris || [], acct: x.acct || "" })) }, false, 60000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+    if (!pr || !pr.ok) throw new Error("the team hub didn't take the list" + (pr && pr.error ? " (" + pr.error + ")" : "") + " - update it to the latest script");
+    const cfg = await getSiteMonitorConfig().catch(() => ({ sites: [] }));
+    const map = (await chrome.storage.local.get("gdataMap")).gdataMap || {};
+    const sites = (cfg.sites || []).filter((s) => s && /^https?:\/\//.test(s.url));
+    let sent = 0, errs = 0;
+    let i = 0;
+    for (const s of sites) {
+      i++;
+      const pick = gdataPick(s.url, p, map);
+      if (!pick.gsc && !pick.ga) continue;
+      await save({ note: "Reading site " + i + " of " + sites.length + "… (" + sent + " sent so far)" });
+      const r = await gdataReport(s.url, true).catch(() => null);
+      if (r && r.ok && (r.gsc || r.ga)) {
+        const w = await hubCall("gdataPush", { kind: "report", gsc: pick.gsc || "", ga: pick.ga || "", out: { gsc: r.gsc || null, ga: r.ga || null } }, false, 60000).catch(() => null);
+        if (w && w.ok) sent++; else errs++;
+      } else errs++;
+      await sleepMs(1500); // gentle on Google and the hub
+    }
+    await save({ at: Date.now(), running: false, sites: sent, note: "Sent " + p.gsc.length + " Search Console and " + p.ga.length + " Analytics properties and " + sent + " sites' numbers" + (errs ? " (" + errs + " couldn't be read)" : "") + "." });
+  } catch (e) {
+    await save({ at: Date.now(), running: false, note: "Couldn't read: " + String((e && e.message) || e) });
+  } finally { gdataReading = false; clearInterval(keepAlive); }
+  return (await chrome.storage.local.get("gdataReader")).gdataReader;
+}
 async function gdataReportViaHub(url, force, props) {
   const g = await chrome.storage.local.get(["gdataCache", "gdataMap"]);
   const cache = g.gdataCache || {}, hit = cache[url];
   if (!force && hit && hit.src === "hub" && (hit.gsc || hit.ga) && Date.now() - (hit.at || 0) < 12 * 3600000) return { ...hit, cached: true };
   const pick = gdataPick(url, props, g.gdataMap || {});
+  // No property to ask because the list itself failed (e.g. Google's daily limit): this copy's last
+  // numbers for the site are shown, marked stale, instead of nothing.
+  if (!pick.gsc && !pick.ga && props && (props.errs || []).length && hit && (hit.gsc || hit.ga)) {
+    return { ...hit, ok: true, stale: hit.stale || hit.at, staleWhy: (props.errs || []).some((e) => /too many times|quota|daily limit/i.test(e)) ? "limit" : "error", errs: props.errs };
+  }
   let out = { ok: true, at: Date.now(), pick, gsc: null, ga: null, errs: [], src: "hub" };
   if (pick.gsc || pick.ga) {
     const r = await hubCall("gdataReport", { gsc: pick.gsc || "", ga: pick.ga || "", force: !!force }).catch(() => null);
     if (!r || !r.ok) return { ok: false, err: (r && r.error) || "The team hub didn't answer" };
-    out = { ...out, gsc: r.gsc || null, ga: r.ga || null, errs: r.errs || [] };
+    out = { ...out, gsc: r.gsc || null, ga: r.ga || null, errs: r.errs || [], stale: Number(r.stale) || 0, staleWhy: r.staleWhy || "" };
+    // Google refused part of it and the team hub had nothing older: this copy's own last numbers fill in.
+    if (out.errs.length && hit) {
+      for (const p of ["gsc", "ga"]) if (!out[p] && hit[p] && pick[p]) { out[p] = hit[p]; out.stale = out.stale || hit.stale || hit.at || Date.now(); out.staleWhy = out.staleWhy || (out.errs.some((e) => /too many times|quota|daily limit/i.test(e)) ? "limit" : "error"); }
+    }
+    // Stale numbers are asked for again in 10 minutes (the 12-hour copy rule would keep them all day).
+    if (out.stale) out.at = Date.now() - 12 * 3600000 + 10 * 60000;
   }
   const c2 = { ...((await chrome.storage.local.get("gdataCache")).gdataCache || {}), [url]: out };
   for (const k of Object.keys(c2)) if (Date.now() - (c2[k].at || 0) > 7 * 86400000) delete c2[k];
@@ -9430,7 +9580,27 @@ const DEFAULT_TECH_CFG = {
   psi_report_selector: ".lh-report, .lh-gauge__wrapper, #field-data", psi_nodata_selector: "span.MBb0be, div.MBb0be",
   nodata_psi_cwv_scroll_px: 0, nodata_psi_cwv_crop_left: 0.2, nodata_psi_cwv_crop_right: 0.2, nodata_psi_cwv_crop_top: 0.05, nodata_psi_cwv_crop_bottom: 0.2,
   nodata_psi_metrics_scroll_px: 250, nodata_psi_metrics_crop_left: 0.2, nodata_psi_metrics_crop_right: 0.2, nodata_psi_metrics_crop_top: 0.05, nodata_psi_metrics_crop_bottom: 0.18,
+  // As the reference tool: wait up to 15 s for the GSC Health Score, else reload and wait 5 s; each
+  // screenshot goes into the doc as a JPEG under 1.8 MB, 500 pt wide in the Initial, 450 pt in the Win.
+  gsc_score_wait_s: 15, gsc_reload_wait_s: 5, doc_image_max_bytes: 1800000, doc_image_width_initial: 500, doc_image_width_win: 450,
 };
+// A screenshot as the reference tool put it in the doc: JPEG at quality 85, 75, 65 or 55 - the first
+// under maxBytes - else half the size at 50. White behind any transparency. Fails: the PNG as it was.
+async function techJpeg(b64, maxBytes) {
+  try {
+    const bin = atob(String(b64)), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const enc = (w, h, q) => { const cv = new OffscreenCanvas(w, h), cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); cx.drawImage(bmp, 0, 0, w, h); return cv.convertToBlob({ type: "image/jpeg", quality: q }); };
+    let out = null;
+    for (const q of [0.85, 0.75, 0.65, 0.55]) { const b = await enc(bmp.width, bmp.height, q); if (b.size <= maxBytes) { out = b; break; } }
+    if (!out) out = await enc(Math.max(1, Math.round(bmp.width * 0.5)), Math.max(1, Math.round(bmp.height * 0.5)), 0.5);
+    const u = new Uint8Array(await out.arrayBuffer());
+    let s2 = "";
+    for (let i = 0; i < u.length; i += 0x8000) s2 += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return { b64: btoa(s2), mime: "image/jpeg" };
+  } catch (e) { return { b64, mime: "image/png" }; }
+}
 async function techCfg(force) {
   const { techCfgCache: c } = await chrome.storage.local.get("techCfgCache");
   if (!force && c && c.ok && Date.now() - (c.at || 0) < 10 * 60000) return c;
@@ -9542,24 +9712,31 @@ async function techGscShot(p) {
     for (let i = 0; i < techNum(c.gsc_wait_s, 8); i++) { await pg.pump(); await sleepMs(1000); }
     const state = await pg.ev("(() => { if (/accounts\\.google\\.com$/.test(location.host)) return 'signin'; const t = document.body ? document.body.innerText.toLowerCase() : ''; return t.includes('you do not have access to this property') || t.includes(\"you don't have access\") || t.includes('verify ownership') ? 'noaccess' : 'ok'; })()").catch(() => "ok");
     if (state !== "ok") return { ok: false, reason: state, error: state === "signin" ? "Search Console asked to sign in" : "no access to " + res };
-    // Another extension in that profile can draw its own panel over Crawl Stats (e.g. a "Response Code
-    // Distribution" visualiser): take it off the page so only Search Console's own charts are captured.
-    const strip = "(() => { let n = 0; for (const t of ['Response Code Distribution', 'File Type Distribution Summary', 'Googlebot Type Summary', 'Crawl Purpose Summary']) { const el = [...document.querySelectorAll('body *')].find((e) => e.children.length < 3 && (e.textContent || '').trim() === t); if (!el) continue; let box = el; while (box.parentElement && box.parentElement !== document.body && !/Crawl requests breakdown|By response/.test(box.parentElement.innerText || '')) box = box.parentElement; box.remove(); n++; } return n; })()";
-    for (let i = 0; i < 3; i++) { const n = Number(await pg.ev(strip).catch(() => 0)) || 0; if (!n) break; await sleepMs(500); }
-    await pg.ev("(() => { const el = document.querySelector(" + JSON.stringify(c.gsc_score_selector) + "); if (el) { el.scrollIntoView(); window.scrollBy(0, -80); } })()");
-    await sleepMs(1500);
+    // The Health Score and the "Crawl Stats Overview" panel come from the Advanced GSC Visualizer
+    // extension in that profile (the Initial doc's screenshot has it). Wait for it to draw - reload
+    // once if it hasn't, as the reference tool does - and only then take the score screenshot.
+    const scoreExpr = "(() => { const el = document.querySelector(" + JSON.stringify(c.gsc_health_score_selector) + "); if (el && /^\\d+$/.test(el.textContent.trim())) return 'CFG:' + el.textContent.trim();"
+      + " const d = document.querySelector('.health-score-details'); const m = d && d.textContent.trim().match(/^(\\d+)\\//); if (m) return 'DET:' + m[1];"
+      + " for (const l of [...document.querySelectorAll('div')].filter((x) => x.textContent.trim() === 'Health Score')) { const s = l.previousElementSibling && l.previousElementSibling.textContent.trim(); if (s && /^\\d+$/.test(s)) return 'SIB:' + s; } return ''; })()";
+    const waitScore = async () => { const until = Date.now() + techNum(c.gsc_score_wait_s, 15) * 1000; let v = ""; while (!v && Date.now() < until) { await pg.pump(); v = String((await pg.ev(scoreExpr).catch(() => "")) || ""); if (!v) await sleepMs(1000); } return v; };
+    let score = await waitScore();
+    if (!score) {
+      await pg.ev("location.reload()").catch(() => {});
+      for (let i = 0; i < techNum(c.gsc_reload_wait_s, 5); i++) { await sleepMs(1000); await pg.pump(); }
+      score = await waitScore();
+    }
+    const how = /^([A-Z]{3}):(\d+)$/.exec(score), method = how ? how[1] : "";
+    score = how ? how[2] : "";
+    // The visualizer's panel from its tab bar down (gsc_score_selector when an admin set one that matches).
+    await pg.ev("(() => { const el = document.querySelector(" + JSON.stringify(c.gsc_score_selector) + ") || [...document.querySelectorAll('body *')].find((e) => e.children.length < 3 && /^(Crawl Request Breakdown|Crawl Stats Overview)$/.test((e.textContent || '').trim())); if (el) { el.scrollIntoView(); window.scrollBy(0, -80); } })()");
+    for (let i = 0; i < 2; i++) { await pg.pump(); await sleepMs(750); }
     const top = await pg.shot(techNum(c.gsc_crop_left, 0), techNum(c.gsc_crop_right, 0.05), techNum(c.gsc_crop_top, 0), techNum(c.gsc_crop_bottom, 0));
-    const scoreExpr = "(() => { const el = document.querySelector(" + JSON.stringify(c.gsc_health_score_selector) + "); if (el && /^\\d+$/.test(el.textContent.trim())) return el.textContent.trim();"
-      + " const d = document.querySelector('.health-score-details'); const m = d && d.textContent.trim().match(/^(\\d+)\\//); if (m) return m[1];"
-      + " for (const l of [...document.querySelectorAll('div')].filter((x) => x.textContent.trim() === 'Health Score')) { const s = l.previousElementSibling && l.previousElementSibling.textContent.trim(); if (s && /^\\d+$/.test(s)) return s; } return ''; })()";
-    let score = "";
-    for (let i = 0; i < 8 && !score; i++) { await pg.pump(); score = String((await pg.ev(scoreExpr).catch(() => "")) || ""); if (!score) await sleepMs(2000); }
     await pg.ev("window.scrollTo(0, 15000)"); await sleepMs(2000);
     await pg.ev("(() => { const el = document.querySelector(" + JSON.stringify(c.gsc_breakdown_selector) + "); if (el) { el.scrollIntoView(); window.scrollBy(0, -80); } })()");
     await sleepMs(2000);
     const stats = String((await pg.ev("(() => ['OK (200)', 'Moved permanently (301)', 'Not found (404)'].map((t) => { const el = [...document.querySelectorAll('div, span')].find((d) => d.textContent.trim() === t); const row = el ? (el.closest('[role=row]') || el.parentElement.parentElement) : null; const m = row ? row.textContent.match(/(\\d+(?:\\.\\d+)?%)/) : null; return m ? t + ' : ' + m[1] : null; }).filter((x) => x).join('\\n'))()").catch(() => "")) || "");
     const bottom = await pg.shot(techNum(c.gsc_crop_left, 0), techNum(c.gsc_crop_right, 0.05), techNum(c.gsc_crop_top, 0), techNum(c.gsc_crop_bottom, 0));
-    return top && bottom ? { ok: true, top, bottom, score: score || "N", stats } : { ok: false, reason: "error", error: "the screenshot failed" };
+    return top && bottom ? { ok: true, top, bottom, score: score || "N", method, stats } : { ok: false, reason: "error", error: "the screenshot failed" };
   } finally { await pg.close(); }
 }
 // Search Console Crawl Stats for a site: the helper profile of the account that covers it.
@@ -9571,9 +9748,24 @@ async function techGscForSite(url, cfg) {
   const acct = accountForSite(u, cfg.accounts, (hp && hp.gscAcct) || {}, prop);
   if (!acct) return { ok: false, reason: "noaccount", error: "No Google account is set for " + techSiteHost(u) + " (add it in Admin › Technical reports)." };
   const keep = {}; for (const k of Object.keys(DEFAULT_TECH_CFG)) if (/^gsc_/.test(k)) keep[k] = cfg[k];
-  const h = await helperJob("gsc-crawl", acct, { resource: prop || u, host: techSiteHost(u), cfg: keep }, 240000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+  // Which property: the site's own URL-prefix property first (https://www.example.com/), then the Domain
+  // property (sc-domain:example.com) with hostname = the host the site lives at today (after redirects,
+  // e.g. www.example.com) - a list that only knows one of them, or none, still gets the right page.
+  let live = u;
+  { const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+    try { const r0 = await fetch(u, { method: "GET", credentials: "omit", redirect: "follow", signal: ctl.signal }); if (r0.status === 200 && r0.url) live = r0.url; } catch (e) {} finally { clearTimeout(t); } }
+  let host = techSiteHost(live), origin = ""; try { origin = new URL(live).origin + "/"; } catch (e) {}
+  const bare = host.replace(/^www\./, "");
+  const tries = [...new Set([prop, origin, techSiteHost(u) !== host ? (() => { try { return new URL(u).origin + "/"; } catch (e) { return ""; } })() : "", "sc-domain:" + bare].filter(Boolean))];
+  let h = null, resource = "";
+  for (const res of tries) {
+    resource = res;
+    h = await helperJob("gsc-crawl", acct, { resource: res, host, cfg: keep }, 240000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+    if (!(h && !h.ok && !h.none && h.reason === "noaccess")) break; // only "no access to this property" tries the next one
+  }
   if (h && h.none) return { ok: false, reason: "nohelper", account: acct, error: h.why === "noapp" ? "the ClickUp Tracker app isn't running" : h.why === "oldapp" ? "the ClickUp Tracker app is older than 0.5.1" : "the " + acct + " helper profile isn't open" };
-  const r = { ...(h || { ok: false }), account: acct, resource: prop };
+  const r = { ...(h || { ok: false }), account: acct, resource };
+  if (!r.ok && r.reason === "noaccess") r.error = acct + " has no access to " + tries.join(" or ") + " in Search Console";
   if (!r.ok && !r.error) r.error = r.reason === "noaccess" ? acct + " has no access to this Search Console property" : r.reason === "signin" ? "Search Console asked " + acct + " to sign in" : "the capture failed";
   return r;
 }
@@ -9617,19 +9809,19 @@ async function techParts(id, val) {
     });
   } finally { db.close(); }
 }
+const techRetryHooks = new Map(); // "jobId:part" -> retry that section now (it's waiting in a running report)
 let techQueue = Promise.resolve(), techQueued = 0; // one report at a time (the helper and the tabs aren't shared)
 const techLive = new Map(); // id -> job, while queued or running (Cancel)
 async function runTechJob(job, extra) {
   techJobsRunning++;
   // Keep the worker awake while a long Doc write waits on the hub.
   if (!techAlive) techAlive = setInterval(() => { chrome.runtime.getPlatformInfo().catch(() => {}); }, 20000);
-  const step = (label) => { if (job.cancelled) throw new Error("Cancelled"); const s = { label, st: "run", note: "" }; job.steps.push(s); techJobSave(job); return (st, note) => { if (job.cancelled) return; s.st = st; s.note = note || ""; techJobSave(job); }; };
+  const step = (label, part) => { if (job.cancelled) throw new Error("Cancelled"); const s = { label, st: "run", note: "", ...(part ? { part } : {}) }; job.steps.push(s); techJobSave(job); return (st, note) => { if (job.cancelled) return; s.st = st; s.note = note || ""; techJobSave(job); }; };
   try {
     const want = new Set(job.kinds), shots = want.has("initial") || want.has("win");
     const { cfg } = await techCfg(false);
-    // Someone's own files (Export report ▾ › My files): then the exports go only there.
-    const my = await chrome.storage.local.get(["myReportsDoc", "myChecklistSheet", "myTechDocs"]);
-    const myDoc = String(my.myReportsDoc || ""), mySheet = String(my.myChecklistSheet || ""), myDocs = my.myTechDocs || {};
+    // Someone's own checklist sheet (Export report ▾ › My files): the checklist goes only there.
+    const mySheet = String((await chrome.storage.local.get("myChecklistSheet")).myChecklistSheet || "");
     const client = String(job.site || job.domain).replace(/[^\p{L}\p{N}&' .-]+/gu, " ").replace(/\s+seo\s*$/i, "").replace(/\s+/g, " ").trim() || job.domain;
     const mon = (ms) => new Date(ms).toLocaleDateString("en-US", { month: "short", year: "numeric" });
     const lastMonth = (long) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return long ? d.toLocaleDateString("en-US", { month: "long", year: "numeric" }) : mon(d.getTime()); };
@@ -9638,37 +9830,69 @@ async function runTechJob(job, extra) {
     const prev = (extra && extra.prev) || {}, pd = prev.done || {}, keep = (x) => !!(x && x.ok);
     const psiShots = { ...(prev.psi || {}) };
     let retook = false; // a screenshot taken again: a doc written without it is written again
-    // One PageSpeed test gives both: mobile first, then desktop from that same result (one tab at a time).
-    const psiP = shots ? [(async () => {
-      const fail = (e) => ({ ok: false, error: String((e && e.message) || e) });
-      const say = (done, r) => done(r && r.ok ? "ok" : "bad", r && r.ok ? (r.noData ? "no real-visitor data" : "captured") : (r && r.error) || "failed");
-      if (keep(psiShots.mobile)) step("PageSpeed mobile screenshots")("ok", "kept from the earlier run");
-      else { const dm = step("PageSpeed mobile screenshots (pagespeed.web.dev)"); psiShots.mobile = await techPsiShot(job.url, "mobile", cfg).catch(fail); say(dm, psiShots.mobile); retook = true; }
-      if (keep(psiShots.desktop)) step("PageSpeed desktop screenshots")("ok", "kept from the earlier run");
-      else { const dd = step("PageSpeed desktop screenshots (same test)"); psiShots.desktop = await techPsiShot(job.url, "desktop", cfg, psiShots.mobile && psiShots.mobile.ok ? psiShots.mobile.url : "").catch(fail); say(dd, psiShots.desktop); retook = true; }
-    })()] : [];
-    let gsc = keep(prev.gsc) ? prev.gsc : null;
-    const gscP = shots ? (async () => {
-      if (gsc) { step("Search Console Crawl Stats")("ok", "kept from the earlier run · score " + gsc.score); return; }
-      retook = true;
-      const done = step("Search Console Crawl Stats (helper profile)");
-      gsc = await techGscForSite(job.url, cfg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-      if (!gsc.ok && /helpertimeout|helpernotaken|error/.test(String(gsc.reason || "error")) && gsc.reason !== "noaccount" && gsc.reason !== "nohelper") {
-        done("run", "trying once more (" + gsc.error + ")");
-        gsc = await techGscForSite(job.url, cfg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+    // Sections run side by side (PageSpeed, Search Console). One that fails shows ↻ on its step and waits
+    // while another still works, so it can be tried again in this same report (e.g. after opening the
+    // helper profile); once nothing else is running the report goes on without it. After the report, ↻ on a
+    // failed step starts a retry of only that section (extra.only), the rest kept from this run.
+    const redo = (part) => !(extra && extra.only) || extra.only === part;
+    let active = 0;
+    const waiters = new Map();
+    const release = () => { if (active === 0) for (const [k, r] of [...waiters]) { waiters.delete(k); r(false); } };
+    const section = async (part, run, isOk) => {
+      active++;
+      for (;;) {
+        await run();
+        active--;
+        if (isOk() || job.cancelled || active === 0) { release(); return; }
+        job.retryable = [...new Set([...(job.retryable || []), part])]; techJobSave(job);
+        const again = await new Promise((res) => { waiters.set(part, res); techRetryHooks.set(job.id + ":" + part, () => { waiters.delete(part); res(true); }); });
+        techRetryHooks.delete(job.id + ":" + part);
+        job.retryable = (job.retryable || []).filter((p) => p !== part); techJobSave(job);
+        if (!again) return;
+        active++;
       }
-      done(gsc.ok ? "ok" : "bad", gsc.ok ? "score " + gsc.score + " · as " + gsc.account : gsc.error);
-    })() : null;
-    if (want.has("checklist") && pd.checklist) { step("Initial Technical Checklist")("ok", "already written"); job.links.push(pd.checklist); }
+    };
+    const fail = (e) => ({ ok: false, error: String((e && e.message) || e) });
+    const say = (done, r) => done(r && r.ok ? "ok" : "bad", r && r.ok ? (r.noData ? "no real-visitor data" : "captured") : (r && r.error) || "failed");
+    // One PageSpeed test gives both: mobile first, then desktop from that same result (one tab at a time).
+    const psiP = !shots ? [] : keep(psiShots.mobile) && keep(psiShots.desktop) ? [Promise.resolve(step("PageSpeed mobile and desktop screenshots", "psi")("ok", "kept from the earlier run"))]
+      : !redo("psi") ? [Promise.resolve(step("PageSpeed screenshots", "psi")("bad", "not taken again (another section was retried)"))]
+      : [(async () => {
+        const dm = keep(psiShots.mobile) ? null : step("PageSpeed mobile screenshots (pagespeed.web.dev)", "psi");
+        const dd = step("PageSpeed desktop screenshots (same test)", "psi");
+        if (!dm) dd("run", "mobile kept from the earlier run");
+        await section("psi", async () => {
+          if (dm && !keep(psiShots.mobile)) { dm("run", ""); psiShots.mobile = await techPsiShot(job.url, "mobile", cfg).catch(fail); say(dm, psiShots.mobile); retook = true; }
+          if (!keep(psiShots.desktop)) { dd("run", ""); psiShots.desktop = await techPsiShot(job.url, "desktop", cfg, psiShots.mobile && psiShots.mobile.ok ? psiShots.mobile.url : "").catch(fail); say(dd, psiShots.desktop); retook = true; }
+        }, () => keep(psiShots.mobile) && keep(psiShots.desktop));
+      })()];
+    let gsc = keep(prev.gsc) ? prev.gsc : null;
+    const gscP = !shots ? null : gsc ? Promise.resolve(step("Search Console Crawl Stats", "gsc")("ok", "kept from the earlier run · score " + gsc.score))
+      : !redo("gsc") ? Promise.resolve(step("Search Console Crawl Stats", "gsc")("bad", "not taken again (another section was retried)"))
+      : (async () => {
+        const done = step("Search Console Crawl Stats (helper profile)", "gsc");
+        await section("gsc", async () => {
+          done("run", "");
+          retook = true;
+          gsc = await techGscForSite(job.url, cfg).catch(fail);
+          if (!gsc.ok && /helpertimeout|helpernotaken|error/.test(String(gsc.reason || "error")) && gsc.reason !== "noaccount" && gsc.reason !== "nohelper") {
+            done("run", "trying once more (" + gsc.error + ")");
+            gsc = await techGscForSite(job.url, cfg).catch(fail);
+          }
+          done(gsc.ok ? "ok" : "bad", gsc.ok ? "score " + gsc.score + (gsc.method ? " (" + gsc.method + ")" : "") + " · as " + gsc.account + (gsc.score === "N" ? " - the Advanced GSC Visualizer didn't show its Health Score in that profile (is it installed and switched on there?)" : "") : gsc.error);
+        }, () => !!(gsc && gsc.ok));
+      })();
+    if (want.has("checklist") && pd.checklist) { step("Initial Technical Checklist", "checklist")("ok", "already written"); job.links.push(pd.checklist); }
+    else if (want.has("checklist") && !redo("checklist")) step("Initial Technical Checklist", "checklist")("bad", "not run again (another section was retried)");
     else if (want.has("checklist")) {
-      const done = step("Initial Technical Checklist: 14 checks");
+      const done = step("Initial Technical Checklist: 14 checks", "checklist");
       let facts = null;
       const results = await runTechChecks(job.url, { psi: techPsiJson, gsc: async () => (facts = facts || (await techGscFacts(job.url))) }).catch((e) => ({ error: String((e && e.message) || e) }));
       if (results.error) done("bad", results.error);
       else {
         const pass = Object.values(results).filter((x) => x.status === "Pass").length;
         done("ok", pass + " of " + Object.keys(results).length + " passed");
-        const w = step("Writing the checklist tab");
+        const w = step("Writing the checklist tab", "checklist");
         const r = await hubCall("techSheet", { domain: job.domain, url: job.url, results, items: Object.keys(results), sheetId: mySheet || cfg.sheet_id || "", sheetName: cfg.sheet_name || "", worksheet: cfg.worksheet_name || "", folderId: cfg.drive_folder_id || "" }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
         if (r && r.ok) { w("ok", (r.made ? (r.why ? "made a new sheet because " + r.why + ": " : "new sheet in the reports folder: ") : "") + "“" + (r.sheet || "sheet") + "” › tab “" + r.tab + "”"); job.links.push(pd.checklist = { label: "Checklist: “" + (r.sheet || "sheet") + "” › " + r.tab, url: r.url }); }
         else w("bad", (r && r.error) || "the team hub didn't answer");
@@ -9681,21 +9905,24 @@ async function runTechJob(job, extra) {
       if (gsc && gsc.ok) sections.push({ label: "GSC: Crawl Stats Score", png: gsc.top.png }, { label: "GSC: Crawl Stats", png: gsc.bottom.png });
       const order = ["CWV: Mobile", "CWV: Desktop", "PageSpeed: Mobile", "PageSpeed: Desktop", "GSC: Crawl Stats Score", "GSC: Crawl Stats"];
       sections.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+      for (const x of sections) { const j = await techJpeg(x.png, techNum(cfg.doc_image_max_bytes, 1800000)); x.png = j.b64; x.mime = j.mime; }
       const psiLink = (psiShots.mobile && psiShots.mobile.url) || "https://pagespeed.web.dev/analysis?url=" + job.url;
       const scores = { mobile: (psiShots.mobile && psiShots.mobile.scores) || null, desktop: (psiShots.desktop && psiShots.desktop.scores) || null };
       if (job.cancelled) throw new Error("Cancelled");
-      const base = { domain: job.domain, url: job.url, client, month: lastMonth(true), lines: job.lines !== false, psiLink, sections, scores, gscScore: gsc && gsc.ok ? gsc.score : "", gscStats: gsc && gsc.ok ? gsc.stats : "", folderId: cfg.drive_folder_id || "" };
+      const base = { domain: job.domain, url: job.url, client, month: lastMonth(true), lines: job.lines !== false, psiLink, sections, scores, gscScore: gsc && gsc.ok ? gsc.score : "", gscStats: gsc && gsc.ok ? gsc.stats : "", folderId: cfg.drive_folder_id || "", imgWidthInitial: techNum(cfg.doc_image_width_initial, 500), imgWidthWin: techNum(cfg.doc_image_width_win, 450) };
       const missing = 6 - sections.length;
       for (const kind of ["initial", "win"]) {
         if (!want.has(kind)) continue;
-        if (pd[kind] && !(retook && pd[kind].missing)) { step(kind === "win" ? "Technical Win doc" : "Initial Technical Stats doc")("ok", "already written"); job.links.push(pd[kind]); continue; }
-        const w = step(kind === "win" ? "Writing the Technical Win doc" : "Writing the Initial Technical Stats doc");
+        if (pd[kind] && !(retook && pd[kind].missing)) { step(kind === "win" ? "Technical Win doc" : "Initial Technical Stats doc", kind)("ok", "already written"); job.links.push(pd[kind]); continue; }
+        const w = step(kind === "win" ? "Writing the Technical Win doc" : "Writing the Initial Technical Stats doc", kind);
         if (!sections.length) { w("bad", "no screenshots were taken"); continue; }
-        const mine = myDoc ? { myDoc, client, tabTitle: "PCM · " + (kind === "win" ? "Technical Win · " + lastMonth() : "Initial Technical Stats · " + mon(Date.now())) } : {};
-        const myInit = myDoc && kind === "win" && !job.initialDoc && myDocs[job.domain] ? { initialDoc: myDocs[job.domain].docId, initialTab: myDocs[job.domain].tabId } : {};
-        const r = await hubCall(kind === "win" ? "techWinDoc" : "techInitialDoc", { ...base, ...mine, ...myInit, ...(kind === "win" && job.initialDoc ? { initialDoc: job.initialDoc } : {}), ...(kind === "win" && extra && extra.initialFile ? { initialFile: extra.initialFile } : {}) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-        if (r && r.ok && r.own && kind === "initial") { myDocs[job.domain] = { docId: r.docId, tabId: r.tabId }; await chrome.storage.local.set({ myTechDocs: myDocs }); }
-        if (r && r.ok) { w("ok", (r.own ? "new tab in your doc under " + client : "") + (missing ? (r.own ? " · " : "") + missing + " screenshot(s) missing" : "")); job.links.push(pd[kind] = { label: (kind === "win" ? "Technical Win" : "Initial Technical Stats") + (r.own ? " (tab in your doc)" : " doc"), url: r.url, missing }); }
+        // Always the team's Python tool's docs: a new Initial Technical Stats doc, and the Win as a copy of it
+        // edited in place - never a tab of someone's own doc (My files keeps the checklist and the Leads report).
+        const r = await hubCall(kind === "win" ? "techWinDoc" : "techInitialDoc", { ...base, ...(kind === "win" && job.initialDoc ? { initialDoc: job.initialDoc } : {}), ...(kind === "win" && extra && extra.initialFile ? { initialFile: extra.initialFile } : {}) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+        // An older team hub / data hub script still writes the old layout: say so instead of passing it off as the tool's.
+        const oldHub = r && r.ok && (kind === "win" ? r.placed === undefined && !!r.id : !r.ref && !!r.id);
+        const notIn = kind === "win" && r && Array.isArray(r.missing) && r.missing.length ? "not in the Initial doc: " + r.missing.join(", ") : "";
+        if (r && r.ok) { w(oldHub ? "bad" : "ok", [oldHub ? "made by an older hub script, in the old layout - update the team hub and the data hub of “Make the Docs and Sheets as” (Admin › Team hub), then export again" : "", missing ? missing + " screenshot(s) missing" : "", notIn, String(r.note || "")].filter(Boolean).join(" · ")); job.links.push(pd[kind] = { label: (kind === "win" ? "Technical Win" : "Initial Technical Stats") + (r.own ? " (tab in your doc)" : " doc"), url: r.url, missing }); }
         else w("bad", r && r.reason === "noinitial" ? "no Initial Technical Stats doc is known for " + job.domain + " - tick Technical Win again and paste its link" : (r && r.error) || "the team hub didn't answer");
       }
       await chrome.storage.local.remove("techCfgCache"); // its remembered docs changed
@@ -9825,6 +10052,16 @@ async function gaProofCapture(msg) {
     if (tab) await chrome.tabs.remove(tab.id).catch(() => {});
   }
 }
+// Google's own error page for a web app whose script can't run (e.g. "SyntaxError: Identifier
+// 'MAX_FILES' has already been declared (line 1, file "Copy of Code")" - the code pasted into a second
+// file): its message, so the cause is said instead of "an unexpected answer". "" = not such a page.
+function hubErrorPage(html) {
+  const h = String(html || "");
+  if (!/<title>\s*Error\s*<\/title>/i.test(h)) return "";
+  const t = h.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")
+    .replace(/&#39;/g, "'").replace(/&quot;/g, "\"").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().replace(/^Error\s+/, "");
+  return t.slice(0, 240);
+}
 async function hubPost(url, body, ms) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms || 60000);
@@ -9833,7 +10070,7 @@ async function hubPost(url, body, ms) {
     const txt = await res.text();
     let j = null;
     try { j = JSON.parse(txt); } catch (e) {}
-    if (!j) return { ok: false, error: res.ok ? "The hub gave an unexpected answer - check the web app is deployed with access for \"Anyone\"." : "The hub said HTTP " + res.status + "." };
+    if (!j) { const why = hubErrorPage(txt); return { ok: false, error: why ? "The hub's script has an error: " + why + " - fix it in the hub's Apps Script editor (Admin › Team hub › How to update the hub), then Deploy › Manage deployments › ✏️ › New version." : res.ok ? "The hub gave an unexpected answer - check the web app is deployed with access for \"Anyone\"." : "The hub said HTTP " + res.status + "." }; }
     return j;
   } catch (e) {
     return { ok: false, error: e && e.name === "AbortError" ? "The hub didn't answer in time - try again." : "Couldn't reach the hub (" + ((e && e.message) || e) + ")." };
@@ -11388,7 +11625,8 @@ async function slackMentionsUpdate(byChannel, ids, map, s) {
     const dms = await slackDmFetch(s, me);
     for (const [cid, d] of Object.entries(dms)) { dmIds.add(cid); byChannel[cid] = d.msgs; map = { ...map, [cid]: { name: d.name || "DM", client: "" } }; }
   } catch (e) {}
-  const g = await chrome.storage.local.get(["slackMentions", "slackMentionsBack"]);
+  const g = await chrome.storage.local.get(["slackMentions", "slackMentionsBack", "slackNotify"]);
+  const quick = slackNotifyCfg(g.slackNotify);
   const items = new Map((((g.slackMentions && g.slackMentions.items) || [])).map((x) => [x.k, x]));
   const back = { ...(g.slackMentionsBack || {}) };
   const now = Date.now(), fresh = [];
@@ -11415,8 +11653,9 @@ async function slackMentionsUpdate(byChannel, ids, map, s) {
       const replied = Array.isArray(m.reply_users) && m.reply_users.includes(me);
       const old = items.get(k);
       items.set(k, { ...(old || {}), k, cid, ts: String(m.ts), at, kind, client: String((map[cid] && map[cid].client) || ""), channel: String((map[cid] && map[cid].name) || ""),
-        who: String(m.user || ""), raw: String(m.text || "").slice(0, 6000), link: slackTagLink(s, cid, m.ts), ...(replied && !(old && old.answeredAt) ? { answeredAt: now } : {}) });
-      if (!old && !replied && kind === "you" && !firstLook.has(cid)) fresh.push(k);
+        who: String(m.user || ""), raw: String(m.text || "").slice(0, 6000), link: slackTagLink(s, cid, m.ts),
+        files: (m.files || []).filter((f) => f && f.id).slice(0, 6).map((f) => ({ id: String(f.id), name: String(f.name || f.title || "file").slice(0, 120), type: String(f.mimetype || ""), size: Number(f.size) || 0, url: String(f.url_private || ""), thumb: String(f.thumb_480 || f.thumb_360 || f.thumb_160 || "") })), ...(replied && !(old && old.answeredAt) ? { answeredAt: now } : {}) });
+      if (!old && !replied && !firstLook.has(cid) && (kind === "you" || (kind === "dm" && quick.on))) fresh.push(k);
     }
     // You posted in the channel after it: answered there.
     const mine = (msgs || []).filter((m) => m && m.user === me && !m.subtype).map((m) => Number(m.ts));
@@ -11447,6 +11686,7 @@ async function slackMentionsUpdate(byChannel, ids, map, s) {
   await chrome.storage.local.set({ slackMentions: { at: now, items: list }, slackMentionsBack: back });
   for (const k of fresh.slice(0, 3)) {
     const it = items.get(k);
+    if (quick.on) { if (it.at >= (quick.since || Date.now())) await slackQuickNotify(it).catch(() => {}); continue; } // 👀 / On it buttons; click = the card
     await notify("slack-tag-" + k, "\uD83D\uDCAC " + (it.whoName || "Someone") + " tagged you" + (it.client ? " · " + it.client : ""), it.text || "", undefined, it.link).catch(() => {});
   }
 }
@@ -11709,7 +11949,7 @@ const SLACK_INDEX_MAX = 400; // per channel, newest first
 let slackPolling = false;
 async function slackPoll(force) {
   if (await isHelperOnly()) return { ok: false, error: "helper only" };
-  if (slackPolling) return { ok: false, error: "already checking" };
+  if (slackPolling || slackQuickRunning) return { ok: false, error: "already checking" };
   const g = await chrome.storage.local.get(["slackSession", "slackChannels", "slackPoll", "slackIndex"]);
   const s = g.slackSession, map = g.slackChannels || {}, poll = g.slackPoll || {};
   const ids = Object.keys(map).filter((k) => map[k] && map[k].client);
@@ -11985,6 +12225,87 @@ if (chrome.notifications && chrome.notifications.onButtonClicked) chrome.notific
     const items = (sm.items || []).map((x) => (x.k !== k ? x : btn === 0 ? { ...x, doneAt: Date.now(), addressedAt: Date.now() } : { ...x, snoozeUntil: Date.now() + snooze }));
     return chrome.storage.local.set({ slackMentions: { ...sm, items } });
   }).catch(() => {});
+});
+// ---------- Slack quick actions (Slack tab › Settings: "Notify me ... with quick buttons") ----------
+// storage slackNotify { on (default on), min (how often Slack is checked, default 2), since }.
+// A message that tags you, or a DM, shows as a notification with "👀" (react) and "On it" (reply
+// "Looking into it" in its thread); clicking the notification itself opens a small card with
+// "👀", "✅" and "On it". Only messages that arrive after it was switched on are notified.
+// The light check: ONE client.counts call, then only the channels with new mentions are read
+// (the 10-minute check reads every client channel - too much for every 2 minutes).
+const SLACK_ACT_PREFIX = "slack-act-";
+const SLACK_QUICK = { eyes: { react: "eyes" }, check: { react: "white_check_mark" }, onit: { reply: "Looking into it" } };
+const slackNotifyCfg = (v) => { const c = { on: true, min: 2, since: 0, ...(v || {}) }; c.min = Math.max(1, Math.min(60, Math.round(Number(c.min) || 2))); return c; };
+let slackQuickRunning = false;
+async function slackQuickCheck() {
+  if (await isHelperOnly()) return { skipped: "helper" };
+  const g = await chrome.storage.local.get(["slackSession", "slackChannels", "slackNotify", "slackPoll", "slackQuickAt", "slackQuickSince"]);
+  const s = g.slackSession, cfg = slackNotifyCfg(g.slackNotify);
+  if (!s || !s.userId || !cfg.on || (g.slackPoll && g.slackPoll.authErr)) return { skipped: "off" };
+  if (!cfg.since) { await chrome.storage.local.set({ slackNotify: { ...cfg, since: Date.now() } }); } // from now on: never a burst of old ones
+  if (Date.now() - (Number(g.slackQuickAt) || 0) < cfg.min * 60000 - 15000) return { skipped: "soon" };
+  if (slackQuickRunning || slackPolling) return { skipped: "busy" };
+  slackQuickRunning = true;
+  try {
+    await chrome.storage.local.set({ slackQuickAt: Date.now() });
+    const cc = await slackApi("client.counts", { thread_counts_by_channel: "false" }, s).catch(() => null);
+    if (!cc || !cc.ok) return { ok: false, error: (cc && cc.error) || "no answer" };
+    const since = { ...(g.slackQuickSince || {}) }, floor = String(Math.floor((Date.now() - 3600000) / 1000));
+    const byChannel = {};
+    const chans = (cc.channels || []).filter((c) => c && c.id && Number(c.mention_count) > 0 && Number(c.latest || 0) > Number(since[c.id] || floor)).slice(0, 10);
+    for (const c of chans) {
+      const h = await slackApi("conversations.history", { channel: c.id, oldest: since[c.id] || floor, limit: "50" }, s).catch(() => null);
+      if (h && h.ok) { byChannel[c.id] = h.messages || []; since[c.id] = String(c.latest); }
+      await new Promise((x) => setTimeout(x, 300));
+    }
+    await chrome.storage.local.set({ slackQuickSince: since });
+    await slackMentionsUpdate(byChannel, [], g.slackChannels || {}, s); // also reads new DMs; notifies what's new
+    return { ok: true, read: chans.length };
+  } finally { slackQuickRunning = false; }
+}
+// One button: react 👀 / ✅, or reply "Looking into it" in the message's thread - as you.
+async function slackQuickAct(k, act) {
+  const a = SLACK_QUICK[act];
+  if (!a) return { ok: false, error: "unknown action" };
+  const g = await chrome.storage.local.get(["slackMentions", "slackSession"]);
+  const s = g.slackSession;
+  if (!s) return { ok: false, error: "Slack isn't connected." };
+  const it = ((g.slackMentions && g.slackMentions.items) || []).find((x) => x.k === String(k || ""));
+  if (!it || !it.cid || !it.ts) return { ok: false, error: "That message isn't on the list any more." };
+  const r = a.react
+    ? await slackApi("reactions.add", { channel: it.cid, timestamp: it.ts, name: a.react }, s).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))
+    : await slackApi("chat.postMessage", { channel: it.cid, thread_ts: it.ts, text: a.reply }, s).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+  if (!r || (!r.ok && r.error !== "already_reacted")) {
+    const err = String((r && r.error) || "no answer");
+    return { ok: false, error: err === "not_in_channel" ? "You're not in that channel." : SLACK_AUTH_ERR.test(err) ? "Slack signed out - open Slack in Chrome and reconnect." : "Slack said: " + err };
+  }
+  const latest = ((await chrome.storage.local.get("slackMentions")).slackMentions) || { items: [] };
+  const items = (latest.items || []).map((x) => (x.k !== it.k ? x : a.reply ? { ...x, answeredAt: Date.now(), repliedText: a.reply } : { ...x, reacted: [...new Set([...(x.reacted || []), a.react])] }));
+  await chrome.storage.local.set({ slackMentions: { ...latest, items } });
+  return { ok: true };
+}
+async function slackQuickNotify(it) {
+  await notify(SLACK_ACT_PREFIX + it.k, "💬 " + (it.whoName || "Someone") + (it.kind === "dm" ? " sent you a DM" : " tagged you") + (it.client ? " · " + it.client : ""),
+    String(it.text || "").slice(0, 300), undefined, null, { requireInteraction: true, buttons: [{ title: "👀" }, { title: "On it" }] });
+}
+// The card: the message with all three buttons, in a small window (bottom right, not focused).
+async function slackQuickCard(k) {
+  const it0 = (((await chrome.storage.local.get("slackMentions")).slackMentions || {}).items || []).find((x) => x.k === k);
+  const width = 380, height = it0 && (it0.files || []).some((f) => /^image\//.test(f.type)) ? 470 : 320; // room for the reply box (and an image)
+  let left, top;
+  try { const w = await chrome.windows.getLastFocused(); if (w && Number.isFinite(w.left) && Number.isFinite(w.width)) { left = Math.max(0, w.left + w.width - width - 24); top = Math.max(0, w.top + w.height - height - 24); } } catch (e) {}
+  await chrome.windows.create({ url: chrome.runtime.getURL("slack-card.html?k=" + encodeURIComponent(k)), type: "popup", width, height, left, top, focused: true }).catch(() => {});
+}
+if (chrome.notifications && chrome.notifications.onButtonClicked) chrome.notifications.onButtonClicked.addListener((id, btn) => {
+  if (!id.startsWith(SLACK_ACT_PREFIX)) return;
+  const k = id.slice(SLACK_ACT_PREFIX.length);
+  chrome.notifications.clear(id).catch(() => {});
+  slackQuickAct(k, btn === 0 ? "eyes" : "onit").then((r) => { if (!r.ok) notify("slack-quickfail-" + Date.now(), "Couldn't do that in Slack", r.error).catch(() => {}); }).catch(() => {});
+});
+if (chrome.notifications && chrome.notifications.onClicked) chrome.notifications.onClicked.addListener((id) => {
+  if (!id.startsWith(SLACK_ACT_PREFIX)) return;
+  chrome.notifications.clear(id).catch(() => {});
+  slackQuickCard(id.slice(SLACK_ACT_PREFIX.length)).catch(() => {});
 });
 async function slackFileGet(id) {
   const g = await chrome.storage.local.get(["slackSession", "slackIndex"]);
@@ -12503,7 +12824,7 @@ async function plainTimerDone() {
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === PLAIN_TIMER_ALARM) { await plainTimerDone().catch(() => {}); return; }
   if (await isHelperOnly()) { // helper only: updates and the WordPress relay, nothing else
-    if (alarm.name === UPDATE_ALARM) { await wpRelayTick().catch(() => {}); await checkForUpdate().catch(() => {}); await maybeAutoUpdate().catch(() => {}); }
+    if (alarm.name === UPDATE_ALARM) { await wpRelayTick().catch(() => {}); gdataReaderTick(false).catch(() => {}); await checkForUpdate().catch(() => {}); await maybeAutoUpdate().catch(() => {}); }
     return;
   }
   if (alarm.name === CHECK_ALARM) {
@@ -12534,6 +12855,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await runScheduledAssigns().catch(() => {}); // people scheduled onto tasks ("+ Add someone" > ⏰)
     await runScheduledComments().catch(() => {}); // comments scheduled for a time (▸ details > ⏰ Send at…)
     await slackPoll(false).catch(() => {}); // Slack channels matched to clients: new documents, every 20 min
+    await slackQuickCheck().catch(() => {}); // messages that tag you / DMs, every slackNotify.min minutes (default 2)
     await maybeCompanyHeadsUp().catch(() => {});
     await companyEventReminders().catch(() => {});
     // Someone at the computer this minute (keyboard / mouse in the last minute):
@@ -12547,6 +12869,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await sendScheduledDrafts().catch((e) => diagLog("drafts", String(e && e.message ? e.message : e)));
     await deskLink(false).catch(() => {});
     await wpRelayTick().catch(() => {}); // Read from WordPress through the other Chrome profile
+    gdataReaderTick(false).catch(() => {}); // Google data reader (if this profile is one): every 4 hours
     await maybeAutoDailyUpdate().catch((e) => diagLog("daily update", String(e && e.message ? e.message : e))); // wrap-up › send it by itself
     await maybeSlackCheckOut().catch((e) => diagLog("slack out", String(e && e.message ? e.message : e)));
     await maybeSlackPresence().catch((e) => diagLog("slack away", String(e && e.message ? e.message : e)));
@@ -14374,6 +14697,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         if (p.clickupWrapUp !== undefined) patch.clickupWrapUp = !!p.clickupWrapUp;
         if (p.clickupExtraAutoClose !== undefined) patch.clickupExtraAutoClose = !!p.clickupExtraAutoClose;
+        if (p.clickupInbuiltMode !== undefined) patch.clickupInbuiltMode = ["fallback", "always"].includes(p.clickupInbuiltMode) ? p.clickupInbuiltMode : "off";
         if (p.clickupExtraEven !== undefined) patch.clickupExtraEven = !!p.clickupExtraEven;
         if (p.clickupWarnEmptyComplete !== undefined) patch.clickupWarnEmptyComplete = !!p.clickupWarnEmptyComplete;
         if (p.clickupRelatedOn !== undefined) patch.clickupRelatedOn = !!p.clickupRelatedOn;
@@ -14654,6 +14978,52 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         break;
       }
+      case "BUILTIN_SAVE": {
+        // Options › Built-in tracking: add (no k) or change one kept entry.
+        try {
+          const cfg = await getClickupConfig().catch(() => null);
+          const e = await builtinSave({ k: msg.k || null, taskId: msg.taskId, taskName: msg.taskName, userId: (cfg && cfg.userId) || "", startMs: Number(msg.startMs), durationMs: Number(msg.endMs) - Number(msg.startMs), description: msg.description });
+          clearFilterCache(); refreshClickup({ includeTasks: true }).catch(() => {});
+          sendResponse({ ok: true, entry: e });
+        } catch (e) { sendResponse({ ok: false, error: String(e && e.message ? e.message : e) }); }
+        break;
+      }
+      case "BUILTIN_DELETE": {
+        const n = await builtinDelete(msg.keys || []);
+        clearFilterCache(); refreshClickup({ includeTasks: true }).catch(() => {});
+        sendResponse({ ok: true, deleted: n });
+        break;
+      }
+      case "BUILTIN_SEND": {
+        // Only ever on the user's press: the chosen kept entries go to ClickUp.
+        const cfg = await getClickupConfig();
+        if (!cfg || !cfg.token || !cfg.teamId) { sendResponse({ ok: false, error: "Connect ClickUp first." }); break; }
+        const r = await builtinSend(cfg.token, cfg.teamId, msg.keys || []);
+        clearFilterCache(); refreshClickup({ includeTasks: true, forceWeeks: true }).catch(() => {});
+        sendResponse({ ok: !r.error, ...r });
+        break;
+      }
+      case "BUILTIN_TASKS": {
+        // Built-in tracking › By task: the tasks of the kept entries, fresh (their Time
+        // tracked already includes the kept time - see lib-clickup addKeptSpent).
+        const cfg = await getClickupConfig();
+        if (!cfg || !cfg.token) { sendResponse({ ok: false, error: "Connect ClickUp first." }); break; }
+        const st = (await getClickupState().catch(() => null)) || {};
+        const clientOf = new Map();
+        const walk = (o, d) => { if (!o || typeof o !== "object" || d > 6) return; if (Array.isArray(o)) { o.forEach((x) => walk(x, d + 1)); return; } if (o.id != null && o.client) clientOf.set(String(o.id), o.client); for (const k in o) if (o[k] && typeof o[k] === "object") walk(o[k], d + 1); };
+        walk(st, 0);
+        const tasks = [], missing = [];
+        for (const id of [...new Set((msg.ids || []).map(String))].slice(0, 80)) {
+          const t = await getTaskById(cfg.token, id).catch(() => null);
+          if (t) tasks.push({ ...t, done: isTaskDone(t), client: clientOf.get(String(t.id)) || "" }); else missing.push(id);
+        }
+        sendResponse({ ok: true, tasks, missing });
+        break;
+      }
+      case "BUILTIN_BACKUP_NOW": {
+        sendResponse({ ok: true, ...(await builtinBackup()) });
+        break;
+      }
       case "CLICKUP_ADD_TIME": {
         // "+ Add missed time": a finished time entry on the Extra task (or msg.taskId).
         const cfg = await getClickupConfig();
@@ -14664,10 +15034,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const startMs = Number(msg.startMs), durationMs = Number(msg.durationMs);
         if (!(startMs > 0) || !(durationMs >= 60000) || durationMs > 12 * 3600000 || startMs + durationMs > Date.now() + 120000) { sendResponse({ ok: false, error: "Pick a past time span between 1 minute and 12 hours." }); break; }
         try {
-          await addTimeEntry(cfg.token, cfg.teamId, taskId, startMs, durationMs, String(msg.description || "").slice(0, 200));
+          const added = await addTimeEntryOrKeep(cfg.token, cfg.teamId, taskId, startMs, durationMs, String(msg.description || "").slice(0, 200));
           clearFilterCache();
           refreshClickup({ includeTasks: true, forceWeeks: true }).catch(() => {});
-          sendResponse({ ok: true, taskName: msg.taskId ? "" : ((st.extraTask && st.extraTask.name) || "the Extra task") });
+          sendResponse({ ok: true, kept: !!(added && added.kept), taskName: msg.taskId ? "" : ((st.extraTask && st.extraTask.name) || "the Extra task") });
         } catch (e) {
           sendResponse({ ok: false, error: String(e && e.message ? e.message : e) });
         }
@@ -14756,7 +15126,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (techQueued++ > 0) { job.steps.push({ label: "Waiting for the report before it to finish", st: "run", note: "" }); await techJobSave(job); }
         const prev = msg.retryOf ? await techParts(String(msg.retryOf)).catch(() => null) : null;
         if (prev) techParts(String(msg.retryOf), null).catch(() => {});
-        techQueue = techQueue.then(() => { if (job.cancelled) return; if (job.steps.length && /^Waiting for the report/.test(job.steps[0].label)) job.steps.shift(); return runTechJob(job, { initialFile, prev }); })
+        techQueue = techQueue.then(() => { if (job.cancelled) return; if (job.steps.length && /^Waiting for the report/.test(job.steps[0].label)) job.steps.shift(); return runTechJob(job, { initialFile, prev, only: String(msg.only || "") }); })
           .catch((e) => diagLog("tech", "job: " + ((e && e.message) || e))).finally(() => { techQueued--; });
         sendResponse({ ok: true, id: job.id });
         break;
@@ -14769,13 +15139,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case "TECH_FIND_INITIAL": { // the site's Initial Technical Stats doc in Drive (by name, or in the client's folder)
         const u = techNormUrl(String(msg.url || ""));
-        sendResponse(await hubCall("techFindInitial", { domain: techDomainOf(u), client: String(msg.client || "").replace(/s+seos*$/i, "") }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) })));
+        sendResponse(await hubCall("techFindInitial", { domain: techDomainOf(u), client: String(msg.client || "").replace(/\s+seo\s*$/i, ""), query: String(msg.query || "").slice(0, 120) }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) })));
+        break;
+      }
+      case "TECH_STEP_RETRY": { // the Reports card › ↻ on a failed section while its report still runs
+        const hook = techRetryHooks.get(String(msg.id || "") + ":" + String(msg.part || ""));
+        if (hook) hook();
+        sendResponse({ ok: !!hook });
         break;
       }
       case "TECH_JOB_CANCEL": { // the jobs card › Cancel: stops at the next step (a Doc already being written may still appear)
         const job = techLive.get(String(msg.id || ""));
         if (!job) { sendResponse({ ok: false }); break; }
         job.cancelled = true; job.state = "failed"; job.end = Date.now();
+        for (const [k, f] of [...techRetryHooks]) if (k.startsWith(job.id + ":")) { techRetryHooks.delete(k); f(); }
         job.steps = job.steps.map((x) => (x.st === "run" ? { ...x, st: "bad", note: "cancelled" } : x)).concat({ label: "Cancelled", st: "bad", note: "" });
         await techJobSave(job);
         for (const c of [...techPagesOpen]) await c().catch(() => {}); // its PageSpeed tab
@@ -14815,6 +15192,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true });
         break;
       }
+      case "SLACK_ITEM_REFRESH": { // the Slack card: a message noted without its files (older) - read it again from Slack
+        const g = await chrome.storage.local.get(["slackMentions", "slackSession"]);
+        const sm = g.slackMentions || { items: [] }, it = (sm.items || []).find((x) => x.k === String(msg.k || ""));
+        if (!it || !g.slackSession) { sendResponse({ ok: false }); break; }
+        const r = await slackApi("conversations.replies", { channel: it.cid, ts: it.ts, limit: "1", inclusive: "true" }, g.slackSession).catch(() => null);
+        const m = r && r.ok && (r.messages || [])[0];
+        if (!m) { sendResponse({ ok: false }); break; }
+        it.files = (m.files || []).filter((f) => f && f.id).slice(0, 6).map((f) => ({ id: String(f.id), name: String(f.name || f.title || "file").slice(0, 120), type: String(f.mimetype || ""), size: Number(f.size) || 0, url: String(f.url_private || ""), thumb: String(f.thumb_480 || f.thumb_360 || f.thumb_160 || "") }));
+        await chrome.storage.local.set({ slackMentions: sm });
+        sendResponse({ ok: true, files: it.files.length });
+        break;
+      }
+      case "SLACK_ITEM_FILE": { // the Slack card: one of the message's images, fetched with your Slack sign-in (a small preview)
+        const g = await chrome.storage.local.get(["slackMentions", "slackSession"]);
+        const it = (((g.slackMentions || {}).items) || []).find((x) => x.k === String(msg.k || ""));
+        const f = it && (it.files || [])[Number(msg.i) || 0];
+        if (!f || !g.slackSession) { sendResponse({ ok: false }); break; }
+        const url = f.thumb || (f.size && f.size < 8 * 1048576 ? f.url : "");
+        if (!url) { sendResponse({ ok: false, error: "too big to preview" }); break; }
+        try { const blob = await slackFetchFile(url, g.slackSession); sendResponse({ ok: true, type: blob.type || f.type, b64: abToB64(await blob.arrayBuffer()) }); }
+        catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
+        break;
+      }
+      case "SLACK_QUICK_ACT": { // the Slack card (slack-card.js): 👀 / ✅ / On it
+        sendResponse(await slackQuickAct(String(msg.k || ""), String(msg.act || "")).catch((e) => ({ ok: false, error: String((e && e.message) || e) })));
+        break;
+      }
       case "SLACK_MENTION_REPLY": {
         // Slack tab › Reply: posted in the message's thread with your own Slack sign-in
         // (the same way the daily update posts), then it counts as answered.
@@ -14838,6 +15242,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case "SLACK_USERS": { sendResponse(await slackUsers(!!msg.force).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "SLACK_REPORTS_COLLECT": { sendResponse(await slackReportsCollect(msg.client ? String(msg.client) : "").catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "SITES_LIVE_URLS": { // Site monitor › Update from live: where each listed address ends up today (final 200 after redirects)
+        const urls = (msg.urls || []).filter((u) => /^https?:\/\//i.test(u)).slice(0, 300), out = [];
+        // Gentle on client servers: 2 at a time with a short pause, one plain GET each (no cache-busting).
+        for (let i = 0; i < urls.length; i += 2) {
+          out.push(...await Promise.all(urls.slice(i, i + 2).map(async (u) => {
+            if (!(await canReadSite(u))) return { url: u, note: "no permission to read it" };
+            const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
+            try {
+              const r = await fetch(u, { method: "GET", credentials: "omit", redirect: "follow", signal: ctl.signal });
+              if (r.status !== 200) return { url: u, note: "ends at HTTP " + r.status };
+              const fin = new URL(r.url), was = new URL(u);
+              return fin.origin !== was.origin ? { url: u, live: fin.origin + (was.pathname !== "/" ? fin.pathname : "") } : { url: u };
+            } catch (e) { return { url: u, note: e && e.name === "AbortError" ? "no reply in 20 s" : "couldn't reach it" }; }
+            finally { clearTimeout(t); }
+          })));
+          await sleepMs(400);
+        }
+        sendResponse({ ok: true, results: out });
+        break;
+      }
       case "PSI_TEST_NOW": { // Site monitor › a site's detail: test this one site now (uses the user's PageSpeed key)
         const u = String(msg.url || "");
         if (!/^https?:\/\//.test(u)) { sendResponse({ ok: false, error: "No site." }); break; }
@@ -14866,6 +15290,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         break;
       }
       case "GDATA_DISCONNECT": { await gdataDisconnect(msg.email ? String(msg.email) : "").catch(() => {}); gdataProps(true).catch(() => {}); sendResponse({ ok: true }); break; }
+      case "GDATA_READER_SET": { // Site monitor › Google data › Read Google data for the whole team
+        const cur = (await chrome.storage.local.get("gdataReader")).gdataReader || {};
+        await chrome.storage.local.set({ gdataReader: { ...cur, on: !!msg.on } });
+        if (msg.on) gdataReaderTick(true).catch(() => {});
+        sendResponse({ ok: true });
+        break;
+      }
+      // Export report ▾ › What's Next: the tab is filled / a Drive audit file read by the data hub whose account can open it.
+      case "WN_FILL": { sendResponse(await hubCall("wnFill", { sheet: String(msg.sheet || ""), rows: Array.isArray(msg.rows) ? msg.rows.slice(0, 500) : [], out: ["write", "copy", "tabs"].includes(msg.out) ? msg.out : "tabs", staging: String(msg.staging || ""), copy: String(msg.copy || ""), client: String(msg.client || "").slice(0, 90) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_FILE": { sendResponse(await hubCall("wnFile", { link: String(msg.link || "") }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_TABS": { sendResponse(await hubCall("wnClients", { sheet: String(msg.sheet || ""), tabsOnly: true }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_CLIENTS": { sendResponse(await hubCall("wnClients", { sheet: String(msg.sheet || ""), plain: !!msg.plain }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "GDATA_READER_NOW": { gdataReaderTick(true).catch(() => {}); sendResponse({ ok: true }); break; }
       case "GDATA_PROPS": { // the properties, and which one each asked site uses
         const hp = await gdataHubProps(!!msg.force).catch(() => null);
         if (hp) {
@@ -15838,7 +16275,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           for (const id of ids) if (!marks[id]) marks[id] = { name: names[id] || "", at: Date.now() };
           await chrome.storage.local.set({ autoRunQueue: { ids, names, total: ids.length, current: ids[0], at: Date.now() }, autoCompleteTasks: marks });
           try {
-            await startQueuedTask(cfg, ids[0], "Auto-run queue (1 of " + ids.length + ")");
+            await startQueuedTask(cfg, ids[0]);
             clearFilterCache();
             setTimeout(() => { refreshClickup({ includeTasks: true }).catch(() => {}); }, 1500);
             sendResponse({ ok: true });

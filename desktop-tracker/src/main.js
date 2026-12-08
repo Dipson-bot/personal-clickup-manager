@@ -478,6 +478,7 @@ function showStripMenu() {
     ...(run ? [{ label: "⤢ Bigger view (note, comments, files)", click: () => send("big", true) }] : []),
     ...automationItems(run, t),
     ...(run && t.url ? [{ label: "Open in ClickUp", click: () => shell.openExternal(t.url) }] : []),
+    { label: "＋ New task…", click: () => send("newtask", true) },
     { label: "Refresh now", click: () => refresh() },
     { label: "Move off the taskbar (floating window)", click: () => setDock(false) },
   ]);
@@ -585,7 +586,7 @@ async function refresh() {
           othersMs: 0,
           // Its subtasks' time, when its estimate covers them (clickup.js task()).
           subtasksMs: (task && task.subtasksMs) || 0,
-          dueDateMs: task && task.dueDateMs, startDateMs: task && task.startDateMs, status: task && task.status,
+          dueDateMs: task && task.dueDateMs, startDateMs: task && task.startDateMs, status: task && task.status, listId: (task && task.listId) || "",
           isExtra: !!(extra.id && extra.id === run.taskId) || /\bextra(?:\(s\)|s)?\s+task(?:\(s\)|s)?\b/i.test(run.taskName || ""),
         } : null,
         today: { closedMs: today.total, targetMs: (Number(settings.targetHours) || 7) * 3600000 },
@@ -1131,6 +1132,27 @@ async function doAction(a) {
       commentsAt = 0;
     } else if (a.type === "note" && run && run.entryId) {
       await cu.setEntryNote(run.entryId, a.text);
+    } else if (a.type === "lists") { // New task: where it can go
+      return { ok: true, lists: await cu.lists(!!a.force) };
+    } else if (a.type === "create") { // New task; "start" starts its timer straight away (the running one stops)
+      const t = await cu.createTask(String(a.listId || ""), a.fields || {});
+      if (a.start) {
+        if (run) { await cu.stopTimer().catch(() => {}); await cu.setStatus(run.taskId, "to do").catch(() => {}); }
+        await cu.setStatus(t.id, "in progress").catch(() => {});
+        await cu.startTimer(t.id, "");
+      }
+      await refresh();
+      return { ok: true, task: t };
+    } else if (a.type === "details") { // the details panel (bigger view)
+      return { ok: true, task: await cu.details(String(a.taskId || (run && run.taskId) || "")) };
+    } else if (a.type === "update") { // details panel / date buttons / estimate: only the fields given change
+      const id = String(a.taskId || (run && run.taskId) || "");
+      if (!id) throw new Error("No task.");
+      await cu.update(id, a.fields || {});
+    } else if (a.type === "addTime") { // tracked time that was missed (double-click the tracked time)
+      const id = String(a.taskId || (run && run.taskId) || "");
+      if (!id) throw new Error("No task.");
+      await cu.addTime(id, a.ms, a.note);
     }
     await refresh();
     return { ok: true };

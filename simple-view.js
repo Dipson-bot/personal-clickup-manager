@@ -180,7 +180,10 @@
     if (!foldOn) return; // measured again when it is switched back on
     if (!el.offsetWidth) return; // not on screen yet: measured when it shows
     el.classList.remove("pcm-fit");
-    el.classList.toggle("pcm-fit", el.scrollHeight <= el.clientHeight + 2);
+    // One line of text can measure a few px taller than the folded box (line-height, bold or emoji glyphs): only
+    // a real second line (most of a line-height more) counts as "runs longer".
+    const lh = parseFloat(getComputedStyle(el).lineHeight) || 18;
+    el.classList.toggle("pcm-fit", el.scrollHeight <= el.clientHeight + Math.max(2, lh * 0.6));
   }
   function foldable(el) {
     if (el.dataset.pcf) return false;

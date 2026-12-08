@@ -1579,6 +1579,7 @@
           new Date(e.startMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + (e.running ? " - now" : " \u2013 " + new Date(e.endMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
         const tx = el("span", "w"); tx.append(el("b", "", teDur(e.durationMs)), document.createTextNode("  " + when + (e.description ? " \u00b7 " + e.description : "")));
         row.appendChild(tx);
+        if (e.kept) { const k = el("span", "pcm-note", "in extension"); k.title = "Kept by the extension (Built-in tracking) and counted in your totals. Send it to ClickUp from Options › Built-in tracking."; row.appendChild(k); }
         if (e.running) { row.appendChild(el("span", "pcm-note", "running")); box.appendChild(row); continue; }
         const ed = el("button", "pcm-btn", "Edit"); ed.type = "button";
         const del = el("button", "pcm-btn", "\u2715"); del.type = "button"; del.title = "Delete this entry";

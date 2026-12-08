@@ -253,19 +253,22 @@
     // Technical Win always needs the site's earlier Initial Technical Stats (a link or a Word file):
     // without it the "Initial" screenshots would be today's too. It's never edited - a copy is used.
     const iniBox = '<div class="rx-initial" hidden><small>Technical Win needs this site\'s <b>Initial Technical Stats</b> doc - its screenshots are the "Initial" ones. It isn\'t changed: a copy is used.</small>'
-      + '<input type="url" class="rx-inidoc" placeholder="Initial Technical Stats doc link (https://docs.google.com/document/d/…)" />'
+      + '<input type="text" class="rx-inidoc" placeholder="Paste the doc link, or type words to search Drive (e.g. the client\'s name)" />'
+      + '<div class="rx-inilist"></div>'
       + '<small class="rx-inifound"></small>'
       + '<label class="rx-inifile">or attach the Word file <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" /></label>'
-      + '<label class="rx-lines"><input type="checkbox" /> Add the one-line summaries (e.g. "Overall, the mobile PageSpeed score rose from 56 / 100 to 94 / 100.")</label></div>';
+      + '<label class="rx-lines"><input type="checkbox" checked /> Add the one-line summaries (e.g. "Overall, the mobile PageSpeed score rose from 56 / 100 to 94 / 100.")</label></div>';
     m.innerHTML = Object.entries(TECH_KINDS).map(([k, v]) => '<label class="rx-pick"><input type="checkbox" value="' + k + '" /><span><b>' + esc(v.title) + "</b><small>" + esc(v.hint) + "</small></span></label>" + (k === "win" ? iniBox : "")).join("")
+      + '<button type="button" class="rx-wn"><b>What\x27s Next tasks from the technical audit…</b><small>Opens the What\x27s Next page for this client: one task per audit finding, reviewed, then into the workbook\x27s What\x27s Next tab</small></button>'
       + '<div class="rx-go"><a href="#" class="rx-myfiles">⚙ My files</a><span class="rx-dest"></span><button type="button" class="primary" disabled>Export selected</button></div>'
-      + '<div class="rx-my" hidden><small>Keep your own files? Exports then go only there: the reports into a new tab under the client\'s tab in your doc, the checklist into a tab in your sheet. Your own tabs are never changed. Share them with <b class="rx-hubacct">the team hub\'s Google account</b> (Editor).</small>'
+      + '<div class="rx-my" hidden><small>Keep your own files? The checklist then goes into a tab in your sheet and the Leads report into a new tab under the client\'s tab in your doc. Initial Technical Stats and Technical Win are always their own docs in the reports folder, made the way the team\'s Python tool makes them. Your own tabs are never changed. Share them with <b class="rx-hubacct">the team hub\'s Google account</b> (Editor).</small>'
       + '<label>My reports doc <input type="url" class="rx-mydoc" placeholder="https://docs.google.com/document/d/…" /></label>'
       + '<label>My checklist sheet <input type="url" class="rx-mysheet" placeholder="https://docs.google.com/spreadsheets/d/…" /></label>'
       + '<div class="rx-mybtns"><span class="rx-mymsg"></span><button type="button" class="rx-mysave">Save</button></div></div>';
     btn.parentElement.appendChild(m);
     const off = (e) => { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener("mousedown", off, true); } };
     document.addEventListener("mousedown", off, true);
+    m.querySelector(".rx-wn").onclick = () => { m.remove(); document.removeEventListener("mousedown", off, true); if (window.PcmWhatsNext) window.PcmWhatsNext.open(c.site); };
     const go = m.querySelector(".rx-go button"), hint = m.querySelector(".rx-dest"), ini = m.querySelector(".rx-initial");
     // My files: someone's own reports doc / checklist sheet (this computer only).
     const myBox = m.querySelector(".rx-my"), dest = () => chrome.storage.local.get(["myReportsDoc", "myChecklistSheet"]).then((g) => {
@@ -287,7 +290,7 @@
     send({ type: "TECH_CFG_GET" }).then(async (r) => {
       const mine = (await chrome.storage.local.get(["myReportsDoc", "myTechDocs"]).catch(() => ({})));
       const team = ((r && r.docs && r.docs[siteDomain(c.site.url)]) || {}).initial, own = mine.myReportsDoc && (mine.myTechDocs || {})[siteDomain(c.site.url)];
-      if (!iniDoc.value) iniDoc.value = own ? "https://docs.google.com/document/d/" + own.docId + "/edit?tab=" + own.tabId : team ? "https://docs.google.com/document/d/" + team + "/edit" : "";
+      if (!iniDoc.value) iniDoc.value = team ? "https://docs.google.com/document/d/" + team + "/edit" : own ? "https://docs.google.com/document/d/" + own.docId + "/edit?tab=" + own.tabId : ""; // a doc of its own first: only that can be copied
       if (r && r.account) m.querySelector(".rx-hubacct").textContent = r.account;
       if (iniDoc.value) m.querySelector(".rx-inifound").textContent = "The one used last time (change it if needed).";
       cfgDone = true; upd();
@@ -302,9 +305,28 @@
       const f = await send({ type: "TECH_FIND_INITIAL", url: c.site.url, client: c.site.name || "" });
       if (!document.body.contains(m)) return;
       if (f && f.ok && f.found && !iniDoc.value) { iniDoc.value = f.url; note.textContent = "Found in Drive: “" + f.name + "” (" + f.where + "). Change it if it's the wrong one."; }
-      else note.textContent = f && f.ok ? "Not found in Drive - paste its link or attach the file." : "Couldn't search Drive (" + ((f && f.error) || "no answer") + ") - paste its link or attach the file.";
+      else note.textContent = f && f.ok ? "Not found in Drive by itself - type words above to search Drive, paste its link or attach the file." : "Couldn't search Drive (" + ((f && f.error) || "no answer") + ") - paste its link or attach the file.";
       upd();
     };
+    // Not a link: the words search Drive (the docs account's), results to pick from.
+    let qT = 0, qN = 0;
+    iniDoc.addEventListener("input", () => {
+      clearTimeout(qT);
+      const v = iniDoc.value.trim(), box = m.querySelector(".rx-inilist");
+      if (/^https?:\/\//i.test(v) || v.length < 3) { box.innerHTML = ""; return; }
+      qT = setTimeout(async () => {
+        const n = ++qN;
+        box.innerHTML = '<small>Searching Drive for “' + esc(v) + '”…</small>';
+        const f = await send({ type: "TECH_FIND_INITIAL", url: c.site.url, client: c.site.name || "", query: v });
+        if (n !== qN || !document.body.contains(m)) return;
+        const list = (f && f.ok && f.list) || [];
+        // An older team hub / data hub script answers without a list: say what to update instead of "nothing found".
+        if (f && f.ok && !Array.isArray(f.list)) { box.innerHTML = "<small>Drive search needs the newer hub script: in Admin, update the team hub and the data hub of the account that makes the docs (version 2026-12-04a). Until then, paste the doc's link.</small>"; return; }
+        box.innerHTML = !f || !f.ok ? "<small>Couldn't search Drive: " + esc((f && f.error) || "no answer") + (/wrong key/i.test((f && f.error) || "") ? " - the data hub's key doesn't match: Admin › Google data hubs › Copy updated script, paste it into that data hub, New version." : "") + "</small>"
+          : list.length ? list.map((x) => '<button type="button" class="rx-inipick" data-url="' + esc(x.url) + '" title="' + esc(x.url) + '">📄 ' + esc(x.name) + " <small>" + esc(new Date(x.at).toLocaleDateString()) + "</small></button>").join("") : "<small>No Google Doc named like that.</small>";
+        box.querySelectorAll(".rx-inipick").forEach((p) => { p.onclick = () => { iniDoc.value = p.dataset.url; box.innerHTML = ""; m.querySelector(".rx-inifound").textContent = "Picked: " + p.textContent.trim(); upd(); }; });
+      }, 600);
+    });
     const upd = () => {
       const p = picked(), needInit = p.includes("win");
       const hasInit = /\/document\/d\/[A-Za-z0-9_-]{20,}/.test(iniDoc.value) || !!(iniFile.files && iniFile.files.length);
@@ -347,11 +369,20 @@
       + jobs.map((j) => '<div class="rx-job ' + j.state + '"><div class="rx-job-t"><b>' + esc(j.site || j.domain) + "</b> <small>" + esc(j.kinds.map((k) => (TECH_KINDS[k] || {}).title || k).join(" + ")) + "</small>"
         + (j.state === "running" ? '<button type="button" class="rx-job-cancel" data-id="' + esc(j.id) + '" title="Stop this report">Cancel</button>' : '<button type="button" class="rx-job-x" data-id="' + esc(j.id) + '" title="Remove from this list">✕</button>') + "</div>"
         + (j.state !== "running" && j.steps.some((x) => x.st === "bad") ? '<button type="button" class="rx-job-retry" data-id="' + esc(j.id) + '" title="Run only the parts that failed again (the rest is kept)">↻ Retry</button>' : "")
-        + j.steps.map((x) => '<div class="rx-step ' + x.st + '"><span>' + ic(x.st) + "</span>" + esc(x.label) + (x.note ? ' <small>- ' + esc(x.note) + "</small>" : "") + "</div>").join("")
+        + j.steps.map((x) => '<div class="rx-step ' + x.st + '"><span>' + ic(x.st) + "</span>" + esc(x.label) + (x.note ? ' <small>- ' + esc(x.note) + "</small>" : "")
+          + (x.st === "bad" && x.part && (j.state !== "running" ? !j.cancelled : (j.retryable || []).includes(x.part)) ? ' <button type="button" class="rx-step-retry" data-id="' + esc(j.id) + '" data-part="' + esc(x.part) + '" data-live="' + (j.state === "running" ? "1" : "") + '" title="Try only this section again">↻</button>' : "") + "</div>").join("")
         + j.links.map((l) => '<a class="rx-job-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + " ↗</a>").join("")
         + (j.state === "running" ? '<div class="rx-job-run">Running in the background - keep working; you\'ll get a notification.</div>' : "") + "</div>").join("");
     jobsEl.querySelector(".rx-jobs-min").onclick = () => { jobsEl.classList.toggle("min"); jobsPaint(list); };
     jobsEl.querySelectorAll(".rx-job-x").forEach((x) => { x.onclick = () => send({ type: "TECH_JOB_HIDE", id: x.dataset.id }); });
+    jobsEl.querySelectorAll(".rx-step-retry").forEach((x) => { x.onclick = async () => {
+      x.disabled = true;
+      if (x.dataset.live) { const r = await send({ type: "TECH_STEP_RETRY", id: x.dataset.id, part: x.dataset.part }); if (!r || !r.ok) x.disabled = false; return; }
+      const j = jobs.find((y) => y.id === x.dataset.id);
+      if (!j) return;
+      const r = await send({ type: "TECH_JOB_START", kinds: j.kinds, url: j.url, site: j.site, initialDoc: j.initialDoc || "", lines: j.lines !== false, retry: true, retryOf: j.id, only: x.dataset.part });
+      if (r && r.ok) send({ type: "TECH_JOB_HIDE", id: j.id }); else x.disabled = false;
+    }; });
     jobsEl.querySelectorAll(".rx-job-cancel").forEach((x) => { x.onclick = async () => { x.disabled = true; x.textContent = "Cancelling…"; const r = await send({ type: "TECH_JOB_CANCEL", id: x.dataset.id }); if (!r || !r.ok) { x.disabled = false; x.textContent = "Cancel"; } }; });
     jobsEl.querySelectorAll(".rx-job-retry").forEach((x) => { x.onclick = async () => {
       const j = jobs.find((y) => y.id === x.dataset.id);
@@ -366,5 +397,62 @@
     chrome.storage.local.get("techJobs").then((g) => jobsPaint(g.techJobs)).catch(() => {});
     chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.techJobs) jobsPaint(ch.techJobs.newValue); });
   } catch (e) {}
-  window.PcmReportExport = { open, close, build, check, recipeFor, withDelivered, BANNED, menu, _docx: docxBlob };
+  // Site monitor › Bulk reports: Initial Technical Stats or Technical Win for many sites at once - ticked from
+  // the monitored list, or typed (one URL a line). Each becomes its own background job (they queue up, one
+  // at a time); a Technical Win uses the site's Initial doc found in Drive, and a site without one is listed.
+  function bulk() {
+    const old = document.querySelector(".rx-bulk");
+    if (old) { old.remove(); return; }
+    const box = document.createElement("div");
+    box.className = "rx-bulk card";
+    box.innerHTML = '<div class="rx-bulk-h"><b>Bulk technical reports</b><button type="button" class="rx-bulk-x" title="Close">✕</button></div>'
+      + '<div class="rx-bulk-kind"><label><input type="radio" name="rxbk" value="initial" checked> Initial Technical Stats</label><label><input type="radio" name="rxbk" value="win"> Technical Win [Monthly Report]</label></div>'
+      + '<div class="rx-bulk-cols"><div><div class="rx-bulk-tools"><input type="search" class="rx-bulk-q" placeholder="Filter sites…"><label><input type="checkbox" class="rx-bulk-all"> All shown</label></div><div class="rx-bulk-list"><small>Loading the monitored sites…</small></div></div>'
+      + '<div><small>or URLs, one a line</small><textarea class="rx-bulk-urls" rows="8" placeholder="https://example.com&#10;example.org"></textarea></div></div>'
+      + '<div class="rx-bulk-go"><span class="rx-bulk-msg"></span><button type="button" class="primary rx-bulk-start">Start</button></div>';
+    const anchor = document.getElementById("siteMonitorDiscoverHint");
+    (anchor && anchor.parentNode ? anchor.parentNode : document.body).insertBefore(box, anchor || null);
+    const $b = (s) => box.querySelector(s), say = (t) => { $b(".rx-bulk-msg").textContent = t; };
+    $b(".rx-bulk-x").onclick = () => box.remove();
+    let sites = [];
+    chrome.storage.local.get("siteMonitorConfig").then((g) => {
+      sites = ((g.siteMonitorConfig && g.siteMonitorConfig.sites) || []).filter((s) => s && /^https?:\/\//.test(s.url));
+      paint();
+    }).catch(() => { $b(".rx-bulk-list").innerHTML = "<small>Couldn't read the monitored sites.</small>"; });
+    const paint = () => {
+      const q = $b(".rx-bulk-q").value.trim().toLowerCase();
+      const shown = sites.filter((s) => !q || (String(s.name || "") + " " + s.url).toLowerCase().includes(q));
+      $b(".rx-bulk-list").innerHTML = shown.length ? shown.map((s) => '<label><input type="checkbox" value="' + esc(s.url) + '" data-name="' + esc(s.name || "") + '"> ' + esc(s.name || s.url) + ' <small>' + esc(s.url) + "</small></label>").join("") : "<small>No site matches.</small>";
+    };
+    $b(".rx-bulk-q").oninput = paint;
+    $b(".rx-bulk-all").onchange = (e) => box.querySelectorAll(".rx-bulk-list input").forEach((x) => { x.checked = e.target.checked; });
+    $b(".rx-bulk-start").onclick = async () => {
+      const kind = (box.querySelector('input[name="rxbk"]:checked') || {}).value || "initial";
+      const picked = [...box.querySelectorAll(".rx-bulk-list input:checked")].map((x) => ({ url: x.value, name: x.dataset.name }));
+      const typed = $b(".rx-bulk-urls").value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+        const url = /^https?:\/\//i.test(l) ? l : "https://" + l;
+        const known = sites.find((s) => s.url.replace(/\/+$/, "").toLowerCase() === url.replace(/\/+$/, "").toLowerCase());
+        return { url, name: (known && known.name) || "" };
+      });
+      const list = [...new Map([...picked, ...typed].map((x) => [x.url.replace(/\/+$/, "").toLowerCase(), x])).values()];
+      if (!list.length) { say("Tick some sites or type URLs."); return; }
+      $b(".rx-bulk-start").disabled = true;
+      let started = 0; const missing = [], failed = [];
+      for (const s of list) {
+        say((kind === "win" ? "Finding the Initial doc and starting " : "Starting ") + (started + missing.length + failed.length + 1) + " of " + list.length + "…");
+        let initialDoc = "";
+        if (kind === "win") {
+          const f = await send({ type: "TECH_FIND_INITIAL", url: s.url, client: s.name || "" });
+          if (!(f && f.ok && f.found)) { missing.push(s.name || s.url); continue; }
+          initialDoc = f.url;
+        }
+        const r0 = await send({ type: "TECH_JOB_START", kinds: [kind], url: s.url, site: s.name || "", initialDoc });
+        if (r0 && r0.ok) started++; else failed.push((s.name || s.url) + " (" + ((r0 && r0.error) || "no answer") + ")");
+      }
+      $b(".rx-bulk-start").disabled = false;
+      say(started + " started (they run one after another - see the Reports card)." + (missing.length ? " No Initial Technical Stats doc found in Drive for: " + missing.join(", ") + " - do those one by one with the doc's link." : "") + (failed.length ? " Not started: " + failed.join(", ") + "." : ""));
+      if (started) jobsShow();
+    };
+  }
+  window.PcmReportExport = { open, close, build, check, recipeFor, withDelivered, BANNED, menu, bulk, _docx: docxBlob };
 })();

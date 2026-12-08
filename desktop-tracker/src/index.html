@@ -16,6 +16,11 @@
   #card { position: absolute; inset: 0; box-sizing: border-box; background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
     padding: 9px 11px; display: flex; align-items: center; gap: 10px; -webkit-app-region: drag; overflow: hidden; }
   button, input, textarea, a, select, .nodrag { -webkit-app-region: no-drag; }
+  /* A drag area gets no clicks on Windows: the editable times and the strip itself must not be one. */
+  .ed, #pkAll, #card.stripwrap .srow { -webkit-app-region: no-drag; }
+  #card.stripwrap .srow { cursor: pointer; }
+  .desclinks { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: 11.5px; }
+  .desclinks a { color: var(--blue); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .face { flex: none; display: grid; }
   .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .row { display: flex; align-items: center; gap: 7px; min-width: 0; }
@@ -42,6 +47,46 @@
   #card.big { display: block; overflow: auto; padding: 12px 14px; user-select: text; -webkit-app-region: no-drag; }
   #card.big .bhead { display: flex; gap: 10px; align-items: flex-start; padding-bottom: 8px; border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
   #card.big .bsec { margin-top: 10px; }
+  #card.big .card2, #card.big #det { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--field); }
+  #card.big .dg { grid-template-columns: 78px minmax(0, 1fr); gap: 8px 10px; }
+  #card.big .dg input.xin, #card.big .ddb, #card.big .datebtn { height: 28px; box-sizing: border-box; font-size: 12.5px; }
+  #card.big .ddb { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 10px; background: var(--bg); }
+  #card.big .ddb .chev { margin-left: auto; color: var(--muted); }
+  #card.big .ddb.wide .sub { font-size: 11px; }
+  #card.big .datebtn { padding: 0 10px; background: var(--bg); }
+  #card.big .ddl { margin-top: 3px; background: var(--bg); }
+  #card.big .ddl .xin { margin-bottom: 4px; }
+  #card.big .desc { background: var(--bg); cursor: text; min-height: 36px; }
+  #card.big textarea.xin { width: 100%; box-sizing: border-box; resize: vertical; padding: 6px 8px; line-height: 1.45; }
+  #card.big .actions { margin-top: 10px; }
+  #card.big .checks { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; font-size: 12.5px; }
+  .chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .ttl2 { font-size: 14px; } .sp { flex: 1; }
+  #card.big .bfoot { display: flex; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .pk .btns { flex-wrap: nowrap; gap: 4px; } /* the hover card: one row (short labels, the dates in tooltips) */
+  .pk .btns button { padding: 3px 8px; }
+  .fh { display: flex; align-items: center; gap: 6px; }
+  .fold { font-size: 11px; padding: 1px 6px; text-transform: none; letter-spacing: 0; }
+  .dg { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px 8px; align-items: center; font-size: 12.5px; }
+  .dg label { color: var(--muted); font-size: 11.5px; }
+  .dd { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+  .ddb { min-width: 150px; text-align: left; }
+  .ddl { display: flex; flex-direction: column; gap: 2px; width: 100%; max-height: 180px; overflow: auto; padding: 3px; border: 1px solid rgba(127,127,127,.35); border-radius: 8px; }
+  .ddo { text-align: left; border: 0; } .ddo.on { background: var(--blue); color: #fff; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .desc { font-size: 12.5px; line-height: 1.5; white-space: normal; word-break: break-word; max-height: 220px; overflow: auto; padding: 6px 8px; border: 1px solid rgba(127,127,127,.25); border-radius: 8px; }
+  .desc a { color: var(--blue); }
+  #dDesc { width: 100%; box-sizing: border-box; resize: vertical; font-size: 12.5px; }
+  .ed { cursor: text; border-bottom: 1px dotted currentColor; }
+  .edin { width: 90px; font-size: 11.5px; padding: 1px 4px; }
+  .cal { margin-top: 6px; padding: 6px; border: 1px solid rgba(127,127,127,.3); border-radius: 8px; }
+  .calt { font-size: 12px; }
+  .cgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 4px 0; text-align: center; }
+  .cw { font-size: 10px; color: var(--muted); }
+  .cd { font: inherit; font-size: 11.5px; padding: 3px 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+  .cd:hover { background: rgba(127,127,127,.2); }
+  .cd.td { outline: 1px solid var(--blue); }
+  .cd.on { background: var(--blue); color: #fff; }
   .bh { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 5px; }
   #card.big textarea.xin { width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; margin-bottom: 6px; }
   .cmt { padding: 6px 0; border-top: 1px solid var(--border); white-space: normal; line-height: 1.5; }

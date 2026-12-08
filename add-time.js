@@ -82,7 +82,7 @@
         msg("Adding…");
         const r = await send({ type: "CLICKUP_ADD_TIME", startMs: s.a, durationMs: s.b - s.a, description: $(".amt-what").value.trim() }, 30000);
         if (r && r.ok) {
-          msg("Added " + fmt(s.b - s.a) + " to " + (r.taskName || "the Extra task") + " ✓ - the totals update in a moment.", "ok");
+          msg("Added " + fmt(s.b - s.a) + " to " + (r.taskName || "the Extra task") + " ✓" + (r.kept ? " (kept in the extension: ClickUp refused it)" : "") + " - the totals update in a moment.", "ok");
           setTimeout(() => { if (form) { form.remove(); form = null; } }, 3500);
           return;
         }

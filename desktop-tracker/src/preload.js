@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld("tracker", {
   menu: () => ipcRenderer.invoke("menu"),
   peek: (on, need) => ipcRenderer.invoke("peek", on, need),
   on: (ch, cb) => {
-    if (!["state", "comments", "settings", "update", "pointer", "big", "error"].includes(ch)) return;
+    if (!["state", "comments", "settings", "update", "pointer", "big", "error", "newtask"].includes(ch)) return;
     ipcRenderer.on(ch, (e, v) => cb(v));
   },
 });

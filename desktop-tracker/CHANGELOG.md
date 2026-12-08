@@ -1,5 +1,17 @@
 # ClickUp Tracker changelog
 
+## 0.5.2
+- The small card opens when you press on the strip (not when you point at it; every press counts) and closes when the pointer leaves; the strip's ■ and ✓ work as before.
+- Double-click the tracked time or the estimate in the card's Overall line now works on Windows (the window's drag area was swallowing the clicks).
+- Editing a description: its links stay clickable, listed under the box.
+- Hover card (smaller view): 📅 Start and 📅 Due buttons open the app's own small calendar to change the task's dates; 👥 Meeting stops this timer and tracks a meeting on the daily Extra Task. Today, Stop and Done left the card (the strip's ■ and ✓ do that).
+- The strip's ✓ now does all of Done: stops the timer, sets the due date to today and completes the task.
+- Overall 42m / 1h: double-click the tracked time to add time you worked but didn't track (e.g. 30m), or the estimate to change it (e.g. 1h 30m); Enter saves, Esc cancels.
+- Bigger view: a Details panel (shown; Hide folds it) to edit the task straight from the tracker - name, status, priority, start and due dates, estimate, add time, description - with the people and tags. The description reads like normal text (links you can click, no Markdown brackets); ✎ Edit to change it, saved only when you change it. The note and the comments sit under it in Note & comments (hidden until Show).
+- The hover card's buttons fit on one row: 📅 Start, 📅 Due, Extra, 👥 Meeting and ▾ (the dates are in the Start / Due tooltips; the due date is on the line above).
+- ＋ New task (▾ menu, the bigger view, or when no timer runs): name, client (the same clients as the dashboard's New task - also folders shared with you and the folders of your own tasks; searchable by name or folder), priority, start and due dates, estimate, description (starts in the team's format: Client Description, Pre Description, Pre File, Description, File), assign to me, start its timer now - created in ClickUp like the dashboard's New task.
+- Bigger view: a cleaner Details panel; double-click the description to edit it. Status and Priority are the app's own lists (they no longer close by themselves).
+
 ## 0.5.1
 - Several helper Chrome profiles at once, each with its own Google account: report screenshots go to the right one, and WordPress reads only to the profile signed in to WordPress.
 - Now for Linux too (Fedora, Mint, Ubuntu and others): an AppImage that runs anywhere, plus a .deb and an .rpm. On Linux the timer is a small floating strip, and Start with the computer works there as well.

@@ -197,17 +197,26 @@
   document.head.appendChild(css);
 
   function mine() {
-    return chrome.storage.local.get("clickupState").catch(() => ({})).then((g) => {
+    // Every open task assigned to me counts too (a newly assigned client whose tasks are due later or have
+    // no date), not only this week's. The background saves those clients (myOpenClients) whenever it reads
+    // my open tasks; read again here at most every 15 minutes (waited for only the very first time).
+    const fresh = (o) => o && Date.now() - (o.at || 0) < 15 * 60000;
+    // One read at a time (Site monitor redraws often; a second ask waits for the first).
+    const ask = () => (mine.asking = mine.asking || send({ type: "CLICKUP_OPEN_TASKS" }, 45000).then(() => chrome.storage.local.get("myOpenClients")).catch(() => ({})).finally(() => { mine.asking = null; }));
+    return chrome.storage.local.get(["clickupState", "myOpenClients"]).catch(() => ({})).then(async (g) => {
+      let oc = g && g.myOpenClients;
+      if (!oc) oc = ((await ask()) || {}).myOpenClients; else if (!fresh(oc)) ask();
       const st = (g && g.clickupState) || {};
       const names = new Map(), why = new Map();
-      const where = { tasks: "", deadlineTasks: " (a deadline)", trackedTasks: " (you tracked time on it)" };
-      for (const b of [st, st.todayFilter, st.thisWeek, st.nextWeek]) {
+      const where = { tasks: "", deadlineTasks: " (a deadline)", trackedTasks: " (you tracked time on it)", open: " (open, assigned to you)" };
+      const od = oc && Array.isArray(oc.list) ? { open: oc.list.map((x) => ({ client: x.client, name: x.task })) } : null;
+      for (const b of [st, st.todayFilter, st.thisWeek, st.nextWeek, od]) {
         if (!b) continue;
-        for (const k of ["tasks", "deadlineTasks", "trackedTasks"]) for (const t of b[k] || []) {
+        for (const k of ["tasks", "deadlineTasks", "trackedTasks", "open"]) for (const t of b[k] || []) {
           const c = String((t && (t.client || (t.container && t.container.listName))) || "").trim();
           if (!c || /extra tasks?|daily tracking/i.test(c)) continue;
           names.set(F.key(c), c);
-          if (!why.has(F.key(c)) || (k === "tasks" && /tracked|deadline/.test(why.get(F.key(c))))) why.set(F.key(c), "\u201C" + String(t.name || "a task").slice(0, 90) + "\u201D" + where[k]);
+          if (!why.has(F.key(c)) || (k === "tasks" && /tracked|deadline|open, assigned/.test(why.get(F.key(c))))) why.set(F.key(c), "\u201C" + String(t.name || "a task").slice(0, 90) + "\u201D" + where[k]);
         }
       }
       myWhy = why;
@@ -1335,7 +1344,7 @@
   new MutationObserver(maybeLoad).observe(panel, { attributes: true, attributeFilter: ["class"] });
   if (slackPanel) new MutationObserver(maybeLoad).observe(slackPanel, { attributes: true, attributeFilter: ["class"] });
   maybeLoad();
-  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.taskFilesChangedAt || ch.clientNotes) && loaded) load(); });
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.taskFilesChangedAt || ch.clientNotes || ch.myOpenClients) && loaded) load(); });
   // "My clients" as the Clients tab lists them (from my tasks, plus ones added by
   // hand, minus ones hidden) - Site monitor reads only these sites' WordPress.
   window.PcmMyClients = async () => {

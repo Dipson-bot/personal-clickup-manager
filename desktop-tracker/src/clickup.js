@@ -81,7 +81,7 @@ class ClickUp {
       estimateMs: Number(j.time_estimate) || 0, status: (j.status && j.status.status) || "",
       spentAllMs: Number(j.time_spent) || 0, // everyone's time on it (the estimate is the task's)
       dueDateMs: j.due_date ? Number(j.due_date) : null, startDateMs: j.start_date ? Number(j.start_date) : null, client: (j.list && j.list.name) || "",
-      assigneeCount: Array.isArray(j.assignees) ? j.assignees.length : 0,
+      assigneeCount: Array.isArray(j.assignees) ? j.assignees.length : 0, listId: j.list && j.list.id ? String(j.list.id) : "",
       description: String(j.text_content || j.description || "").trim(),
     };
     this.taskCache.set(String(id), { at: Date.now(), t });
@@ -92,7 +92,10 @@ class ClickUp {
     const j = await this.req("/team/" + this.teamId + "/time_entries/current");
     const d = j && j.data;
     if (!d || !d.task) return null;
-    return { entryId: d.id != null ? String(d.id) : null, taskId: String(d.task.id), taskName: d.task.name || "", startMs: Number(d.start) || Date.now(), description: d.description || "" };
+    let description = d.description || "";
+    // Notes are only what the person writes: an old auto-run label on the running entry is cleared.
+    if (d.id != null && /^Auto-run queue \(\d+ of \d+\)$/.test(description.trim())) { await this.setEntryNote(String(d.id), "").then(() => { description = ""; }).catch(() => {}); }
+    return { entryId: d.id != null ? String(d.id) : null, taskId: String(d.task.id), taskName: d.task.name || "", startMs: Number(d.start) || Date.now(), description };
   }
 
   // My time entries today: total, and per task.
@@ -165,6 +168,110 @@ class ClickUp {
   async setDue(taskId, ms) {
     await this.req("/task/" + encodeURIComponent(taskId), { method: "PUT", body: JSON.stringify({ due_date: Number(ms), due_date_time: false }) });
     this.taskCache.delete(String(taskId));
+  }
+  // The task as the details panel shows it (fresh, with the Markdown description and the list's statuses).
+  async details(taskId) {
+    const j = await this.req("/task/" + encodeURIComponent(taskId) + "?include_markdown_description=true");
+    let statuses = [];
+    const listId = j.list && j.list.id;
+    if (listId) {
+      const hit = (this.statusCache || (this.statusCache = new Map())).get(String(listId));
+      if (hit && Date.now() - hit.at < 600000) statuses = hit.s;
+      else {
+        const l = await this.req("/list/" + encodeURIComponent(listId)).catch(() => null);
+        statuses = ((l && l.statuses) || []).map((x) => ({ name: x.status, color: x.color || "" }));
+        this.statusCache.set(String(listId), { at: Date.now(), s: statuses });
+      }
+    }
+    return {
+      id: String(j.id), name: j.name || "", url: j.url || "", status: (j.status && j.status.status) || "", statuses,
+      priority: j.priority && j.priority.id ? Number(j.priority.id) : 0,
+      startMs: j.start_date ? Number(j.start_date) : null, dueMs: j.due_date ? Number(j.due_date) : null,
+      estimateMs: Number(j.time_estimate) || 0, spentMs: Number(j.time_spent) || 0,
+      description: String(j.markdown_description || j.text_content || j.description || ""),
+      assignees: (j.assignees || []).map((a) => a.username || a.email || "").filter(Boolean),
+      tags: (j.tags || []).map((t) => t.name).filter(Boolean), client: (j.list && j.list.name) || "",
+    };
+  }
+  // Edit fields from the tracker: name, status, priority (1-4, 0 = none), start / due date (ms or null),
+  // time estimate (ms) and the description (Markdown, so its line breaks and format stay).
+  async update(taskId, f) {
+    const body = {};
+    if (typeof f.name === "string" && f.name.trim()) body.name = f.name.trim().slice(0, 500);
+    if (typeof f.status === "string" && f.status) body.status = f.status;
+    if (f.priority !== undefined) body.priority = Number(f.priority) || null;
+    if (f.startMs !== undefined) { body.start_date = f.startMs ? Number(f.startMs) : null; body.start_date_time = false; }
+    if (f.dueMs !== undefined) { body.due_date = f.dueMs ? Number(f.dueMs) : null; body.due_date_time = false; }
+    if (f.estimateMs !== undefined) body.time_estimate = Math.max(0, Math.round(Number(f.estimateMs) || 0));
+    if (typeof f.description === "string") body.markdown_content = f.description.slice(0, 20000);
+    if (!Object.keys(body).length) return;
+    await this.req("/task/" + encodeURIComponent(taskId), { method: "PUT", body: JSON.stringify(body) });
+    this.taskCache.delete(String(taskId));
+  }
+  // Every list in the workspace, for New task (spaces -> folders with their lists + folderless lists).
+  // About two calls per space; kept 6 hours.
+  async lists(force) {
+    if (!force && this.listCache && Date.now() - this.listCache.at < 6 * 3600000) return this.listCache.list;
+    const out = new Map(), seenF = new Set();
+    const add = (l, where) => { if (l && l.id != null && !out.has(String(l.id))) out.set(String(l.id), { id: String(l.id), name: String(l.name || ""), where: String(where || "") }); };
+    const soft = (e) => { if (e && e.status === 429) throw e; };
+    const doFolder = async (id, name) => {
+      id = String(id); if (seenF.has(id)) return; seenF.add(id);
+      try { const lj = await this.req("/folder/" + encodeURIComponent(id) + "/list?archived=false"); for (const l of (lj && lj.lists) || []) add(l, name || (l.folder && l.folder.name) || ""); } catch (e) { soft(e); }
+    };
+    // Shared with me (a client folder shared with the team isn't in any of my spaces).
+    try {
+      const sj = await this.req("/team/" + this.teamId + "/shared");
+      const sh = (sj && sj.shared) || {};
+      for (const l of sh.lists || []) add(l, "");
+      for (const f of sh.folders || []) if (f && f.id != null) await doFolder(f.id, f.name);
+    } catch (e) { soft(e); }
+    // My spaces: their folders (each with its lists) and folderless lists.
+    try {
+      const sp = await this.req("/team/" + this.teamId + "/space?archived=false");
+      await Promise.all(((sp && sp.spaces) || []).map(async (s) => {
+        try {
+          const f = await this.req("/space/" + s.id + "/folder?archived=false");
+          for (const fo of (f && f.folders) || []) { seenF.add(String(fo.id)); for (const l of fo.lists || []) add(l, fo.name); }
+          const fl = await this.req("/space/" + s.id + "/list?archived=false");
+          for (const l of (fl && fl.lists) || []) add(l, s.name);
+        } catch (e) { soft(e); }
+      }));
+    } catch (e) { soft(e); }
+    // The folders my own open tasks are in.
+    try {
+      const tj = await this.req("/team/" + this.teamId + "/task?assignees[]=" + encodeURIComponent(this.userId || "") + "&subtasks=true&page=0");
+      for (const t of (tj && tj.tasks) || []) {
+        if (t.list && t.list.id && !out.has(String(t.list.id))) add({ id: t.list.id, name: t.list.name }, t.folder && !t.folder.hidden ? t.folder.name : "");
+        if (t.folder && t.folder.id && !t.folder.hidden) await doFolder(t.folder.id, t.folder.name);
+      }
+    } catch (e) { soft(e); }
+    const list = [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+    if (!list.length) throw new Error("ClickUp gave no clients (lists) for this account.");
+    this.listCache = { at: Date.now(), list };
+    return list;
+  }
+  // New task (the dashboard's New task, from the tracker): assigned to me unless told otherwise.
+  async createTask(listId, f) {
+    const body = { name: String(f.name || "").trim().slice(0, 500) };
+    if (!body.name) throw new Error("Give the task a name.");
+    if (f.description) body.markdown_content = String(f.description).slice(0, 20000);
+    if (f.me !== false && this.userId) body.assignees = [Number(this.userId)];
+    if (f.priority) body.priority = Number(f.priority);
+    if (f.startMs) { body.start_date = Number(f.startMs); body.start_date_time = false; }
+    if (f.dueMs) { body.due_date = Number(f.dueMs); body.due_date_time = false; }
+    if (f.estimateMs) body.time_estimate = Math.round(Number(f.estimateMs));
+    const j = await this.req("/list/" + encodeURIComponent(listId) + "/task", { method: "POST", body: JSON.stringify(body) });
+    return { id: String(j.id), url: j.url || "https://app.clickup.com/t/" + j.id, name: j.name || body.name };
+  }
+  // Time worked but not tracked: one entry ending now.
+  async addTime(taskId, ms, description) {
+    const dur = Math.round(Number(ms) || 0);
+    if (dur < 60000) throw new Error("Add at least 1 minute.");
+    const body = { tid: String(taskId), start: Date.now() - dur, duration: dur, description: String(description || "Added from the tracker").slice(0, 500) };
+    await this.req("/team/" + this.teamId + "/time_entries", { method: "POST", body: JSON.stringify(body) });
+    this.taskCache.delete(String(taskId));
+    for (const k of [...this.totalCache.keys()]) if (k.startsWith(String(taskId) + ":")) this.totalCache.delete(k);
   }
   async stopTimer() { await this.req("/team/" + this.teamId + "/time_entries/stop", { method: "POST" }); }
   async startTimer(taskId, description) {
