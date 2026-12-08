@@ -112,7 +112,7 @@ const setting = (k, d) => { const v = props().getProperty(k); return v == null ?
 // ---------- web app ----------
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
-const HUB_VERSION = "2026-12-07e";
+const HUB_VERSION = "2026-12-08b";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -158,6 +158,8 @@ function doPost(e) {
       case "wnFill": return out(wnFill(q, meRow, owner));
       case "wnFile": return out(wnFile(q, meRow, owner));
       case "wnClients": return out(wnClients(q, meRow, owner));
+      case "wnCells": return out(wnCells(q, meRow, owner));
+      case "wnTabs": return out(wnTabsGet(q, meRow, owner));
       case "cnotes": return out(cnotes(q));
       case "users": if (admin) { const r = users(); r.youOwner = !!q._owner; return out(r); } break;
       case "nudges": if (!nudgesWaiting(q)) return out({ ok: true, nudges: [] }); break; // most checks: nothing new, no lock
@@ -174,6 +176,7 @@ function doPost(e) {
         case "react": return out(react(q));
         case "cnotePost": return out(cnotePost(q));
         case "deliveredSave": return out(deliveredSave(q, meRow, owner));
+        case "wnTabsPut": return out(wnTabsPut(q, meRow, owner));
         case "nudge": return out(nudge(q));
         case "nudges": return out(nudges(q));
       }
@@ -1418,7 +1421,7 @@ function wnRoute(action, q) {
     catch (e) { errs.push((hubs[i].account || "a data hub") + ": " + e.message); }
   }
   try {
-    const r = action === "wnFillHere" ? wnFillHere(q) : action === "wnClientsHere" ? wnClientsHere(q) : wnFileHere(q);
+    const r = action === "wnFillHere" ? wnFillHere(q) : action === "wnClientsHere" ? wnClientsHere(q) : action === "wnCellsHere" ? wnCellsHere(q) : wnFileHere(q);
     if (r.ok) return r;
     errs.push(r.error);
   } catch (e) { errs.push(Session.getEffectiveUser().getEmail() + ": " + e.message); }
@@ -1426,7 +1429,31 @@ function wnRoute(action, q) {
   return { ok: false, error: errs.join("; ") + (old ? " - update the data hubs (Admin › Google data hubs › Copy updated script, New version)" : "") };
 }
 function wnFill(q, meRow, owner) { if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" }; return wnRoute("wnFillHere", q); }
+function wnCells(q, meRow, owner) { if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" }; return wnRoute("wnCellsHere", q); }
 function wnFile(q, meRow, owner) { if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" }; return wnRoute("wnFileHere", q); }
+// Each client's What's Next tabs, saved once by anyone on the team and seen by everyone:
+// WN_TABS { [client key]: { name, link, staging, by, at } }.
+function wnTabKey(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/s$/, ""); }
+const WN_SHEET_LINK = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]{20,}[^\s"<>]*$/;
+function wnTabsGet(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  return { ok: true, tabs: js(bigPropGet("WN_TABS"), {}) };
+}
+function wnTabsPut(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const k = wnTabKey(q.name); if (!k) return { ok: false, error: "no client name" };
+  const d = js(bigPropGet("WN_TABS"), {});
+  if (q.remove) delete d[k];
+  else {
+    const link = String(q.link || "").trim(), stg = String(q.staging || "").trim();
+    if (!WN_SHEET_LINK.test(link) || (stg && !WN_SHEET_LINK.test(stg))) return { ok: false, error: "not a Google Sheets link" };
+    d[k] = { name: String(q.name).trim().slice(0, 80), link: link.slice(0, 500), staging: stg.slice(0, 500), by: String((meRow && meRow.name) || (owner ? "admin" : "")).slice(0, 80), at: now() };
+  }
+  const s = JSON.stringify(d);
+  if (s.length > 200000) return { ok: false, error: "Too many clients (over 200 KB)." };
+  bigPropSet("WN_TABS", s);
+  return { ok: true, tabs: d };
+}
 function wnClients(q, meRow, owner) { if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" }; return wnRoute("wnClientsHere", q); }
 // The "all clients' What's Next tabs" sheet: its tab (gid, else the first) as text plus each cell's link.
 function wnClientsHere(q) {
@@ -1493,14 +1520,18 @@ function wnPlan(vals, rows, isSep) {
   for (let i = 0; i < blocks.length; i++) if (!blocks[i].y) { const p = blocks[i - 1]; if (p && p.y) blocks[i].y = p.y + (blocks[i].l.m < p.l.m ? 1 : 0); }
   for (let i = blocks.length - 1; i >= 0; i--) if (!blocks[i].y) { const n = blocks[i + 1]; blocks[i].y = n && n.y ? n.y - (blocks[i].l.m > n.l.m ? 1 : 0) : firstY; }
   blocks.forEach(function (b) { b.k = wnKey(b.y, b.l.m, b.l.d); });
-  const have = {};
-  for (let r = hr + 1; r < vals.length; r++) { const t = String(vals[r][cT] == null ? "" : vals[r][cT]).trim().toLowerCase(); if (t) have[t] = 1; }
+  const have = {}, haveId = {}, cI = col.clickuptaskid;
+  for (let r = hr + 1; r < vals.length; r++) {
+    const t = String(vals[r][cT] == null ? "" : vals[r][cT]).trim().toLowerCase(); if (t) have[t] = 1;
+    const id = cI != null ? String(vals[r][cI] == null ? "" : vals[r][cI]).trim() : ""; if (id) haveId[id] = 1;
+  }
   const groups = {}, order = [];
   let skipped = 0;
   rows.forEach(function (x) {
-    const t = String(x.cells.task || "").trim().toLowerCase();
-    if (!t || have[t]) { skipped++; return; }
-    have[t] = 1;
+    const t = String(x.cells.task || "").trim().toLowerCase(), id = String(x.cells["clickup task id"] || "").trim();
+    // A row from ClickUp is a duplicate only when its task ID is already in the tab (weekly tasks share a name).
+    if (!t || (id ? haveId[id] : have[t])) { skipped++; return; }
+    have[t] = 1; if (id) haveId[id] = 1;
     if (!groups[x.week.start]) { groups[x.week.start] = { week: x.week, rows: [] }; order.push(x.week.start); }
     groups[x.week.start].rows.push(x);
   });
@@ -1588,8 +1619,8 @@ function wnFillSheet(ss, sh, q, me) {
     op.rows.forEach(function (x, i) {
       const r = new Array(lastCol).fill("");
       Object.keys(x.cells).forEach(function (k) { const j = col[wnNorm(k)]; if (j != null && x.cells[k] !== "") r[j] = x.cells[k]; });
-      if (col.startdate != null) r[col.startdate] = day(op.week.start);
-      if (col.duedate != null) r[col.duedate] = day(op.week.due);
+      if (col.startdate != null) r[col.startdate] = day(x.start || op.week.start);
+      if (col.duedate != null) r[col.duedate] = day(x.due || op.week.due);
       boolCols.forEach(function (j) { r[j] = false; });
       if (!p.sep && i === 0 && op.type !== "into") r[cD] = op.week.label;
       out.push(r);
@@ -1625,6 +1656,34 @@ function wnFillSheet(ss, sh, q, me) {
   ranges.sort(function (a, b) { return a.a - b.a; });
   const rows = ranges.map(function (g) { return g.n > 1 ? g.a + "-" + (g.a + g.n - 1) : String(g.a); });
   return { ok: true, added: added, skipped: p.skipped, tab: sh.getName(), account: me, rows: rows, url: ss.getUrl() + "#gid=" + sh.getSheetId() + (ranges.length ? "&range=A" + ranges[0].a : "") };
+}
+// Change cells of rows already in a What's Next tab, found by their ClickUp Task ID (never by row number,
+// so rows moved meanwhile are still right). q.sheet = the tab's link (#gid), q.edits = [{ id, set: { header: value } }].
+// The sheet's own sync columns are never written. "YYYY-MM-DD" goes into Start/Due Date as a date.
+const WN_KEEP = { "send?": 1, "edit?": 1, "delete?": 1, "sync?": 1 };
+function wnCellsHere(q) {
+  const me = Session.getEffectiveUser().getEmail(), id = techDocId(q.sheet), gid = (String(q.sheet || "").match(/[#&?]gid=(\d+)/) || [])[1];
+  let ss; try { ss = SpreadsheetApp.openById(id); } catch (e) { return { ok: false, error: me + " can't open that sheet" }; }
+  const tabs = ss.getSheets(), sh = gid != null && tabs.filter(function (s) { return String(s.getSheetId()) === gid; })[0];
+  if (!sh) return { ok: false, error: "the link has no tab (#gid=) in that sheet" };
+  const lastCol = Math.max(sh.getLastColumn(), 1), lastRow = Math.max(sh.getLastRow(), 1), vals = sh.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+  let hr = -1; for (let i = 0; i < Math.min(8, vals.length); i++) if (vals[i].some(function (v) { return wnNorm(v) === "task"; })) { hr = i; break; }
+  if (hr < 0) return { ok: false, error: "the tab has no Task column header" };
+  const col = {}, raw = {}; vals[hr].forEach(function (v, j) { const k = wnNorm(v); if (k && !(k in col)) { col[k] = j; raw[k] = String(v).trim().toLowerCase(); } });
+  const cI = col.clickuptaskid; if (cI == null) return { ok: false, error: "the tab has no ClickUp Task ID column" };
+  const rowOf = {}; for (let r = hr + 1; r < vals.length; r++) { const v = String(vals[r][cI] || "").trim(); if (v && !(v in rowOf)) rowOf[v] = r + 1; }
+  const day = function (s) { const a = String(s).split("-").map(Number); return new Date(a[0], a[1] - 1, a[2]); };
+  let done = 0; const missing = [], refused = [];
+  (q.edits || []).slice(0, 500).forEach(function (e) {
+    const row = rowOf[String(e && e.id || "").trim()]; if (!row) { missing.push(String(e && e.id || "")); return; }
+    Object.keys((e && e.set) || {}).forEach(function (h) {
+      const k = wnNorm(h), j = col[k];
+      if (j == null || j === cI || WN_KEEP[raw[k]] || k === "sentstatu" || k === "log") { refused.push(h); return; }
+      let v = e.set[h]; if ((k === "startdate" || k === "duedate") && /^\d{4}-\d{2}-\d{2}$/.test(String(v))) v = day(v);
+      sh.getRange(row, j + 1).setValue(v); done++;
+    });
+  });
+  return { ok: true, done: done, missing: missing, refused: refused, tab: sh.getName(), account: me };
 }
 // After an export: { key, ym, total } -> REPORT_DELIVERED[key][ym] = total (the client file's printed total).
 function deliveredSave(q, meRow, owner) {

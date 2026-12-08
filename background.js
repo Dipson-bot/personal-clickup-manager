@@ -36,12 +36,13 @@ import {
 import { driveFree, newMoveJob, moveStep, remapSyncState, readMoved, writeMoved } from "./lib-drivemove.js"; // two Google accounts in Drive Sync
 import { runAllAccounts, runAccountLogin, readAgentRouterLogin, URLS, GITHUB_KEEP_COOKIES } from "./lib-automation.js";
 import { runTechChecks, bestGscProperty, accountForSite, normUrl as techNormUrl } from "./lib-techcheck.js";
-import { fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, setPausedClients, setExtraEvenSplit } from "./lib-clickup.js";
+import { getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, setPausedClients, setExtraEvenSplit } from "./lib-clickup.js";
 import { resolveRelayKey, pickProbeModel, probeRelay } from "./lib-availability.js";
 import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
 import { tidyCollect, tidyLines, tidyResolved, tidyDayOk, tidyUrgent, tidyDateShort, tidyComments, tidyClip } from "./lib-tidy.js";
 import "./lib-rules.js"; // globalThis.PcmRules - the Automation tab's rule blocks
 import "./lib-dailyupdate.js"; // globalThis.PcmDailyUpdate - the Daily Tasks Update text (wrap-up page + scheduled send)
+import "./wn-sync.js"; // globalThis.PcmWnSync - What's Next <-> ClickUp rows
 import "./lib-descfmt.js"; // globalThis.PcmDescFmt - Insights > Descriptions (closing fields check)
 import { syncClientFolders } from "./lib-syncall.js"; // Drive Sync › Sync everything: client folders both ways
 
@@ -10105,6 +10106,45 @@ async function hubDaySnap() {
     };
   } catch (e) { return null; }
 }
+// What's Next tabs the team saved through the hub (one list for everyone), cached in wnShared { at, tabs }.
+// ClickUp tasks for What's Next: WN_TASK_ROW { taskId } = one task and its row for the tab;
+// WN_CU_TASKS { ids, others } = those tasks read by their lists (a list's page brings 100), plus, with others,
+// the lists' tasks that aren't in ids (for "only in ClickUp"). Tasks not found in a list are read one by one.
+async function wnCuTasks(msg) {
+  const cfg = await getClickupConfig();
+  if (!cfg || !cfg.token) return { ok: false, error: "Connect ClickUp first." };
+  const W = globalThis.PcmWnSync, F = globalThis.PcmDescFmt, norm = (t) => W.normTask(t, F);
+  if (msg.type === "WN_TASK_ROW") {
+    const t = await getTaskRaw(cfg.token, String(msg.taskId || ""));
+    const n = norm(t); return { ok: true, task: n, row: W.rowFor(n) };
+  }
+  const ids = [...new Set((msg.ids || []).map(String).filter(Boolean))].slice(0, 400), want = new Set(ids), got = {}, others = [], lists = new Set();
+  const take = (t) => { const n = norm(t); if (want.has(n.id)) got[n.id] = n; else others.push(n); if (n.listId) lists.add(n.listId); };
+  const done = new Set();
+  for (let i = 0; i < ids.length && done.size < 6; i++) {
+    if (got[ids[i]]) continue;
+    let listId = "";
+    try { const t = await getTaskRaw(cfg.token, ids[i]); take(t); listId = String((t.list && t.list.id) || ""); } catch (e) { if (e && e.status === 429) throw e; continue; }
+    if (!listId || done.has(listId)) continue;
+    done.add(listId);
+    for (let p = 0; p < 6; p++) { const r = await getListTasksRaw(cfg.token, listId, p); r.tasks.forEach((t) => { if (!got[t.id] && !others.some((o) => o.id === t.id)) take(t); }); if (r.last) break; }
+  }
+  return { ok: true, tasks: got, missing: ids.filter((id) => !got[id]), others: msg.others ? others.filter((o) => !want.has(o.id)) : [] };
+}
+async function wnShared(msg) {
+  const keep = async (tabs) => { await chrome.storage.local.set({ wnShared: { at: Date.now(), tabs } }); };
+  if (msg.put) {
+    const r = await hubCall("wnTabsPut", { name: String(msg.name || ""), link: String(msg.link || ""), staging: String(msg.staging || ""), remove: !!msg.remove });
+    if (r && r.ok && r.tabs) await keep(r.tabs);
+    return r || { ok: false, error: "no answer" };
+  }
+  const { wnShared: c } = await chrome.storage.local.get("wnShared");
+  const maxAge = msg.maxAge == null ? 30 * 60000 : Number(msg.maxAge);
+  if (c && c.tabs && Date.now() - (c.at || 0) < maxAge) return { ok: true, tabs: c.tabs, cached: true };
+  const r = await hubCall("wnTabs", {});
+  if (r && r.ok && r.tabs) { await keep(r.tabs); return { ok: true, tabs: r.tabs }; }
+  return { ok: false, error: (r && r.error) || "no answer", tabs: (c && c.tabs) || {} };
+}
 async function hubCall(action, payload, asAdmin, ms) {
   const url = await hubUrl();
   if (!url) return { ok: false, reason: "not-set-up", error: "Help & issues isn't set up yet - ask your admin." };
@@ -15301,6 +15341,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "WN_FILL": { sendResponse(await hubCall("wnFill", { sheet: String(msg.sheet || ""), rows: Array.isArray(msg.rows) ? msg.rows.slice(0, 500) : [], out: ["write", "copy", "tabs"].includes(msg.out) ? msg.out : "tabs", staging: String(msg.staging || ""), copy: String(msg.copy || ""), client: String(msg.client || "").slice(0, 90) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_FILE": { sendResponse(await hubCall("wnFile", { link: String(msg.link || "") }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_TABS": { sendResponse(await hubCall("wnClients", { sheet: String(msg.sheet || ""), tabsOnly: true }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_TASK_ROW": case "WN_CU_TASKS": { sendResponse(await wnCuTasks(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_PUSH_ROWS": { sendResponse(await hubCall("wnFill", { sheet: String(msg.sheet || ""), out: "write", rows: Array.isArray(msg.rows) ? msg.rows.slice(0, 200) : [] }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_CELLS": { sendResponse(await hubCall("wnCells", { sheet: String(msg.sheet || ""), edits: Array.isArray(msg.edits) ? msg.edits.slice(0, 500) : [] }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_SHARED": { sendResponse(await wnShared(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_CLIENTS": { sendResponse(await hubCall("wnClients", { sheet: String(msg.sheet || ""), plain: !!msg.plain }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "GDATA_READER_NOW": { gdataReaderTick(true).catch(() => {}); sendResponse({ ok: true }); break; }
       case "GDATA_PROPS": { // the properties, and which one each asked site uses
@@ -16127,6 +16171,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           } else if (ch.kind === "status") body = { status: String(ch.value || "") };
           else if (ch.kind === "priority") body = { priority: PRIO[String(ch.value || "none").toLowerCase()] ?? null };
           else if (ch.kind === "estimate") body = { time_estimate: Math.max(0, Math.round(Number(ch.ms) || 0)) };
+          else if (ch.kind === "name" && String(ch.value || "").trim()) body = { name: String(ch.value).trim().slice(0, 500) };
           else if (ch.kind === "restore" && ch.before) {
             const b = ch.before;
             body = { due_date: b.dueDateMs || null, status: b.status || undefined, priority: PRIO[String(b.priority || "none").toLowerCase()] ?? null, time_estimate: Number(b.estimateMs) || 0 };

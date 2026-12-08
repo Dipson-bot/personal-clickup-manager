@@ -1994,6 +1994,15 @@ export async function getTaskHoldInfo(token, taskId, opts) {
 export async function unarchiveTask(token, taskId) {
   return cuPut(token, "/task/" + encodeURIComponent(String(taskId)), { archived: false });
 }
+// What's Next sync: tasks as ClickUp sends them (markdown description, custom fields).
+export async function getTaskRaw(token, taskId) {
+  const j = await cuFetch(token, "/task/" + encodeURIComponent(String(taskId)), [["include_markdown_description", "true"]]);
+  return j && j.task ? j.task : j;
+}
+export async function getListTasksRaw(token, listId, page) {
+  const j = await cuFetch(token, "/list/" + encodeURIComponent(String(listId)) + "/task", [["include_closed", "true"], ["subtasks", "true"], ["include_markdown_description", "true"], ["page", String(page || 0)]]);
+  return { tasks: (j && j.tasks) || [], last: !!(j && j.last_page) || !((j && j.tasks) || []).length };
+}
 export async function getTaskById(token, taskId) {
   const j = await cuFetch(token, "/task/" + encodeURIComponent(taskId));
   const t = j && j.task ? j.task : j;

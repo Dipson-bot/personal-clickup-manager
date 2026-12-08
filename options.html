@@ -1509,6 +1509,16 @@
   .wn-opts .wn-per { width: 70px; } .wn-checks { display: flex; gap: 16px; margin-left: auto; font-size: 13px; } .wn-checks label { display: flex; align-items: center; gap: 6px; }
   .wn-go-row { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; } .wn-msg { font-size: 12.5px; color: var(--muted); flex: 1; text-align: right; }
   .wn-go-row .primary, .wn-jf .primary, .wn-fillall { padding: 9px 18px; border-radius: 9px; }
+  .wn-cmp { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+  .wn-cmph { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .wn-cmpt { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 4px; } .wn-cmptest { flex: 1; min-width: 260px; }
+  .wn-ctw { overflow-x: auto; } .wn-ctbl { border-collapse: collapse; font-size: 12px; width: 100%; margin: 6px 0; }
+  .wn-ctbl th, .wn-ctbl td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--border); } .wn-ctbl th { color: var(--muted); font-weight: 600; }
+  .wn-ctbl td:nth-child(3), .wn-ctbl td:nth-child(4) { max-width: 320px; overflow-wrap: anywhere; }
+  .wn-cbulk, .wn-capply { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; } .wn-cst, .wn-cast { white-space: nowrap; font-size: 12px; }
+  .wn-owngrid { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr) minmax(220px, 2fr) auto; gap: 10px; align-items: end; margin: 8px 0 4px; }
+  .wn-owntbl { margin-top: 8px; border-collapse: collapse; font-size: 12px; } .wn-owntbl th, .wn-owntbl td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--border); } .wn-owntbl th { color: var(--muted); font-weight: 600; }
+  @media (max-width: 760px) { .wn-owngrid { grid-template-columns: 1fr; } }
   .wn-master-box { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; } .wn-master-box summary { cursor: pointer; font-weight: 600; font-size: 13px; } .wn-master-box summary small { color: var(--muted); font-weight: 400; }
   .wn-mstat { color: var(--muted); }
   .wn-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; } .wn-tbl th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); padding: 6px 8px; border-bottom: 2px solid var(--border); position: sticky; top: 0; background: var(--card, #fff); z-index: 1; }
@@ -1516,6 +1526,25 @@
   .wn-mt { margin-bottom: 12px; } .wn-lnk { color: var(--muted); }
   .wn-tbl .wn-miss, .wn-tbl tr.wn-miss td { background: rgba(250, 204, 21, .18); } .wn-tbl .wn-soft { background: rgba(250, 204, 21, .08); }
   .wn-rh { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 22px 0 10px; } .wn-rh .hint { margin: 4px 0 0; }
+  .wn-sub { color: var(--muted); font-size: 12.5px; } .wn-howbtn { font-size: 12.5px; }
+  .wn-how { margin: 12px 0 4px; padding: 12px 14px; border: 1px solid var(--indigo); border-radius: 10px; background: var(--bg2); }
+  .wn-howh { display: flex; justify-content: space-between; align-items: center; } .wn-howx { border: 0; background: none; cursor: pointer; font-size: 14px; color: var(--muted); }
+  .wn-howdots { display: flex; gap: 6px; list-style: none; margin: 10px 0; padding: 0; flex-wrap: wrap; }
+  .wn-howdots button { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); cursor: pointer; font-size: 12px; color: var(--muted); }
+  .wn-howdots i { font-style: normal; font-weight: 700; width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--bg2); } .wn-howdots button.on i { background: var(--indigo); color: #fff; }
+  .wn-howdots button.on { border-color: var(--indigo); color: var(--text); font-weight: 600; }
+  .wn-howb p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; } .wn-howf { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+  .wn-flash { animation: wnFlash 1.6s ease-out; border-radius: 8px; } @keyframes wnFlash { 0%, 40% { box-shadow: 0 0 0 3px var(--indigo); } 100% { box-shadow: 0 0 0 3px transparent; } }
+  .wn-sec { margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; padding: 0 14px; } .wn-sec[open] { padding-bottom: 14px; }
+  .wn-sec > summary { cursor: pointer; padding: 12px 0; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 14px; list-style: none; } .wn-sec > summary::-webkit-details-marker { display: none; } .wn-sec > summary::before { content: "▸"; color: var(--muted); font-size: 12px; transition: transform .15s; } .wn-sec[open] > summary::before { transform: rotate(90deg); } .wn-sec > summary small { color: var(--muted); font-size: 12px; }
+  .wn-destd { margin-top: 12px; } .wn-destd > summary { cursor: pointer; font-size: 13px; } .wn-destd > summary b { font-weight: 600; } .wn-destd .wn-dest { margin-top: 8px; }
+  .wn-otools { display: flex; gap: 8px; align-items: center; margin: 8px 0; } .wn-ofind { max-width: 240px; }
+  .wn-otw { max-height: 340px; overflow: auto; } .wn-owntbl tr.on td { background: var(--bg2); } .wn-owngrid[hidden], .wn-ofind[hidden] { display: none; } .wn-owntbl td { padding: 4px 8px; } .wn-owntbl button { padding: 3px 10px; font-size: 12px; min-height: 0; } .wn-owntbl .wn-orm { color: var(--muted); }
+  .wn-jh h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .wn-jtog { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .wn-chev { display: inline-block; transition: transform .15s; font-size: 12px; color: var(--muted); } .wn-jtog[aria-expanded="true"] .wn-chev { transform: rotate(90deg); }
+  .wn-jstate { font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); } .wn-jstate.ok { color: var(--green); border-color: var(--green); } .wn-jstate.warn { color: var(--red); border-color: var(--red); }
+  .wn-job.wn-shut { padding-top: 12px; padding-bottom: 12px; } .wn-job.wn-shut .wn-jh { margin-bottom: 0; }
+  .wn-jset { margin-bottom: 10px; } .wn-jset > summary { cursor: pointer; font-size: 13px; color: var(--muted); } .wn-jset > summary b { color: var(--text); font-weight: 600; } .wn-jset[open] > summary { margin-bottom: 8px; }
   .wn-job { margin-bottom: 16px; } .wn-jh { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; } .wn-jh h3 { margin: 0 0 2px; font-size: 16px; } .wn-jh small { color: var(--muted); }
   .wn-jb { display: flex; gap: 6px; } .wn-notes { margin: 0 0 10px; font-size: 12.5px; } .wn-notes summary { cursor: pointer; color: var(--muted); } .wn-notes ul { margin: 2px 0 6px 18px; padding: 0; }
   .wn-tw { max-height: 62vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
@@ -3947,6 +3976,7 @@
 <script src="notify-menu.js"></script>
 <script src="export-tasks.js"></script>
 <script src="lib-zip.js"></script>
+<script src="wn-sync.js"></script>
 <script src="task-panel.js"></script>
 <script src="assignees.js"></script>
 <script src="tracker.js"></script>

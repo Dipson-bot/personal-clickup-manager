@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.5.5
+- Task panel: a client's tasks now show What's Next ↗ and Staging ↗ next to Open in ClickUp, plus 👁 Sheet row, which reads the original What's Next tab (read only) and shows the task's row with empty cells marked, saying whether the Task Description was empty in the sheet or filled and lost on the way to ClickUp.
+- What's Next › Clients' What's Next tabs (+ Add a client): add a client's original (and optional staging) tab one at a time, without an audit and without a clients sheet. Saved once by anyone, they're shared with the whole team through the team hub, so nobody pastes the same link twice; the list shows who added each one, and Remove (after asking) takes it off for everyone. Needs the team hub updated to 2026-12-08a.
+- What's Next › Import many from a clients sheet: pasting a single What's Next tab there is now refused instead of replacing your client list with rows from that tab; Forget this list clears a wrong list.
+- Task panel: 📤 Send to What's Next puts a ClickUp task into the client's What's Next tab in that tab's own columns and format (under its week, with its ClickUp Task ID), after showing you the row first. A tab that already has the task is left alone, and the tab's Send?/Edit?/Delete?/Sync? boxes are never ticked.
+- What's Next › Clients' What's Next tabs › ⇄ Compare with ClickUp: lists every difference between a client's tab and its ClickUp tasks (name, status, priority, assignee, dates, estimate, description), matched by ClickUp Task ID; pick Sheet ← ClickUp or ClickUp ← sheet per line (or Set all) and Apply. ClickUp tasks missing from the tab can be added too. Try it on a test copy (a duplicate of the tab) before the original; changes to the original ask first. Needs the team hub updated to 2026-12-08b.
+- What's Next page is tidier with many clients: Create tasks and Clients' What's Next tabs fold into sections that stay as you left them; each client's review folds to one line (name, Filled or Not filled yet) with only the newest open; the sheet settings fold to one line; the clients list is compact, scrolls, and gets a search box past 6 clients; + Add a client opens the form. New ❓ How it works walks through the four steps, with Show me pointing at each part of the page.
+
 ## v4.5.4
 - Client filter: ticking All now means every client, including ones assigned to you later. Before, All saved the clients listed at that moment, so tasks of a newly assigned client stayed hidden from the dashboard and popup.
 - Clients tab and Site monitor › Only my clients: every client you have an open ClickUp task for now counts, not only clients with a task due this week or next. A newly assigned client shows up by itself (read again at most every 15 minutes).

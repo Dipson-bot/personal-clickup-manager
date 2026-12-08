@@ -674,6 +674,7 @@
             '    if (q.action === "wnFillHere") return out(wnFillHere(q));',
             '    if (q.action === "wnFileHere") return out(wnFileHere(q));',
             '    if (q.action === "wnClientsHere") return out(wnClientsHere(q));',
+            '    if (q.action === "wnCellsHere") return out(wnCellsHere(q));',
             '    return out({ ok: false, error: "unknown action" });',
             "  } catch (err) { return out({ ok: false, error: String((err && err.message) || err) }); }",
             "}",
