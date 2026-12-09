@@ -11,6 +11,7 @@ const fs = require("fs");
 const { ClickUp } = require("./clickup");
 const clientdirs = require("./clientdirs");
 const extupdate = require("./extupdate");
+require("./descfmt"); // the extension's lib-descfmt.js (kept identical; t_tracker_descfmt checks): the team's description format
 
 // Start with the computer. Windows / macOS: Electron's login item. Linux has none,
 // so the freedesktop way: a .desktop file in ~/.config/autostart (GNOME, Cinnamon,
@@ -224,6 +225,7 @@ function createWindow() {
     settings.bounds = baseOf(win.getBounds()); saveSettings();
   };
   win.on("moved", remember);
+  rememberPlace = remember;
   if (process.env.PCM_DEMO) { const log = (w) => console.log("[demo] " + w + " " + JSON.stringify(win && win.getBounds())); win.on("move", () => log("move")); win.on("resize", () => log("resize")); log("created dock=" + dock); }
   win.on("blur", () => setTimeout(keepOnTop, 150));
   win.on("resized", remember);
@@ -1038,6 +1040,18 @@ function peek(on, need) {
   return null;
 }
 ipcMain.handle("peek", (e, on, need) => peek(on === "plan" ? "plan" : !!on, need));
+// Dragging the strip itself (it takes clicks, so it can't be a window drag area): the window follows the
+// pointer, and where it is dropped is remembered like a normal move (snaps into the taskbar band).
+let rememberPlace = null, dragFrom = null;
+ipcMain.handle("drag", (e, phase, x, y) => {
+  if (!win || win.isDestroyed() || expanded) return;
+  x = Math.round(Number(x)); y = Math.round(Number(y));
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  if (phase === "start") { const b = win.getBounds(); dragFrom = { x, y, bx: b.x, by: b.y, w: b.width, h: b.height }; return; }
+  if (!dragFrom) return;
+  win.setBounds({ x: dragFrom.bx + x - dragFrom.x, y: dragFrom.by + y - dragFrom.y, width: dragFrom.w, height: dragFrom.h });
+  if (phase === "end") { dragFrom = null; if (rememberPlace) rememberPlace(); }
+});
 ipcMain.handle("hover", (e, on) => { if (win && !expanded) win.setOpacity(on ? 1 : Number(settings.opacity) || 1); });
 // Windows doesn't send mouse events over a drag area, so watch the cursor here.
 let pointerIn = false;
@@ -1171,7 +1185,10 @@ async function doAction(a) {
     } else if (a.type === "lists") { // New task: where it can go
       return { ok: true, lists: await cu.lists(!!a.force) };
     } else if (a.type === "create") { // New task; "start" starts its timer straight away (the running one stops)
-      const t = await cu.createTask(String(a.listId || ""), a.fields || {});
+      // The team's description format (Pre Description, Pre File, Description, File), as the extension writes it: typed text -> Pre Description, links on the last lines -> File.
+      const fields = { ...(a.fields || {}) };
+      fields.description = globalThis.PcmDescFmt.apply(String(fields.description || ""), {}, 2);
+      const t = await cu.createTask(String(a.listId || ""), fields);
       if (a.start) {
         if (run) { await cu.stopTimer().catch(() => {}); await cu.setStatus(run.taskId, "to do").catch(() => {}); }
         await cu.setStatus(t.id, "in progress").catch(() => {});

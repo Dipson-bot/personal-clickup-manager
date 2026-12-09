@@ -115,7 +115,7 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
 const DATA_HUB_BASE = "2026-12-09c";
-const HUB_VERSION = "2026-12-09c";
+const HUB_VERSION = "2026-12-09d";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -164,6 +164,7 @@ function doPost(e) {
       case "wnCells": return out(wnCells(q, meRow, owner));
       case "wnTabs": return out(wnTabsGet(q, meRow, owner));
       case "schemaSrc": return out(schemaSrcGet(q, meRow, owner));
+      case "psiGet": return out(psiGet(q, meRow, owner));
       case "teams": return out(teamsGet());
       case "cnotes": return out(cnotes(q));
       case "users": if (admin) { const r = users(); r.youOwner = !!q._owner; return out(r); } break;
@@ -186,6 +187,7 @@ function doPost(e) {
         case "deliveredSave": return out(deliveredSave(q, meRow, owner));
         case "wnTabsPut": return out(wnTabsPut(q, meRow, owner));
         case "schemaSrcPut": return out(schemaSrcPut(q, meRow, owner));
+        case "psiPut": return out(psiPut(q, meRow, owner));
         case "nudge": return out(nudge(q));
         case "nudges": return out(nudges(q));
       }
@@ -1481,6 +1483,27 @@ function schemaKey(s) { return String(s || "").toLowerCase().trim().replace(/^ht
 function schemaSrcGet(q, meRow, owner) {
   if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
   return { ok: true, map: js(bigPropGet("SCHEMA_SRC"), {}) };
+}
+// SITE_PSI { [site url]: PageSpeed result { score, m, crux, d: desktop, at } }: one copy tests a site, every copy shows it.
+function psiGet(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  return { ok: true, map: js(bigPropGet("SITE_PSI"), {}) };
+}
+function psiPut(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const url = String(q.url || "").trim();
+  if (!/^https?:\/\//.test(url) || url.length > 300) return { ok: false, error: "no site" };
+  const e = js(q.entry, null);
+  if (!e || typeof e !== "object" || JSON.stringify(e).length > 4000) return { ok: false, error: "not a result" };
+  const d = js(bigPropGet("SITE_PSI"), {});
+  if (d[url] && Number(d[url].at || 0) >= Number(e.at || 0)) return { ok: true, kept: true }; // a newer test is there already
+  d[url] = e;
+  const cut = now() - 30 * 86400000;
+  Object.keys(d).forEach(function (k) { if (Number(d[k].at || 0) < cut) delete d[k]; });
+  const s = JSON.stringify(d);
+  if (s.length > 60000) return { ok: false, error: "Too much saved (over 60 KB)." }; // script storage is 500 KB for everything
+  bigPropSet("SITE_PSI", s);
+  return { ok: true };
 }
 function schemaSrcPut(q, meRow, owner) {
   if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };

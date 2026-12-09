@@ -2577,7 +2577,7 @@ function renderWeekDetail(w, agg) {
 // narrow the visible task LIST only; they never change the headline totals or
 // the badge.
 // "Due today" is ticked by default (a saved choice always wins).
-let cuFilter = { dueWeek: false, dueNextWeek: false, duePrevWeek: false, dueThisMonth: false, dueNextMonth: false, duePrevMonth: false, dueCustom: false, dateBasis: "", missingDue: false, customFrom: "", customTo: "", customDays: [], missingEst: false, hasTracked: false, deadlineCrossed: false, waitingOthers: false, onlyMe: false, sharedTasks: false, manualOrder: false, statuses: [], priorities: [], clients: [], colors: [] };
+let cuFilter = { dueWeek: true, dueNextWeek: false, duePrevWeek: false, dueThisMonth: false, dueNextMonth: false, duePrevMonth: false, dueCustom: false, dateBasis: "", missingDue: false, customFrom: "", customTo: "", customDays: [], missingEst: false, hasTracked: false, deadlineCrossed: false, waitingOthers: false, onlyMe: false, sharedTasks: false, manualOrder: false, statuses: [], priorities: [], clients: [], colors: [] };
 const CU_FILTER_KEYS = ["dueWeek", "dueNextWeek", "duePrevWeek", "dueThisMonth", "dueNextMonth", "duePrevMonth", "dueCustom", "missingEst", "missingDue", "hasTracked", "deadlineCrossed", "waitingOthers", "onlyMe", "sharedTasks", "groupSubtasks", "manualOrder"];
 const CU_PRIORITY_ORDER = ["urgent", "high", "normal", "low", "none"];
 
@@ -3536,8 +3536,10 @@ function renderClickup() {
   const tlEl = $("cuTaskList");
   const stale = !!(view.loading && !taskList.length && !deadlineList.length && !trackedList.length && tlEl && tlEl.querySelector(".cu-task"));
   if (tlEl) tlEl.classList.toggle("cu-stale", stale);
-  if (stale) { /* keep them */ }
-  else if (clientsSel.length) renderClickupTasksByClient(taskList, deadlineList, trackedList, view.scope, clientsSel);
+  // Client = All: grouped by every client too (unless some task has no client - then the plain list keeps it)
+  const allCl = [...new Set(taskList.concat(deadlineList, trackedList).map((t) => String((t && t.client) || "").trim()))];
+  if (stale) { /* kept above */ }
+  else if (clientsSel.length || (!cuClientsCleared && allCl.length && allCl.every(Boolean))) renderClickupTasksByClient(taskList, deadlineList, trackedList, view.scope, clientsSel.length ? clientsSel : allCl);
   else renderClickupTasks(taskList, deadlineList, trackedList, view.scope);
   // Click Estimated / Tracked: the tasks behind the number and why they differ.
   if (window.PcmBreakdown) {
@@ -4336,8 +4338,8 @@ function wireCuClientMenu() {
   menu.addEventListener("change", (e) => {
     const el = e.target;
     if (!el || el.tagName !== "INPUT" || el === search) return;
-    if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = []; // All = no client filter, so a newly assigned client shows too (a saved list would leave it out)
-    else if (el.hasAttribute("data-cf-client")) { cuSingleClearGroup(el); cuToggleArrayVal(cuFilter, "clients", el.getAttribute("data-cf-client"), el.checked); }
+    if (el.hasAttribute("data-cf-client-all")) { cuFilter.clients = []; cuClientsCleared = !el.checked; cuFilter.clientsFlat = cuClientsCleared; } // All = no client filter, so a newly assigned client shows too (a saved list would leave it out)
+    else if (el.hasAttribute("data-cf-client")) { cuSingleClearGroup(el); cuClientTick(el); }
     else return;
     chrome.storage.local.set({ cuFilter }).catch(() => {});
     renderCuFilterMenu();
@@ -4360,6 +4362,8 @@ function cuArrEq(a, b) { a = Array.isArray(a) ? a : []; b = Array.isArray(b) ? b
 const CU_DATE_KEYS = ["dueWeek", "dueNextWeek", "duePrevWeek", "dueThisMonth", "dueNextMonth", "duePrevMonth", "dueCustom"];
 const CU_REFINE_KEYS = ["missingEst", "missingDue", "hasTracked", "deadlineCrossed", "waitingOthers"];
 let cuFilterSingle = false;
+// All just unticked: every client box shows empty to pick from (nothing is narrowed until one is ticked). Not saved.
+let cuClientsCleared = false;
 // Before a box is ticked in single mode, clear the rest of its group.
 function cuSingleClearGroup(el) {
   if (!cuFilterSingle || !el || !el.checked) return;
@@ -4489,6 +4493,20 @@ function cuPaintModeToggle(menu) {
   if (!menu) return;
   menu.querySelectorAll("[data-fmode]").forEach((b) => b.classList.toggle("on", (b.dataset.fmode === "single") === cuFilterSingle));
 }
+// A client box ticked or unticked. With All on (cuFilter.clients empty = no filter, so newly assigned
+// clients show too) every box is drawn ticked: unticking one keeps all the others, ticking a client from
+// the search adds it to them, and ticking every one of your clients goes back to All.
+function cuClientTick(el) {
+  const v = el.getAttribute("data-cf-client"), box = document.getElementById("cuFilterClientList");
+  const mine = box ? [...box.querySelectorAll("input[data-cf-client]")].map((x) => x.getAttribute("data-cf-client")) : [];
+  const cur = Array.isArray(cuFilter.clients) ? cuFilter.clients : [];
+  if (!cur.length && !cuFilterSingle && !cuClientsCleared && mine.length) {
+    cuFilter.clients = el.checked ? mine.concat(mine.includes(v) ? [] : [v]) : mine.filter((x) => x !== v);
+  } else cuToggleArrayVal(cuFilter, "clients", v, el.checked);
+  cuClientsCleared = false; cuFilter.clientsFlat = false;
+  const now = cuFilter.clients;
+  if (!cuFilterSingle && mine.length && now.length === mine.length && mine.every((x) => now.includes(x))) cuFilter.clients = [];
+}
 function cuToggleArrayVal(f, key, val, on) {
   const arr = Array.isArray(f[key]) ? f[key] : (f[key] = []);
   const i = arr.indexOf(val);
@@ -4510,7 +4528,7 @@ function cuAddAllClientsBox(box, values, checked) {
   const input = document.createElement("input");
   input.type = "checkbox";
   input.setAttribute("data-cf-client-all", "");
-  input.checked = !checked.length || n === values.length;
+  input.checked = (!checked.length && !cuClientsCleared) || n === values.length;
   input.indeterminate = n > 0 && n < values.length;
   const span = document.createElement("span");
   span.textContent = "All";
@@ -4565,7 +4583,8 @@ function renderCuFilterMenu() {
   const clientVals = Array.from(new Set(facets.clients.concat(clients))).sort((a, b) => a.replace(/^[^a-z0-9]+/i, "").localeCompare(b.replace(/^[^a-z0-9]+/i, "")));
   cuBuildFacetList($("cuFilterStatusList"), "data-cf-status", statusVals, statuses);
   cuBuildFacetList($("cuFilterPriorityList"), "data-cf-priority", priorityVals, priorities);
-  cuBuildFacetList($("cuFilterClientList"), "data-cf-client", clientVals, clients, (v) => v);
+  // All on (no saved list): every client is drawn ticked, as it really shows them all
+  cuBuildFacetList($("cuFilterClientList"), "data-cf-client", clientVals, clients.length || cuFilterSingle || cuClientsCleared ? clients : clientVals, (v) => v);
   cuAddAllClientsBox($("cuFilterClientList"), clientVals, clients);
   const sg = $("cuFilterStatusGroup"); if (sg) sg.hidden = !statusVals.length;
   const pg = $("cuFilterPriorityGroup"); if (pg) pg.hidden = !priorityVals.length;
@@ -4608,6 +4627,7 @@ function openCuFilterMenu(open) {
     // Nothing saved yet on this machine: start from the user's own default.
     if (!got.cuFilter && got.cuFilterDefault) cuApplyFilterSnapshot(got.cuFilterDefault);
     if (got.cuFilter && typeof got.cuFilter === "object") {
+      cuClientsCleared = cuFilter.clientsFlat = !!got.cuFilter.clientsFlat; // All unticked: the plain list, kept
       for (const k of CU_FILTER_KEYS) cuFilter[k] = !!got.cuFilter[k];
       if (got.cuFilter.dueWorkweek) { cuFilter.dueWeek = true; chrome.storage.local.set({ cuFilter }).catch(() => {}); } // "Due Mon-Fri" was removed
       cuFilter.statuses = Array.isArray(got.cuFilter.statuses) ? got.cuFilter.statuses.slice() : [];
@@ -4703,8 +4723,8 @@ function openCuFilterMenu(open) {
     else if (el.hasAttribute("data-cf-status")) cuToggleArrayVal(cuFilter, "statuses", el.getAttribute("data-cf-status"), el.checked);
     else if (el.hasAttribute("data-cf-priority")) cuToggleArrayVal(cuFilter, "priorities", el.getAttribute("data-cf-priority"), el.checked);
     else if (el.hasAttribute("data-cf-color")) cuToggleArrayVal(cuFilter, "colors", el.getAttribute("data-cf-color"), el.checked);
-    else if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = []; // All = no client filter (new clients included)
-    else if (el.hasAttribute("data-cf-client")) cuToggleArrayVal(cuFilter, "clients", el.getAttribute("data-cf-client"), el.checked);
+    else if (el.hasAttribute("data-cf-client-all")) { cuFilter.clients = []; cuClientsCleared = !el.checked; cuFilter.clientsFlat = cuClientsCleared; } // All = no client filter (new clients included)
+    else if (el.hasAttribute("data-cf-client")) cuClientTick(el);
     else return;
     chrome.storage.local.set({ cuFilter }).catch(() => {});
     renderCuFilterMenu(); // repaint unticked boxes + show/hide the custom date pickers

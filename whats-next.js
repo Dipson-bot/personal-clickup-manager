@@ -566,6 +566,7 @@
     if (!list.length) { st.textContent = "No client rows with a Google Sheets link found in \"" + (r.tab || "the tab") + "\"."; return; }
     await store.set("wnClientList", { at: Date.now(), sheet, list });
     await loadClients(); paintMany();
+    syncShared(true).catch(() => {}); // share them with the team
   }
   // Clients' What's Next tabs: shared with the whole team through the hub (wnShared); wnOwnClients only holds
   // ones not shared yet (hub unreachable), sent again the next time the page opens. wnCfg is this computer's pick.
@@ -715,6 +716,12 @@
     if (left.length !== own.length) await store.set("wnOwnClients", { list: left });
     const r = await send({ type: "WN_SHARED", maxAge: fresh ? 0 : 30 * 60000 });
     if (r && !r.ok && /not allowed/i.test(r.error || "") && $(".wn-omsg")) $(".wn-omsg").textContent = "The team hub hasn't approved this copy yet, so the team's tabs can't be read or shared - ask your admin.";
+    // Clients read from the master clients sheet are only on this computer: share the ones the team list lacks, so teammates see them too.
+    if (r && r.ok) {
+      const tkey = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/s$/, ""); // same key as the hub's wnTabKey
+      const have = new Set(Object.keys(r.tabs || {}));
+      for (const c of (await store.get("wnClientList", {})).list || []) if (c && c.link && !have.has(tkey(c.name))) await send({ type: "WN_SHARED", put: true, name: c.name, link: c.link, staging: c.staging || "" });
+    }
     if (root && built) { await loadClients(); paintMany(); }
   }
   // Many clients at once: "name <tab> original link [<tab> staging link]" per line, shared like Add.

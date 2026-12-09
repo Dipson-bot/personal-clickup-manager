@@ -1,5 +1,9 @@
 # ClickUp Tracker changelog
 
+## 0.5.4
+- Drag the strip on the taskbar directly to move it (press and move); a plain click still opens the small card.
+- New task writes the description in the team's format (Pre Description, Pre File, Description, File), the same as the extension: what you type goes into Pre Description and links on the last line into File, so it fits What's Next and Insights › Descriptions.
+
 ## 0.5.3
 - Opens Site monitor's hosting links in the Chrome profile you pick (the one with the hosting logins saved).
 - 👥 Meeting is also there when no timer is running (in the small card and the full view), so a meeting can be tracked straight away on the daily Extra Task.

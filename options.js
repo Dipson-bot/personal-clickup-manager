@@ -5860,7 +5860,7 @@ function initDeptCreator() {
 // Priority sections narrow the visible task LIST only; they never change the
 // headline totals or the toolbar badge.
 // "Due today" is ticked by default (a saved choice always wins).
-let cuFilter = { dueWeek: false, dueNextWeek: false, duePrevWeek: false, dueThisMonth: false, dueNextMonth: false, duePrevMonth: false, dueCustom: false, dateBasis: "", missingDue: false, customFrom: "", customTo: "", customDays: [], missingEst: false, hasTracked: false, deadlineCrossed: false, waitingOthers: false, onlyMe: false, sharedTasks: false, manualOrder: false, statuses: [], priorities: [], clients: [], colors: [] };
+let cuFilter = { dueWeek: true, dueNextWeek: false, duePrevWeek: false, dueThisMonth: false, dueNextMonth: false, duePrevMonth: false, dueCustom: false, dateBasis: "", missingDue: false, customFrom: "", customTo: "", customDays: [], missingEst: false, hasTracked: false, deadlineCrossed: false, waitingOthers: false, onlyMe: false, sharedTasks: false, manualOrder: false, statuses: [], priorities: [], clients: [], colors: [] };
 const CU_FILTER_KEYS = ["dueWeek", "dueNextWeek", "duePrevWeek", "dueThisMonth", "dueNextMonth", "duePrevMonth", "dueCustom", "missingEst", "missingDue", "hasTracked", "deadlineCrossed", "waitingOthers", "onlyMe", "sharedTasks", "groupSubtasks", "manualOrder"];
 const CU_PRIORITY_ORDER = ["urgent", "high", "normal", "low", "none"];
 // The section under the task list: time you tracked in the period on tasks
@@ -7501,7 +7501,9 @@ function renderClickupPreviewBody(st) {
       if (gb) gb.replaceChildren(cuTabGroupBtn((($("dashTasksScope") && $("dashTasksScope").textContent) || "Tasks") + (clientsSel.length === 1 ? " · " + clientsSel[0] : clientsSel.length > 1 ? " · " + clientsSel.length + " clients" : ""), () => [].concat(viewTasks, shownDl, viewTracked)));
     }
   }
-  if (clientsSel.length) {
+  // Client = All ticked: a heading for every client in the list too; All unticked: one plain list (tasks with no client last, under Other tasks)
+  const groupSel = clientsSel.length ? clientsSel : cuClientsCleared ? [] : [...new Set(viewDeadline.concat(viewTasks, viewTracked).map((t) => String((t && t.client) || "").trim()))];
+  if (groupSel.some(Boolean)) {
     // All client groups sit in ONE scroll box with the stretch bar under it
     // (each group's own list stops scrolling on its own inside it).
     // ONE list (one column header) with a heading per client - the same look as
@@ -7516,7 +7518,8 @@ function renderClickupPreviewBody(st) {
     const clientOf = (t) => String((t && t.client) || "").trim();
     // A-Z, or your own order (drag a client's heading) with Custom order on.
     const ownOrder = !!cuFilter.manualOrder;
-    const ordered = window.PcmFold && window.PcmFold.sortClients ? window.PcmFold.sortClients(clientsSel, ownOrder) : clientsSel.slice().sort((a, b) => a.localeCompare(b));
+    const ordered = window.PcmFold && window.PcmFold.sortClients ? window.PcmFold.sortClients(groupSel.filter(Boolean), ownOrder) : groupSel.filter(Boolean).sort((a, b) => a.localeCompare(b));
+    if (groupSel.includes("")) ordered.push("");
     for (const c of ordered) {
       const d1 = viewDeadline.filter((t) => clientOf(t) === c);
       const t1 = viewTasks.filter((t) => clientOf(t) === c);
@@ -7535,13 +7538,13 @@ function renderClickupPreviewBody(st) {
       head.dataset.client = c;
       if (ownOrder) head.draggable = true;
       const nameB = document.createElement("b");
-      nameB.textContent = c;
+      nameB.textContent = c || "Other tasks";
       const subSpan = document.createElement("span");
       subSpan.textContent = " \u00b7 " + n + " task" + (n === 1 ? "" : "s") + " \u00b7 est " + fmtDurOpt(est) +
         (withG !== 0 ? " \u00b7 ~" + fmtDurOpt(Math.max(0, est + withG)) + " with guesses" : "") + " \u00b7 tracked " + fmtDurOpt(trk);
       head.append(nameB, subSpan);
       head.appendChild(cuTabGroupBtn(c, () => t1.concat(d1, k1), "orange"));
-      if (window.PcmTaskPanel && window.PcmTaskPanel.clientTools) head.appendChild(window.PcmTaskPanel.clientTools(c, t1.concat(d1, k1), { group: true }));
+      if (c && window.PcmTaskPanel && window.PcmTaskPanel.clientTools) head.appendChild(window.PcmTaskPanel.clientTools(c, t1.concat(d1, k1), { group: true }));
       gw.appendChild(head);
       const tmp = document.createElement("div");
       renderSections(tmp, d1, t1, k1, true, c);
@@ -8210,8 +8213,8 @@ function cuClientPaintSearch() {
   menu.addEventListener("change", (e) => {
     const el = e.target;
     if (!el || el.tagName !== "INPUT" || el === search) return;
-    if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = []; // All = no client filter, so a newly assigned client shows too (a saved list would leave it out)
-    else if (el.hasAttribute("data-cf-client")) { cuSingleClearGroup(el); cuToggleArrayVal(cuFilter, "clients", el.getAttribute("data-cf-client"), el.checked); }
+    if (el.hasAttribute("data-cf-client-all")) { cuFilter.clients = []; cuClientsCleared = !el.checked; cuFilter.clientsFlat = cuClientsCleared; } // All = no client filter, so a newly assigned client shows too (a saved list would leave it out)
+    else if (el.hasAttribute("data-cf-client")) { cuSingleClearGroup(el); cuClientTick(el); }
     else return;
     chrome.storage.local.set({ cuFilter }).catch(() => {});
     optRenderCuFilterMenu();
@@ -8225,6 +8228,20 @@ function cuClientPaintSearch() {
 })();
 function cuPrettyName(s) { s = String(s || ""); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function cuArrEq(a, b) { a = Array.isArray(a) ? a : []; b = Array.isArray(b) ? b : []; if (a.length !== b.length) return false; const s = new Set(a); return b.every((x) => s.has(x)); }
+// A client box ticked or unticked. With All on (cuFilter.clients empty = no filter, so newly assigned
+// clients show too) every box is drawn ticked: unticking one keeps all the others, ticking a client from
+// the search adds it to them, and ticking every one of your clients goes back to All.
+function cuClientTick(el) {
+  const v = el.getAttribute("data-cf-client"), box = document.getElementById("optCuFilterClientList");
+  const mine = box ? [...box.querySelectorAll("input[data-cf-client]")].map((x) => x.getAttribute("data-cf-client")) : [];
+  const cur = Array.isArray(cuFilter.clients) ? cuFilter.clients : [];
+  if (!cur.length && !cuFilterSingle && !cuClientsCleared && mine.length) {
+    cuFilter.clients = el.checked ? mine.concat(mine.includes(v) ? [] : [v]) : mine.filter((x) => x !== v);
+  } else cuToggleArrayVal(cuFilter, "clients", v, el.checked);
+  cuClientsCleared = false; cuFilter.clientsFlat = false;
+  const now = cuFilter.clients;
+  if (!cuFilterSingle && mine.length && now.length === mine.length && mine.every((x) => now.includes(x))) cuFilter.clients = [];
+}
 function cuToggleArrayVal(f, key, val, on) {
   const arr = Array.isArray(f[key]) ? f[key] : (f[key] = []);
   const i = arr.indexOf(val);
@@ -8243,7 +8260,7 @@ function cuAddAllClientsBox(box, values, checked) {
   const input = document.createElement("input");
   input.type = "checkbox";
   input.setAttribute("data-cf-client-all", "");
-  input.checked = !checked.length || n === values.length;
+  input.checked = (!checked.length && !cuClientsCleared) || n === values.length;
   input.indeterminate = n > 0 && n < values.length;
   const span = document.createElement("span");
   span.textContent = "All";
@@ -8283,6 +8300,8 @@ function cuBuildFacetList(box, attr, values, checked, labelFn) {
 const CU_DATE_KEYS = ["dueWeek", "dueNextWeek", "duePrevWeek", "dueThisMonth", "dueNextMonth", "duePrevMonth", "dueCustom"];
 const CU_REFINE_KEYS = ["missingEst", "missingDue", "hasTracked", "deadlineCrossed", "waitingOthers"];
 let cuFilterSingle = false;
+// All just unticked: every client box shows empty to pick from (nothing is narrowed until one is ticked). Not saved.
+let cuClientsCleared = false;
 // Before a box is ticked in single mode, clear the rest of its group.
 function cuSingleClearGroup(el) {
   if (!cuFilterSingle || !el || !el.checked) return;
@@ -8394,7 +8413,8 @@ function optRenderCuFilterMenu() {
   const clientVals = Array.from(new Set(facets.clients.concat(clients))).sort((a, b) => a.replace(/^[^a-z0-9]+/i, "").localeCompare(b.replace(/^[^a-z0-9]+/i, "")));
   cuBuildFacetList($("optCuFilterStatusList"), "data-cf-status", statusVals, statuses);
   cuBuildFacetList($("optCuFilterPriorityList"), "data-cf-priority", priorityVals, priorities);
-  cuBuildFacetList($("optCuFilterClientList"), "data-cf-client", clientVals, clients, (v) => v);
+  // All on (no saved list): every client is drawn ticked, as it really shows them all
+  cuBuildFacetList($("optCuFilterClientList"), "data-cf-client", clientVals, clients.length || cuFilterSingle || cuClientsCleared ? clients : clientVals, (v) => v);
   cuAddAllClientsBox($("optCuFilterClientList"), clientVals, clients);
   const sg = $("optCuFilterStatusGroup"); if (sg) sg.hidden = !statusVals.length;
   const pg = $("optCuFilterPriorityGroup"); if (pg) pg.hidden = !priorityVals.length;
@@ -9917,6 +9937,7 @@ function insOpenDrill(drill, client) {
     // Nothing saved yet on this machine: start from the user's own default.
     if (!got.cuFilter && got.cuFilterDefault) cuApplyFilterSnapshot(got.cuFilterDefault);
     if (got.cuFilter && typeof got.cuFilter === "object") {
+      cuClientsCleared = cuFilter.clientsFlat = !!got.cuFilter.clientsFlat; // All unticked: the plain list, kept
       for (const k of CU_FILTER_KEYS) cuFilter[k] = !!got.cuFilter[k];
       if (got.cuFilter.dueWorkweek) { cuFilter.dueWeek = true; chrome.storage.local.set({ cuFilter }).catch(() => {}); } // "Due Mon-Fri" was removed
       cuFilter.statuses = Array.isArray(got.cuFilter.statuses) ? got.cuFilter.statuses.slice() : [];
@@ -10010,8 +10031,8 @@ function insOpenDrill(drill, client) {
     else if (el.hasAttribute("data-cf-status")) cuToggleArrayVal(cuFilter, "statuses", el.getAttribute("data-cf-status"), el.checked);
     else if (el.hasAttribute("data-cf-priority")) cuToggleArrayVal(cuFilter, "priorities", el.getAttribute("data-cf-priority"), el.checked);
     else if (el.hasAttribute("data-cf-color")) cuToggleArrayVal(cuFilter, "colors", el.getAttribute("data-cf-color"), el.checked);
-    else if (el.hasAttribute("data-cf-client-all")) cuFilter.clients = []; // All = no client filter (new clients included)
-    else if (el.hasAttribute("data-cf-client")) cuToggleArrayVal(cuFilter, "clients", el.getAttribute("data-cf-client"), el.checked);
+    else if (el.hasAttribute("data-cf-client-all")) { cuFilter.clients = []; cuClientsCleared = !el.checked; cuFilter.clientsFlat = cuClientsCleared; } // All = no client filter (new clients included)
+    else if (el.hasAttribute("data-cf-client")) cuClientTick(el);
     else return;
     chrome.storage.local.set({ cuFilter }).catch(() => {});
     optRenderCuFilterMenu(); // repaint unticked boxes + show/hide the custom date pickers
@@ -10972,7 +10993,10 @@ function renderSiteMonitorStatus(cfg) {
       if (!list.length) { msg.textContent = "No table found: the first row must start with Site (or Client), then the kinds of page."; return; }
       const stem = (u) => { try { return new URL(u).hostname.replace(/^www\./, "").replace(/\.[a-z.]+$/i, ""); } catch (e) { return ""; } };
       const names = cfg.sites.map((x) => x.name || stem(x.url));
-      const plan = list.map((r) => { const nm = T ? T.matchClient(r.site, names) || T.matchClient(r.site, cfg.sites.map((x) => stem(x.url))) : ""; const site = nm ? cfg.sites.find((x) => (x.name || stem(x.url)) === nm || stem(x.url) === nm) : null; return { name: r.site, rows: r.rows, site }; });
+      // The whole name or the domain first ("Bolt Air Fix" = boltairfix.com), before a single telling word that can pick the wrong site.
+      const k = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+      const exact = (n) => { const kn = k(n); return kn.length >= 4 ? cfg.sites.find((x) => [k(x.name), k(stem(x.url))].some((v) => v.length >= 4 && (v === kn || v.includes(kn) || kn.includes(v)))) || null : null; };
+      const plan = list.map((r) => { const ex = exact(r.site); if (ex) return { name: r.site, site: ex, rows: r.rows }; const nm = T ? T.matchClient(r.site, names) || T.matchClient(r.site, cfg.sites.map((x) => stem(x.url))) : ""; const site = nm ? cfg.sites.find((x) => (x.name || stem(x.url)) === nm || stem(x.url) === nm) : null; return { name: r.site, rows: r.rows, site }; });
       const ok = plan.filter((p) => p.site), missNames = plan.filter((p) => !p.site).map((p) => p.name);
       if (!ok.length) { msg.textContent = "None of these rows matched a site in Site monitor: " + missNames.join(", "); return; }
       if (!confirm("Save Schema sources for " + ok.length + " site" + (ok.length === 1 ? "" : "s") + "?\n\n" + ok.map((p) => p.name + "  ->  " + (p.site.name || p.site.url) + " (" + p.rows.length + " lines)").join("\n") + (missNames.length ? "\n\nNot matched (skipped): " + missNames.join(", ") : "") + "\n\nEach site's current Schema sources are replaced.")) return;
@@ -12664,7 +12688,7 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.5.3";
+const DESK_TAG = "desktop-v0.5.4";
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
 document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {

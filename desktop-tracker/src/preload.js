@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("tracker", {
   seen: (taskId) => ipcRenderer.invoke("seen", taskId),
   menu: () => ipcRenderer.invoke("menu"),
   peek: (on, need) => ipcRenderer.invoke("peek", on, need),
+  drag: (phase, x, y) => ipcRenderer.invoke("drag", phase, x, y),
   on: (ch, cb) => {
     if (!["state", "comments", "settings", "update", "pointer", "big", "error", "newtask"].includes(ch)) return;
     ipcRenderer.on(ch, (e, v) => cb(v));

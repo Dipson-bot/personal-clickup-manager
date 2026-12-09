@@ -359,7 +359,7 @@
       (cal && cal.where === "new" ? "<span></span><div>" + calHtml() + "</div>" : "") +
       '<label>Estimate</label><input class="xin" id="nEst" placeholder="e.g. 30m or 1h 30m" value="' + esc(f.est) + '" />' +
       "</div>" +
-      '<div class="bh" style="margin-top:10px">Description</div><textarea class="xin" id="nDesc" rows="5" placeholder="Optional - what, where, links">' + esc(f.desc) + "</textarea>" +
+      '<div class="bh" style="margin-top:10px">Description</div><textarea class="xin" id="nDesc" rows="5" placeholder="What needs doing (saved as Pre Description). Links on the last line go into File.">' + esc(f.desc) + "</textarea>" +
       '<div class="checks"><label class="chk"><input type="checkbox" id="nMe"' + (f.me ? " checked" : "") + '> Assign it to me</label><label class="chk"><input type="checkbox" id="nStart"' + (f.start ? " checked" : "") + "> Start its timer now</label></div>" +
       '<div class="row actions"><span class="sub" id="nmsg">' + esc(creating.msg || "") + '</span><span class="btns"><button data-act="ncancel">Cancel</button><button class="pri" data-act="ncreate">Create task</button></span></div></div>';
   }
@@ -649,12 +649,30 @@
   });
   // The strip: a press anywhere on it (not its ■ / ✓) opens the small card above it; pressing again closes it.
   let peekOpenedAt = 0;
+  // Press and move (more than a few pixels) drags the strip instead; a plain press opens/closes the card.
+  let press = null;
   document.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || !stripMode() || big || !e.target.closest(".srow") || e.target.closest("button")) return;
+    press = { x: e.screenX, y: e.screenY, drag: false, id: e.pointerId };
+    try { e.target.setPointerCapture(e.pointerId); } catch (x) {}
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    if (!press.drag && Math.abs(e.screenX - press.x) + Math.abs(e.screenY - press.y) < 6) return;
+    if (!press.drag) { press.drag = true; if (peek.on || peekWant) wantPeek(false); T.drag("start", press.x, press.y); }
+    T.drag("move", e.screenX, e.screenY);
+  });
+  const release = (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    const p = press; press = null;
+    if (p.drag) { T.drag("end", e.screenX, e.screenY); return; }
+    if (e.type === "pointercancel") return;
     const open = !(peek.on || peekWant);
     if (open) peekOpenedAt = Date.now();
     wantPeek(open);
-  });
+  };
+  document.addEventListener("pointerup", release);
+  document.addEventListener("pointercancel", release);
   // Double-click the tracked time to add time you forgot to track, or the estimate to change it.
   document.addEventListener("input", (e) => { if (e.target && e.target.id === "dDesc") { const l = $("dLinks"); if (l) l.innerHTML = descLinks(e.target.value); } });
   document.addEventListener("dblclick", (e) => {

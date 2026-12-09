@@ -1392,8 +1392,24 @@ async function psiSettings() {
 }
 const PSI_BUDGET = 8; // Google requests per monitor run (every 5 minutes), whatever the settings
 const psiKeyList = (v) => [...new Set(String(v || "").split(/[\s,;]+/).filter((k) => /^[A-Za-z0-9_-]{20,60}$/.test(k)))];
+// The team's PageSpeed results from the hub (every 30 minutes): a site a teammate tested shows here too,
+// and isn't tested again here until it is due - one test serves the whole team.
+let psiPulledAt = 0;
+async function psiPull() {
+  if (Date.now() - psiPulledAt < 30 * 60000) return;
+  psiPulledAt = Date.now();
+  const r = await hubCall("psiGet", {}).catch(() => null);
+  if (!(r && r.ok && r.map)) return;
+  const psi = { ...((await chrome.storage.local.get("sitePsi")).sitePsi || {}) };
+  let changed = false;
+  for (const [u, e] of Object.entries(r.map)) if (e && Number(e.at) > Number((psi[u] && psi[u].at) || 0)) { psi[u] = e; changed = true; }
+  if (changed) await chrome.storage.local.set({ sitePsi: psi });
+  // Ours that the hub doesn't have (or has older): send them, so results tested before sharing existed reach the team too.
+  for (const [u, e] of Object.entries(psi)) if (e && (e.score != null || (e.d && e.d.score != null)) && Number(e.at) > Number((r.map[u] && r.map[u].at) || 0)) await hubCall("psiPut", { url: u, entry: JSON.stringify(e) }).catch(() => {});
+}
 async function pageSpeedScan(urls, force) {
   if (psiBusy) return;
+  await psiPull().catch(() => {});
   const g = await chrome.storage.local.get(["sitePsi", "psiPauseUntil", "psiKey", "psiKeyPause"]).catch(() => ({}));
   // psiKey may hold several keys (comma-separated): a key Google says is used up (429) rests
   // 6 h on its own (psiKeyPause) and the next one carries on; all used up = psiPauseUntil.
@@ -1446,6 +1462,7 @@ async function pageSpeedScan(urls, force) {
       for (const k of Object.keys(psi)) if (now - (psi[k].at || 0) > 30 * PSI_EVERY) delete psi[k];
       const left = limited ? [] : todo.slice(todo.indexOf(url) + 1);
       await chrome.storage.local.set({ sitePsi: psi, psiRunning: left.length ? { urls: left, at: now } : null });
+      if (mob.ok || desk.ok) hubCall("psiPut", { url, entry: JSON.stringify(psi[url]) }).catch(() => {}); // the team sees it too
       if (limited) break;
       if (left.length) await new Promise((x) => setTimeout(x, 1500));
     }
@@ -8630,7 +8647,7 @@ async function updateBadge() {
       // Mirror the popup/options headline exactly: the estimate follows the
       // WIDEST checked date scope in the shared cuFilter (refine boxes don't
       // affect the badge). See cuScopeEstimateMs above.
-      let cuFilter = {}; // nothing ticked = today, as on the pages
+      let cuFilter = { dueWeek: true }; // nothing saved yet = this week, the pages' default
       try {
         const g = await chrome.storage.local.get("cuFilter");
         if (g && g.cuFilter && typeof g.cuFilter === "object") cuFilter = g.cuFilter;

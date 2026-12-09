@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.6.2
+- ClickUp Tracker 0.5.4 (taskbar app): drag the strip directly to move it, and New task writes the team's description format.
+- Site monitor › Schema sources for many sites: a row now goes to the site whose whole name or domain matches first, so a client whose name shares a word with another site is no longer skipped or saved to the wrong site.
+- Site monitor › PageSpeed: results are shared with the whole team, so a site anyone tested shows its score for everyone (a new teammate no longer starts with an empty Page column). Needs the team hub updated (Admin › Team hub).
+- What's Next: clients read from the master clients sheet are shared with the team too, so teammates see the What's Next links on tasks and in Site monitor.
+- Tasks › Client: All ticked shows your tasks client by client (a heading per client); click All to untick it and they show as one plain list with no client headings (kept after a reload); click All again for the client view.
+- Tasks starts on This week with every client (All) until you change it; a filter you've already chosen stays as it is.
+
 ## v4.6.1
 - Insights › Teams (every team): By person, By project and the team totals now also read with your own ClickUp login, not only the shared admin key, so tasks in lists that key's account isn't in are counted. They also count every task finished in the period, not only tasks due in it. Tasks with no due date, finished early, or due in an earlier week and finished now all count (a task with no due date counts as on time; one finished after its due day counts as done late).
 - What's Next rows written from the extension look like the typed ones: Pre Description, Pre File, Description and File labels in the tab's own colours, and every link clickable. ClickUp's [link](link) is written as the plain link (team hub 2026-12-09c; update the team hub and the Google data hubs).
