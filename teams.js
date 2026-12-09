@@ -1,0 +1,1094 @@
+// Insights > Teams: group people into teams (Team A, B, C...) and see each
+// team's progress for a week or month - done of due, on time, late and still
+// open, tracked vs target - plus how the work is spread across the teams.
+// Teams are kept in chrome.storage.local "pcmTeams"; the numbers come from the
+// background TEAM_PROGRESS (one task read + one time-entries read, kept 10 min).
+// Painted by options.js renderInsights into #insTeamView.
+(() => {
+  "use strict";
+  const DAY = 86400000, H = 3600000;
+  const COLORS = ["#6366f1", "#14b8a6", "#f59e0b", "#f43f5e", "#0ea5e9", "#8b5cf6", "#84cc16", "#f97316"];
+  const PERIODS = [["week", "This week"], ["last", "Last week"], ["month", "This month"], ["all", "Overall"]];
+
+  // ---- pure parts (tested in dev-tools/t_teams.js) ----
+  const dayStart = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  function periodRange(kind, now) {
+    const today = new Date(dayStart(now));
+    // Overall: the last three calendar months, this one included (ClickUp reads stay a sensible size)
+    if (kind === "all") return { from: new Date(today.getFullYear(), today.getMonth() - 2, 1).getTime(), to: new Date(today.getFullYear(), today.getMonth() + 1, 1).getTime() - 1 };
+    if (kind === "month") {
+      const a = new Date(today.getFullYear(), today.getMonth(), 1), b = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+      return { from: a.getTime(), to: b.getTime() - 1 };
+    }
+    const mon = new Date(today); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+    if (kind === "last") mon.setDate(mon.getDate() - 7);
+    const sat = new Date(mon); sat.setDate(sat.getDate() + 5); // team rule: Monday starts the week, Friday ends it
+    return { from: mon.getTime(), to: sat.getTime() - 1 };
+  }
+  // The period before (for the trend): last week / the week before / last month.
+  function prevRange(kind, now) {
+    const r = periodRange(kind, now);
+    if (kind === "all") return null; // no "before" for overall
+    if (kind === "month") { const d = new Date(r.from); d.setDate(0); return periodRange("month", d.getTime()); }
+    return periodRange("week", r.from - 7 * DAY + 12 * H);
+  }
+  // Working days from `from` up to today (or the period's end, if that's earlier).
+  function workdaysSoFar(from, to, now, isOff) {
+    let n = 0;
+    const end = Math.min(to, now);
+    for (let d = new Date(from); d.getTime() <= end; d.setDate(d.getDate() + 1)) {
+      const g = d.getDay();
+      if (g !== 0 && g !== 6 && !(isOff && isOff(d.getTime()))) n++;
+    }
+    return n;
+  }
+  const isLate = (t, now) => !t.done && !!t.due && dayStart(t.due) + DAY <= now;
+  // 3. A parent and its subtasks both in the list: the subtasks are the work, so the parent is left out.
+  function cleanTasks(list) {
+    const parents = new Set((list || []).map((t) => t.parent).filter(Boolean));
+    return (list || []).filter((t) => !parents.has(t.id));
+  }
+  function blank() { return { due: 0, done: 0, onTime: 0, late: 0, est: 0, estDone: 0, tracked: 0, trackedKnown: true, target: 0 }; }
+  function addTask(s, t, now) {
+    s.due++; s.est += t.est;
+    if (t.done) { s.done++; s.estDone += t.est; if (!t.closed || t.closed <= dayStart(t.due) + DAY - 1) s.onTime++; }
+    else if (isLate(t, now)) s.late++;
+  }
+  const key = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  // A project (client) is a task's ClickUp list or folder when one name holds the
+  // other ("Acme" in "ACME HVAC"; "Zed Home - Fern Duct" holds "Fern Duct").
+  // Same rule as projectMatchesName in lib-clickup.js (keep in step): either name
+  // inside the other, or every project word in the list name in any order ("Home
+  // Alliance - Fern Duct" = "Fern Air Duct Cleaning SEO - Zed Home"; "Bolt AU" =
+  // "Bolt Furnishings Australia SEO"; a word may start a longer one).
+  const CC = { au: "australia", ie: "ireland", uk: "kingdom", gb: "britain", us: "usa", nz: "zealand", ca: "canada", in: "india", np: "nepal", ae: "uae" };
+  function nameMatch(project, name) {
+    const p = key(project), n = key(name);
+    if (p.length < 2 || !n) return false;
+    if (n.includes(p) || (n.length >= 5 && p.includes(n))) return true;
+    const words = (s) => String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const pw = words(project), nw = words(name);
+    return pw.length > 1 && pw.every((w) => nw.some((x) => x === w || x === CC[w] || (w.length >= 4 && x.startsWith(w))));
+  }
+  function projectHas(project, t) {
+    return (t.where || []).some((w) => nameMatch(project, w));
+  }
+  // "Team A: Ann, Bo" / "Projects A: Acme, Zed" lines (or tab-separated columns
+  // with those words as headers) -> [{ name, names, projects }]. Projects X go to
+  // the team named X or ending in X.
+  function parseTeamList(text) {
+    let lines = String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length > 1 && lines[0].includes("\t")) { // a table copied from a sheet: one column each
+      const head = lines[0].split("\t").map((x) => x.trim()), rows = lines.slice(1).map((l) => l.split("\t"));
+      lines = head.map((hd, c) => hd + ": " + rows.map((r) => (r[c] || "").trim()).filter(Boolean).join(", ")).filter((l) => !/^:/.test(l));
+    }
+    const teams = [], projs = [];
+    for (const l of lines) {
+      const m = l.match(/^([^:]{1,40}):\s*(.*)$/);
+      if (!m) continue;
+      const list = m[2].split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+      const pm = m[1].trim().match(/^projects?\s+(.+)$/i);
+      if (pm) projs.push([pm[1].trim(), list]); else teams.push({ name: m[1].trim(), names: list, projects: [] });
+    }
+    for (const [tag, list] of projs) {
+      const t = teams.find((x) => key(x.name) === key(tag) || key(x.name).endsWith(key(tag)));
+      if (t) t.projects.push(...list); else teams.push({ name: "Projects " + tag, names: [], projects: list });
+    }
+    return teams;
+  }
+  // A typed name -> the ClickUp member it means: full name, or first name (+ last
+  // initial: "Sameer K"). Only a single match counts.
+  function resolveName(typed, members) {
+    const w = String(typed || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+    if (!w.length) return null;
+    const words = (m) => String(m.name || m.email || "").toLowerCase().replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
+    const full = members.filter((m) => words(m).join(" ") === w.join(" "));
+    if (full.length === 1) return String(full[0].id);
+    const hit = members.filter((m) => { const n = words(m); return n[0] === w[0] && (w.length < 2 || (n.length > 1 && n[n.length - 1].startsWith(w[w.length - 1]))); });
+    return hit.length === 1 ? String(hit[0].id) : null;
+  }
+  // teams: [{ id, name, color, members: [uid], projects: [name] }], data: { tasks, tracked }.
+  function teamStats(teams, data, opt) {
+    const now = opt.now, tasks = cleanTasks(data && data.tasks), tracked = data && data.tracked;
+    const projTasks = cleanTasks(data && data.projTasks), projLists = data && data.projLists;
+    const days = workdaysSoFar(opt.from, opt.to, now, opt.isOff), perDay = opt.targetMs || 7 * H;
+    const person = (uid) => {
+      const s = blank();
+      for (const t of tasks) if (t.who.includes(uid)) addTask(s, t, now);
+      s.trackedKnown = !!tracked;
+      s.tracked = tracked ? tracked[uid] || 0 : 0;
+      s.target = days * perDay;
+      return s;
+    };
+    const out = teams.map((tm) => {
+      const people = tm.members.map((uid) => ({ uid, ...person(uid) }));
+      const s = blank(), seen = new Set();
+      const mine = [];
+      for (const t of tasks) if (!seen.has(t.id) && t.who.some((u) => tm.members.includes(u))) { seen.add(t.id); addTask(s, t, now); mine.push(t); }
+      s.trackedKnown = !!tracked;
+      s.tracked = people.reduce((a, p) => a + p.tracked, 0);
+      s.target = people.reduce((a, p) => a + p.target, 0);
+      const projects = (tm.projects || []).map((raw) => {
+        // "Name = ClickUp list": shown as Name, counted from that list
+        const name = String(raw).split("=")[0].trim() || String(raw), target = String(raw).includes("=") ? String(raw).slice(String(raw).indexOf("=") + 1).trim() : name;
+        const ps = blank(), lids = projLists ? projLists[raw] || [] : null;
+        let src = lids ? projTasks.filter((t) => lids.includes(t.list)) : tasks.filter((t) => projectHas(target, t));
+        // a website kept inside another client's list ("site.net = Acme SEO"): only its tasks that name the site
+        // "rajukhadka.net" -> "rajukhadka"; a split name ("hvac-seo.com") keeps its ending, so "HVAC SEO tips" isn't it
+        const dom = /\.[a-z]{2,}$/i.test(name), base = name.replace(/\.[a-z]{2,}$/i, "");
+        const stem = !dom ? "" : /[^a-z0-9]/i.test(base) ? key(name) : key(base);
+        const viaNames = !!(stem && lids && !lids.length); // no list of its own: look through the other project lists' tasks
+        if (viaNames) src = projTasks;
+        if (stem && (viaNames || !key(target).includes(stem))) src = src.filter((t) => key(t.name).includes(stem));
+        for (const t of src) addTask(ps, t, now);
+        return { ...ps, name, target, raw, lids: lids || [], found: viaNames || !lids || lids.length > 0, tasks: src };
+      });
+      return { ...tm, ...s, people, projects, tasks: mine };
+    });
+    const totalEst = out.reduce((a, t) => a + t.est, 0);
+    out.forEach((t) => { t.share = totalEst ? t.est / totalEst : 0; });
+    return { teams: out, totalEst, workdays: days };
+  }
+  globalThis.PcmTeamsCalc = { periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, cleanTasks, isLate };
+  if (typeof document === "undefined") return; // node test
+
+  // ---- page ----
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const hrs = (ms) => { const h = (Number(ms) || 0) / H; return (h >= 10 ? Math.round(h) : Math.round(h * 10) / 10) + "h"; };
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  const ago = (at) => { const s = Math.max(0, (Date.now() - at) / 1000); return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + "h ago"; };
+  const ask = (msg, ms) => new Promise((res) => {
+    const t = setTimeout(() => res({ ok: false, error: "No answer from the extension (timed out)." }), ms || 60000);
+    try { chrome.runtime.sendMessage(msg, (r) => { clearTimeout(t); res(chrome.runtime.lastError ? { ok: false, error: chrome.runtime.lastError.message } : r || { ok: false, error: "No answer" }); }); }
+    catch (e) { clearTimeout(t); res({ ok: false, error: String(e && e.message || e) }); }
+  });
+  const roster = () => { try { return ((typeof optClickup !== "undefined" && optClickup && optClickup.state && optClickup.state.members) || []).filter((m) => m && m.id != null); } catch (e) { return []; } };
+  const nameOf = (uid) => { const m = roster().find((x) => String(x.id) === String(uid)); return m ? m.name || m.email || "User " + uid : "User " + uid; };
+  const targetMs = () => { try { const h = Number(optClickup && optClickup.targetHours); return (h > 0 ? h : 7) * H; } catch (e) { return 7 * H; } };
+  const isOff = (ts) => { try { return !!(window.PcmCalendar && window.PcmCalendar.isHoliday(ts)); } catch (e) { return false; } };
+
+  let host = null, teams = null, period = localStorage.getItem("teamsPeriod") || "week", data = null, busy = false, err = "";
+  let edit = null, open = {}, saveMsg = "", paste = null, prevData = null, drill = null, detail = null;
+  let sortBy = {}, tables = {}, summaryText = "", exportRows = [], copyMsg = "", warnMsg = "", teamsNow = [], smSites = [], baseline = {};
+  const traffic = { loading: false, loadingM: false, by: {}, mon: {} };
+  let hist = {}, projOpen = "", trafExport = [], dailyExport = [];
+  let shared = { source: "local", by: "", at: 0 }, hubAdmin = false;
+  if (!PERIODS.some((p) => p[0] === period)) period = "week";
+
+  async function loadTeams(force) {
+    const [g, hub, info] = await Promise.all([chrome.storage.local.get("pcmTeams"), ask({ type: "TEAMS_SHARED", force: !!force }, 30000), ask({ type: "HUB_INFO" }, 15000)]);
+    hubAdmin = !!(info && info.ok && (info.adminKey || (info.me && (info.me.role === "admin" || info.me.role === "owner"))));
+    // 4. The team hub's list is everyone's; this browser's own list is only the fallback.
+    if (hub && hub.ok && Array.isArray(hub.teams) && hub.teams.length) { teams = JSON.parse(JSON.stringify(hub.teams)); shared = { source: "hub", by: hub.by || "", at: hub.setAt || 0 }; }
+    else { teams = (g.pcmTeams && Array.isArray(g.pcmTeams.teams)) ? g.pcmTeams.teams : []; shared = { source: "local", by: "", at: 0, hubOk: !!(hub && hub.ok) }; }
+    teams.forEach(norm);
+    if (settle(teams) && shared.source === "local") chrome.storage.local.set({ pcmTeams: { teams, at: Date.now() } });
+  }
+  function norm(t) { t.members = t.members || []; t.pending = t.pending || []; t.projects = t.projects || []; return t; }
+  // Names typed or pasted before the member list was there: match them now. True when any moved.
+  function settle(list) {
+    const all = roster();
+    if (!all.length) return false;
+    let moved = false;
+    for (const t of list) t.pending = t.pending.filter((n) => { const id = resolveName(n, all); if (!id) return true; if (!t.members.includes(id)) t.members.push(id); moved = true; return false; });
+    return moved;
+  }
+  async function fetchData(force) {
+    const ids = [...new Set(teams.flatMap((t) => t.members.map(String)))];
+    const projects = [...new Set(teams.flatMap((t) => t.projects || []))];
+    if (!ids.length && !projects.length) { data = null; return paint(); }
+    const r = periodRange(period, Date.now()), pr = prevRange(period, Date.now()), want = period;
+    busy = true; err = "";
+    // the last numbers kept for this period show at once (marked Refreshing…) instead of 0s while ClickUp is read
+    if (!data) {
+      const [pk, pp] = await Promise.all([ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: r.from, to: r.to, peek: true }, 15000), pr ? ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: pr.from, to: pr.to, peek: true }, 15000) : null]);
+      if (want !== period) return;
+      if (pk && pk.ok && !data) data = pk;
+      if (pp && pp.ok && !prevData) prevData = pp;
+    }
+    paint();
+    const res = await ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: r.from, to: r.to, force: !!force }, 120000);
+    if (want !== period) return;
+    busy = false;
+    if (res && res.ok) data = res; else err = res && res.reason === "not-configured" ? "Connect ClickUp first (ClickUp setup)." : ((res && res.error) || "Couldn't read ClickUp.");
+    paint();
+    // 5. The period before, for the ▲▼ trend (kept 10 minutes like the rest).
+    if (!pr) return;
+    const pv = await ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: pr.from, to: pr.to }, 120000);
+    if (want === period && pv && pv.ok) { prevData = pv; paint(); }
+  }
+
+  function bar(p, color) { return '<div class="tm-bar"><b style="width:' + Math.min(100, p) + "%;background:" + color + '"></b></div>'; }
+  function tone(p) { return p >= 90 ? "good" : p >= 70 ? "warn" : "bad"; }
+
+  function viewHtml() {
+    const r = periodRange(period, Date.now());
+    const st = teamStats(teams, data, { from: r.from, to: r.to, now: Date.now(), targetMs: targetMs(), isOff });
+    const pr = prevRange(period, Date.now());
+    const pst = prevData && pr ? teamStats(teams, prevData, { from: pr.from, to: pr.to, now: Date.now(), targetMs: targetMs(), isOff }) : null;
+    const fmtD = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: period === "month" || period === "all" ? undefined : "short", month: "short", day: "numeric" });
+    // 6. Per-person numbers and tracked time: only for an Admin token holder or a hub admin.
+    const seePeople = canSeePeople();
+    const trend = (now, before, has) => { if (!pst || !has) return ""; const d = now - before; return d === 0 ? '<span class="tm-tr" title="Same as the period before">=</span>' : '<span class="tm-tr ' + (d > 0 ? "up" : "dn") + '" title="' + (d > 0 ? "Up " : "Down ") + Math.abs(d) + ' points on the period before">' + (d > 0 ? "▲" : "▼") + Math.abs(d) + "</span>"; };
+    teamsNow = st.teams;
+    if (detail) { const dt = st.teams.find((x) => x.id === detail.tid); if (dt) return detailHtml(dt, pst && pst.teams.find((x) => x.id === dt.id), trend, r); detail = null; }
+    const others = data && teams.some((t) => t.members.some((u) => String(u) !== data.me));
+    let h = '<div class="tm-dist ip-card"><div class="tm-ch"><h3>How the work is spread</h3><span class="ip-meta">Estimated hours of tasks due ' + fmtD(r.from) + " – " + fmtD(r.to) + "</span></div>";
+    if (st.totalEst) {
+      h += '<div class="tm-stack">' + st.teams.filter((t) => t.est).map((t) => '<b style="flex:' + t.est + ";background:" + t.color + '" title="' + esc(t.name) + ": " + hrs(t.est) + " (" + pct(t.est, st.totalEst) + '%)"></b>').join("") + "</div>";
+      h += '<div class="tm-legend">' + st.teams.map((t) => '<span><i style="background:' + t.color + '"></i>' + esc(t.name) + " <b>" + hrs(t.est) + "</b> <em>" + pct(t.est, st.totalEst) + "%</em></span>").join("") + "</div>";
+    } else h += '<p class="ip-meta" style="margin:6px 0 0">' + (busy ? "Reading ClickUp…" : "No estimated tasks due in this period yet.") + "</p>";
+    h += "</div>";
+    if (others && !data.admin && seePeople) h += '<div class="tm-note">Only tasks you can see are counted, and other people\'s tracked time needs the workspace Admin token: <b>ClickUp setup › Admin API token</b>.</div>';
+    h += '<div class="tm-grid' + (!data ? " tm-wait" : "") + '">' + st.teams.map((t) => {
+      const p = pct(t.done, t.due), on = pct(t.onTime, t.done), tp = pct(t.tracked, t.target);
+      const isOpen = !!open[t.id] && seePeople, pt = pst && pst.teams.find((x) => x.id === t.id);
+      const dOpen = (kind, key) => drill && drill.tid === t.id && drill.kind === kind && String(drill.key || "") === String(key || "");
+      return '<div class="tm-card" data-card="' + esc(t.id) + '" tabindex="0" role="button" aria-label="Open ' + esc(t.name) + ' in full" style="--tc:' + t.color + '"><div class="tm-head"><span class="tm-dot"></span><h3>' + esc(t.name) + '</h3><span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + "</span></div>" +
+        '<button type="button" class="tm-big" data-drill="all" data-tid="' + esc(t.id) + '" aria-expanded="' + dOpen("all") + '" title="Show this team’s tasks"><span class="tm-pct">' + p + '<small>%</small></span><span class="tm-pl">done ' + trend(p, pt ? pct(pt.done, pt.due) : 0, pt && pt.due && t.due) + '<br><b>' + t.done + " of " + t.due + "</b> tasks " + (dOpen("all") ? "▾" : "▸") + "</span></button>" + bar(p, t.color) +
+        (dOpen("all") ? drillHtml(t.tasks, "No tasks due in this period") : "") +
+        '<div class="tm-stats">' +
+          '<div><span>On time</span><b class="c-' + (t.done ? tone(on) : "mut") + '">' + (t.done ? on + "%" : "—") + " " + trend(on, pt ? pct(pt.onTime, pt.done) : 0, pt && pt.done && t.done) + "</b></div>" +
+          (t.late ? '<button type="button" class="tm-st" data-drill="late" data-tid="' + esc(t.id) + '" aria-expanded="' + dOpen("late") + '" title="Show the late tasks"><span>Late, still open ' + (dOpen("late") ? "▾" : "▸") + '</span><b class="c-bad">' + t.late + "</b></button>" : '<div><span>Late, still open</span><b class="c-good">0</b></div>') +
+          '<div><span>Tracked</span><b>' + (seePeople && t.trackedKnown ? hrs(t.tracked) : "—") + '</b><em>' + (!seePeople ? "admins only" : t.trackedKnown && t.target ? "of " + hrs(t.target) + " · " + tp + "%" : t.trackedKnown ? "" : "needs Admin token") + "</em></div>" +
+          '<div><span>Work done</span><b>' + hrs(t.estDone) + '</b><em>of ' + hrs(t.est) + " estimated</em></div>" +
+        "</div>" +
+        (dOpen("late") ? drillHtml(t.tasks.filter((x) => isLate(x, Date.now())), "No late tasks") : "") +
+        (t.projects.length ? '<div class="tm-prj"><span class="tm-pl">Projects</span>' + t.projects.map((pj) => '<button type="button" class="tm-pj' + (!pj.found ? " nf" : pj.late ? " late" : pj.due && pj.done === pj.due ? " ok" : "") + (dOpen("proj", pj.name) ? " on" : "") + '" data-drill="proj" data-tid="' + esc(t.id) + '" data-key="' + esc(pj.name) + '" title="' + esc(pj.name) + ": " + (!pj.found ? "no ClickUp list with this name - in ✎ Edit teams rename it, or write it as Name = ClickUp list name" : pj.due ? pj.done + " of " + pj.due + " done" + (pj.late ? ", " + pj.late + " late" : "") + " - click for the tasks" : "nothing due in this period") + '">' + esc(pj.name) + (pj.due ? " <b>" + pj.done + "/" + pj.due + "</b>" : "") + "</button>").join("") + "</div>" : "") +
+        ((pj) => (pj ? drillHtml(pj.tasks, "Nothing due for " + pj.name + " in this period") : ""))(t.projects.find((pj) => dOpen("proj", pj.name))) +
+        (t.pending && t.pending.length ? '<div class="tm-pend">Not found in ClickUp: ' + esc(t.pending.join(", ")) + " - add them in ✎ Edit teams.</div>" : "") +
+        (seePeople ? '<button type="button" class="tm-tog" data-open="' + esc(t.id) + '" aria-expanded="' + isOpen + '">' + (isOpen ? "▾" : "▸") + " People</button>" : "") +
+        (isOpen ? '<div class="tm-people">' + (t.people.length ? t.people.map((pp) => {
+          const q = pct(pp.done, pp.due);
+          return '<div class="tm-p"><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><span class="tm-pn" title="' + esc(nameOf(pp.uid)) + '">' + esc(nameOf(pp.uid)) + "</span>" + bar(q, t.color) +
+            '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<button type="button" class="chip c-bad" data-drill="person" data-tid="' + esc(t.id) + '" data-key="' + esc(pp.uid) + '" title="Show the late tasks">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
+            '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>" +
+            (dOpen("person", pp.uid) ? drillHtml(t.tasks.filter((x) => x.who.includes(String(pp.uid)) && isLate(x, Date.now())), "No late tasks") : "");
+        }).join("") : '<p class="ip-meta">No people yet - ✎ Edit teams.</p>') + "</div>" : "") +
+        '<button type="button" class="tm-more" data-drill="all" data-tid="' + esc(t.id) + '">Full details ›</button>' +
+        "</div>";
+    }).join("") + "</div>";
+    return h;
+  }
+
+  // A team opened in full (click its card): the numbers, why on time is what it is,
+  // what's late, what's next, and the same split by project and by person.
+  function detailHtml(t, pt, trend, r) {
+    const now = Date.now(), seePeople = canSeePeople();
+    const dd = (ts) => (ts ? new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+    const endOf = (x) => dayStart(x.due) + DAY;
+    const doneLate = t.tasks.filter((x) => x.done && x.due && x.closed && x.closed >= endOf(x));
+    const lateOpen = t.tasks.filter((x) => isLate(x, now));
+    const toDo = t.tasks.filter((x) => !x.done && !isLate(x, now));
+    const doneOk = t.tasks.filter((x) => x.done && !doneLate.includes(x));
+    const daysLate = (x) => Math.max(1, Math.ceil(((x.done ? x.closed : now) - endOf(x)) / DAY));
+    const projOf = (x) => { const pj = t.projects.find((p) => p.tasks.some((y) => y.id === x.id)); return pj ? pj.name : (x.where && x.where[0]) || ""; };
+    const top = (list, f) => { const m = new Map(); for (const x of list) for (const k of [].concat(f(x)).filter(Boolean)) m.set(k, (m.get(k) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]).slice(0, 3); };
+    const p = pct(t.done, t.due), on = pct(t.onTime, t.done), tp = pct(t.tracked, t.target);
+    const row = (x) => '<div class="td-row"><span class="tm-ds ' + (x.done ? (doneLate.includes(x) ? "dl" : "ok") : isLate(x, now) ? "late" : "") + '">' + (x.done ? "✓" : isLate(x, now) ? "!" : "•") + '</span><a href="' + esc(x.url) + '" target="_blank" rel="noopener" title="Open in ClickUp">' + esc(x.name) + "</a>" +
+      '<span class="td-meta">' + esc([projOf(x), seePeople ? (x.people || []).join(", ") : "", x.due ? "due " + dd(x.due) : ""].filter(Boolean).join(" · ")) + "</span>" +
+      '<span class="td-tag">' + (x.done ? (doneLate.includes(x) ? "done " + dd(x.closed) + " · " + daysLate(x) + (daysLate(x) === 1 ? " day" : " days") + " late" : "done " + dd(x.closed)) : isLate(x, now) ? daysLate(x) + (daysLate(x) === 1 ? " day" : " days") + " overdue" : x.est ? hrs(x.est) : "") + "</span></div>";
+    const sec = (id, title, sub, list, none, closed) => '<section class="td-sec" id="td-' + id + '"><details' + (closed ? "" : " open") + '><summary><h4>' + title + ' <span class="td-n">' + list.length + "</span></h4>" + (sub ? '<span class="ip-meta">' + sub + "</span>" : "") + "</summary>" +
+      (list.length ? '<div class="td-list">' + list.slice().sort((a, b) => (a.due || 0) - (b.due || 0)).slice(0, 150).map(row).join("") + "</div>" : '<p class="ip-meta">' + none + "</p>") + "</details></section>";
+    // What to work on: plain sentences from the numbers above
+    const tips = [];
+    if (doneLate.length) {
+      const avg = Math.round(doneLate.reduce((a, x) => a + daysLate(x), 0) / doneLate.length * 10) / 10;
+      const tp2 = top(doneLate, projOf), pp = seePeople ? top(doneLate, (x) => x.people || []) : [];
+      tips.push(doneLate.length + " of " + t.done + " finished tasks were closed after their due day (" + avg + (avg === 1 ? " day" : " days") + " late on average)" + (tp2.length ? ", mostly " + tp2.map((a) => a[0] + " (" + a[1] + ")").join(", ") : "") + (pp.length ? "; " + pp.map((a) => a[0] + " (" + a[1] + ")").join(", ") : "") + ". Closing a task on its due day, or moving the date before it passes, keeps on time up.");
+    }
+    if (lateOpen.length) tips.push(lateOpen.length + (lateOpen.length === 1 ? " task is" : " tasks are") + " past due and still open" + ((a) => (a.length ? ", mostly " + a.map((b) => b[0] + " (" + b[1] + ")").join(", ") : ""))(top(lateOpen, projOf)) + ". Finish or re-date these first.");
+    if (toDo.length) tips.push(toDo.length + " more " + (toDo.length === 1 ? "is" : "are") + " due later in this period (" + hrs(toDo.reduce((a, x) => a + (x.est || 0), 0)) + " estimated).");
+    if (seePeople && t.trackedKnown && t.target && tp < 80) tips.push("Tracked time is " + tp + "% of the daily target so far (" + hrs(t.tracked) + " of " + hrs(t.target) + ").");
+    if (!tips.length) tips.push(t.due ? "Everything due is done on time. Nothing to fix." : "Nothing is due for this team in this period.");
+    const tile = (label, big, sub, cls, jump) => '<button type="button" class="td-tile" data-jump="' + jump + '" title="Show the details"><span>' + label + '</span><b class="' + (cls || "") + '">' + big + "</b>" + (sub ? "<em>" + sub + "</em>" : "") + "</button>";
+    const doneCell = (d, n) => ({ v: n ? d / n : -1, t: d + " / " + n, h: '<span class="td-mini"><i style="width:' + pct(d, n) + '%"></i></span>' + d + " / " + n });
+    const onCell = (o, d) => ({ v: d ? o / d : -1, t: d ? pct(o, d) + "%" : "", h: d ? '<span class="td-badge ' + tone(pct(o, d)) + '">' + pct(o, d) + "%</span>" : '<span class="ip-meta">—</span>' });
+    const numCell = (n, bad) => ({ v: n, t: String(n), h: '<span class="' + (n && bad ? "c-bad" : n ? "" : "ip-meta") + '">' + n + "</span>" });
+    const pbtn = (pj, c) => (pj.found ? { ...c, h: '<button type="button" class="td-numbtn" data-projtasks="' + esc(pj.name) + '" title="Show the tasks behind this number">' + c.h + "</button>" } : c);
+    const projTab = tableHtml("proj", "By project", "click a number for the tasks behind it · On time = done by the end of the due day ÷ done · click a name for Search Console and Analytics", [["name", "Project"], ["done", "Done"], ["late", "Late, open"], ["dl", "Done late"], ["on", "On time"]],
+      t.projects.map((pj) => {
+        const dl = pj.tasks.filter((x) => x.done && x.due && x.closed && x.closed >= endOf(x)).length;
+        return { cls: (pj.found ? "" : "nf") + (projOpen === pj.name ? " sel" : ""), cells: { name: { v: pj.name, t: pj.name, h: '<button type="button" class="td-link" data-traf="' + esc(pj.name) + '" title="Open this client\'s site page with Search Console and Analytics">' + esc(pj.name) + ' <span aria-hidden="true">↗</span></button>' },
+          done: pj.found ? pbtn(pj, doneCell(pj.done, pj.due)) : { v: -2, t: "no list", h: '<span class="ip-meta">no list</span>' }, late: pbtn(pj, numCell(pj.late || 0, true)), dl: pbtn(pj, numCell(dl, true)), on: pbtn(pj, onCell(pj.onTime, pj.done)) } };
+      }));
+    // One project's tasks for this period (the numbers in its row, task by task).
+    const po = projOpen && t.projects.find((x) => x.name === projOpen);
+    const projPanel = !po ? "" : (() => {
+      const L = po.tasks, dl = L.filter((x) => x.done && x.due && x.closed && x.closed >= endOf(x)), lo = L.filter((x) => isLate(x, now)), td = L.filter((x) => !x.done && !isLate(x, now)), ok = L.filter((x) => x.done && !dl.includes(x));
+      const grp = (title, list, none, closed) => '<details class="td-pg"' + (closed ? "" : " open") + "><summary><b>" + title + '</b> <span class="td-n">' + list.length + "</span></summary>" + (list.length ? '<div class="td-list">' + list.slice().sort((a, b) => (a.due || 0) - (b.due || 0)).slice(0, 150).map(row).join("") + "</div>" : '<p class="ip-meta">' + none + "</p>") + "</details>";
+      return '<section class="td-sec td-projpanel" id="td-projpanel"><div class="td-sh"><h4>' + esc(po.name) + " · its tasks this period</h4>" +
+        '<span class="ip-meta">every task due this period in its ClickUp list' + (po.target !== po.name ? " (" + esc(po.target) + ")" : "") + ", whoever it's assigned to. On time " + (ok.length + dl.length ? pct(ok.length, ok.length + dl.length) + "% = " + ok.length + " of " + (ok.length + dl.length) + " done by the end of the due day" : "— (nothing done yet)") + '.</span><span class="sp"></span><button type="button" class="ip-btn sm" data-projtasks="" title="Close">✕ Close</button></div>' +
+        grp("Done late", dl, "None - every finished task was on time.") + grp("Late, still open", lo, "Nothing overdue.") + grp("Still to do", td, "Nothing else due.", true) + grp("Done on time", ok, "Nothing finished yet.", true) + "</section>";
+    })();
+    const pplTab = seePeople && t.people.length ? tableHtml("people", "By person", "", [["name", "Person"], ["done", "Done"], ["late", "Late, open"], ["dl", "Done late"], ["on", "On time"], ["tr", "Tracked"]],
+      t.people.map((pp) => {
+        const nm = nameOf(pp.uid), dl = doneLate.filter((x) => x.who.includes(String(pp.uid))).length;
+        return { cells: { name: { v: nm, t: nm, h: '<span class="tm-av">' + esc(initials(nm)) + "</span>" + esc(nm) }, done: doneCell(pp.done, pp.due), late: numCell(pp.late, true), dl: numCell(dl, true), on: onCell(pp.onTime, pp.done),
+          tr: { v: pp.trackedKnown ? pp.tracked : -1, t: pp.trackedKnown ? hrs(pp.tracked) : "", h: pp.trackedKnown ? hrs(pp.tracked) : "—" } } };
+      })) : "";
+    const others = teamsNow.filter((x) => x.id !== t.id);
+    summaryText = [t.name + " · " + PERIODS.find((x) => x[0] === period)[1] + " (" + dd(r.from) + " – " + dd(r.to) + ")",
+      "Done: " + p + "% (" + t.done + " of " + t.due + ")", "On time: " + (t.done ? on + "%" : "—"), "Late, still open: " + lateOpen.length, "Still to do: " + toDo.length,
+      seePeople && t.trackedKnown ? "Tracked: " + hrs(t.tracked) + (t.target ? " of " + hrs(t.target) : "") : "", "Work done: " + hrs(t.estDone) + " of " + hrs(t.est) + " estimated", "", "What to work on:"].filter((x, i) => x || i > 6).concat(tips.map((x) => "- " + x)).join("\n");
+    exportRows = [["Section", "Task", "Project", "People", "Due", "Done", "Status"]].concat(
+      [["Done late", doneLate], ["Late, still open", lateOpen], ["Still to do", toDo], ["Done on time", doneOk]].flatMap(([s, l]) => l.map((x) => [s, x.name, projOf(x), seePeople ? (x.people || []).join(", ") : "", dd(x.due), x.done ? dd(x.closed) : "", x.done ? (doneLate.includes(x) ? daysLate(x) + " days late" : "on time") : isLate(x, now) ? daysLate(x) + " days overdue" : "open"])));
+    return '<div class="td" style="--tc:' + t.color + '">' +
+      '<div class="td-bar"><button type="button" class="td-back" data-back title="Back to all teams (Esc)">← All teams</button>' +
+        '<span class="td-switch">' + others.map((o) => '<button type="button" data-goteam="' + esc(o.id) + '" style="--oc:' + o.color + '"><i></i>' + esc(o.name) + "</button>").join("") + "</span>" +
+        '<span class="sp"></span><button type="button" class="ip-btn" data-copysum title="Copy the numbers and What to work on">⧉ Copy summary</button><button type="button" class="ip-btn" data-xlsx title="Download everything on this page as an Excel workbook">⬇ Excel</button><button type="button" class="ip-btn" data-export title="Download every task on this page as a CSV file">⬇ CSV</button><button type="button" class="ip-btn" data-htmlrep title="Download this team\'s Search & traffic as a page with charts">⬇ HTML report</button></div>' +
+      '<div class="td-top"><span class="tm-dot"></span><h3>' + esc(t.name) + '</h3><span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + " · " + esc(PERIODS.find((x) => x[0] === period)[1]) + " (" + dd(r.from) + " – " + dd(r.to) + ") · Esc goes back</span>" + (copyMsg ? '<span class="td-ok">' + esc(copyMsg) + "</span>" : "") + "</div>" +
+      (warnMsg ? '<div class="td-warn" role="status"><span>' + esc(warnMsg) + '</span><button type="button" data-warnx aria-label="Close">✕</button></div>' : "") +
+      '<div class="td-tiles">' +
+        tile("Done", p + "%", t.done + " of " + t.due + " tasks " + trend(p, pt ? pct(pt.done, pt.due) : 0, pt && pt.due && t.due), "", "done") +
+        tile("On time", t.done ? on + "%" : "—", t.onTime + " of " + t.done + " done on time " + trend(on, pt ? pct(pt.onTime, pt.done) : 0, pt && pt.done && t.done), "c-" + (t.done ? tone(on) : "mut"), "ontime") +
+        tile("Late, still open", String(lateOpen.length), "past their due day", lateOpen.length ? "c-bad" : "c-good", "late") +
+        tile("Still to do", String(toDo.length), "due later in this period", "", "todo") +
+        tile("Tracked", seePeople && t.trackedKnown ? hrs(t.tracked) : "—", !seePeople ? "admins only" : t.trackedKnown && t.target ? "of " + hrs(t.target) + " · " + tp + "%" : "needs Admin token", "", "people") +
+        tile("Work done", hrs(t.estDone), "of " + hrs(t.est) + " estimated", "", "proj") +
+      "</div>" + bar(p, t.color) +
+      '<div class="td-tips"><h4>What to work on</h4><ul>' + tips.map((x) => '<li class="' + (/late on average/.test(x) ? "k-dl" : /past due/.test(x) ? "k-late" : /due later/.test(x) ? "k-todo" : /Tracked/.test(x) ? "k-tr" : "k-ok") + '">' + esc(x) + "</li>").join("") + "</ul></div>" +
+      sec("ontime", "Done late", "why on time is " + (t.done ? on + "%" : "—") + ": finished after the due day", doneLate, "None - every finished task was on time.") +
+      sec("late", "Late, still open", "past the due day and not done", lateOpen, "Nothing overdue.") +
+      sec("todo", "Still to do", "due later in this period", toDo, "Nothing else due.", true) +
+      sec("done", "Done on time", "", doneOk, "Nothing finished yet.", true) +
+      (t.projects.length ? projTab + projPanel : "") + pplTab + trafficHtml(t) +
+      "</div>";
+  }
+
+  // A table you can sort (click a heading) and copy as rows for a sheet.
+  // cols: [[key, label]]; rows: [{ cls, cells: { key: { v: sort value, t: text, h: html } } }]
+  function tableHtml(id, title, sub, cols, rows) {
+    const s = sortBy[id];
+    if (s) rows = rows.slice().sort((a, b) => { const x = a.cells[s.k].v, y = b.cells[s.k].v; return (typeof x === "string" ? String(x).localeCompare(y) : x - y) * s.dir; });
+    tables[id] = [cols.map((c) => c[1])].concat(rows.map((r) => cols.map((c) => r.cells[c[0]].t)));
+    return '<section class="td-sec" id="td-' + id + '"><div class="td-sh"><h4>' + esc(title) + "</h4>" + (sub ? '<span class="ip-meta">' + esc(sub) + "</span>" : "") + '<span class="sp"></span><button type="button" class="ip-btn sm" data-copytab="' + id + '" title="Copy this table (pastes into a sheet)">⧉ Copy</button></div>' +
+      '<div class="td-tw"><table class="td-tab"><thead><tr>' + cols.map((c) => '<th><button type="button" data-sort="' + id + ":" + c[0] + '" aria-sort="' + (s && s.k === c[0] ? (s.dir > 0 ? "ascending" : "descending") : "none") + '">' + esc(c[1]) + (s && s.k === c[0] ? (s.dir > 0 ? " ▲" : " ▼") : "") + "</button></th>").join("") + "</tr></thead><tbody>" +
+      rows.map((r) => '<tr class="' + (r.cls || "") + '">' + cols.map((c) => "<td>" + r.cells[c[0]].h + "</td>").join("") + "</tr>").join("") + "</tbody></table></div></section>";
+  }
+
+  // Search & traffic per client site (Search Console + Analytics) for the last 7/14/28 days,
+  // against the period before or against the first reading kept for that site (the
+  // "starting point" of the team split). Reads go through GDATA_REPORT, like Site monitor.
+  // names: the project's ClickUp list names, tried when the project's own name finds no site
+  // ("Zed Home - Fern Duct" -> list "Fern Air Duct Cleaning SEO" -> site "Fern Air").
+  function siteFor(target, names) {
+    const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
+    const stem = (s) => host(s.url).replace(/\.[a-z.]+$/i, "");
+    return (smSites || []).find((s) => nameMatch(target, s.name || "") || nameMatch(target, stem(s)))
+      || (smSites || []).find((s) => (names || []).some((n) => (s.name && key(s.name).length >= 4 && nameMatch(s.name, n)) || (stem(s).length >= 5 && key(n).includes(key(stem(s))))))
+      || null;
+  }
+  // A project's site: its own, else (a website kept inside another client's list, like
+  // site.net in Acme SEO) the site of the project whose list holds its tasks.
+  function projSite(pj, t) {
+    const ln = (data && data.listNames) || {};
+    const own = siteFor(pj.target || pj.name, (pj.lids || []).map((id) => ln[id]).filter(Boolean));
+    if (own) return { site: own };
+    const lists = new Set((pj.tasks || []).map((x) => x.list).filter(Boolean));
+    const sf = (o) => siteFor(o.target || o.name, (o.lids || []).map((id) => ln[id]).filter(Boolean));
+    const via = t.projects.find((o) => o !== pj && o.lids && o.lids.some((l) => lists.has(l)) && sf(o));
+    return via ? { site: sf(via), via: via.name } : { site: null };
+  }
+  // Ranges: days from the 56 daily rows GDATA_REPORT keeps; months from GDATA_MONTHLY (24 months back).
+  const RANGES = [["7d", "7 days"], ["14d", "14 days"], ["28d", "28 days"], ["3m", "3 months"], ["6m", "6 months"], ["12m", "12 months"]];
+  const CMPS = [["prev", "Period before"], ["year", "Same time last year"], ["start", "Starting point"], ["none", "No comparison"]];
+  const tfOpt = (() => {
+    const d = { range: "28d", cmp: "prev", metric: "clicks" };
+    let o; try { o = Object.assign(d, JSON.parse(localStorage.getItem("teamsTraffic") || "{}")); } catch (e) { o = d; }
+    if (!RANGES.some((x) => x[0] === o.range)) o.range = [7, 14].includes(Number(o.days)) ? o.days + "d" : "28d";
+    if (!CMPS.some((x) => x[0] === o.cmp)) o.cmp = "prev";
+    return o;
+  })();
+  const isMon = () => /m$/.test(tfOpt.range), rangeN = () => parseInt(tfOpt.range, 10);
+  // Same time last year needs months; the starting point is a 28-day reading.
+  const cmpOk = (c, R) => c === "none" || c === "prev" || (c === "year" ? /m$/.test(R) : R === "28d");
+  const cmpWhy = (c) => (c === "year" ? "Same time last year is for 3, 6 or 12 months" : "The starting point is a 28-day reading: pick 28 days");
+  const METRICS = [["clicks", "Search clicks"], ["imp", "Impressions"], ["organic", "Organic sessions"], ["keyEvents", "Key events (leads)"]];
+  const ymBack = (k) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - k); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+  const ymdNow = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  // One site's numbers for the chosen window and the window before it, from the daily rows.
+  function win(r, n) {
+    const by = (a, b) => (a.d < b.d ? -1 : 1);
+    const g = r && r.gsc, a = r && r.ga;
+    const gs = g ? (g.prevDaily || []).concat(g.daily || []).slice().sort(by) : [], as = a ? (a.prevDaily || []).concat(a.daily || []).slice().sort(by) : [];
+    const cut = (arr, from, to) => arr.slice(Math.max(0, arr.length - to), arr.length - from);
+    const sum = (arr, k) => arr.reduce((s, x) => s + (Number(x[k]) || 0), 0);
+    const pos = (arr) => { let w = 0, s = 0; for (const x of arr) if (x.pos != null && x.imp) { w += x.imp; s += x.pos * x.imp; } return w ? s / w : null; };
+    const mk = (gA, aA) => ({ clicks: g ? sum(gA, "v") : null, imp: g ? sum(gA, "imp") : null, pos: g ? pos(gA) : null, organic: a ? sum(aA, "o") : null, keyEvents: null });
+    const cur = mk(cut(gs, 0, n), cut(as, 0, n)), prev = mk(cut(gs, n, 2 * n), cut(as, n, 2 * n));
+    if (n === 28) { if (g && g.cur) cur.pos = g.cur.pos; if (g && g.prev) prev.pos = g.prev.pos; if (a && a.cur) cur.keyEvents = a.cur.keyEvents; if (a && a.prev) prev.keyEvents = a.prev.keyEvents; }
+    const ser = (gA, aA) => ({ clicks: gA.map((x) => Number(x.v) || 0), imp: gA.map((x) => Number(x.imp) || 0), organic: aA.map((x) => Number(x.o) || 0) });
+    const src = gs.length ? gs : as;
+    return { cur, prev, s: ser(cut(gs, 0, n), cut(as, 0, n)), ps: ser(cut(gs, n, 2 * n), cut(as, n, 2 * n)), dates: cut(src, 0, n).map((x) => x.d), pdates: cut(src, n, 2 * n).map((x) => x.d) };
+  }
+  // The same from whole months (the last n complete months) and the n before, or the same months a year earlier.
+  function monWin(m, n, cmp) {
+    const g = m.gsc || null, a = m.ga || null, ks = [], bks = [];
+    for (let k = n; k >= 1; k--) { ks.push(ymBack(k)); bks.push(ymBack(k + (cmp === "year" ? 12 : n))); }
+    const kept = ymBack(16); // Search Console keeps 16 months: older months are unknown, not zero
+    const sum = (arr, f) => arr.reduce((s, x) => s + (x ? Number(f(x)) || 0 : 0), 0);
+    const agg = (keys) => {
+      const gk = keys.map((k) => (g && g[k]) || null), ak = keys.map((k) => (a && a[k]) || null), gOk = !!g && keys.every((k) => k >= kept), imp = sum(gk, (x) => x.imp);
+      return { clicks: gOk ? sum(gk, (x) => x.clicks) : null, imp: gOk ? imp : null, pos: gOk && imp ? sum(gk, (x) => x.posw) / imp : null, organic: a ? sum(ak, (x) => x.orgSessions) : null, keyEvents: a ? sum(ak, (x) => x.keyEvents) : null };
+    };
+    const ser = (keys) => ({ clicks: keys.map((k) => (g && g[k] ? g[k].clicks : 0)), imp: keys.map((k) => (g && g[k] ? g[k].imp : 0)), organic: keys.map((k) => (a && a[k] ? a[k].orgSessions : 0)), keyEvents: keys.map((k) => (a && a[k] ? a[k].keyEvents : 0)) });
+    const prev = agg(bks), ps = ser(bks);
+    if (prev.clicks == null) { ps.clicks = []; ps.imp = []; } // months Search Console no longer keeps: no line, not a line of zeros
+    return { cur: agg(ks), prev, s: ser(ks), ps, dates: ks, pdates: bks };
+  }
+  // A site's window for the chosen range and comparison (null while it's being read).
+  function V(u) {
+    const n = rangeN();
+    if (isMon()) { const x = traffic.mon[u]; if (!x || !x.m) return null; const w = monWin(x.m, n, tfOpt.cmp); if (tfOpt.cmp === "none") { w.prev = null; w.ps = {}; w.pdates = []; } return w; }
+    const x = traffic.by[u]; if (!x || !x.r) return null;
+    const w = win(x.r, n);
+    if (tfOpt.cmp !== "prev") { w.prev = null; w.ps = {}; w.pdates = []; }
+    return w;
+  }
+  const fmtN = (n) => (n == null ? "—" : n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(Math.round(n)));
+  function chg(cur, base, lowerBetter) {
+    if (cur == null || base == null) return "";
+    if (!base) return cur ? '<em class="td-d up">new</em>' : "";
+    const d = (cur - base) / Math.abs(base);
+    if (Math.abs(d) < 0.005) return '<em class="td-d same" title="No change">± 0%</em>';
+    const good = (d < 0) === !!lowerBetter;
+    return '<em class="td-d ' + (good ? "up" : "dn") + '">' + (d > 0 ? "▲ " : "▼ ") + Math.abs(Math.round(d * 100)) + "%</em>";
+  }
+  const pctChg = (cur, base) => (cur == null || base == null || !base ? "" : Math.round(((cur - base) / Math.abs(base)) * 1000) / 10);
+  function spark(cur, prev) {
+    if (!cur || cur.length < 2) return "";
+    const mx = Math.max(1, ...cur, ...(prev || [])), W = 96, Hh = 26, x = (i, l) => (i / (l - 1)) * W, y = (v) => Hh - 2 - (v / mx) * (Hh - 4);
+    const line = (a) => a.map((v, i) => (i ? "L" : "M") + x(i, a.length).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+    const s = (a) => a.reduce((p, v) => p + v, 0), up = !prev || !prev.length || s(cur) >= s(prev);
+    return '<svg class="td-spark" viewBox="0 0 ' + W + " " + Hh + '" preserveAspectRatio="none" aria-hidden="true">' + (prev && prev.length > 1 ? '<path d="' + line(prev) + '" class="pv"/>' : "") + '<path d="' + line(cur) + '" class="' + (up ? "up" : "dn") + '"/></svg>';
+  }
+  // "2026-11" -> Nov 26, "2026-11-04" -> Nov 4
+  const lab = (d, long) => (!d ? "" : /^\d{4}-\d{2}$/.test(d) ? new Date(d + "-15T12:00:00").toLocaleDateString(undefined, { month: "short", year: long ? "numeric" : "2-digit" }) : new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: long ? "numeric" : undefined }));
+  const span = (ds) => (ds && ds.length ? lab(ds[0], true) + (ds.length > 1 ? " – " + lab(ds[ds.length - 1], true) : "") : "");
+  const niceTop = (mx) => { mx = Math.max(1, mx); const nice = Math.pow(10, Math.floor(Math.log10(mx))); return Math.ceil(mx / nice) * nice; };
+  // A line chart; o.top fixes the scale (side-by-side charts share one), o.cmp draws it grey.
+  function chart(cur, prev, dates, label, o) {
+    o = o || {};
+    if (!cur.length) return '<p class="ip-meta">No numbers for this period.</p>';
+    const W = 720, Hh = 190, L = 44, B = 22, top = o.top || niceTop(Math.max(...cur, ...prev));
+    const x = (i) => L + (i / Math.max(1, cur.length - 1)) * (W - L - 8), y = (v) => 8 + (1 - v / top) * (Hh - B - 8);
+    const path = (a) => a.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+    const s = (a) => a.reduce((p, v) => p + v, 0), up = o.up != null ? o.up : !prev.length || s(cur) >= s(prev);
+    let g = "";
+    for (let k = 0; k <= 4; k++) { const v = (top / 4) * k; g += '<line x1="' + L + '" x2="' + (W - 8) + '" y1="' + y(v) + '" y2="' + y(v) + '" class="gl"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" class="ax" text-anchor="end">' + fmtN(v) + "</text>"; }
+    const area = path(cur) + " L" + x(cur.length - 1) + " " + y(0) + " L" + x(0) + " " + y(0) + " Z";
+    const dots = cur.map((v, i) => '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="' + (cur.length <= 12 ? 4 : 7) + '" class="hit' + (cur.length <= 12 ? " pt" : "") + '"><title>' + lab(dates[i], true) + ": " + fmtN(v) + " " + label + (prev[i] != null ? " (before: " + fmtN(prev[i]) + ")" : "") + "</title></circle>").join("");
+    const xl = cur.length <= 12 ? dates.map((d, i) => '<text x="' + x(i) + '" y="' + (Hh - 4) + '" class="ax" text-anchor="' + (i === 0 ? "start" : i === dates.length - 1 ? "end" : "middle") + '">' + lab(d) + "</text>").join("")
+      : '<text x="' + L + '" y="' + (Hh - 4) + '" class="ax">' + lab(dates[0]) + '</text><text x="' + (W - 8) + '" y="' + (Hh - 4) + '" class="ax" text-anchor="end">' + lab(dates[dates.length - 1]) + "</text>";
+    return '<svg class="td-chart ' + (o.cmp ? "cmp" : up ? "up" : "dn") + '" viewBox="0 0 ' + W + " " + Hh + '" role="img" aria-label="' + esc(label) + '">' + g +
+      '<path d="' + area + '" class="ar"/>' + (prev.length > 1 ? '<path d="' + path(prev.slice(-cur.length)) + '" class="pv"/>' : "") + '<path d="' + path(cur) + '" class="ln"/>' + dots + xl + "</svg>";
+  }
+  // Team totals per day (or month): each site once, lined up from the latest day.
+  function sumSer(W, urls, key, which) {
+    const n = Math.max(0, ...urls.map((u) => ((W[u][which] || {})[key] || []).length)), out = new Array(n).fill(0);
+    for (const u of urls) { const a = (W[u][which] || {})[key] || []; a.forEach((v, i) => { out[i + (n - a.length)] += v; }); }
+    return out;
+  }
+  // The starting point's progress: the 28-day totals kept once a day (teamHistory), all sites added up.
+  function histSeries(urls, key, from) {
+    const days = [...new Set(urls.flatMap((u) => Object.keys(hist[u] || {})))].filter((d) => d >= from).sort();
+    return { dates: days, vals: days.map((d) => urls.reduce((s, u) => s + (Number(((hist[u] || {})[d] || {})[key]) || 0), 0)) };
+  }
+  function trafficState(t) {
+    const mon = isMon(), n = rangeN(), R = tfOpt.range;
+    const list = t.projects.map((pj) => ({ pj, ...projSite(pj, t) }));
+    const urls = [...new Set(list.filter((x) => x.site).map((x) => x.site.url))];
+    const W = {}; for (const u of urls) { const v = V(u); if (v) W[u] = v; }
+    const useStart = tfOpt.cmp === "start" && R === "28d", startAt = Math.min(...urls.map((u) => (baseline[u] && baseline[u].at) || Infinity));
+    const startFresh = useStart && isFinite(startAt) && Date.now() - startAt < 20 * H;
+    const baseOf = (u) => (useStart ? (startFresh ? null : baseline[u] || null) : W[u] ? W[u].prev : null);
+    const got = urls.filter((u) => W[u]);
+    const sumOf = (fn, k) => { let any = false, s = 0; for (const u of got) { const o = fn(u); if (o && o[k] != null) { any = true; s += Number(o[k]) || 0; } } return any ? s : null; };
+    const cmpName = tfOpt.cmp === "year" ? "Same time last year" : n + (mon ? " months" : " days") + " before";
+    return { mon, n, R, list, urls, W, useStart, startAt, startFresh, baseOf, got, sumOf, cmpName, rl: RANGES.find((x) => x[0] === R)[1] };
+  }
+  function trafficHtml(t) {
+    const S = trafficState(t), { mon, n, W, useStart, startAt, startFresh, baseOf, got, sumOf } = S;
+    const box = mon ? traffic.mon : traffic.by, flag = mon ? "loadingM" : "loading";
+    if (!traffic[flag] && S.urls.some((u) => !box[u])) setTimeout(() => loadTraffic(S.urls, mon), 0);
+    const cell = (cur, base, f, lb) => ({ v: cur == null ? -1 : cur, t: cur == null ? "" : f(cur), h: cur == null ? '<span class="ip-meta">—</span>' : '<span class="td-num">' + f(cur) + "</span>" + chg(cur, base, lb) });
+    const keOff = !mon && n !== 28, mt = tfOpt.metric === "keyEvents" && keOff ? "clicks" : tfOpt.metric;
+    const seen = new Set();
+    trafExport = [["Client", "Site", "Clicks", "Clicks (compared)", "Clicks change %", "Impressions", "Impressions (compared)", "Impressions change %", "Avg position", "Avg position (compared)", "Organic sessions", "Organic sessions (compared)", "Organic change %", "Key events", "Key events (compared)", "Note"]];
+    dailyExport = [["Client", "Site", mon ? "Month" : "Day", "Clicks", "Impressions", "Organic sessions"].concat(mon ? ["Key events"] : [])];
+    const rows = S.list.map(({ pj, site, via }) => {
+      const g = site && box[site.url], w = site && W[site.url], b = site ? baseOf(site.url) : null;
+      const why = !site ? "No site in Site monitor" : !g ? "Reading…" : g.err ? g.err : "";
+      const tag = via ? '<span class="td-via" title="Counted on ' + esc(via) + '\'s site">on ' + esc(via) + "'s site</span>" : "";
+      const name = { v: pj.name, t: pj.name + (via ? " (" + via + ")" : ""), h: '<button type="button" class="td-link" data-traf="' + esc(pj.name) + '">' + esc(pj.name) + ' <span aria-hidden="true">↗</span></button>' + tag + (w && !via ? '<button type="button" class="td-rep" data-clientrep="' + esc(pj.name) + '" title="Download a progress report for this site to share (HTML, opens in any browser)">⬇ Report</button>' : "") };
+      if (!w) { trafExport.push([pj.name, site ? site.url : "", "", "", "", "", "", "", "", "", "", "", "", "", "", why]); return { cls: "", cells: { name, clicks: { v: -1, t: why, h: '<span class="td-why">' + esc(why) + "</span>" }, imp: { v: -1, t: "", h: "" }, pos: { v: -1, t: "", h: "" }, org: { v: -1, t: "", h: "" }, ke: { v: -1, t: "", h: "" }, tr: { v: -1, t: "", h: "" } } }; }
+      const m = w.cur, dup = seen.has(site.url), bb = b || {}; seen.add(site.url);
+      const r1 = (v) => (v == null ? "" : Math.round(v * 10) / 10);
+      trafExport.push([pj.name, site.url, m.clicks, bb.clicks, pctChg(m.clicks, bb.clicks), m.imp, bb.imp, pctChg(m.imp, bb.imp), r1(m.pos), r1(bb.pos), m.organic, bb.organic, pctChg(m.organic, bb.organic), m.keyEvents, bb.keyEvents, via ? "on " + via + "'s site" : ""]);
+      if (!dup) w.dates.forEach((d, i) => dailyExport.push([pj.name, site.url, d, (w.s.clicks || [])[i], (w.s.imp || [])[i], (w.s.organic || [])[i]].concat(mon ? [(w.s.keyEvents || [])[i]] : [])));
+      return { cls: dup ? "dup" : "", cells: { name, clicks: cell(m.clicks, bb.clicks, fmtN), imp: cell(m.imp, bb.imp, fmtN), pos: cell(m.pos, bb.pos, (x) => x.toFixed(1), true), org: cell(m.organic, bb.organic, fmtN), ke: cell(m.keyEvents, bb.keyEvents, fmtN),
+        tr: { v: 0, t: "", h: spark(w.s[mt] || w.s.clicks || [], (w.ps || {})[mt] || []) } } };
+    });
+    const tile = (k, label) => { const off = k === "keyEvents" && keOff, cur = sumOf((u) => W[u].cur, k), base = sumOf(baseOf, k);
+      return '<button type="button" class="td-tile td-mt' + (mt === k ? " on" : "") + '" data-metric="' + k + '"' + (off ? " disabled" : "") + ' title="' + (off ? "Key events are read for 28 days or whole months" : "Show " + label + " on the charts") + '"><span>' + label + "</span><b>" + (off ? "—" : fmtN(cur)) + "</b><em>" + (off ? "28 days or months only" : base != null ? "was " + fmtN(base) + " " + chg(cur, base) : mon && cur != null && (k === "clicks" || k === "imp") && tfOpt.cmp !== "none" ? "earlier months: Search Console keeps 16" : startFresh ? "starting point: today" : got.length ? "" : traffic[flag] ? "reading…" : "no data") + "</em></button>"; };
+    const label = (METRICS.find((x) => x[0] === mt) || [0, ""])[1], unit = mon ? "month" : "day";
+    const dates = (got.map((u) => W[u].dates).sort((a, b) => b.length - a.length)[0]) || [], pdates = (got.map((u) => W[u].pdates || []).sort((a, b) => b.length - a.length)[0]) || [];
+    const noBase = !useStart && tfOpt.cmp !== "none" && got.length && sumOf(baseOf, mt) == null;
+    const curS = sumSer(W, got, mt, "s"), baseS = useStart || noBase ? [] : sumSer(W, got, mt, "ps");
+    const sumA = (a) => a.reduce((x, v) => x + v, 0);
+    let charts;
+    if (baseS.length) {
+      const top = niceTop(Math.max(...curS, ...baseS)), up = sumA(curS) >= sumA(baseS);
+      charts = '<div class="td-charts2"><div class="td-chartbox"><div class="td-sh"><b>' + esc(label) + " · " + esc(S.rl) + "</b>" + chg(sumA(curS), sumA(baseS)) + '<span class="sp"></span><span class="ip-meta">' + esc(span(dates)) + "</span></div>" + chart(curS, [], dates, label, { top, up }) + "</div>" +
+        '<div class="td-chartbox"><div class="td-sh"><b>' + esc(label) + " · " + esc(S.cmpName) + '</b><span class="sp"></span><span class="ip-meta">' + esc(span(pdates)) + "</span></div>" + chart(baseS, [], pdates, label, { top, cmp: true }) + "</div></div>";
+    } else charts = '<div class="td-chartbox"><div class="td-sh"><b>' + esc(label) + " by " + unit + ", all clients together</b>" + '<span class="sp"></span><span class="ip-meta">' + esc(span(dates)) + "</span></div>" + chart(curS, [], dates, label) + (noBase ? '<p class="ip-meta">No ' + esc(label.toLowerCase()) + " for " + esc(S.cmpName.toLowerCase()) + (mon && mt !== "organic" && mt !== "keyEvents" ? ": Search Console keeps only the last 16 months." : ".") + "</p>" : "") + "</div>";
+    if (useStart) {
+      const hk = { clicks: "clicks", imp: "imp", organic: "organic", keyEvents: "keyEvents" }[mt], hs = histSeries(got, hk, isFinite(startAt) ? new Date(startAt).toISOString().slice(0, 10) : "0");
+      charts += '<div class="td-chartbox"><div class="td-sh"><b>Since the starting point · ' + esc(label) + " (28-day total, read once a day)</b>" + '<span class="sp"></span><span class="ip-meta">' + (isFinite(startAt) ? "started " + esc(lab(new Date(startAt).toISOString().slice(0, 10), true)) : "") + "</span></div>" +
+        (hs.vals.length > 1 ? chart(hs.vals, [], hs.dates, label + " (28 days)") : '<p class="ip-meta">One reading so far' + (hs.vals.length ? " (" + fmtN(hs.vals[0]) + ")" : "") + ". A point is added each day this page is opened, so the line shows how it moves from the starting point.</p>") + "</div>";
+    }
+    const cmpTxt = useStart ? (startFresh ? "the starting point was saved " + lab(new Date(startAt).toISOString().slice(0, 10), true) + ", so changes show from tomorrow" : "against the starting point of " + lab(new Date(startAt).toISOString().slice(0, 10), true))
+      : tfOpt.cmp === "none" ? "no comparison" : "against " + (tfOpt.cmp === "year" ? "the same months last year" : "the " + n + (mon ? " months" : " days") + " before");
+    const seg = (k, opts) => '<span class="td-seg">' + opts.map(([v, l]) => { const off = k === "cmp" && !cmpOk(v, tfOpt.range); return '<button type="button" data-tf="' + k + ":" + v + '" class="' + (String(tfOpt[k]) === String(v) ? "on" : "") + '"' + (off ? ' disabled title="' + esc(cmpWhy(v)) + '"' : "") + ">" + l + "</button>"; }).join("") + "</span>";
+    return '<section class="td-traffic" id="td-trafficsec"><div class="td-sh"><h4>Search & traffic</h4><span class="ip-meta">Search Console and Analytics for this team\'s clients, ' + esc(S.rl) + " " + esc(cmpTxt) + (mon ? " (whole months, this month not counted yet)" : "") + '.</span><span class="sp"></span>' +
+        '<button type="button" class="ip-btn sm" data-xlsx title="Download the numbers as an Excel workbook (clients, daily numbers, tasks)">⬇ Excel</button><button type="button" class="ip-btn sm" data-htmlrep title="Download this team\'s Search & traffic as a page with charts (opens in any browser)">⬇ HTML report</button></div>' +
+      '<div class="td-filters">' + seg("range", RANGES) + '<span class="ip-meta">compared with</span>' + seg("cmp", CMPS) + "</div>" +
+      '<div class="td-tiles td-t4">' + METRICS.map(([k, l]) => tile(k, l)).join("") + "</div>" + charts +
+      tableHtml("traffic", "By client", "click a client for its full site page · ⬇ Report makes a page to share with that business · the line shows " + label.toLowerCase() + " by " + unit, [["name", "Client"], ["clicks", "Clicks"], ["imp", "Impressions"], ["pos", "Avg position"], ["org", "Organic sessions"], ["ke", "Key events"], ["tr", "Trend"]], rows) + "</section>";
+  }
+  async function loadTraffic(urls, mon) {
+    const box = mon ? traffic.mon : traffic.by, flag = mon ? "loadingM" : "loading";
+    traffic[flag] = true;
+    const todo = urls.filter((u) => !box[u]), today = ymdNow();
+    for (let i = 0; i < todo.length; i += 3) {
+      await Promise.all(todo.slice(i, i + 3).map(async (u) => {
+        const r = await ask(mon ? { type: "GDATA_MONTHLY", url: u, from: ymBack(24), nowarm: true } : { type: "GDATA_REPORT", url: u }, 90000);
+        const ok = r && (r.gsc || r.ga);
+        box[u] = ok ? (mon ? { m: r } : { r }) : { err: r && r.err === "not connected" ? "Google not connected" : r && r.ok ? "No Search Console or Analytics for this site" : "Couldn't read Google data" };
+        if (ok && !mon) {
+          const w = win(r, 28).cur;
+          if (!baseline[u]) baseline[u] = { at: Date.now(), ...w };
+          // one reading a day, so the starting point has a line to show (about 13 months kept)
+          const hh = hist[u] || (hist[u] = {}); hh[today] = { clicks: w.clicks, imp: w.imp, pos: w.pos, organic: w.organic, keyEvents: w.keyEvents };
+          for (const d of Object.keys(hh).sort().slice(0, Math.max(0, Object.keys(hh).length - 400))) delete hh[d];
+        }
+      }));
+      if (detail) paint();
+    }
+    traffic[flag] = false;
+    if (!mon) await chrome.storage.local.set({ teamBaseline: baseline, teamHistory: hist });
+    if (detail) paint();
+  }
+  // ---- exports: Excel (.xlsx, built here with lib-zip.js) and a page with charts to share ----
+  function xlsxBlob(sheets) {
+    const enc = new TextEncoder(), x = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+    const col = (i) => { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+    const ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"', hd = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const used = new Set(), names = sheets.map(([n]) => { let b = String(n).replace(/[\\/?*[\]:]/g, " ").slice(0, 28) || "Sheet", k = b, i = 2; while (used.has(k.toLowerCase())) k = b + " " + i++; used.add(k.toLowerCase()); return k; });
+    const sheet = (rows) => hd + "<worksheet " + ns + "><sheetData>" + rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + (r || []).map((c, ci) => (c == null || c === "" ? "" : '<c r="' + col(ci) + (ri + 1) + '"' + (ri === 0 ? ' s="1"' : "") + (typeof c === "number" && isFinite(c) ? "><v>" + c + "</v></c>" : ' t="inlineStr"><is><t xml:space="preserve">' + x(c) + "</t></is></c>"))).join("") + "</row>").join("") + "</sheetData></worksheet>";
+    const files = [
+      ["[Content_Types].xml", hd + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sheets.map((s, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("") + "</Types>"],
+      ["_rels/.rels", hd + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ["xl/workbook.xml", hd + "<workbook " + ns + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + names.map((n, i) => '<sheet name="' + x(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") + "</sheets></workbook>"],
+      ["xl/_rels/workbook.xml.rels", hd + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((s, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join("") + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+      ["xl/styles.xml", hd + "<styleSheet " + ns + '><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>'],
+    ].concat(sheets.map(([, rows], i) => ["xl/worksheets/sheet" + (i + 1) + ".xml", sheet(rows)]));
+    return new Blob([window.pcmZip.makeZip(files.map(([path, txt]) => ({ path, data: enc.encode(txt) })))], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+  function downloadBlob(name, blob, ext) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name.replace(/[^\w .-]+/g, " ").replace(/\s+/g, " ").trim() + "." + ext;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  // A page that opens in any browser: tiles, side-by-side charts for each number, the starting
+  // point, and a sortable table. sites: [{ name, url }] (a shared report has one site).
+  function reportHtml(title, sub, t, only) {
+    const S = trafficState(t), { mon, W, baseOf, useStart, startFresh } = S;
+    const pick = S.list.filter((x) => x.site && W[x.site.url] && (!only || x.pj.name === only) && (!only ? true : !x.via));
+    const urls = [...new Set(pick.map((x) => x.site.url))];
+    const sumOf = (fn, k) => { let any = false, s = 0; for (const u of urls) { const o = fn(u); if (o && o[k] != null) { any = true; s += Number(o[k]) || 0; } } return any ? s : null; };
+    const ms = METRICS.filter(([k]) => k !== "keyEvents" || mon || S.n === 28);
+    const tiles = ms.map(([k, l]) => { const c = sumOf((u) => W[u].cur, k), b = sumOf(baseOf, k); return '<div class="tile"><span>' + esc(l) + "</span><b>" + fmtN(c) + "</b><em>" + (b != null ? "was " + fmtN(b) + " " + chg(c, b) : "") + "</em></div>"; }).join("");
+    const sumA = (a) => a.reduce((x, v) => x + v, 0);
+    const dates = (urls.map((u) => W[u].dates).sort((a, b) => b.length - a.length)[0]) || [], pdates = (urls.map((u) => W[u].pdates || []).sort((a, b) => b.length - a.length)[0]) || [];
+    const charts = ms.filter(([k]) => k !== "keyEvents" || mon).map(([k, l]) => {
+      const c = sumSer(W, urls, k, "s"), b = useStart || sumOf(baseOf, k) == null ? [] : sumSer(W, urls, k, "ps");
+      if (!c.some((v) => v)) return "";
+      if (!b.length) return '<div class="box"><h3>' + esc(l) + " <small>" + esc(span(dates)) + "</small></h3>" + chart(c, [], dates, l) + "</div>";
+      const top = niceTop(Math.max(...c, ...b));
+      return '<div class="pair"><div class="box"><h3>' + esc(l) + " · " + esc(S.rl) + " " + chg(sumA(c), sumA(b)) + " <small>" + esc(span(dates)) + "</small></h3>" + chart(c, [], dates, l, { top, up: sumA(c) >= sumA(b) }) + '</div><div class="box"><h3>' + esc(l) + " · " + esc(S.cmpName) + " <small>" + esc(span(pdates)) + "</small></h3>" + chart(b, [], pdates, l, { top, cmp: true }) + "</div></div>";
+    }).join("");
+    // the starting point: the first 28-day reading kept for each site, against the latest
+    const st = urls.filter((u) => baseline[u]), stAt = Math.min(...st.map((u) => baseline[u].at));
+    const lastOf = (u) => { const h = hist[u] || {}, k = Object.keys(h).sort().pop(); return k ? h[k] : null; };
+    const stRows = st.length ? ms.map(([k, l]) => { const a = st.reduce((s, u) => s + (Number(baseline[u][k]) || 0), 0), z = st.reduce((s, u) => s + (Number((lastOf(u) || {})[k]) || 0), 0); return "<tr><td>" + esc(l) + " (28 days)</td><td>" + fmtN(a) + "</td><td>" + fmtN(z) + " " + chg(z, a) + "</td></tr>"; }).join("") : "";
+    const hs = st.length ? histSeries(st, "clicks", new Date(stAt).toISOString().slice(0, 10)) : { vals: [] };
+    const start = st.length ? '<div class="box"><h3>Since the starting point <small>' + esc(lab(new Date(stAt).toISOString().slice(0, 10), true)) + "</small></h3><table><thead><tr><th>Number</th><th>At the start</th><th>Latest</th></tr></thead><tbody>" + stRows + "</tbody></table>" + (hs.vals.length > 1 ? chart(hs.vals, [], hs.dates, "Search clicks (28 days)") : '<p class="m">Tracking started ' + esc(lab(new Date(stAt).toISOString().slice(0, 10), true)) + ". Each day adds a point to this line.</p>") + "</div>" : "";
+    const tab = '<div class="box"><h3>' + (only ? "Numbers" : "By site") + '</h3><table class="sort"><thead><tr>' + ["Site", "Clicks", "Impressions", "Avg position", "Organic sessions"].concat(mon || S.n === 28 ? ["Key events"] : []).map((h) => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>" +
+      pick.map(({ pj, site }) => { const w = W[site.url], m = w.cur, b = baseOf(site.url) || {}; const td = (v, bv, f, lb) => '<td data-v="' + (v == null ? -1 : v) + '">' + (v == null ? "—" : f(v)) + " " + chg(v, bv, lb) + "</td>"; return '<tr><td data-v="' + esc(pj.name) + '">' + esc(pj.name) + "<br><small>" + esc(site.url) + "</small></td>" + td(m.clicks, b.clicks, fmtN) + td(m.imp, b.imp, fmtN) + td(m.pos, b.pos, (x) => x.toFixed(1), true) + td(m.organic, b.organic, fmtN) + (mon || S.n === 28 ? td(m.keyEvents, b.keyEvents, fmtN) : "") + "</tr>"; }).join("") + "</tbody></table></div>";
+    const css = "body{font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f6f7fb;color:#1f2937}main{max-width:1100px;margin:0 auto;padding:28px 20px}h1{margin:0;font-size:24px}h3{font-size:14px;margin:0 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}h3 small,.m{color:#6b7280;font-weight:400}.sub{color:#6b7280;margin:4px 0 20px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:14px}.tile,.box{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px}.box{margin-bottom:14px}.tile span{color:#6b7280;font-size:12.5px}.tile b{display:block;font-size:26px;margin:2px 0}.tile em{font-style:normal;color:#6b7280;font-size:12.5px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:800px){.pair{grid-template-columns:1fr}}.td-d{display:inline-block;font-style:normal;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:#f3f4f6;color:#6b7280}.td-d.up{color:#15803d;background:#dcfce7}.td-d.dn{color:#b91c1c;background:#fee2e2}.td-chart{width:100%;height:auto;display:block}.td-chart .gl{stroke:#e5e7eb}.td-chart .ax{fill:#6b7280;font-size:11px}.td-chart .ln{fill:none;stroke:#6366f1;stroke-width:2.5}.td-chart .ar{fill:rgba(99,102,241,.12)}.td-chart.cmp .ln{stroke:#9ca3af}.td-chart.cmp .ar{fill:rgba(156,163,175,.12)}.td-chart .hit{fill:transparent;cursor:crosshair}.td-chart .hit.pt{fill:#6366f1}.td-chart.cmp .hit.pt{fill:#9ca3af}.td-chart .hit:hover{fill:#6366f1}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #eef0f3;font-size:13px}th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#6b7280;cursor:pointer;user-select:none}td small{color:#6b7280}footer{color:#9ca3af;font-size:12px;margin-top:20px}";
+    const js = "document.querySelectorAll('table.sort th').forEach(function(th,i){th.title='Sort';th.onclick=function(){var tb=th.closest('table').tBodies[0],d=th.dataset.d=th.dataset.d==='1'?'-1':'1';[].slice.call(tb.rows).sort(function(a,b){var x=a.cells[i].dataset.v,y=b.cells[i].dataset.v,nx=parseFloat(x),ny=parseFloat(y);return (isNaN(nx)||isNaN(ny)?String(x).localeCompare(y):nx-ny)*d;}).forEach(function(r){tb.appendChild(r);});};});";
+    return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + esc(title) + "</title><style>" + css + "</style></head><body><main><h1>" + esc(title) + '</h1><p class="sub">' + esc(sub) + '</p><div class="tiles">' + tiles + "</div>" + charts + start + tab +
+      "<footer>Search Console (clicks, impressions, position) and Google Analytics (sessions, key events). Made " + esc(new Date().toLocaleString()) + ". Hover a chart for each " + (mon ? "month" : "day") + "'s number.</footer></main><script>" + js + "</script></body></html>";
+  }
+  function trafficSub() {
+    const n = rangeN(), mon = isMon(), R = RANGES.find((x) => x[0] === tfOpt.range)[1];
+    return R + (mon ? " (whole months)" : "") + ", " + (tfOpt.cmp === "none" ? "no comparison" : tfOpt.cmp === "year" ? "compared with the same months last year" : tfOpt.cmp === "start" && tfOpt.range === "28d" ? "compared with the starting point" : "compared with the " + n + (mon ? " months" : " days") + " before");
+  }
+  // A client's full site page (site-detail.js), opened right here over the team page.
+  async function openTraffic(name) {
+    const t = teamsNow.find((x) => detail && x.id === detail.tid), pj = t && t.projects.find((p) => p.name === name);
+    if (!pj) return;
+    const { site, via } = projSite(pj, t);
+    if (!site) { warnMsg = name + " has no site in Site monitor, so there's no Search Console or Analytics to show. Add its site in Site monitor first."; return paint(); }
+    const g = traffic.by[site.url];
+    if (g && g.err) { warnMsg = name + ": " + g.err + "."; return paint(); }
+    if (!window.PcmSiteDetail) { warnMsg = "The site page isn't loaded yet - try again in a moment."; return paint(); }
+    const ctx = window.pcmSmCtx && window.pcmSmCtx.get(site.url);
+    let c = ctx;
+    if (!c) { const s = await chrome.storage.local.get(["siteMonitorState", "sitePsi", "sitePhp"]); c = { site, st: (s.siteMonitorState || {})[site.url] || {}, ps: (s.sitePsi || {})[site.url], rec: (s.sitePhp || {})[site.url] }; }
+    if (via) warnMsg = name + " has no site of its own - showing " + via + "'s site.";
+    paint();
+    window.PcmSiteDetail.open(c);
+  }
+  const copyText = async (txt, msg) => { try { await navigator.clipboard.writeText(txt); copyMsg = msg; } catch (e) { copyMsg = "Couldn't copy"; } paint(); setTimeout(() => { copyMsg = ""; if (detail) paint(); }, 2500); };
+  const tsv = (rows) => rows.map((r) => r.map((c) => String(c == null ? "" : c).replace(/[\t\n]+/g, " ")).join("\t")).join("\n");
+  function downloadCsv(name, rows) {
+    const csv = rows.map((r) => r.map((c) => '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" }));
+    a.download = name.replace(/[^\w -]+/g, "") + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  // 8. The tasks behind a number, each linked to ClickUp.
+  function canSeePeople() { return !!((data && data.admin) || hubAdmin); }
+  function drillHtml(list, none) {
+    const now = Date.now(), dd = (ts) => (ts ? new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+    if (!list.length) return '<div class="tm-drill"><p class="ip-meta">' + esc(none) + "</p></div>";
+    const rows = list.slice().sort((a, b) => (a.done - b.done) || (a.due - b.due)).slice(0, 40);
+    return '<div class="tm-drill">' + rows.map((x) => '<div class="tm-dr"><span class="tm-ds ' + (x.done ? "ok" : isLate(x, now) ? "late" : "") + '">' + (x.done ? "✓" : isLate(x, now) ? "!" : "•") + '</span><a href="' + esc(x.url) + '" target="_blank" rel="noopener" title="Open in ClickUp">' + esc(x.name) + '</a><span class="ip-meta">' + esc([canSeePeople() ? (x.people || []).join(", ") : "", x.due ? "due " + dd(x.due) : ""].filter(Boolean).join(" · ")) + "</span></div>").join("") +
+      (list.length > rows.length ? '<p class="ip-meta">+ ' + (list.length - rows.length) + " more</p>" : "") + "</div>";
+  }
+  function editorHtml() {
+    const all = roster();
+    return '<div class="ip-card tm-ed"><div class="tm-ch"><h3>Edit teams</h3><span class="ip-meta">' + (hubAdmin ? "Saved to the team hub - everyone sees these teams" : shared.source === "hub" ? "Set for everyone on the team hub - your changes stay in this browser" : "Kept in this browser") + "</span></div>" +
+      edit.map((t, i) => {
+        const q = (t.q || "").toLowerCase();
+        const pick = all.filter((m) => !t.members.includes(String(m.id)) && (!q || String(m.name || m.email || "").toLowerCase().includes(q))).slice(0, 8);
+        return '<div class="tm-et" style="--tc:' + t.color + '"><div class="tm-er"><span class="tm-dot"></span><input class="tm-in" data-i="' + i + '" data-k="name" value="' + esc(t.name) + '" maxlength="40" aria-label="Team name" />' +
+          '<span class="tm-sw">' + COLORS.map((c) => '<button type="button" data-i="' + i + '" data-color="' + c + '" class="' + (c === t.color ? "on" : "") + '" style="background:' + c + '" aria-label="Colour ' + c + '"></button>').join("") + "</span>" +
+          '<button type="button" class="ip-btn tm-del" data-del="' + i + '">Remove team</button></div>' +
+          '<div class="tm-chips">' + (t.members.length ? t.members.map((u) => '<span class="tm-chip">' + esc(nameOf(u)) + '<button type="button" data-i="' + i + '" data-rm="' + esc(u) + '" aria-label="Remove ' + esc(nameOf(u)) + '">×</button></span>').join("") : (t.pending.length ? "" : '<span class="ip-meta">No people yet</span>')) + t.pending.map((n) => '<span class="tm-chip warn" title="No single ClickUp member matches this name - pick the person below">' + esc(n) + ' ?<button type="button" data-i="' + i + '" data-rmp="' + esc(n) + '" aria-label="Remove ' + esc(n) + '">×</button></span>').join("") + "</div>" +
+          '<input class="tm-in tm-q" data-i="' + i + '" data-k="q" value="' + esc(t.q || "") + '" placeholder="Add people: type a name" aria-label="Find people" />' +
+          (q || !t.members.length ? '<div class="tm-picks">' + (pick.length ? pick.map((m) => '<button type="button" data-i="' + i + '" data-add="' + esc(m.id) + '">+ ' + esc(m.name || m.email) + ((o) => (o ? " <em>· in " + esc(o.name) + "</em>" : ""))(edit.find((o, j) => j !== i && o.members.includes(String(m.id)))) + "</button>").join("") : '<span class="ip-meta">' + (all.length ? "No one else matches" : "The ClickUp member list isn't loaded yet - open the Dashboard once, then come back.") + "</span>") + "</div>" : "") +
+          '<div class="tm-chips tm-pjs"><span class="ip-meta">Projects:</span>' + t.projects.map((p) => '<span class="tm-chip pj">' + esc(p) + '<button type="button" data-i="' + i + '" data-rmj="' + esc(p) + '" aria-label="Remove ' + esc(p) + '">×</button></span>').join("") +
+          '<input class="tm-in tm-pin" data-i="' + i + '" data-k="pq" value="' + esc(t.pq || "") + '" placeholder="+ project, Enter" aria-label="Add a project" /></div>' +
+          "</div>";
+      }).join("") +
+      (paste != null ? '<div class="tm-paste"><b>Paste a list</b><span class="ip-meta">One line per team, e.g. <code>Team A: Ann Lee, Bo Park</code> and <code>Projects A: Acme, Zed Heating</code> - or a table copied from a sheet with those headings. It replaces the teams above.</span><textarea class="tm-in" data-k="paste" rows="7" placeholder="Team A: Ann Lee, Bo Park\nTeam B: Cy Dahl\nProjects A: Acme, Zed Heating">' + esc(paste) + '</textarea><div class="tm-eb"><span class="sp"></span><button type="button" class="ip-btn" data-pastex>Close</button><button type="button" class="ip-btn pri" data-pastego>Use this list</button></div></div>' : "") +
+      '<div class="tm-eb"><button type="button" class="ip-btn" data-addteam>+ Add a team</button><button type="button" class="ip-btn" data-pasteopen>📋 Paste a list</button><span class="sp"></span><span class="ip-meta">' + esc(saveMsg) + '</span><button type="button" class="ip-btn" data-cancel>Cancel</button><button type="button" class="ip-btn pri" data-save>Save teams</button></div></div>';
+  }
+
+  function paint() {
+    if (!host) return;
+    const keep = document.activeElement && host.contains(document.activeElement) && document.activeElement.dataset.k ? { i: document.activeElement.dataset.i, k: document.activeElement.dataset.k, s: document.activeElement.selectionStart } : null;
+    let h = '<div class="ip-head"><h2>Teams</h2><span class="sp"></span>' +
+      '<div class="tm-seg" role="tablist">' + PERIODS.map((p) => '<button type="button" role="tab" data-period="' + p[0] + '" class="' + (p[0] === period ? "on" : "") + '" aria-selected="' + (p[0] === period) + '">' + p[1] + "</button>").join("") + "</div>" +
+      (edit || (shared.source === "hub" && !hubAdmin) ? "" : '<button type="button" class="ip-btn" data-edit>✎ Edit teams</button>') + "</div>" +
+      '<p class="ip-sub">How each team is doing: tasks done of those due, on time, late and still open, and tracked time against the daily target. Weeks run Monday to Friday.' +
+      (teams && teams.length ? ' <span class="ip-meta">' + (shared.source === "hub" ? "Teams set for everyone" + (shared.by ? " by " + esc(shared.by) : "") : "Teams kept in this browser") + " ·</span>" : "") +
+      (data && data.at ? ' <span class="ip-meta">' + (busy ? "Showing the numbers from " + ago(data.at) + " · refreshing…" : "Updated " + ago(data.at)) + "</span>" : busy ? ' <span class="ip-meta">Reading ClickUp…</span>' : "") + "</p>";
+    if (err) h += '<div class="tm-note bad">' + esc(err) + "</div>";
+    if (edit) h += editorHtml();
+    else if (!teams.length) h += '<div class="ip-card tm-empty"><h3>No teams yet</h3><p class="ip-meta">Make Team A, Team B, Team C… and tick who is on each. You\'ll then see every team\'s progress side by side.</p><button type="button" class="ip-btn pri" data-edit>+ Create teams</button></div>';
+    else h += viewHtml();
+    host.innerHTML = h;
+    if (keep) { const el = host.querySelector('[data-i="' + keep.i + '"][data-k="' + keep.k + '"]'); if (el) { el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch (e) {} } }
+  }
+
+  // Open a team in full; a number clicked on its card jumps to that part.
+  // A tile on the team page: open its section and bring it into view.
+  function jumpTo(k) {
+    const el = host.querySelector("#td-" + k);
+    if (!el) { warnMsg = k === "people" ? "Per-person numbers are for admins (Admin token or hub admin)." : "Nothing to show for this yet."; return paint(); }
+    const d = el.querySelector("details"); if (d) d.open = true;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    el.classList.add("td-flash"); setTimeout(() => el.classList.remove("td-flash"), 1200);
+  }
+  function openDetail(tid, kind) {
+    warnMsg = "";
+    detail = { tid };
+    if (!smSites.length) chrome.storage.local.get(["siteMonitorConfig", "teamBaseline", "teamHistory"]).then((g) => { smSites = (g.siteMonitorConfig && g.siteMonitorConfig.sites) || []; baseline = g.teamBaseline || {}; hist = g.teamHistory || {}; if (detail) paint(); });
+    paint();
+    const id = { late: "td-late", proj: "td-proj", person: "td-people" }[kind];
+    const el = (id && host.querySelector("#" + id)) || host.querySelector(".td");
+    if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  function wire() {
+    host.addEventListener("click", async (e) => {
+      const b = e.target.closest("button");
+      if (!b && !edit && !e.target.closest("a")) { const c = e.target.closest("[data-card]"); if (c) return openDetail(c.dataset.card, "all"); }
+      if (!b || !host.contains(b)) return;
+      const d = b.dataset, i = Number(d.i);
+      if (d.period) { period = d.period; localStorage.setItem("teamsPeriod", period); data = null; prevData = null; drill = null; return fetchData(false); }
+      if (d.open) { open[d.open] = !open[d.open]; return paint(); }
+      if ("back" in d) { const tid = detail && detail.tid; detail = null; paint(); const c = tid && host.querySelector('[data-card="' + tid + '"]'); if (c) { c.scrollIntoView({ block: "center" }); c.focus(); } return; }
+      if (d.drill) return openDetail(d.tid, d.drill);
+      if (d.goteam) { openDetail(d.goteam, "all"); return; }
+      if (d.sort) { const [id, k] = d.sort.split(":"), cur = sortBy[id]; sortBy[id] = cur && cur.k === k ? (cur.dir > 0 ? { k, dir: -1 } : null) : { k, dir: 1 }; if (!sortBy[id]) delete sortBy[id]; return paint(); }
+      if (d.copytab) return copyText(tsv(tables[d.copytab] || []), "Table copied - paste it into a sheet");
+      if ("copysum" in d) return copyText(summaryText, "Summary copied");
+      if ("export" in d) { const tt = teamsNow.find((x) => detail && x.id === detail.tid); downloadCsv((tt ? tt.name : "Team") + " " + PERIODS.find((x) => x[0] === period)[1], exportRows.concat([[]], ...["proj", "people", "traffic"].filter((k) => tables[k] && document.getElementById("td-" + k)).map((k) => [[]].concat(tables[k])))); return; }
+      if (d.traf) return openTraffic(d.traf);
+      if (d.projtasks != null) { projOpen = projOpen === d.projtasks ? "" : d.projtasks; paint(); const el = projOpen && host.querySelector("#td-projpanel"); if (el) { el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("td-flash"); setTimeout(() => el.classList.remove("td-flash"), 1200); } return; }
+      if (d.tf) { const [k, v] = d.tf.split(":"); tfOpt[k] = v; if (!cmpOk(tfOpt.cmp, tfOpt.range)) tfOpt.cmp = "prev"; localStorage.setItem("teamsTraffic", JSON.stringify(tfOpt)); return paint(); }
+      if ("xlsx" in d) {
+        const tt = teamsNow.find((x) => detail && x.id === detail.tid), nm = (tt ? tt.name : "Team") + " " + PERIODS.find((x) => x[0] === period)[1];
+        if (!window.pcmZip) { warnMsg = "The Excel writer isn't loaded - use CSV."; return paint(); }
+        downloadBlob(nm, xlsxBlob([["Summary", summaryText.split("\n").map((l) => [l])], ["Search & traffic", [["Search & traffic: " + trafficSub()]].concat([[]], trafExport)], [isMon() ? "Monthly" : "Daily", dailyExport], ["Tasks", exportRows]].concat(["proj", "people"].filter((k) => tables[k] && document.getElementById("td-" + k)).map((k) => [k === "proj" ? "By project" : "By person", tables[k]]))), "xlsx");
+        copyMsg = "Excel file downloaded"; paint(); setTimeout(() => { copyMsg = ""; if (detail) paint(); }, 2500); return;
+      }
+      if ("htmlrep" in d || d.clientrep) {
+        const tt = teamsNow.find((x) => detail && x.id === detail.tid);
+        if (!tt) return;
+        const only = d.clientrep || "", title = only ? only + " · Search progress" : tt.name + " · Search & traffic";
+        downloadBlob(title + " " + ymdNow(), new Blob([reportHtml(title, trafficSub() + (only ? "" : " · " + tt.projects.length + " clients"), tt, only)], { type: "text/html" }), "html");
+        return;
+      }
+      if (d.metric) { tfOpt.metric = d.metric; localStorage.setItem("teamsTraffic", JSON.stringify(tfOpt)); return paint(); }
+      if (d.jump) return jumpTo(d.jump);
+      if ("warnx" in d) { warnMsg = ""; return paint(); }
+      if ("edit" in d) { edit = JSON.parse(JSON.stringify(teams)).map(norm); settle(edit); if (!edit.length) edit.push(newTeam(0)); saveMsg = ""; return paint(); }
+      if (!edit) return;
+      if ("addteam" in d) { edit.push(newTeam(edit.length)); return paint(); }
+      if (d.del != null) { if (confirm("Remove " + (edit[d.del].name || "this team") + "?")) edit.splice(Number(d.del), 1); return paint(); }
+      if (d.color) { edit[i].color = d.color; return paint(); }
+      if (d.add) { edit[i].members.push(String(d.add)); edit[i].q = ""; return paint(); }
+      if (d.rmp) { edit[i].pending = edit[i].pending.filter((n) => n !== d.rmp); return paint(); }
+      if (d.rmj) { edit[i].projects = edit[i].projects.filter((n) => n !== d.rmj); return paint(); }
+      if ("pasteopen" in d) { paste = ""; return paint(); }
+      if ("pastex" in d) { paste = null; return paint(); }
+      if ("pastego" in d) {
+        const got = parseTeamList(paste);
+        if (!got.length) { saveMsg = "Nothing to use - write lines like Team A: Ann, Bo"; return paint(); }
+        edit = got.map((g, n) => norm({ ...newTeam(n), name: g.name, pending: g.names, projects: g.projects }));
+        settle(edit); paste = null;
+        const miss = edit.reduce((a, t) => a + t.pending.length, 0);
+        saveMsg = miss ? miss + " name" + (miss === 1 ? "" : "s") + " not matched (amber) - pick them, then Save" : "All names matched - press Save teams";
+        return paint();
+      }
+      if (d.rm) { edit[i].members = edit[i].members.filter((u) => u !== d.rm); return paint(); }
+      if ("cancel" in d) { edit = null; return paint(); }
+      if ("save" in d) {
+        const clean = edit.map((t) => ({ id: t.id, name: String(t.name || "").trim() || "Team", color: t.color, members: [...new Set(t.members.map(String))], pending: t.pending || [], projects: [...new Set((t.projects || []).map((p) => String(p).trim()).filter(Boolean))] }));
+        saveMsg = hubAdmin ? "Saving to the team hub…" : "Saving…"; paint();
+        await chrome.storage.local.set({ pcmTeams: { teams: clean, at: Date.now() } });
+        if (hubAdmin) {
+          const r = await ask({ type: "TEAMS_SHARED", put: true, teams: clean }, 60000);
+          if (!(r && r.ok)) { saveMsg = "Saved in this browser only - the team hub said: " + ((r && r.error) || "no answer") + (/unknown action/i.test((r && r.error) || "") ? " (update the team hub script)" : ""); paint(); return; }
+          shared = { source: "hub", by: r.by || "", at: r.at || Date.now() };
+        }
+        teams = clean; edit = null; saveMsg = "";
+        return fetchData(false);
+      }
+    });
+    host.addEventListener("input", (e) => {
+      const el = e.target;
+      if (!edit || !el.dataset.k) return;
+      if (el.dataset.k === "paste") { paste = el.value; return; }
+      edit[Number(el.dataset.i)][el.dataset.k] = el.value;
+      if (el.dataset.k === "q") paint();
+    });
+  }
+  function wireKeys() {
+    // Esc anywhere on the page (not only inside the Teams area) goes back to all teams.
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !detail || !host || !host.isConnected || !host.offsetParent || e.defaultPrevented) return;
+      if (document.querySelector(".sd-back")) return; // a site page or dialog is open: Esc closes that first
+      if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+      const bk = host.querySelector("[data-back]"); if (bk) { e.preventDefault(); bk.click(); }
+    }, true); // capture: runs before the site page's own Esc, while it is still on screen
+    host.addEventListener("keydown", (e) => {
+      const el = e.target;
+      if (!edit && (e.key === "Enter" || e.key === " ") && el.dataset && el.dataset.card) { e.preventDefault(); return openDetail(el.dataset.card, "all"); }
+      if (detail && e.key === "Escape") { const bk = host.querySelector("[data-back]"); if (bk) bk.click(); return; }
+      if (!edit || el.dataset.k !== "pq" || e.key !== "Enter") return;
+      e.preventDefault();
+      const t = edit[Number(el.dataset.i)], v = String(t.pq || "").trim();
+      if (v && !t.projects.includes(v)) t.projects.push(v);
+      t.pq = ""; paint();
+    });
+  }
+  function newTeam(n) { return { id: "t" + Date.now().toString(36) + n, name: "Team " + String.fromCharCode(65 + (n % 26)), color: COLORS[n % COLORS.length], members: [], pending: [], projects: [] }; }
+
+  const css = document.createElement("style");
+  css.textContent = `
+  #insTeamView { font-size: 13px; }
+  #insTeamView h2 { margin: 0; font-size: 18px; }
+  #insTeamView .ip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 4px; }
+  #insTeamView .sp { flex: 1; }
+  #insTeamView .ip-sub { color: var(--muted); margin: 0 0 16px; line-height: 1.5; max-width: 760px; }
+  #insTeamView .ip-meta { color: var(--muted); font-size: 11.5px; }
+  #insTeamView .ip-btn { font: inherit; font-size: 12px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--text); cursor: pointer; }
+  #insTeamView .ip-btn:hover { border-color: var(--indigo); color: var(--indigo); }
+  #insTeamView .ip-btn.pri { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+  #insTeamView .ip-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin: 0 0 14px; }
+  #insTeamView h3 { margin: 0; font-size: 14px; }
+  #insTeamView .tm-ch { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  #insTeamView .tm-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  #insTeamView .tm-seg button { font: inherit; font-size: 12px; padding: 5px 12px; margin: 0; border-radius: 0; box-shadow: none; border: 0; background: var(--card); color: var(--muted); cursor: pointer; }
+  #insTeamView .tm-seg button + button { border-left: 1px solid var(--border); }
+  #insTeamView .tm-seg button.on { background: var(--indigo); color: #fff; }
+  #insTeamView .tm-stack { display: flex; height: 14px; border-radius: 999px; overflow: hidden; gap: 2px; background: var(--bg2, rgba(0,0,0,.06)); }
+  #insTeamView .tm-stack b { display: block; min-width: 4px; }
+  #insTeamView .tm-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 12px; }
+  #insTeamView .tm-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  #insTeamView .tm-legend em { color: var(--muted); font-style: normal; }
+  #insTeamView .tm-note { font-size: 12px; line-height: 1.5; padding: 8px 12px; border-radius: 8px; margin: 0 0 14px; background: rgba(217,119,6,.1); color: var(--text); border: 1px solid rgba(217,119,6,.3); }
+  #insTeamView .tm-note.bad { background: rgba(220,38,38,.08); border-color: rgba(220,38,38,.3); }
+  #insTeamView .tm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; align-items: start; }
+  #insTeamView .tm-card { background: var(--card); border: 1px solid var(--border); border-top: 4px solid var(--tc); border-radius: 12px; padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 10px; }
+  #insTeamView .tm-head { display: flex; align-items: center; gap: 8px; }
+  #insTeamView .tm-head .ip-meta { margin-left: auto; }
+  #insTeamView .tm-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--tc); flex: none; }
+  #insTeamView .tm-big { display: flex; align-items: center; gap: 12px; }
+  #insTeamView .tm-wait .tm-pct, #insTeamView .tm-wait .tm-pl b, #insTeamView .tm-wait .tm-stats b, #insTeamView .tm-wait .tm-stats em { color: transparent !important; border-radius: 6px; background: linear-gradient(90deg, var(--border) 25%, transparent 50%, var(--border) 75%); background-size: 200% 100%; animation: tmShim 1.2s linear infinite; }
+  #insTeamView .tm-wait .tm-tr { display: none; }
+  @keyframes tmShim { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  #insTeamView button.tm-big { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; cursor: pointer; border-radius: 8px; padding: 2px 6px; margin: 0 -6px; }
+  #insTeamView button.tm-big:hover, #insTeamView button.tm-big[aria-expanded="true"] { background: var(--bg2, rgba(0,0,0,.05)); }
+  #insTeamView .tm-pct { font-size: 34px; font-weight: 700; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+  #insTeamView .tm-pct small { font-size: 16px; color: var(--muted); font-weight: 600; margin-left: 1px; }
+  #insTeamView .tm-pl { color: var(--muted); font-size: 12px; line-height: 1.35; }
+  #insTeamView .tm-pl b { color: var(--text); }
+  #insTeamView .tm-card > .tm-bar { flex: none; }
+  #insTeamView .tm-bar { height: 8px; border-radius: 999px; background: var(--bg2, rgba(0,0,0,.07)); overflow: hidden; flex: 1; min-width: 40px; }
+  #insTeamView .tm-bar b { display: block; height: 100%; border-radius: 999px; transition: width .4s; }
+  #insTeamView .tm-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #insTeamView .tm-stats > div { background: var(--bg2, rgba(0,0,0,.035)); border-radius: 8px; padding: 7px 10px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  #insTeamView .tm-stats span { font-size: 11px; color: var(--muted); }
+  #insTeamView .tm-stats b { font-size: 16px; font-variant-numeric: tabular-nums; }
+  #insTeamView .tm-stats em { font-size: 11px; color: var(--muted); font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #insTeamView .c-good { color: var(--green); } #insTeamView .c-warn { color: var(--amber); } #insTeamView .c-bad { color: var(--red); } #insTeamView .c-mut { color: var(--muted); }
+  #insTeamView .tm-tog { align-self: flex-start; font: inherit; font-size: 12px; font-weight: 600; background: none; border: 0; padding: 2px 0; color: var(--indigo); cursor: pointer; }
+  #insTeamView .tm-people { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
+  #insTeamView .tm-p { display: grid; grid-template-columns: 24px minmax(60px, 1.2fr) minmax(40px, 1fr) 30px 66px 34px; align-items: center; gap: 8px; font-size: 12px; }
+  #insTeamView .tm-av { width: 24px; height: 24px; border-radius: 50%; background: var(--tc); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  #insTeamView .tm-pn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #insTeamView .tm-pv { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; min-width: 28px; }
+  #insTeamView .tm-p .chip { justify-self: start; }
+  #insTeamView .chip { display: inline-flex; align-items: center; height: 20px; font-size: 10.5px; font-weight: 600; padding: 0 8px; border-radius: 999px; white-space: nowrap; }
+  #insTeamView .chip.c-good { background: rgba(22,163,74,.14); } #insTeamView .chip.c-bad { background: rgba(220,38,38,.13); }
+  #insTeamView .tm-empty { text-align: center; padding: 28px 18px; }
+  #insTeamView .tm-empty p { margin: 6px auto 14px; max-width: 420px; line-height: 1.5; }
+  #insTeamView .tm-et { border: 1px solid var(--border); border-left: 4px solid var(--tc); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; display: flex; flex-direction: column; gap: 8px; }
+  #insTeamView .tm-er { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #insTeamView .tm-in { font: inherit; font-size: 13px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg, transparent); color: var(--text); }
+  #insTeamView .tm-er .tm-in { font-weight: 600; width: 180px; }
+  #insTeamView .tm-q { max-width: 320px; }
+  #insTeamView .tm-sw { display: inline-flex; gap: 4px; }
+  #insTeamView .tm-sw button { width: 18px; height: 18px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+  #insTeamView .tm-sw button.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--card) inset; }
+  #insTeamView .tm-del { margin-left: auto; }
+  #insTeamView .tm-chips, #insTeamView .tm-picks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #insTeamView .tm-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 4px 2px 10px; border-radius: 999px; background: var(--bg2, rgba(0,0,0,.06)); }
+  #insTeamView .tm-chip button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; }
+  #insTeamView .tm-chip button:hover { color: var(--red); }
+  #insTeamView .tm-picks button { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px dashed var(--border); border-radius: 999px; background: none; color: var(--text); cursor: pointer; }
+  #insTeamView .tm-picks em { font-style: normal; color: var(--muted); }
+  #insTeamView .tm-picks button:hover { border-color: var(--indigo); color: var(--indigo); }
+  #insTeamView .tm-chip.warn { background: rgba(217,119,6,.16); color: var(--amber); }
+  #insTeamView .tm-chip.pj { background: rgba(99,102,241,.1); }
+  #insTeamView .tm-pjs { align-items: center; }
+  #insTeamView .tm-pin { width: 150px; font-size: 12px; padding: 3px 8px; }
+  #insTeamView .tm-paste { border: 1px dashed var(--border); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; }
+  #insTeamView .tm-paste textarea { width: 100%; box-sizing: border-box; font: 12px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+  #insTeamView .tm-prj { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  #insTeamView .tm-prj .tm-pl { margin-right: 2px; }
+  #insTeamView .tm-pj { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--bg2, rgba(0,0,0,.05)); color: var(--text); white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+  #insTeamView .tm-pj b { font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #insTeamView .tm-pj.ok b { color: var(--green); }
+  #insTeamView .tm-pj.late { box-shadow: inset 0 0 0 1px rgba(220,38,38,.45); }
+  #insTeamView .tm-pj.late b { color: var(--red); }
+  #insTeamView .tm-tr { font-size: 11px; font-weight: 700; margin-left: 4px; color: var(--muted); }
+  #insTeamView .tm-tr.up { color: var(--green); } #insTeamView .tm-tr.dn { color: var(--red); }
+  #insTeamView button.tm-pj { border: 0; font: inherit; font-size: 11px; cursor: pointer; }
+  #insTeamView button.tm-pj:hover, #insTeamView button.tm-pj.on { box-shadow: inset 0 0 0 1px var(--indigo); }
+  #insTeamView .tm-pj.nf { color: var(--muted); text-decoration: line-through dotted; opacity: .75; }
+  #insTeamView button.tm-st { all: unset; box-sizing: border-box; background: var(--bg2, rgba(0,0,0,.035)); border-radius: 8px; padding: 7px 10px; display: flex; flex-direction: column; gap: 1px; cursor: pointer; }
+  #insTeamView button.tm-st:hover, #insTeamView button.tm-st[aria-expanded="true"] { box-shadow: inset 0 0 0 1px rgba(220,38,38,.45); }
+  #insTeamView button.chip { border: 0; font: inherit; font-size: 10.5px; font-weight: 600; cursor: pointer; color: var(--red); }
+  #insTeamView .tm-drill { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; background: var(--bg, transparent); }
+  #insTeamView .tm-dr { display: grid; grid-template-columns: 16px 1fr; column-gap: 6px; font-size: 12px; line-height: 1.35; }
+  #insTeamView .tm-dr a { color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #insTeamView .tm-dr a:hover { color: var(--indigo); text-decoration: underline; }
+  #insTeamView .tm-dr .ip-meta { grid-column: 2; font-size: 11px; }
+  #insTeamView .tm-ds { font-weight: 700; text-align: center; color: var(--muted); }
+  #insTeamView .tm-ds.ok { color: var(--green); } #insTeamView .tm-ds.late { color: var(--red); }
+  #insTeamView .tm-ds.dl { color: var(--amber); }
+  #insTeamView .tm-card[data-card] { cursor: pointer; transition: box-shadow .15s, transform .15s; }
+  #insTeamView .tm-card[data-card]:hover { box-shadow: 0 6px 18px rgba(0,0,0,.08); transform: translateY(-1px); }
+  #insTeamView .tm-card[data-card]:focus-visible { outline: 2px solid var(--tc); outline-offset: 2px; }
+  #insTeamView .tm-more { all: unset; cursor: pointer; align-self: flex-end; font-size: 12px; font-weight: 600; color: var(--tc); padding: 2px 4px; border-radius: 6px; }
+  #insTeamView .tm-more:hover { text-decoration: underline; }
+  #insTeamView .td { background: var(--card); border: 1px solid var(--border); border-top: 5px solid var(--tc); border-radius: 14px; padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
+  #insTeamView .td-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #insTeamView .td-top h3 { margin: 0; font-size: 20px; }
+  #insTeamView .td-top .tm-dot { width: 12px; height: 12px; }
+  #insTeamView .td-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 700px) { #insTeamView .td-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  #insTeamView .td-tile { background: var(--bg2, rgba(0,0,0,.035)); border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; }
+  #insTeamView .td-tile span { font-size: 12px; color: var(--muted); }
+  #insTeamView .td-tile b { font-size: 24px; font-weight: 700; line-height: 1.2; }
+  #insTeamView .td-tile em { font-style: normal; font-size: 12px; color: var(--muted); }
+  #insTeamView .td-tips { border: 1px solid var(--border); border-left: 4px solid var(--tc); border-radius: 10px; padding: 10px 14px; }
+  #insTeamView .td-tips h4, #insTeamView .td-sec h4 { margin: 0; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
+  #insTeamView .td-tips ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.45; }
+  #insTeamView .td-sec summary { cursor: pointer; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; list-style: none; padding: 4px 0; }
+  #insTeamView .td-sec summary::-webkit-details-marker { display: none; }
+  #insTeamView .td-sec summary::before { content: "▸"; color: var(--muted); font-size: 11px; }
+  #insTeamView .td-sec details[open] > summary::before { content: "▾"; }
+  #insTeamView .td-n { font-size: 11px; font-weight: 700; background: var(--bg2, rgba(0,0,0,.06)); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
+  #insTeamView .td-list { border: 1px solid var(--border); border-radius: 10px; margin-top: 6px; max-height: 420px; overflow: auto; }
+  #insTeamView .td-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 1px; padding: 7px 12px; border-top: 1px solid var(--border); align-items: baseline; }
+  #insTeamView .td-row:first-child { border-top: 0; }
+  #insTeamView .td-row a { color: var(--text); text-decoration: none; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #insTeamView .td-row a:hover { color: var(--indigo); text-decoration: underline; }
+  #insTeamView .td-meta { grid-column: 2; font-size: 11.5px; color: var(--muted); }
+  #insTeamView .td-tag { grid-column: 3; grid-row: 1 / span 2; align-self: center; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  #insTeamView .td-row .tm-ds.late ~ .td-tag { color: var(--red); } #insTeamView .td-row .tm-ds.dl ~ .td-tag { color: var(--amber); }
+  #insTeamView .td-tab { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+  #insTeamView .td-tab th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--border); }
+  #insTeamView .td-tab td { padding: 7px 10px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  #insTeamView .td-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -18px -22px 0; padding: 10px 22px; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--border); border-radius: 12px 12px 0 0; }
+  #insTeamView .td-back { all: unset; cursor: pointer; font-weight: 700; font-size: 14px; padding: 8px 16px; border-radius: 10px; background: var(--tc); color: #fff; box-shadow: 0 2px 8px color-mix(in srgb, var(--tc) 35%, transparent); }
+  #insTeamView .td-back:hover { filter: brightness(1.08); } #insTeamView .td-back:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  #insTeamView .td-switch { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  #insTeamView .td-switch button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg2, transparent); }
+  #insTeamView .td-switch button i { width: 8px; height: 8px; border-radius: 50%; background: var(--oc); }
+  #insTeamView .td-switch button:hover { border-color: var(--oc); box-shadow: inset 0 0 0 1px var(--oc); }
+  #insTeamView .td-bar .sp, #insTeamView .td-sh .sp { flex: 1; }
+  #insTeamView .td-ok { font-size: 12px; font-weight: 600; color: var(--green); background: rgba(22,163,74,.12); padding: 2px 10px; border-radius: 999px; }
+  #insTeamView .td-sh { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+  #insTeamView .ip-btn.sm { font-size: 11.5px; padding: 3px 10px; }
+  #insTeamView .td-tw { border: 1px solid var(--border); border-radius: 12px; overflow: auto; }
+  #insTeamView .td-tw .td-tab { margin: 0; }
+  #insTeamView .td-tab th { position: sticky; top: 0; background: var(--bg2, #f6f6f6); padding: 0; }
+  #insTeamView .td-tab th button { all: unset; cursor: pointer; display: block; width: 100%; box-sizing: border-box; padding: 9px 12px; font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
+  #insTeamView .td-tab th button:hover { color: var(--text); }
+  #insTeamView .td-tab td { padding: 9px 12px; white-space: nowrap; }
+  #insTeamView .td-tab tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bg2, #f6f6f6) 45%, transparent); }
+  #insTeamView .td-tab tbody tr:hover td { background: color-mix(in srgb, var(--tc) 9%, transparent); }
+  #insTeamView .td-tab tbody tr:last-child td { border-bottom: 0; }
+  #insTeamView .td-tab .tm-av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; margin-right: 8px; font-size: 10px; font-weight: 700; background: color-mix(in srgb, var(--tc) 18%, transparent); color: var(--text); vertical-align: middle; }
+  #insTeamView .td-mini { display: inline-block; width: 56px; height: 6px; border-radius: 99px; background: var(--bg2, rgba(0,0,0,.08)); margin-right: 8px; vertical-align: middle; overflow: hidden; }
+  #insTeamView .td-mini i { display: block; height: 100%; background: var(--tc); border-radius: 99px; }
+  #insTeamView .td-badge { display: inline-block; min-width: 44px; text-align: center; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+  #insTeamView .td-badge.good { background: rgba(22,163,74,.14); color: var(--green); } #insTeamView .td-badge.warn { background: rgba(217,119,6,.15); color: var(--amber); } #insTeamView .td-badge.bad { background: rgba(220,38,38,.13); color: var(--red); }
+  #insTeamView .td-link { all: unset; cursor: pointer; font-weight: 600; color: var(--text); border-bottom: 1px dashed color-mix(in srgb, var(--tc) 60%, transparent); }
+  #insTeamView .td-link span { font-size: 11px; color: var(--tc); }
+  #insTeamView .td-link:hover { color: var(--tc); border-bottom-style: solid; }
+  #insTeamView .td-d { font-style: normal; font-size: 11px; font-weight: 700; margin-left: 4px; color: var(--muted); }
+  #insTeamView .td-d.up { color: var(--green); } #insTeamView .td-d.dn { color: var(--red); }
+  #insTeamView .td-traffic { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; border-top: 1px dashed var(--border); }
+  #insTeamView .td-tiles.td-t4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 700px) { #insTeamView .td-tiles.td-t4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  #insTeamView .td-tile { border: 1px solid transparent; transition: border-color .15s; } #insTeamView .td-tile:hover { border-color: color-mix(in srgb, var(--tc) 40%, transparent); }
+  #insTeamView #td-ontime { --sc: #d97706; } #insTeamView #td-late { --sc: #dc2626; } #insTeamView #td-todo { --sc: #6366f1; } #insTeamView #td-done { --sc: #16a34a; }
+  #insTeamView .td-sec > details > summary { padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--sc, var(--tc)) 9%, transparent); border-left: 4px solid var(--sc, var(--tc)); transition: background .15s; }
+  #insTeamView .td-sec > details > summary:hover { background: color-mix(in srgb, var(--sc, var(--tc)) 16%, transparent); }
+  #insTeamView .td-sec > details > summary .td-n { background: var(--sc, var(--tc)); color: #fff; }
+  #insTeamView .td-sec > details > .td-list { border-left: 4px solid color-mix(in srgb, var(--sc, var(--tc)) 45%, transparent); }
+  #insTeamView .td-tips { background: color-mix(in srgb, var(--tc) 6%, var(--card)); }
+  #insTeamView .td-tips ul { list-style: none; padding-left: 0; }
+  #insTeamView .td-tips li { position: relative; padding: 6px 10px 6px 30px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); }
+  #insTeamView .td-tips li::before { position: absolute; left: 9px; top: 6px; font-weight: 800; }
+  #insTeamView .td-tips li.k-dl::before { content: "⏱"; color: #d97706; } #insTeamView .td-tips li.k-late::before { content: "!"; color: #dc2626; left: 13px; }
+  #insTeamView .td-tips li.k-todo::before { content: "→"; color: #6366f1; } #insTeamView .td-tips li.k-tr::before { content: "◔"; color: #8b5cf6; } #insTeamView .td-tips li.k-ok::before { content: "✓"; color: #16a34a; }
+  #insTeamView .td-tiles .td-tile { border-top: 3px solid color-mix(in srgb, var(--tc) 55%, transparent); }
+  #insTeamView button.td-tile { all: unset; box-sizing: border-box; cursor: pointer; background: var(--bg2, rgba(0,0,0,.035)); border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; border: 1px solid transparent; border-top: 3px solid color-mix(in srgb, var(--tc) 55%, transparent); transition: transform .12s, box-shadow .12s, border-color .12s; }
+  #insTeamView button.td-tile:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0,0,0,.08); border-color: color-mix(in srgb, var(--tc) 45%, transparent); }
+  #insTeamView button.td-tile:focus-visible { outline: 2px solid var(--tc); outline-offset: 2px; }
+  #insTeamView button.td-tile[disabled] { cursor: default; opacity: .6; transform: none; box-shadow: none; }
+  #insTeamView button.td-tile.on { background: color-mix(in srgb, var(--tc) 14%, var(--card)); border-color: var(--tc); }
+  #insTeamView .td-flash { animation: tdFlash 1.2s ease; border-radius: 10px; }
+  @keyframes tdFlash { 0%, 40% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tc) 45%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+  #insTeamView .td-warn { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(217,119,6,.12); border: 1px solid rgba(217,119,6,.35); color: var(--text); font-size: 13px; }
+  #insTeamView .td-warn span { flex: 1; } #insTeamView .td-warn button { all: unset; cursor: pointer; color: var(--muted); padding: 0 4px; }
+  #insTeamView .td-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #insTeamView .td-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--card); }
+  #insTeamView .td-seg button { all: unset; cursor: pointer; font-size: 12.5px; font-weight: 600; padding: 6px 12px; color: var(--muted); border-left: 1px solid var(--border); }
+  #insTeamView .td-seg button:first-child { border-left: 0; }
+  #insTeamView .td-seg button:hover:not([disabled]) { color: var(--text); background: var(--bg2, rgba(0,0,0,.04)); }
+  #insTeamView .td-seg button.on { background: var(--tc); color: #fff; }
+  #insTeamView .td-seg button[disabled] { opacity: .45; cursor: default; }
+  #insTeamView .td-chartbox { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px 6px; background: var(--card); }
+  #insTeamView .td-chartbox .td-sh b { font-size: 13px; }
+  #insTeamView .td-key { font-size: 11.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  #insTeamView .td-key i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; margin-left: 6px; }
+  #insTeamView .td-key .k-cur { background: var(--tc); } #insTeamView .td-key .k-prev { background: repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 7px); }
+  #insTeamView .td-chart { width: 100%; height: auto; display: block; }
+  #insTeamView .td-chart .gl { stroke: var(--border); stroke-width: 1; }
+  #insTeamView .td-chart .ax { fill: var(--muted); font-size: 11px; }
+  #insTeamView .td-chart .ln { fill: none; stroke: var(--tc); stroke-width: 2.5; stroke-linejoin: round; }
+  #insTeamView .td-chart .ar { fill: color-mix(in srgb, var(--tc) 14%, transparent); stroke: none; }
+  #insTeamView .td-chart .pv { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-dasharray: 5 4; opacity: .8; }
+  #insTeamView .td-chart .hit { fill: transparent; cursor: crosshair; } #insTeamView .td-chart .hit:hover { fill: var(--tc); fill-opacity: .9; r: 4; }
+  #insTeamView .td-spark { width: 96px; height: 26px; display: block; }
+  #insTeamView .td-spark path { fill: none; stroke-width: 1.8; } #insTeamView .td-spark .up { stroke: #16a34a; } #insTeamView .td-spark .dn { stroke: #dc2626; } #insTeamView .td-spark .pv { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1.2; opacity: .6; }
+  #insTeamView .td-num { font-weight: 600; }
+  #insTeamView .td-d { display: inline-block; font-style: normal; font-size: 11px; font-weight: 700; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--bg2, rgba(0,0,0,.05)); color: var(--muted); }
+  #insTeamView .td-d.up { color: #15803d; background: rgba(22,163,74,.14); } #insTeamView .td-d.dn { color: #b91c1c; background: rgba(220,38,38,.12); }
+  #insTeamView .td-via { display: inline-block; margin-left: 8px; font-size: 11px; color: var(--muted); background: var(--bg2, rgba(0,0,0,.05)); padding: 1px 7px; border-radius: 999px; }
+  #insTeamView .td-why { font-size: 12px; color: var(--amber); }
+  #insTeamView .td-numbtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; margin: -2px -6px; border-radius: 6px; }
+  #insTeamView .td-numbtn:hover, #insTeamView .td-numbtn:focus-visible { background: color-mix(in srgb, var(--tc) 12%, transparent); outline: none; }
+  #insTeamView .td-tab tr.sel td { background: color-mix(in srgb, var(--tc) 9%, transparent); }
+  #insTeamView .td-projpanel { border: 1px solid color-mix(in srgb, var(--tc) 40%, var(--border)); border-radius: 12px; padding: 12px 14px; background: var(--card); }
+  #insTeamView .td-pg { margin-top: 8px; } #insTeamView .td-pg summary { cursor: pointer; font-size: 13px; padding: 4px 0; }
+  #insTeamView .td-charts2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 900px) { #insTeamView .td-charts2 { grid-template-columns: 1fr; } }
+  #insTeamView .td-chartbox + .td-chartbox, #insTeamView .td-charts2 + .td-chartbox { margin-top: 12px; }
+  #insTeamView .td-chart.cmp .ln { stroke: var(--muted); } #insTeamView .td-chart.cmp .ar { fill: color-mix(in srgb, var(--muted) 12%, transparent); }
+  #insTeamView .td-chart.dn .ln { stroke: #dc2626; } #insTeamView .td-chart.dn .ar { fill: rgba(220,38,38,.10); }
+  #insTeamView .td-chart .hit.pt { fill: var(--tc); } #insTeamView .td-chart.cmp .hit.pt { fill: var(--muted); }
+  #insTeamView .td-rep { all: unset; cursor: pointer; margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--tc); padding: 1px 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tc) 40%, transparent); }
+  #insTeamView .td-rep:hover { background: color-mix(in srgb, var(--tc) 12%, transparent); }
+  #insTeamView .td-tab tr.dup td .td-num { opacity: .7; }
+  #insTeamView .td-tab tr.nf td { color: var(--muted); text-decoration: line-through dotted; }
+  #insTeamView .tm-pend { font-size: 11.5px; color: var(--amber); }
+  #insTeamView .tm-eb { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  `;
+  document.head.appendChild(css);
+
+  async function render(el) {
+    if (host !== el) { host = el; wire(); wireKeys(); }
+    if (teams === null) { host.innerHTML = '<div class="ip-meta">Loading…</div>'; await loadTeams(); }
+    if (settle(teams)) chrome.storage.local.set({ pcmTeams: { teams, at: Date.now() } });
+    paint();
+    if (teams.length && !data && !busy) fetchData(false);
+  }
+  // Which team owns a client (site or list name), for Site monitor and Clients. Uses the
+  // saved teams (team hub copy first), so it works before Insights › Teams is opened.
+  let ownTeams = [];
+  const loadOwn = () => chrome.storage.local.get(["teamsShared", "pcmTeams"]).then((g) => { const h = g.teamsShared && g.teamsShared.teams; ownTeams = h && h.length ? h : (g.pcmTeams && g.pcmTeams.teams) || []; }).catch(() => {});
+  let myTeamIds = new Set(); // the teams I'm on (with projects), for green/orange in Site monitor
+  const loadMine = () => chrome.runtime.sendMessage({ type: "MY_TEAM_CLIENTS" }).then((r) => { myTeamIds = new Set((r && r.teamIds) || []); }).catch(() => {});
+  loadOwn(); loadMine();
+  try { chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && (c.teamsShared || c.pcmTeams)) { loadOwn(); loadMine(); } }); } catch (e) {}
+  function teamOfName(...names) {
+    const ns = names.map((n) => String(n || "").replace(/^https?:\/\/(www\.)?/i, "").replace(/\/.*$/, "")).filter(Boolean);
+    const t = ownTeams.find((tm) => (tm.projects || []).some((p) => { const tg = String(p).includes("=") ? String(p).slice(String(p).indexOf("=") + 1).trim() : String(p); return ns.some((n) => nameMatch(tg, n) || nameMatch(tg, n.replace(/\.[a-z.]+$/i, ""))); }));
+    return t ? { id: t.id, name: t.name, color: t.color } : null;
+  }
+  const teamList = () => ownTeams.filter((t) => (t.projects || []).length).map((t) => ({ id: t.id, name: t.name, color: t.color }));
+  // "own" = a client of a team I'm on, "prev" = another team's (a previous client), "" = I'm on no team with projects.
+  const clientKind = (tm) => (!tm || !myTeamIds.size ? "" : myTeamIds.has(String(tm.id)) ? "own" : "prev");
+  window.PcmTeams = { teamOfName, teamList, clientKind, loadMine, spark, chg, fmtN, render, refresh: async () => { await loadTeams(true); prevData = null; if (teams.length) await fetchData(true); else paint(); } };
+})();

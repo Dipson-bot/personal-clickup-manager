@@ -112,7 +112,7 @@ const setting = (k, d) => { const v = props().getProperty(k); return v == null ?
 // ---------- web app ----------
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
-const HUB_VERSION = "2026-12-08b";
+const HUB_VERSION = "2026-12-08d";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -160,6 +160,7 @@ function doPost(e) {
       case "wnClients": return out(wnClients(q, meRow, owner));
       case "wnCells": return out(wnCells(q, meRow, owner));
       case "wnTabs": return out(wnTabsGet(q, meRow, owner));
+      case "teams": return out(teamsGet());
       case "cnotes": return out(cnotes(q));
       case "users": if (admin) { const r = users(); r.youOwner = !!q._owner; return out(r); } break;
       case "nudges": if (!nudgesWaiting(q)) return out({ ok: true, nudges: [] }); break; // most checks: nothing new, no lock
@@ -188,6 +189,7 @@ function doPost(e) {
         case "gdataHubs": return out(gdataHubs(q));
         case "recipesSave": return out(recipesSave(q));
         case "techCfgSave": return out(techCfgSave(q));
+        case "teamsPut": return out(teamsPut(q, meRow, owner));
       }
       return out({ ok: false, error: "unknown action" });
     } finally { lock.releaseLock(); }
@@ -368,12 +370,16 @@ function gdataPropsHub(q, meRow, owner) {
   if (remotes.length && own.gsc.length + own.ga.length === 0) out.errs = out.errs.filter(function (e) { return e.indexOf(own.account) !== 0; });
   out.account = out.accounts.filter(function (a) { return a.gsc + a.ga > 0; }).map(function (a) { return a.email; }).join(", ") || out.account;
   // The Google data reader's list (read with a Chrome profile's own sign-in) joins in.
-  { const pr = gdLastGet("gd:push:props"); if (pr && pr.v) {
+  // Every reader's list joins in (and the single list hubs before 2026-12-08d kept).
+  const readers = ["gd:push:props"].concat(((gdLastGet("gd:push:readers") || {}).v || []).map(function (w) { return "gd:push:props:" + w; }));
+  out.readers = [];
+  readers.forEach(function (rk) { const pr = gdLastGet(rk); if (pr && pr.v) {
     const hubOf = function (acct) { const a = String(acct || "").toLowerCase(); for (let i = 0; i < remotes.length; i++) if (String(remotes[i].account || "").toLowerCase() === a) return i; return -1; };
     (pr.v.gsc || []).forEach(function (u) { if (!(u in out.gscHub)) { out.gsc.push(u); out.gscHub[u] = hubOf((pr.v.gscAcct || {})[u]); out.gscAcct[u] = (pr.v.gscAcct || {})[u] || ""; } });
     (pr.v.ga || []).forEach(function (x) { if (!out.ga.some(function (y) { return y.id === x.id; })) out.ga.push({ id: x.id, name: x.name, account: x.account, uris: x.uris || [], hub: hubOf(x.acct), acct: x.acct || "" }); });
     out.reader = { at: pr.at, by: pr.v.by || "" };
-  } }
+    out.readers.push({ at: pr.at, by: pr.v.by || "", who: pr.v.who || "", gsc: (pr.v.gsc || []).length, ga: (pr.v.ga || []).length });
+  } });
   // A list built while some account failed (e.g. Google's daily limit): the last good list fills in that
   // account's properties (so every site still finds its own), and it's asked again in 10 minutes.
   if (!out.errs.length) gdLastPut("gd:props", out);
@@ -481,7 +487,13 @@ function gdataPush(q, meRow, owner) {
   if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
   if (q.kind === "props") {
     const v = { gsc: (q.gsc || []).map(String).slice(0, 2000), gscAcct: q.gscAcct || {}, ga: (q.ga || []).slice(0, 2000).map(function (x) { return { id: String(x.id || ""), name: String(x.name || ""), account: String(x.account || ""), uris: (x.uris || []).map(String).slice(0, 10), acct: String(x.acct || "") }; }), by: String((meRow && meRow.name) || "") };
-    gdLastPut("gd:push:props", v);
+    // Each reader (a profile signed in to its own Google accounts) keeps its own list, so two
+    // readers (e.g. two helper profiles) add up instead of the last one replacing the other.
+    const who = Object.keys(v.gscAcct).map(function (k) { return v.gscAcct[k]; }).concat(v.ga.map(function (x) { return x.acct; })).filter(Boolean).map(function (x) { return String(x).toLowerCase(); }).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort().join(",") || v.by || "reader";
+    v.who = who;
+    gdLastPut("gd:push:props:" + who, v);
+    const ix = (gdLastGet("gd:push:readers") || {}).v || [];
+    if (ix.indexOf(who) < 0) gdLastPut("gd:push:readers", ix.concat([who]).slice(-10));
     CacheService.getScriptCache().remove("gd:props");
     return { ok: true, gsc: v.gsc.length, ga: v.ga.length };
   }
@@ -1453,6 +1465,19 @@ function wnTabsPut(q, meRow, owner) {
   if (s.length > 200000) return { ok: false, error: "Too many clients (over 200 KB)." };
   bigPropSet("WN_TABS", s);
   return { ok: true, tabs: d };
+}
+// Insights > Teams, the same for everyone: TEAMS { teams: [{ id, name, color, members: [ClickUp user id], pending: [names], projects: [names] }], by, at }.
+// Anyone on the team reads it; only a hub admin saves it.
+function teamsGet() { const d = js(bigPropGet("TEAMS"), {}); return { ok: true, teams: d.teams || [], by: d.by || "", at: d.at || 0 }; }
+function teamsPut(q, meRow, owner) {
+  const list = js(q.teams, null);
+  if (!Array.isArray(list) || list.length > 30) return { ok: false, error: "not a team list" };
+  const str = (x, n) => String(x == null ? "" : x).slice(0, n);
+  const arr = (a, n) => (Array.isArray(a) ? a : []).slice(0, 200).map(function (x) { return str(x, n); }).filter(function (x) { return x; });
+  const teams = list.map(function (t) { return { id: str(t.id, 40), name: str(t.name, 40) || "Team", color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#6366f1", members: arr(t.members, 20), pending: arr(t.pending, 60), projects: arr(t.projects, 80) }; });
+  const d = { teams: teams, by: str((meRow && meRow.name) || (owner ? "admin" : ""), 80), at: now() };
+  bigPropSet("TEAMS", JSON.stringify(d));
+  return { ok: true, teams: d.teams, by: d.by, at: d.at };
 }
 function wnClients(q, meRow, owner) { if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" }; return wnRoute("wnClientsHere", q); }
 // The "all clients' What's Next tabs" sheet: its tab (gid, else the first) as text plus each cell's link.

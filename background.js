@@ -36,7 +36,7 @@ import {
 import { driveFree, newMoveJob, moveStep, remapSyncState, readMoved, writeMoved } from "./lib-drivemove.js"; // two Google accounts in Drive Sync
 import { runAllAccounts, runAccountLogin, readAgentRouterLogin, URLS, GITHUB_KEEP_COOKIES } from "./lib-automation.js";
 import { runTechChecks, bestGscProperty, accountForSite, normUrl as techNormUrl } from "./lib-techcheck.js";
-import { getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, setPausedClients, setExtraEvenSplit } from "./lib-clickup.js";
+import { getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, fetchTeamProgress, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, taskHandover, taskTeamOwn, projectMatchesName, projectListName, setPausedClients, setExtraEvenSplit } from "./lib-clickup.js";
 import { resolveRelayKey, pickProbeModel, probeRelay } from "./lib-availability.js";
 import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
 import { tidyCollect, tidyLines, tidyResolved, tidyDayOk, tidyUrgent, tidyDateShort, tidyComments, tidyClip } from "./lib-tidy.js";
@@ -1280,9 +1280,39 @@ function phpFromHeaders(res, html) {
   const xp = String((res && res.headers && res.headers.get("x-powered-by")) || "");
   const sv = String((res && res.headers && res.headers.get("server")) || "");
   const m = (xp + " " + sv).match(/PHP\/(\d+\.\d+(?:\.\d+)?)/i);
-  return { php: m ? m[1] : "", powered: xp.slice(0, 80), server: sv.slice(0, 80), platform: sitePlatform(res, html), wp: wpVersionFromPage(html), tags: siteTagsFromPage(html),
+  return { php: m ? m[1] : "", powered: xp.slice(0, 80), server: sv.slice(0, 80), platform: sitePlatform(res, html), wp: wpVersionFromPage(html), tags: siteTagsFromPage(html), cache: siteCacheFromPage(res, html),
     pageKb: String(html || "").length > 200 ? Math.round(new Blob([String(html)]).size / 1024) : 0, // the HTML page's own size (not its images / scripts)
     pageDom: String(html || "").length > 200 ? (String(html).match(/<[a-z][a-z0-9-]*(?=[\s>/])/gi) || []).length : 0 }; // elements in the page as served (before its scripts add more)
+}
+// The caching / speed plugins (and host caches) a page shows, from the page and headers the
+// check already read: [{ n: name, v: version or "" }]. The version comes from the plugin's own
+// comment or header, else the ?ver= of one of its files. null when there was no page.
+function siteCacheFromPage(res, html) {
+  const h = (k) => String((res && res.headers && res.headers.get(k)) || "");
+  const p = String(html || "").slice(0, 4000000);
+  if (p.length < 200) return null;
+  const ver = (slug) => { const m = p.match(new RegExp("/wp-content/plugins/" + slug + "/[^\"'\\s>]*[?&]ver=(\\d+(?:\\.\\d+){1,3})", "i")); return m ? m[1] : ""; };
+  const out = [], add = (n, v, slug) => { if (!out.some((x) => x.n === n)) out.push({ n, v: v || (slug ? ver(slug) : "") }); };
+  const hx = h("x-powered-by") + " " + h("server");
+  let m;
+  if ((m = p.match(/LiteSpeed Cache (\d+(?:\.\d+)+)/i)) || h("x-litespeed-cache")) add("LiteSpeed Cache", m ? m[1] : "", "litespeed-cache");
+  if (/This website is like a Rocket|\/wp-content\/plugins\/wp-rocket\/|data-rocket-|rocket-lazyload|\/cache\/min\/\d+\/.*wp-rocket/i.test(p) || h("x-rocket-nginx-serving-static")) add("WP Rocket", "", "wp-rocket");
+  if (/seraph[-_]accel|Seraphinite Accelerator/i.test(p)) add("Seraphinite Accelerator", (p.match(/Seraphinite Accelerator[^\d<]{0,20}(\d+(?:\.\d+)+)/i) || [])[1], "seraphinite-accelerator");
+  if (/nitropack|nitro-[a-z-]+\.js|NitroPack/i.test(p) || h("x-nitro-cache")) add("NitroPack", (p.match(/NitroPack[^\d<]{0,12}(\d+(?:\.\d+)+)/i) || [])[1], "nitropack");
+  if (/Cache served by breeze|\/wp-content\/plugins\/breeze\/|breeze-prefetch|\/cache\/breeze-minification\//i.test(p)) add("Breeze", "", "breeze");
+  if ((m = hx.match(/W3 Total Cache\/(\d+(?:\.\d+)+)/i)) || /Performance optimized by W3 Total Cache/i.test(p)) add("W3 Total Cache", m ? m[1] : "", "w3-total-cache");
+  if (/WP-Super-Cache|wp-super-cache/i.test(p)) add("WP Super Cache", "", "wp-super-cache");
+  if (/WP Fastest Cache/i.test(p)) add("WP Fastest Cache", "", "wp-fastest-cache");
+  if (/flying-press|FlyingPress/i.test(p)) add("FlyingPress", "", "flying-press");
+  if (/Hummingbird cache|wphb-/i.test(p)) add("Hummingbird", "", "hummingbird-performance");
+  if (/WP-Optimize|wpo_min|wpo-minify/i.test(p)) add("WP-Optimize", "", "wp-optimize");
+  if (/\/wp-content\/plugins\/sg-cachepress\/|sg-optimizer/i.test(p)) add("SiteGround Optimizer", "", "sg-cachepress");
+  if (/\/wp-content\/cache\/autoptimize\//i.test(p)) add("Autoptimize", "", "autoptimize");
+  if (/perfmatters/i.test(p)) add("Perfmatters", "", "perfmatters");
+  if (/WP Engine/i.test(hx) || h("wpe-backend") || h("x-wpe-request-id") || h("x-wpe-loopback-upstream-addr")) add("WP Engine cache", "");
+  if (h("x-kinsta-cache")) add("Kinsta cache", "");
+  if (h("cf-apo-via")) add("Cloudflare APO", "");
+  return out;
 }
 // Google Tag Manager and Microsoft Clarity in the page the check already read (no
 // extra request): GTM's container IDs, Clarity's project ID (its pasted snippet or
@@ -1658,6 +1688,22 @@ const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The clients the Clients tab lists - from my tasks (Today, This week, Next week,
 // tracked), plus ones added by hand, minus ones hidden (task-files.js mine()).
+// The clients of the teams I'm on (Insights › Teams projects): each project's name, its "= list"
+// name and the ClickUp list names it was matched to (kept by TEAM_PROGRESS), so a client handed
+// over to my team counts as mine in Site monitor even before I have a task in it.
+async function myTeamClientNames() {
+  const cfg = await getClickupConfig().catch(() => null), me = cfg && cfg.userId != null ? String(cfg.userId) : "";
+  if (!me) return [];
+  const g = await chrome.storage.local.get(["teamsShared", "pcmTeams", "teamProgress"]);
+  const teams = g.teamsShared && Array.isArray(g.teamsShared.teams) && g.teamsShared.teams.length ? g.teamsShared.teams : (g.pcmTeams && g.pcmTeams.teams) || [];
+  const kept = Object.values((g.teamProgress && g.teamProgress.by) || {});
+  const out = [];
+  for (const t of teams) if ((t.members || []).map(String).includes(me)) for (const raw of t.projects || []) {
+    out.push(String(raw).split("=")[0].trim(), projectListName(raw));
+    for (const e of kept) for (const id of (e.projLists || {})[raw] || []) if (e.listNames && e.listNames[id]) out.push(e.listNames[id]);
+  }
+  return [...new Set(out.filter(Boolean))];
+}
 async function smMyClientKeys(sites) {
   const g = await chrome.storage.local.get(["clickupState", "settings"]);
   const st = g.clickupState || {}, set = g.settings || {};
@@ -1670,6 +1716,7 @@ async function smMyClientKeys(sites) {
   const oc = (await chrome.storage.local.get("myOpenClients").catch(() => ({}))).myOpenClients;
   for (const x of (oc && Array.isArray(oc.list) ? oc.list : [])) if (x && x.client) keys.add(k(x.client));
   for (const c of Array.isArray(set.tfAdded) ? set.tfAdded : []) keys.add(k(c));
+  for (const c of await myTeamClientNames().catch(() => [])) keys.add(k(c)); // my teams' clients (handovers)
   for (const h of Array.isArray(set.tfHidden) ? set.tfHidden : []) keys.delete(h);
   const out = [...keys].filter((x) => x.length >= 3);
   // Kept only when it names a monitored site; otherwise (task lists empty or not loaded) the last good list stands in.
@@ -1814,7 +1861,7 @@ async function checkSitesImpl(opts = {}) {
       // The WordPress version seen in the page; one read from WordPress itself (🔑) wins until a newer page shows another.
       const { wp: pageWp, tags: pageTags, ...hh } = h;
       // GTM / Clarity: only from a page that was read (an unread one keeps what was known).
-      const tagPart = pageTags ? { tags: pageTags, ...(hh.pageKb ? { pageKb: hh.pageKb, pageGzKb: hh.pageGzKb || 0 } : {}), ...(hh.pageDom ? { pageDom: hh.pageDom } : {}) } : {};
+      const tagPart = pageTags ? { tags: pageTags, ...(hh.cache ? { cache: hh.cache } : {}), ...(hh.pageKb ? { pageKb: hh.pageKb, pageGzKb: hh.pageGzKb || 0 } : {}), ...(hh.pageDom ? { pageDom: hh.pageDom } : {}) } : {};
       // A version read from Site Health (the key) is only replaced by a NEWER one from the page - a cached page can show an old number.
       const verNum = (v) => String(v || "").split(".").reduce((a, x, i) => a + (Number(x) || 0) * Math.pow(1000, 2 - i), 0);
       const pageWins = pageWp && (!prev || prev.wp !== pageWp) && !(prev && prev.wpSrc === "wp" && verNum(pageWp) <= verNum(prev.wp));
@@ -6188,6 +6235,7 @@ function canonicalizeClientLabels(objs, level) {
 }
 // Resolve + stamp `.client` on every task row in a fetch result (today / filter /
 // weekly bundle). Idempotent and cache-backed, so re-annotating costs no API call.
+let teamsLastTry = 0;
 async function annotateClients(token, result, level) {
   try {
     if (!result || typeof result !== "object") return result;
@@ -6205,6 +6253,20 @@ async function annotateClients(token, result, level) {
     if (cuSpaceNames.size > before) saveSpaceNames().catch(() => {});
     for (const o of objs) o.client = clientLabelFromContainer(o.container, lvl, cuSpaceNames);
     canonicalizeClientLabels(objs, lvl);
+    // Another team's client (handover week): rows get .handover so every list can tint them.
+    try {
+      const [{ teamsShared, pcmTeams }, cfg] = await Promise.all([chrome.storage.local.get(["teamsShared", "pcmTeams"]), getClickupConfig()]);
+      if ((!teamsShared || Date.now() - (teamsShared.at || 0) > 6 * 3600000) && Date.now() - teamsLastTry > 30 * 60000) {
+        teamsLastTry = Date.now(); // the next refresh picks it up; never blocks this one
+        hubCall("teams", {}).then((r) => { if (r && r.ok) chrome.storage.local.set({ teamsShared: { at: Date.now(), teams: r.teams || [], by: r.by || "", setAt: r.at || 0 } }); }).catch(() => {});
+      }
+      const hub = teamsShared && Array.isArray(teamsShared.teams) && teamsShared.teams.length ? teamsShared.teams : null;
+      const teams = hub || (pcmTeams && Array.isArray(pcmTeams.teams) ? pcmTeams.teams : []);
+      for (const o of objs) {
+        const h = taskHandover(o, teams, cfg && cfg.userId); if (h) o.handover = h; else delete o.handover;
+        const w = h ? null : taskTeamOwn(o, teams, cfg && cfg.userId); if (w) o.teamOwn = w; else delete o.teamOwn;
+      }
+    } catch (e) {}
     return result;
   } catch (e) {
     return result;
@@ -10131,6 +10193,10 @@ async function wnCuTasks(msg) {
   }
   return { ok: true, tasks: got, missing: ids.filter((id) => !got[id]), others: msg.others ? others.filter((o) => !want.has(o.id)) : [] };
 }
+// Insights > Teams: is this project (client) one of these list / folder names? One holds the other.
+function teamProjectHas(project, names) {
+  return (names || []).some((w) => projectMatchesName(project, w));
+}
 async function wnShared(msg) {
   const keep = async (tabs) => { await chrome.storage.local.set({ wnShared: { at: Date.now(), tabs } }); };
   if (msg.put) {
@@ -13520,6 +13586,55 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         catch (e) { sendResponse({ ok: false, error: String(e && e.message ? e.message : e) }); }
         break;
       }
+      case "TEAM_PROGRESS": {
+        // Insights > Teams: tasks due in a window + tracked time for the people on the teams,
+        // and every task of the teams' projects (their ClickUp lists). Kept 10 minutes per window.
+        const cfg = await getClickupConfig();
+        if (!cfg || !cfg.token || !cfg.teamId || cfg.userId == null) { sendResponse({ ok: false, reason: "not-configured" }); break; }
+        const ids = [...new Set((msg.userIds || []).map(String))].sort(), from = Number(msg.from) || 0, to = Number(msg.to) || 0;
+        const projects = [...new Set((msg.projects || []).map((p) => String(p).trim()).filter(Boolean))].sort();
+        const admin = cfg.adminToken && String(cfg.adminToken).trim();
+        const key = "v5|" + ids.join(",") + "|" + projects.join(",") + "|" + from + "|" + to;
+        const g = await chrome.storage.local.get(["teamProgress", "teamLists"]);
+        const kept = g.teamProgress && g.teamProgress.v === 5 ? g.teamProgress.by || {} : {};
+        // peek: the last numbers kept for this window, however old, so the page shows them while it refreshes
+        if (msg.peek) {
+          // a copy kept before list names were added (v4) still beats showing nothing
+          const old = g.teamProgress && g.teamProgress.v === 4 ? (g.teamProgress.by || {})["v4" + key.slice(2)] : null, hit = kept[key] || old;
+          sendResponse(hit ? { ok: true, ...hit, stale: true } : { ok: false, reason: "none" }); break;
+        }
+        if (!msg.force && kept[key] && Date.now() - kept[key].at < 10 * 60000) { sendResponse({ ok: true, ...kept[key] }); break; }
+        try {
+          // The workspace's lists (kept a day) -> each project's list ids, by name.
+          let lists = g.teamLists && Date.now() - g.teamLists.at < 864e5 ? g.teamLists.lists : null;
+          if (projects.length && !lists) { lists = await listAllLists(admin || cfg.token, cfg.teamId); await chrome.storage.local.set({ teamLists: { at: Date.now(), lists } }); }
+          const projLists = {}, listNames = {};
+          for (const p of projects) { const tg = projectListName(p), ls = lists || [], own = ls.filter((l) => projectMatchesName(tg, l.name, true)), got = own.length ? own : ls.filter((l) => teamProjectHas(tg, [l.name])); projLists[p] = got.map((l) => l.id); for (const l of got) listNames[l.id] = l.name; }
+          const r = await fetchTeamProgress(cfg.token, admin, cfg.teamId, ids, from, to, cfg.userId, Object.values(projLists).flat());
+          const out = { key, at: Date.now(), tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, admin: !!admin, me: String(cfg.userId) };
+          const by = { ...kept, [key]: out };
+          for (const k of Object.keys(by).sort((a, b) => by[a].at - by[b].at).slice(0, Math.max(0, Object.keys(by).length - 6))) delete by[k];
+          await chrome.storage.local.set({ teamProgress: { v: 5, by } });
+          sendResponse({ ok: true, ...out });
+        } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); }
+        break;
+      }
+      case "TEAMS_SHARED": {
+        // The team list for everyone, kept on the team hub (saving needs a hub admin).
+        try {
+          if (msg.put) {
+            const r = await hubCall("teamsPut", { teams: JSON.stringify(msg.teams || []) }, true);
+            if (r && r.ok) await chrome.storage.local.set({ teamsShared: { at: Date.now(), teams: r.teams || [], by: r.by || "", setAt: r.at || 0 } });
+            sendResponse(r || { ok: false, error: "no answer" }); break;
+          }
+          const { teamsShared: c } = await chrome.storage.local.get("teamsShared");
+          if (!msg.force && c && Date.now() - (c.at || 0) < 30 * 60000) { sendResponse({ ok: true, ...c, cached: true }); break; }
+          const r = await hubCall("teams", {});
+          if (r && r.ok) { const v = { at: Date.now(), teams: r.teams || [], by: r.by || "", setAt: r.at || 0 }; await chrome.storage.local.set({ teamsShared: v }); sendResponse({ ok: true, ...v }); }
+          else sendResponse({ ok: false, error: (r && r.error) || "no answer", reason: r && r.reason, ...(c || {}) });
+        } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); }
+        break;
+      }
       case "PERF_HISTORY": {
         try { sendResponse(await getPerfHistory(!!msg.force, msg.weeks)); }
         catch (e) { sendResponse({ ok: false, error: String(e && e.message ? e.message : e) }); }
@@ -15403,9 +15518,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const u = String(msg.url || ""), from = /^\d{4}-\d{2}$/.test(String(msg.from || "")) ? String(msg.from) : "";
         const hp = await gdataHubProps(false).catch(() => null);
         const gaId = String(msg.ga || "").replace(/\D/g, "");
-        if (from && !gaId) chrome.storage.local.set({ gdataWarmFrom: { from, ym: new Date().toISOString().slice(0, 7) } }).catch(() => {});
+        if (from && !gaId && !msg.nowarm) chrome.storage.local.set({ gdataWarmFrom: { from, ym: new Date().toISOString().slice(0, 7) } }).catch(() => {});
         sendResponse(await (hp ? gdataMonthlyViaHub(u, from, !!msg.force, hp, gaId) : gdataMonthly(u, from, !!msg.force, gaId)).catch((e) => ({ ok: false, err: String(e && e.message || e) })));
         break;
+      }
+      case "MY_TEAM_CLIENTS": {
+        const cfg = await getClickupConfig().catch(() => null), me = cfg && cfg.userId != null ? String(cfg.userId) : "";
+        const g = await chrome.storage.local.get(["teamsShared", "pcmTeams"]);
+        const teams = g.teamsShared && Array.isArray(g.teamsShared.teams) && g.teamsShared.teams.length ? g.teamsShared.teams : (g.pcmTeams && g.pcmTeams.teams) || [];
+        const teamIds = me ? teams.filter((t) => (t.members || []).map(String).includes(me) && (t.projects || []).length).map((t) => String(t.id)) : [];
+        sendResponse({ ok: true, names: await myTeamClientNames().catch(() => []), teamIds });
+        break;
+      }
+      case "CHROME_PROFILES": { const r = await deskFiles({ op: "chromeProfiles" }, 4000); sendResponse(r || { ok: false, why: "noapp" }); break; }
+      case "OPEN_IN_PROFILE": { // Site monitor › hosting link, opened in the Chrome profile that has the hosting login
+        const r = await deskFiles({ op: "openInProfile", email: String(msg.email || ""), url: String(msg.url || "") }, 6000);
+        sendResponse(r || { ok: false, why: "noapp" }); break;
       }
       case "GDATA_REPORT": {
         const u = String(msg.url || "");

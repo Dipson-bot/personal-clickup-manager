@@ -266,6 +266,8 @@ html[data-ui="studio"] .cu-tgbtn:hover { background: var(--st-accent-soft); colo
 html[data-ui="studio"] .cu-totals { background: transparent; padding: 4px 2px; }
 html[data-ui="studio"] .cu-now { border: 0; border-radius: 12px; background: color-mix(in srgb, var(--green) 9%, transparent); box-shadow: inset 3px 0 0 var(--green); }
 html[data-ui="studio"] .cu-client, html[data-ui="studio"] .cu-due { border-color: transparent; background: var(--bg2); font-weight: 600; }
+html[data-ui="studio"] .cu-client.cu-ho-pill { background: color-mix(in srgb, var(--ho) 20%, transparent); color: #c2410c; }
+html[data-ui="studio"] .cu-client.cu-own-pill { background: color-mix(in srgb, #16a34a 18%, transparent); color: #15803d; }
 html[data-ui="studio"] .cu-due.today { background: var(--st-accent-soft); color: var(--indigo); border-color: transparent; }
 html[data-ui="studio"] .cu-due.overdue { background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red); border-color: transparent; }
 html[data-ui="studio"] .cu-iconbtn { border-radius: 8px; transition: transform .12s var(--st-ease), filter .15s; }

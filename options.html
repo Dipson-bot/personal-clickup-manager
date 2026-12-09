@@ -413,6 +413,12 @@
   .cu-actions-ghost { visibility: hidden; }
   /* Completed task rows: tint + green edge, name greyed, "✓ Done" badge in the actions column. */
   .cu-task.cu-done { background: rgba(34,197,94,.10); box-shadow: inset 3px 0 0 #16a34a; border-radius: 6px; }
+  /* another team's client (handover): that team's colour; done (green) still wins */
+  .cu-task.cu-ho:not(.cu-done) { background: color-mix(in srgb, var(--ho) 9%, transparent); box-shadow: inset 3px 0 0 var(--ho); border-radius: 6px; }
+  .cu-task.cu-ho:not(.cu-done) .nm { opacity: .78; }
+  .cu-client.cu-ho-pill { background: color-mix(in srgb, var(--ho) 16%, transparent); border-color: color-mix(in srgb, var(--ho) 55%, transparent); color: var(--text); cursor: help; }
+  .cu-task.cu-own:not(.cu-done) { box-shadow: inset 3px 0 0 #16a34a; border-radius: 6px; }
+  .cu-client.cu-own-pill { background: color-mix(in srgb, #16a34a 16%, transparent); border-color: color-mix(in srgb, #16a34a 55%, transparent); color: var(--text); cursor: help; }
   .cu-task.cu-done .nm { opacity: .62; }
   .cu-task.cu-done .nm .tick { display: none; }
   .cu-done-cell { position: relative; }
@@ -2292,6 +2298,7 @@
     <div id="insPlusView" hidden></div>
     <!-- Descriptions (desc-check.js) has its own box: Plan / Performance repaint #insPlusView on their own timers. -->
     <div id="insDescView" hidden></div>
+    <div id="insTeamView" hidden></div>
   </section>
 
   <!-- ===================== ClickUp setup ===================== -->
@@ -3182,6 +3189,21 @@
     .sm-gd-m .sm-chip { text-align: left; border-radius: 8px; padding: 4px 9px; }
     .sm-grp { display: inline-flex; align-items: center; gap: 4px; }
     .sm-grp > b { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #6b7280); margin-right: 2px; }
+    .sm-tr.sm-own { box-shadow: inset 3px 0 0 #16a34a; }
+    .sm-tr.sm-prev { box-shadow: inset 3px 0 0 #f97316; }
+    .sm-own-tag, .sm-prev-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600; vertical-align: middle; cursor: help; }
+    .sm-own-tag { background: color-mix(in srgb, #16a34a 16%, transparent); color: #16a34a; }
+    .sm-prev-tag { background: color-mix(in srgb, #f97316 16%, transparent); color: #ea580c; }
+    .sm-teamdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+    .sm-srch { margin-top: 3px; font-size: 11.5px; color: var(--muted); max-width: 100%; overflow: hidden; }
+    .sm-srchn { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .sm-srch .td-d { font-style: normal; font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 8px; }
+    .sm-srch .td-d.up { color: #15803d; background: #dcfce7; } .sm-srch .td-d.dn { color: #b91c1c; background: #fee2e2; } .sm-srch .td-d.same { color: var(--muted); background: var(--border); }
+    .sm-srch .td-spark { display: block; width: 100%; max-width: 120px; height: 18px; margin-top: 2px; }
+    .sm-srch .td-spark path { fill: none; stroke-width: 1.6; } .sm-srch .td-spark .up { stroke: #16a34a; } .sm-srch .td-spark .dn { stroke: #dc2626; } .sm-srch .td-spark .pv { stroke: #9ca3af; stroke-dasharray: 2 2; stroke-width: 1; }
+    .sm-cacheln { margin-top: 2px; line-height: 1.6; } .sm-cache { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 8px; background: rgba(99, 102, 241, .12); color: var(--text); margin: 0 3px 2px 0; }
+    #smToast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none; background: #1f2937; color: #fff; padding: 9px 16px; border-radius: 8px; font-size: 13px; z-index: 99999; transition: opacity .2s, transform .2s; }
+    #smToast.on { opacity: 1; transform: translateX(-50%); }
     .sm-chip { font: inherit; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid transparent; cursor: pointer; line-height: 1.6; }
     .sm-chip:disabled { cursor: default; }
     .sm-chip.ok { background: rgba(22, 163, 74, .12); color: var(--green, #16a34a); }
@@ -4014,6 +4036,7 @@
 <script src="insights-plus.js"></script>
 <script src="lib-descfmt.js"></script>
 <script src="desc-check.js"></script>
+<script src="teams.js"></script>
 <script src="phone-timer.js"></script>
 <script src="bulk-edit.js"></script>
 <script src="task-files.js"></script>

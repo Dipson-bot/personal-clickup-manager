@@ -412,7 +412,7 @@
       const nexts = (st.nexts || []).slice(0, 2);
       return '<div class="lab" style="color:var(--amber)">No timer running</div>' +
         nexts.map((n) => '<button class="next" data-act="start" data-id="' + esc(n.id) + '" title="Start: ' + esc(n.name) + '">&#9654; ' + esc(n.name) + "</button>").join("") +
-        '<div class="btns">' + (st.extra ? '<button data-act="extra" title="Start the Extra Task now">&#8644; Start Extra Task</button>' : "") +
+        '<div class="btns">' + (st.extra ? '<button data-act="extra" title="Start the Extra Task now">&#8644; Start Extra Task</button><button data-act="meeting" title="Track a meeting on the daily Extra Task">&#128101; Meeting</button>' : "") +
         (st.last ? '<button data-act="resume" title="' + esc(st.last.name) + '">&#8617; Resume last</button>' : "") + '<span class="sp"></span><button data-act="menu" title="More">&#9662;</button></div>';
     }
     const t = st.task || {}, run = st.running;
@@ -462,7 +462,7 @@
     return '<div class="face">' + face("sleep", compact() ? 38 : 46) + '</div><div class="col"><div class="lab" style="color:var(--amber)">No timer running</div>' +
       (isFull
         ? nexts.map((n) => '<div class="row"><button class="x" data-act="start" data-id="' + esc(n.id) + '" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left" title="Start: ' + esc(n.name) + '">&#9654; ' + esc(n.name) + "</button></div>").join("") +
-          '<div class="row"><span class="btns" style="margin-left:0"><button data-act="newtask">&#65291; New task</button>' + (st.extra ? '<button data-act="xopen">Start Extra Task</button>' : "") + (st.last ? '<button data-act="resume" title="' + esc(st.last.name) + '">Resume last</button>' : "") + "</span></div>"
+          '<div class="row"><span class="btns" style="margin-left:0"><button data-act="newtask">&#65291; New task</button>' + (st.extra ? '<button data-act="xopen">Start Extra Task</button><button data-act="meeting" title="Track a meeting on the daily Extra Task">&#128101; Meeting</button>' : "") + (st.last ? '<button data-act="resume" title="' + esc(st.last.name) + '">Resume last</button>' : "") + "</span></div>"
         : (nexts[0] ? '<div class="sub">Next: ' + esc(nexts[0].name) + "</div>" : "") + '<div class="sub" id="today"></div>') +
       (st.error ? '<div class="sub err">' + esc(st.error) + "</div>" : "") + "</div>";
   }

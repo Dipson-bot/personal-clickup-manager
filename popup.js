@@ -1302,6 +1302,11 @@ function appendNameCell(row, nm, t, opts) {
   // startEditEstimate) reads it back.
   row._cuTask = t;
   row.classList.toggle("cu-done", !!(t && t.done)); // finished: green tint + edge, name greyed
+  const ho = t && t.handover; // another team's client (handover): tinted in that team's colour
+  row.classList.toggle("cu-ho", !!ho);
+  if (ho) row.style.setProperty("--ho", "#f97316"); else row.style.removeProperty("--ho"); // previous client: orange
+  const own = !ho && t && t.teamOwn; // my own team's client: green
+  row.classList.toggle("cu-own", !!own);
   const client = !(opts && opts.hideClient) && t && t.client ? String(t.client) : "";
   const due = dueChip(t);
   const wrap = document.createElement("span");
@@ -1331,6 +1336,8 @@ function appendNameCell(row, nm, t, opts) {
     pill.className = "cu-client";
     pill.textContent = client;
     pill.title = "Client: " + client;
+    if (ho) { pill.classList.add("cu-ho-pill"); pill.textContent = "↪ " + client; pill.title = "Previous client: now " + ho.team + "'s" + (ho.to.length ? " (" + ho.to.join(", ") + " on it)" : "") + ". You can leave it to them. Client: " + client; }
+    else if (own) { pill.classList.add("cu-own-pill"); pill.title = "Your team's client (" + own.team + "). Client: " + client; }
     wrap.appendChild(pill);
   }
   if (due) wrap.appendChild(due);

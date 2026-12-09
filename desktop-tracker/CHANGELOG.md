@@ -1,5 +1,9 @@
 # ClickUp Tracker changelog
 
+## 0.5.3
+- Opens Site monitor's hosting links in the Chrome profile you pick (the one with the hosting logins saved).
+- 👥 Meeting is also there when no timer is running (in the small card and the full view), so a meeting can be tracked straight away on the daily Extra Task.
+
 ## 0.5.2
 - The small card opens when you press on the strip (not when you point at it; every press counts) and closes when the pointer leaves; the strip's ■ and ✓ work as before.
 - Double-click the tracked time or the estimate in the card's Overall line now works on Windows (the window's drag area was swallowing the clicks).

@@ -18,12 +18,12 @@
     return mon.getMonth() === fri.getMonth() ? MONTHS[mon.getMonth()] + " " + mon.getDate() + " - " + fri.getDate()
       : MONTHS[mon.getMonth()].slice(0, 3) + " " + mon.getDate() + " - " + MONTHS[fri.getMonth()].slice(0, 3) + " " + fri.getDate();
   }
-  // The week a task belongs to: its start date's week; else its due date's (a Monday due date is the
-  // deadline for the week before - team rule); else this week.
+  // The week a task belongs to: its start date's week; else its due date's; else this week.
+  // Team rule: a week runs Monday (start) to Friday (end), so a Monday due date is that week's.
   function weekFor(startMs, dueMs, now) {
     let d;
     if (Number(startMs) > 0) d = new Date(Number(startMs));
-    else if (Number(dueMs) > 0) { d = new Date(Number(dueMs)); if (d.getDay() === 1) d.setDate(d.getDate() - 7); }
+    else if (Number(dueMs) > 0) d = new Date(Number(dueMs));
     else d = new Date(now || Date.now());
     const mon = monday(d), fri = new Date(mon); fri.setDate(fri.getDate() + 4);
     return { label: weekLabel(mon), start: ymd(mon), due: ymd(fri) };

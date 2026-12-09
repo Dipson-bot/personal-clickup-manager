@@ -2687,6 +2687,11 @@ function appendNameCellOpt(row, nm, t) {
   row._cuTask = t;
   if (cuListSel && cuListSel.size && cuListSel.has(cuWeekId(t))) row.classList.add("tl-sel"); // picked in the Tasks list
   row.classList.toggle("cu-done", !!(t && t.done)); // finished: green tint + edge, name greyed
+  const ho = t && t.handover; // another team's client (handover): tinted in that team's colour
+  row.classList.toggle("cu-ho", !!ho);
+  if (ho) row.style.setProperty("--ho", "#f97316"); else row.style.removeProperty("--ho"); // previous client: orange
+  const own = !ho && t && t.teamOwn; // my own team's client: green
+  row.classList.toggle("cu-own", !!own);
   const client = t && t.client ? String(t.client) : "";
   const due = dueChipOpt(t);
   const wrap = document.createElement("span");
@@ -2715,6 +2720,8 @@ function appendNameCellOpt(row, nm, t) {
     pill.className = "cu-client";
     pill.textContent = client;
     pill.title = "Client: " + client;
+    if (ho) { pill.classList.add("cu-ho-pill"); pill.textContent = "↪ " + client; pill.title = "Previous client: now " + ho.team + "'s" + (ho.to.length ? " (" + ho.to.join(", ") + " on it)" : "") + ". You can leave it to them. Client: " + client; }
+    else if (own) { pill.classList.add("cu-own-pill"); pill.title = "Your team's client (" + own.team + "). Client: " + client; }
     wrap.appendChild(pill);
   }
   if (due) wrap.appendChild(due);
@@ -8444,7 +8451,7 @@ if (window.PcmTaskNotes) window.PcmTaskNotes.onChange(() => optRepaintCuPreview(
 
 var insCache = null;      // { status:"ok"|"err", data:[rows], error, at }
 // Insights sub-tab: "health" (this file), "plan" / "performance" (insights-plus.js).
-var INS_SUBS = ["health", "plan", "performance", "descriptions"];
+var INS_SUBS = ["health", "plan", "performance", "teams", "descriptions"];
 var insSub = (function () { try { var s = localStorage.getItem("insSub"); return INS_SUBS.indexOf(s) >= 0 ? s : "health"; } catch (e) { return "health"; } })();
 function insSetSub(s) {
   insSub = INS_SUBS.indexOf(s) >= 0 ? s : "health";
@@ -8800,7 +8807,7 @@ function insShell(inner) {
 function insPaintSubNav() {
   var nav = document.getElementById("insSubNav");
   if (!nav) return;
-  var labels = { health: "Health", plan: "Plan", performance: "Performance", descriptions: "Description check" };
+  var labels = { health: "Health", plan: "Plan", performance: "Performance", teams: "Teams", descriptions: "Description check" };
   // Rebuilt only when the tab changed (every redraw rebuilt it - part of the page's jumping).
   var navHtml = INS_SUBS.map(function (s) {
     return '<button type="button" role="tab" data-sub="' + s + '" class="' + (s === insSub ? "on" : "") + '" aria-selected="' + (s === insSub) + '">' + labels[s] + "</button>";
@@ -8813,12 +8820,14 @@ function insPaintSubNav() {
   // the developers' dev tasks); Performance re-reads the tracked-time history.
   var rb = document.getElementById("insRefresh");
   if (rb && !rb._busy) {
-    rb.title = insSub === "descriptions" ? "Read your open tasks and their descriptions from ClickUp again"
+    rb.title = insSub === "teams" ? "Read the teams' tasks and tracked time from ClickUp again"
+      : insSub === "descriptions" ? "Read your open tasks and their descriptions from ClickUp again"
       : insSub === "performance" ? "Read your tracked-time history from ClickUp again (at most every 10 minutes)"
       : insSub === "plan" ? "Read your open tasks and the developers' dev tasks from ClickUp again" : "Read your open tasks from ClickUp again";
     rb.onclick = function () {
       var plus = window.PcmInsightsPlus;
-      var jobs = insSub === "descriptions" ? [window.PcmDescCheck ? window.PcmDescCheck.refresh() : null]
+      var jobs = insSub === "teams" ? [window.PcmTeams ? window.PcmTeams.refresh() : null]
+        : insSub === "descriptions" ? [window.PcmDescCheck ? window.PcmDescCheck.refresh() : null]
         : insSub === "performance" ? [plus ? plus.refresh("performance") : null]
         : [insFetchOpen(true), insSub === "plan" && plus ? plus.refresh("plan") : null, send({ type: "ARCHIVED_GET", force: true }, 30000)];
       rb._busy = true; rb.disabled = true; rb.textContent = "Refreshing…";
@@ -8865,8 +8874,15 @@ function renderInsights() {
   if (plus) {
     // Descriptions draws in its own box, so a late Plan / Performance repaint
     // (they redraw #insPlusView when their stored data changes) can't show there.
-    var descEl = document.getElementById("insDescView");
+    var descEl = document.getElementById("insDescView"), teamEl = document.getElementById("insTeamView");
     if (descEl) descEl.hidden = insSub !== "descriptions";
+    if (teamEl) teamEl.hidden = insSub !== "teams";
+    if (insSub === "teams" && teamEl) {
+      plus.hidden = true; view.hidden = true;
+      if (window.PcmTeams) { try { window.PcmTeams.render(teamEl); } catch (e) { teamEl.textContent = "Couldn't show this: " + e.message; } }
+      else if (!teamEl.childNodes.length) teamEl.innerHTML = '<div class="ins-empty">Loading…</div>';
+      return;
+    }
     if (insSub === "descriptions" && descEl) {
       plus.hidden = true; view.hidden = true;
       if (window.PcmDescCheck) { try { window.PcmDescCheck.render(descEl); } catch (e) { descEl.textContent = "Couldn't show this: " + e.message; } }
@@ -10403,7 +10419,7 @@ let smKickNote = ""; // why an automatic catch-up check didn't start, shown in t
 // comes in, and the page redraws (not while you're typing in or editing a row).
 let smLiveT = 0;
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area !== "local" || !(ch.siteMonitorState || ch.siteMonitorChecking || ch.sitePhp || ch.wpPhpRelay || ch.wpPhpProgress || ch.smMineOnly || ch.siteHosting || ch.wpLatest || ch.gtmScan || ch.smFilter || ch.sitePsi || ch.psiKey || ch.siteTagManual || ch.psiRunning || ch.psiCfg || ch.gdataAuth || ch.gdataAccounts || ch.gdataProps || ch.gdataHub)) return;
+  if (area !== "local" || !(ch.siteMonitorState || ch.siteMonitorChecking || ch.sitePhp || ch.wpPhpRelay || ch.wpPhpProgress || ch.smMineOnly || ch.siteHosting || ch.wpLatest || ch.gtmScan || ch.smFilter || ch.sitePsi || ch.psiKey || ch.siteTagManual || ch.psiRunning || ch.psiCfg || ch.gdataAuth || ch.gdataAccounts || ch.gdataProps || ch.gdataHub || ch.gdataCache || ch.hostProfile)) return;
   clearTimeout(smLiveT);
   smLiveT = setTimeout(async () => {
     const box = $("siteMonitorStatus");
@@ -10553,6 +10569,8 @@ document.addEventListener("click", (e) => {
 })();
 let smGdPanelOpen = false; // Tools › Google data stays open while the table redraws
 let smPsiPanelOpen = false; // Tools › PageSpeed settings stays open while the table redraws
+let smHostProfile = ""; // Chrome profile (its account) that hosting links open in; "" = this one
+function smToast(msg) { let el = document.getElementById("smToast"); if (!el) { el = document.createElement("div"); el.id = "smToast"; el.setAttribute("role", "status"); document.body.appendChild(el); } el.textContent = msg; el.className = "on"; clearTimeout(smToast.t); smToast.t = setTimeout(() => { el.className = ""; }, 4000); }
 function renderSiteMonitorStatus(cfg) {
   const el = $("siteMonitorStatus");
   if (!el) return;
@@ -10565,7 +10583,7 @@ function renderSiteMonitorStatus(cfg) {
     return;
   }
   // Background replies { ok, state } - read the state object, not the wrapper.
-  Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub", "gdataReader"]).catch(() => ({})),
+  Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub", "gdataReader", "gdataCache", "hostProfile"]).catch(() => ({})),
     window.PcmMyClients ? window.PcmMyClients().catch(() => []) : Promise.resolve([])]).then(([resp, sg, mineNames]) => {
     // Only my clients (the Clients tab's list): just their sites are shown, counted
     // and checked (the background skips the rest too); the others stay saved.
@@ -10577,6 +10595,14 @@ function renderSiteMonitorStatus(cfg) {
     const mineOnly = !!(sg && sg.smMineOnly) && mineCount > 0;
     const vSites = mineOnly ? cfg.sites.filter(isMineSite) : cfg.sites;
     const phpMap = (sg && sg.sitePhp) || {};
+    smHostProfile = String((sg && sg.hostProfile) || "");
+    const gdCache = (sg && sg.gdataCache) || {}, PT = window.PcmTeams || {};
+    // Search Console clicks for the last 28 days (the copy Search & traffic keeps, refreshed in the background): shown at once, never from 0.
+    const srchLine = (url) => {
+      const gc = gdCache[url], q = gc && gc.gsc;
+      if (!q || !q.cur || !PT.spark) return "";
+      return '<div class="sm-srch" title="' + escapeHtml("Search Console clicks, last 28 days, against the 28 days before" + (gc.at ? ". Read " + new Date(gc.stale || gc.at).toLocaleString() : "") + (gc.stale ? " (older numbers - Google didn't answer the last time)" : "") + ". Click the site for the full Search & traffic.") + '"><div class="sm-srchn">\uD83D\uDD0D ' + PT.fmtN(q.cur.clicks) + " clicks " + PT.chg(q.cur.clicks, q.prev ? q.prev.clicks : null) + "</div>" + PT.spark((q.daily || []).map((d) => Number(d.v) || 0), (q.prevDaily || []).map((d) => Number(d.v) || 0)) + "</div>";
+    };
     const phpOf = (url) => php2shell((phpMap[url] || {}).php, (phpMap[url] || {}).platform);
     const wpLatestV = (sg && sg.wpLatest && sg.wpLatest.v) || "";
     const state = resp && resp.state && typeof resp.state === "object" ? resp.state : {};
@@ -10636,8 +10662,10 @@ function renderSiteMonitorStatus(cfg) {
     const SM_SHOW = [["", "All sites"], ["nogtm", "No GTM"], ["multigtm", "More than one GTM"], ["noga", "No GA"], ["noclarity", "No Clarity"], ["claritygtm", "Clarity via GTM"], ["wpold", "WordPress out of date"], ["wphidden", "WordPress version hidden"], ["phpbad", "PHP not patched / at risk"], ["slow", "Slow (over 2s)"], ["problem", "Down or a problem"], ["lowscore", "Page score under 80"], ["bigdom", "DOM over 1,500 elements"], ["unread", "Tags not read yet"]];
     const psiMap = (sg && sg.sitePsi) || {};
     const psiOk = (url) => (psiMap[url] && psiMap[url].score != null ? psiMap[url] : null);
+    const smTeam = (s) => (window.PcmTeams && window.PcmTeams.teamOfName ? window.PcmTeams.teamOfName(s.name, s.url) : null);
     const showOk = (s) => {
       const st = state[s.url] || {}, rec = phpMap[s.url], x = tagsOf(rec, s.url);
+      if (fShow.startsWith("team:")) { const tm = smTeam(s); return !!tm && tm.id === fShow.slice(5); }
       if (fShow && offMap[s.url]) return false; // monitoring off: nothing current to filter on
       switch (fShow) {
         case "nogtm": return !!x && !x.gtm.length && !x.gtmHand;
@@ -10674,6 +10702,7 @@ function renderSiteMonitorStatus(cfg) {
     if (smCmp) { shownSites.sort(smCmp); if (fRev) shownSites.reverse(); }
     const kbTxt = (kb) => (kb >= 1024 ? (kb / 1024).toFixed(1) + " MB" : kb + " KB");
     const smCtx = new Map(); // a site's detail view (site-detail.js) reads what its row knew
+    window.pcmSmCtx = smCtx; // Insights › Teams opens the same site page
     const rows = shownSites.map((s) => {
       const st = state[s.url] || { up: null, fails: 0, lastCheck: 0 };
       const isOff = !!offMap[s.url];
@@ -10689,7 +10718,11 @@ function renderSiteMonitorStatus(cfg) {
       const lastCheckText = !st.lastCheck ? "never" : stale ? new Date(st.lastCheck).toLocaleString() : '<span title="' + escapeHtml(new Date(st.lastCheck).toLocaleString()) + '">' + smAgo(nowTs - st.lastCheck) + "</span>";
       // The address opens the site (new tab).
       const link = /^https?:\/\//i.test(s.url) ? '<a class="sm-url" href="' + escapeHtml(s.url) + '" target="_blank" rel="noopener" title="Open the site">' + escapeHtml(s.url) + "</a>" : escapeHtml(s.url);
-      const label = s.name && s.name !== s.url ? escapeHtml(String(s.name).replace(/^(\p{Extended_Pictographic}\uFE0F?)(?=[^\s\uFE0F\u200D\p{Emoji_Modifier}])/u, "$1 ")) + ' <span class="hint">' + link + "</span>" : link;
+      const tmOf = smTeam(s), tmDot = tmOf ? '<i class="sm-teamdot" style="background:' + escapeHtml(tmOf.color) + '" title="' + escapeHtml(tmOf.name) + '"></i>' : "";
+      // My team's client = green, another team's (a previous client) = orange.
+      const tmKind = window.PcmTeams && window.PcmTeams.clientKind ? window.PcmTeams.clientKind(tmOf) : "";
+      const tmTag = tmKind === "own" ? ' <span class="sm-own-tag" title="Your team\'s client (' + escapeHtml(tmOf.name) + ')">Your team</span>' : tmKind === "prev" ? ' <span class="sm-prev-tag" title="Previous client: now ' + escapeHtml(tmOf.name) + '\'s">↪ ' + escapeHtml(tmOf.name) + "</span>" : "";
+      const label = tmDot + (s.name && s.name !== s.url ? escapeHtml(String(s.name).replace(/^(\p{Extended_Pictographic}\uFE0F?)(?=[^\s\uFE0F\u200D\p{Emoji_Modifier}])/u, "$1 ")) + ' <span class="hint">' + link + "</span>" : link);
       const until = Number(snooze[s.url]) || 0;
       const snoozed = until > Date.now();
       const snoozeTxt = snoozed ? ' · <span class="sm-snoozed">🔕 alerts snoozed until ' + escapeHtml(new Date(until).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + "</span>" : "";
@@ -10736,14 +10769,17 @@ function renderSiteMonitorStatus(cfg) {
       const pageCell = isOff ? '<span class="hint">-</span>' : (ps && ps.score != null ? (window.PcmSiteDetail ? '<div class="sm-psring" title="' + escapeHtml(psTip + " Click the site's name for LCP, CLS and TBT.") + '">' + '<span class="sm-psone" title="Mobile PageSpeed ' + ps.score + '">' + window.PcmSiteDetail.ring(ps.score, 32) + "</span>" + (ps.d && ps.d.score != null ? '<span class="sm-psone" title="Desktop PageSpeed ' + ps.d.score + '">' + window.PcmSiteDetail.ring(ps.d.score, 32) + "</span>" : "") + "</div>" : '<div><span class="sm-php ' + psK + '" title="' + escapeHtml(psTip) + '">Score ' + ps.score + "</span></div>") : psiOn ? '<div class="hint" title="' + escapeHtml(psTip) + '">' + (ps && ps.err ? "test failed" : "score soon") + "</div>" : "")
         + (pageLine || (ps && ps.score != null ? "" : '<span class="hint" title="' + escapeHtml(psTip) + '">-</span>'));
       const pageCellAll = psiNow && !isOff ? '<div class="sm-checking hint"><i class="sm-spin"></i>Testing speed…</div>' + pageCell : pageCell;
-      const stCell = statusText + speed + (st.fails && st.up !== false ? " · " + st.fails + " failed" : "") + why + snoozeTxt;
-      return '<div class="imp-row sm-tr" data-sm-row="' + u + '">'
-        + '<div class="imp-entry sm-c sm-site" title="Click for this site\'s detail: graphs, trend and what to fix next"><b>' + label + '</b><span class="sm-open">Details ›</span></div>'
+      const stCell = statusText + speed + (st.fails && st.up !== false ? " · " + st.fails + " failed" : "") + why + snoozeTxt + (isOff ? "" : srchLine(s.url));
+      // Caching: the speed / cache plugins and host caches the last check saw in the page and its headers.
+      const cz = pRec && pRec.cache;
+      const cacheCell = isOff ? "" : !Array.isArray(cz) ? '<div class="sm-cacheln"><span class="hint">Cache</span> <span class="hint" title="Read from the page at the next check (every few minutes).">not read yet</span></div>' : '<div class="sm-cacheln"><span class="hint">Cache</span> ' + (cz.length ? cz.map((x) => '<span class="sm-cache" title="' + escapeHtml(x.n + (x.v ? " " + x.v : " - the version isn't shown publicly") + ", seen in the page or its headers at the last check") + '">' + escapeHtml(x.n + (x.v ? " " + x.v : "")) + "</span>").join(" ") : '<span class="hint" title="No caching plugin or host cache shows in the page or its headers (some hide themselves).">none seen</span>') + "</div>";
+      return '<div class="imp-row sm-tr' + (tmKind ? " sm-" + tmKind : "") + '" data-sm-row="' + u + '">'
+        + '<div class="imp-entry sm-c sm-site" title="Click for this site\'s detail: graphs, trend and what to fix next"><b>' + label + "</b>" + tmTag + '<span class="sm-open">Details ›</span></div>'
         + '<div class="sm-c sm-st" data-lbl="Status">' + stCell + "</div>"
         + '<div class="sm-c" data-lbl="WP / PHP"><div><span class="hint">WP</span> ' + wpCell + '</div><div><span class="hint">PHP</span> ' + phpCell + "</div></div>"
         + '<div class="sm-c" data-lbl="Page">' + pageCellAll + "</div>"
         + '<div class="sm-c sm-tags" data-lbl="Tags">' + (isOff ? '<span class="hint">-</span>' : tagsCell(tagsOf(pRec, s.url))) + "</div>"
-        + '<div class="sm-c" data-lbl="Hosting">' + hostTxt.replace(/^ · /, "") + "</div>"
+        + '<div class="sm-c" data-lbl="Hosting">' + hostTxt.replace(/^ · /, "") + cacheCell + "</div>"
         + '<div class="sm-c hint" data-lbl="Last check">' + lastCheckText + "</div>"
         + '<div class="sm-acts"><button type="button" class="sm-check" data-sm-url="' + u + '" title="Check this site right now"' + (isOff ? " disabled" : "") + ">Check</button>"
         + '<details class="sm-more"><summary title="More: monitor, read from WordPress, snooze, edit, delete">⋯</summary><div class="sm-menu">'
@@ -10805,6 +10841,7 @@ function renderSiteMonitorStatus(cfg) {
       + grp("GA", "Google Analytics (GA4) - in the page or inside its GTM container", [chip("ok", tc.ga, "set up", "", "GA4 found"), chip("bad", tc.noGa, "missing", "noga", "Show the sites without GA4"), chip("hidden", tc.gaQ, "not known yet", "", "Being read from the GTM container, or set up in a site builder's own settings")])
       + grp("GTM", "Google Tag Manager", [chip("ok", tc.gtm, "set up", "", "GTM found"), chip("check", tc.multi, "more than one", "multigtm", "Show the sites loading more than one GTM container"), chip("bad", tc.noGtm, "missing", "nogtm", "Show the sites without GTM")])
       + grp("Clarity", "Microsoft Clarity - in the page or inside its GTM container", [chip("ok", tc.clarity, "set up", "", "Clarity found"), chip("bad", tc.noClarity, "missing", "noclarity", "Show the sites without Clarity")])
+      + ((tl) => (tl.length ? grp("Team", "Which team looks after each site (Insights › Teams projects)", tl.map((tm) => chip("ok", watched.filter((s) => { const x = smTeam(s); return x && x.id === tm.id; }).length, tm.name, "team:" + tm.id, "Show " + tm.name + "'s sites"))) : ""))(window.PcmTeams && window.PcmTeams.teamList ? window.PcmTeams.teamList() : [])
       + (tc.unread ? grp("Pages", "Sites whose page couldn't be read yet", [chip("hidden", tc.unread, "not read yet", "unread", "The page couldn't be read yet - show these sites")]) : "")
       + "</div>" : "";
     const psiKeySet = !!(sg && sg.psiKey);
@@ -10817,6 +10854,7 @@ function renderSiteMonitorStatus(cfg) {
       + '<button type="button" class="sm-act" data-sm-wpread="1" title="Read the WordPress and PHP versions of your clients\' sites from their WordPress Site Health page, with a WordPress sign-in already in Chrome (this profile, or your other profile through the taskbar app)">🔑 Read from WordPress</button>'
       + '<button type="button" class="sm-act" data-sm-copy="1" title="Copy the sites with their PHP version as two columns (site URL, PHP version), like the team sheet">📋 Copy</button>'
       + '<button type="button" class="sm-act" data-sm-phppaste="1" title="Bring in the PHP versions from the team sheet: its link, or the two columns pasted">📥 Paste from the sheet</button>'
+      + '<button type="button" class="sm-act" data-sm-hostprof="1" title="Open hosting links in the Chrome profile where the hosting logins are saved (needs the ClickUp Tracker app)">\uD83D\uDDA5 Hosting links open in\u2026' + (smHostProfile ? " (" + escapeHtml(smHostProfile) + ")" : "") + "</button>"
       + '<button type="button" class="sm-act" data-sm-hostfind="1" title="Look up who hosts each site and its control panel, from each domain\'s DNS (nothing is asked of the sites). Links you set by hand are kept.">🖥 Find hosting</button>'
       + '<button type="button" class="sm-act" data-sm-psikey="1" title="Google only runs the PageSpeed test with a free API key">⚡ PageSpeed settings' + (psiKeySet ? " ✓" : "") + "</button>"
       + '<button type="button" class="sm-act" data-sm-gdata="1" title="Connect Google Search Console and Analytics 4 to see each client\'s clicks, rankings and visits on its page">📈 Google data' + (gdEmail ? " ✓" : "") + "</button></div></details>";
@@ -11115,6 +11153,26 @@ if ($("siteMonitorStatus")) $("siteMonitorStatus").addEventListener("click", asy
   if (un) { smSetSnooze(un.dataset.smUnsnooze, 0); return; }
   const chk = t.closest(".sm-check");
   if (chk && !chk.disabled) { smCheckNow(chk.dataset.smUrl, chk); return; }
+  const hl = t.closest(".sm-host a[href]");
+  if (hl && smHostProfile) {
+    e.preventDefault();
+    const r = await send({ type: "OPEN_IN_PROFILE", email: smHostProfile, url: hl.href }).catch(() => null);
+    if (!(r && r.ok)) { window.open(hl.href, "_blank", "noopener"); smToast("Opened here: " + (r && r.why === "noapp" ? "the ClickUp Tracker app isn't running" : (r && r.error) || "the other profile couldn't be opened")); }
+    return;
+  }
+  const hp = t.closest("[data-sm-hostprof]");
+  if (hp) {
+    const r = await send({ type: "CHROME_PROFILES" }).catch(() => null);
+    const list = r && r.ok ? (r.profiles || []).filter((p) => p.email) : [];
+    if (!list.length) { smToast(r && r.why === "noapp" ? "Start the ClickUp Tracker app first - it opens the other Chrome profile." : "No signed-in Chrome profiles found on this computer."); return; }
+    const pick = prompt("Open hosting links in the Chrome profile signed in as (blank = this profile):\n\n" + list.map((p, i) => i + 1 + ". " + p.email + " (" + p.name + ")").join("\n") + "\n\nType a number or an email:", smHostProfile);
+    if (pick === null) return;
+    const v = pick.trim(), n = Number(v), email = !v ? "" : n >= 1 && n <= list.length ? list[n - 1].email : v;
+    if (email && !list.some((p) => p.email.toLowerCase() === email.toLowerCase())) { smToast("No Chrome profile here is signed in as " + email); return; }
+    await chrome.storage.local.set({ hostProfile: email });
+    smToast(email ? "Hosting links now open in " + email + "'s Chrome profile" : "Hosting links open in this profile");
+    return;
+  }
   const hf = t.closest("[data-sm-hostfind]");
   if (hf) {
     hf.disabled = true; hf.textContent = "Finding hosting\u2026";
@@ -11832,7 +11890,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -12547,7 +12605,7 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.5.2";
+const DESK_TAG = "desktop-v0.5.3";
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
 document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {

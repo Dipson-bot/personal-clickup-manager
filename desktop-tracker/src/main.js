@@ -889,7 +889,43 @@ async function filesOp(m) {
     const err = await shell.openPath(p);
     return { ok: !err, dir: p, error: err || undefined };
   }
+  // Site monitor's hosting links: open a page in the Chrome profile signed in as an account
+  // (where the hosting login is saved). Profiles are read from Chrome's own Local State.
+  if (op === "chromeProfiles") return { ok: true, profiles: chromeProfiles() };
+  if (op === "openInProfile") {
+    const url = String(m.url || "");
+    if (!/^https:\/\/\S+$/i.test(url)) return { ok: false, error: "only https links" };
+    const want = String(m.email || "").toLowerCase(), p = chromeProfiles().find((x) => x.email.toLowerCase() === want || x.dir === m.dir);
+    if (!p) return { ok: false, why: "noprofile", error: "No Chrome profile signed in as " + want + " on this computer" };
+    const exe = chromeExe();
+    if (!exe) return { ok: false, why: "nochrome", error: "Chrome wasn't found" };
+    const args = ["--profile-directory=" + p.dir, url];
+    require("child_process").spawn(exe.cmd, exe.pre.concat(args), { detached: true, stdio: "ignore" }).unref();
+    return { ok: true, profile: p.dir };
+  }
   return { ok: false, error: "Unknown request - update the ClickUp Tracker app." };
+}
+function chromeUserData() {
+  const os = require("os");
+  if (process.platform === "win32") return path.join(process.env.LOCALAPPDATA || "", "Google", "Chrome", "User Data");
+  if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", "Google", "Chrome");
+  return path.join(os.homedir(), ".config", "google-chrome");
+}
+function chromeProfiles() {
+  try {
+    const ls = JSON.parse(fs.readFileSync(path.join(chromeUserData(), "Local State"), "utf8"));
+    const cache = (ls.profile && ls.profile.info_cache) || {};
+    return Object.keys(cache).map((dir) => ({ dir, name: String(cache[dir].name || dir), email: String(cache[dir].user_name || "") }));
+  } catch (e) { return []; }
+}
+function chromeExe() {
+  if (process.platform === "darwin") return { cmd: "open", pre: ["-na", "Google Chrome", "--args"] };
+  if (process.platform === "win32") {
+    const c = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean).map((b) => path.join(b, "Google", "Chrome", "Application", "chrome.exe")).find((f) => fs.existsSync(f));
+    return c ? { cmd: c, pre: [] } : null;
+  }
+  const c = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/opt/google/chrome/chrome"].find((f) => fs.existsSync(f));
+  return c ? { cmd: c, pre: [] } : null;
 }
 
 let linking = false;

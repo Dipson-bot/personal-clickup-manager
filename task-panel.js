@@ -320,7 +320,7 @@
     let orig = c.sheet || r.link || "";
     if (orig && gid != null && gid !== "") orig = wnWithGid(orig, gid);
     const test = safeUrl(c.test || "");
-    return { orig: safeUrl(orig), staging: safeUrl(c.stagingTab || c.staging || r.staging || ""), tab: (c.pin && c.pin.name) || (c.tab && c.tab.name) || "", test, useTest: c.target === "test" && !!test };
+    return { key: k, base: c.sheet || r.link || "", pin: c.pin || null, orig: safeUrl(orig), staging: safeUrl(c.stagingTab || c.staging || r.staging || ""), tab: (c.pin && c.pin.name) || (c.tab && c.tab.name) || "", test, useTest: c.target === "test" && !!test };
   }
   // The sheet rows whose Task is this task (exact name first, else one name containing the other).
   function wnFindRows(values, name) {
@@ -335,8 +335,37 @@
       return { n: i + 1, week, cells: head.map((h, c) => ({ h: String(h || "").trim(), v: c === cD ? week : String((v[i] || [])[c] == null ? "" : v[i][c]).trim() })).filter((x) => x.h) };
     }) };
   }
+  // The team archives a week by renaming the "Whats next" tab ("Whats next dec 7") and duplicating a
+  // fresh one, so a saved #gid goes stale. Look at the sheet's tabs (10 min cache) and follow the tab
+  // called Whats next, like the What's Next page does; a tab picked by hand stays unless it was renamed
+  // away from Whats next. The found tab is kept in wnCfg[key].tab, which wnPick already prefers.
+  const wnIsWn = (n) => /^whats?next$/.test(String(n || "").toLowerCase().replace(/[^a-z]/g, ""));
+  async function wnResolve(w) {
+    if (!w || !w.orig || !w.key) return w;
+    const g = await chrome.storage.local.get("wnCfg").catch(() => ({})), cfg = g.wnCfg || {}, c = cfg[w.key] || {};
+    if (c.tab && c.tab.at && Date.now() - c.tab.at < 600000) return w;
+    const r = await send({ type: "WN_TABS", sheet: w.orig });
+    if (!r || !r.ok || !Array.isArray(r.tabs)) return w;
+    const pick = wnTabFor(r.tabs, (String(w.orig).match(/[#&?]gid=(\d+)/) || [])[1], c.pin);
+    if (!pick) return w;
+    const next = { ...c, tab: { gid: pick.tab.gid, name: pick.tab.name, at: Date.now() } };
+    if (pick.dropPin) delete next.pin;
+    cfg[w.key] = next; await chrome.storage.local.set({ wnCfg: cfg }).catch(() => {});
+    return { ...w, orig: safeUrl(wnWithGid(w.base || w.orig, pick.tab.gid)), tab: pick.tab.name };
+  }
+  // tabs [{ name, gid, task }], gid = the link's tab, pin = { gid, name } picked by hand. Pure (tested).
+  function wnTabFor(tabs, gid, pin) {
+    const same = (a, b) => a != null && b != null && String(a) === String(b);
+    const wn = tabs.filter((t) => t.task !== false && wnIsWn(t.name));
+    const pinTab = pin ? tabs.find((t) => same(t.gid, pin.gid)) : null;
+    if (pinTab && !(wn.length && wnIsWn(pin.name) && !wnIsWn(pinTab.name))) return { tab: pinTab }; // a hand pick wins unless it was renamed away from Whats next
+    if (wn.length) return { tab: wn.find((t) => same(t.gid, gid)) || wn[0], dropPin: !!pin };
+    const own = tabs.find((t) => same(t.gid, gid));
+    return own ? { tab: own } : null;
+  }
   async function wnRowInto(box, d, w) {
     box.hidden = false; box.textContent = "Reading the What's Next tab…";
+    Object.assign(w, await wnResolve(w).catch(() => w));
     const r = await send({ type: "WN_CLIENTS", sheet: w.orig, plain: true });
     if (!r || !r.ok || !Array.isArray(r.values)) { box.textContent = "Couldn't read the tab: " + ((r && r.error) || "no answer"); return; }
     const f = wnFindRows(r.values, d.name), tab = r.tab || w.tab || "the tab";
@@ -355,6 +384,7 @@
   // the client in What's Next), shown first; nothing is written until Send. Its ClickUp Task ID goes with it,
   // so the tab's own sync script sees it as sent and the same task is never added twice.
   async function wnSendInto(box, d, w) {
+    Object.assign(w, await wnResolve(w).catch(() => w));
     const W = window.PcmWnSync, dest = w.useTest ? w.test : w.orig, where = w.useTest ? "the test copy" : "the original tab";
     box.hidden = false; box.textContent = "Reading the task and " + where + "…";
     const [tr, sr] = await Promise.all([send({ type: "WN_TASK_ROW", taskId: d.id }), send({ type: "WN_CLIENTS", sheet: dest, plain: true })]);
@@ -400,7 +430,8 @@
     const at = macts.firstChild && macts.querySelector("a[href*='clickup.com']");
     const put = (n) => { if (at && at.nextSibling) macts.insertBefore(n, at.nextSibling); else macts.appendChild(n); };
     const add = [];
-    if (w.orig) { const a = link(w.orig, "What's Next ↗"); a.title = "Open " + client + "'s original What's Next" + (w.tab ? " tab (" + w.tab + ")" : ""); add.push(a); }
+    if (w.orig) { const a = link(w.orig, "What's Next ↗"); a.title = "Open " + client + "'s original What's Next" + (w.tab ? " tab (" + w.tab + ")" : ""); add.push(a);
+      wnResolve(w).then((v) => { if (v === w || !v.orig) return; w.orig = v.orig; w.tab = v.tab; a.href = v.orig; a.title = "Open " + client + "'s original What's Next tab (" + v.tab + ")"; }).catch(() => {}); }
     if (w.staging) { const a = link(w.staging, "Staging ↗"); a.title = "Open " + client + "'s staging What's Next tab"; add.push(a); }
     if (w.orig) { const b = el("button", "pcm-link", "👁 Sheet row"); b.type = "button"; b.title = "Show this task's row in the original What's Next tab (read only)";
       b.onclick = (e) => { e.stopPropagation(); if (!box.hidden && box.dataset.done) { box.hidden = true; return; } box.dataset.done = "1"; wnRowInto(box, d, w); }; add.push(b); }
@@ -3484,7 +3515,7 @@
     folderCache.set(k, { at: Date.now(), p });
     return p;
   }
-  window.PcmTaskPanel = {
+  window.PcmTaskPanel = { wnTabFor,
     REPORT_RULES_DEFAULT,
     // For Options > Task files: read any supported file the same way the AI does.
     readFile,

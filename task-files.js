@@ -103,6 +103,8 @@
 
   const css = document.createElement("style");
   css.textContent = `
+    #tfList .tf-team { flex: none; font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; color: var(--text); background: color-mix(in srgb, var(--tmc) 16%, transparent); border: 1px solid color-mix(in srgb, var(--tmc) 50%, transparent); }
+    #tfTeam { margin-left: 6px; font: inherit; font-size: 12.5px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
     #tfList .tf-client { border: 1px solid var(--border); border-radius: 12px; margin: 0 0 8px; background: var(--card); overflow: hidden; }
     #tfList .tf-client.open { border-color: var(--indigo); box-shadow: 0 0 0 1px var(--indigo) inset; }
     #tfList .tf-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; }
@@ -509,7 +511,8 @@
     for (const k of Object.keys(notes)) if (!byKey.has(k) && (notes[k] || []).length) byKey.set(k, notes[k][0].client || k); // and clients with notes
     if (!$("tfAll").checked) for (const k of hidden) byKey.delete(k); // hidden by hand (All workspace clients still shows them)
     const q = $("tfSearch").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
-    return sortClients([...byKey.entries()].filter(([k]) => !q || k.includes(q)), pinned);
+    const tid = $("tfTeam") ? $("tfTeam").value : "", tmOf = (n) => (window.PcmTeams && window.PcmTeams.teamOfName ? window.PcmTeams.teamOfName(n) : null);
+    return sortClients([...byKey.entries()].filter(([k, n]) => (!q || k.includes(q)) && (!tid || ((t) => t && t.id === tid)(tmOf(n)))), pinned);
   }
 
   /* ---- markup ---- (lifted by dev-tools/t_clients_notes.js) */
@@ -645,6 +648,7 @@
       return '<div class="tf-client' + (isOpen ? " open" : "") + (isPin ? " pinned" : "") + (fs.length || all.length || inFolder(k) ? "" : " empty") + '" data-ck="' + esc(k) + '" data-name="' + esc(name) + '">' +
         '<div class="tf-head"><button type="button" class="tf-tog" aria-expanded="' + isOpen + '">' + (isOpen ? "▾" : "▸") + "</button>" +
         '<span class="tf-name"' + (myWhy.has(k) ? ' title="' + esc("On your list because of your task " + myWhy.get(k)) + '"' : "") + ">" + esc(name) + "</span>" +
+        ((tm) => (tm ? '<span class="tf-team" style="--tmc:' + esc(tm.color) + '" title="' + esc(tm.name) + ' looks after this client (Insights › Teams)">' + esc(tm.name) + "</span>" : ""))(window.PcmTeams && window.PcmTeams.teamOfName ? window.PcmTeams.teamOfName(name) : null) +
         '<span class="tf-count">' + count + "</span>" +
         '<button type="button" class="tf-pin' + (isPin ? " on" : "") + '" aria-pressed="' + isPin + '" title="' + (isPin ? "Unpin " + esc(name) : "Pin " + esc(name) + " to the top of the list") + '">📌</button>' +
         '<button type="button" class="tf-btn tf-add">+ Add files</button>' +
@@ -1311,6 +1315,17 @@
 
   // ---- filters ----
   $("tfSearch").oninput = render;
+  // Team filter beside the search (only when teams have projects)
+  setTimeout(() => {
+    const tl = window.PcmTeams && window.PcmTeams.teamList ? window.PcmTeams.teamList() : [];
+    if (!tl.length || $("tfTeam")) return;
+    const sel = document.createElement("select");
+    sel.id = "tfTeam"; sel.title = "Show one team's clients"; sel.setAttribute("aria-label", "Team");
+    sel.innerHTML = '<option value="">All teams</option>' + tl.map((t) => '<option value="' + esc(t.id) + '">' + esc(t.name) + "</option>").join("");
+    sel.onchange = render;
+    $("tfSearch").insertAdjacentElement("afterend", sel);
+    render();
+  }, 800);
   $("tfAll").onchange = async () => {
     if ($("tfAll").checked && !allClients.length) {
       $("tfSummary").textContent = "Loading every client in the workspace…";
@@ -1348,9 +1363,10 @@
   // "My clients" as the Clients tab lists them (from my tasks, plus ones added by
   // hand, minus ones hidden) - Site monitor reads only these sites' WordPress.
   window.PcmMyClients = async () => {
-    const [m, a, h] = await Promise.all([mine(), readAdded(), readHidden()]);
+    const [m, a, h, tm] = await Promise.all([mine(), readAdded(), readHidden(), chrome.runtime.sendMessage({ type: "MY_TEAM_CLIENTS" }).catch(() => null)]);
     const out = new Map();
-    for (const c of m.concat(a)) if (!h.includes(F.key(c))) out.set(F.key(c), c);
+    // plus my teams' clients (Insights › Teams), so a client handed over to my team counts as mine
+    for (const c of m.concat(a, (tm && tm.names) || [])) if (!h.includes(F.key(c))) out.set(F.key(c), c);
     return [...out.values()];
   };
 })();

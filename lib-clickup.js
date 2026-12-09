@@ -2636,6 +2636,60 @@ export async function fetchTimeEntriesByDayTask(token, teamId, fromTs, toTs, ass
   return byDay;
 }
 
+// Insights > Teams: every task due in [fromTs, toTs] for these people (closed
+// ones too, so done vs due can be counted) plus each person's tracked time in
+// that window. Other people's tasks and time need the workspace Admin token;
+// tracked is null when ClickUp refused to scope the time entries (unknown, not 0).
+export async function fetchTeamProgress(token, adminToken, teamId, userIds, fromTs, toTs, selfId, listIds) {
+  const ids = [...new Set((userIds || []).map(String))].filter(Boolean);
+  const lists = [...new Set((listIds || []).map(String))].filter(Boolean);
+  const others = ids.some((id) => id !== String(selfId)) || lists.length > 0;
+  const tk = others && adminToken ? adminToken : token;
+  // The daily Extra Task and paused clients' work don't count for or against anyone.
+  const slim = (t) => ({
+    id: String(t.id), name: t.name || "", url: taskUrlFor(t.id),
+    due: Number(t.due_date) || 0, closed: Number(t.date_closed || t.date_done) || 0, done: isTaskDone(t),
+    est: Number(t.time_estimate) || 0, who: (t.assignees || []).map((a) => String(a.id)),
+    people: (t.assignees || []).map((a) => a.username || a.email || "").filter(Boolean),
+    where: [t.list && t.list.name, t.folder && t.folder.name].filter(Boolean),
+    list: t.list && t.list.id != null ? String(t.list.id) : "", parent: t.parent ? String(t.parent) : "",
+  });
+  const counts = (t) => !EXTRA_TASK_NAME_RE.test(t.name || "") && !isPausedTask(t);
+  const read = async (scope) => {
+    const out = [];
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const params = scope.concat([
+        ["due_date_gt", String(fromTs - 1)], ["due_date_lt", String(toTs + 1)],
+        ["subtasks", "true"], ["include_closed", "true"], ["page", String(page)],
+      ]);
+      const j = await cuFetch(tk, "/team/" + teamId + "/task", params);
+      const batch = Array.isArray(j && j.tasks) ? j.tasks : [];
+      for (const t of batch) if (counts(t)) out.push(slim(t));
+      if (batch.length < 100 || j.last_page === true) break;
+    }
+    return out;
+  };
+  const tasks = ids.length ? await read(ids.map((id) => ["assignees[]", id])) : [];
+  // Projects: every task of the projects' own lists, whoever it's assigned to.
+  const projTasks = lists.length ? await read(lists.map((id) => ["list_ids[]", id])) : [];
+  let tracked = null;
+  if (ids.length) {
+    const params = [["start_date", String(fromTs)], ["end_date", String(toTs)]];
+    let j = null;
+    try { j = await cuFetchTimeEntries(tk, teamId, params, ids); } catch (e) { if (e.status === 401 || e.status === 429) throw e; }
+    const selfOnly = ids.length === 1 && ids[0] === String(selfId);
+    if (j && (j.__scoped || selfOnly)) {
+      tracked = {};
+      for (const e of Array.isArray(j.data) ? j.data : []) {
+        const uid = String((e.user && e.user.id) != null ? e.user.id : "");
+        const dur = Number(e.duration) || 0;
+        if (ids.includes(uid) && dur > 0) tracked[uid] = (tracked[uid] || 0) + dur;
+      }
+    }
+  }
+  return { tasks, projTasks, tracked };
+}
+
 // Insights > Performance: tracked time per day per task AND the task names,
 // from ONE time-entries request (each entry carries its task's name), so the
 // charts can list what's behind every bar without another read.
@@ -3365,6 +3419,55 @@ export async function fetchWeeklySummary({ token, teamId, userId, taskUrls = [],
 // the list can mark multi-person tasks (▶ turns amber and warns on hover; it
 // still starts). Same data ClickUp already
 // sends with each task: no extra requests.
+// Handover marking (Insights > Teams): a task whose client is another team's
+// project, while I sit on a team with projects of my own (Global people work
+// across every client, so nothing is marked for them). Matches the client the
+// same way Insights > Teams matches projects. Returns { team, color, to: [names] }
+// (to = that team's people on the task) or null.
+// Does a team project ("Zed Home - Fern Duct", "Bolt AU") name this ClickUp
+// list/client ("🔥 Fern Air Duct Cleaning SEO - Zed Home", "Bolt Furnishings
+// Australia SEO")? Either name inside the other, or every word of the project in
+// the name in any order (a word may be the start of a longer one, and a country
+// code stands for the country). Keep in step with projectHas in teams.js.
+const COUNTRY_CODES = { au: "australia", ie: "ireland", uk: "kingdom", gb: "britain", us: "usa", nz: "zealand", ca: "canada", in: "india", np: "nepal", ae: "uae" };
+// strict: leave out "the list name is inside the project" (MockIt AI ~ "Mock It"),
+// so a project with a list of its own doesn't also take a shorter one.
+export function projectMatchesName(project, name, strict) {
+  const low = (s) => String(s || "").toLowerCase();
+  const p = low(project).replace(/[^a-z0-9]+/g, ""), n = low(name).replace(/[^a-z0-9]+/g, "");
+  if (p.length < 2 || !n) return false;
+  if (n.includes(p) || (!strict && n.length >= 5 && p.includes(n))) return true;
+  const pw = low(project).split(/[^a-z0-9]+/).filter(Boolean), nw = low(name).split(/[^a-z0-9]+/).filter(Boolean);
+  return pw.length > 1 && pw.every((w) => nw.some((x) => x === w || x === COUNTRY_CODES[w] || (w.length >= 4 && x.startsWith(w))));
+}
+// "Mock It AI = Mock It SEO": a project may name its ClickUp list after "=".
+export function projectListName(p) { const s = String(p || ""), i = s.indexOf("="); return (i >= 0 ? s.slice(i + 1) : s).trim(); }
+export function taskHandover(t, teams, me) {
+  me = String(me == null ? "" : me);
+  if (!t || !me || !Array.isArray(teams) || !teams.length) return null;
+  const c = t.container || {};
+  const names = [t.client, c.listName, c.clientField].filter(Boolean);
+  const has = (p) => names.some((n) => projectMatchesName(projectListName(p), n));
+  const owns = (tm) => (tm.projects || []).some(has);
+  const mine = teams.filter((tm) => (tm.members || []).map(String).includes(me));
+  if (!mine.some((tm) => (tm.projects || []).length) || mine.some(owns)) return null;
+  const owner = teams.find(owns);
+  if (!owner) return null;
+  const ids = new Set((owner.members || []).map(String));
+  const to = (t.assignees || []).filter((a) => a && ids.has(String(a.id))).map((a) => a.username).filter(Boolean);
+  return { team: String(owner.name || "another team"), color: /^#[0-9a-f]{3,8}$/i.test(owner.color || "") ? owner.color : "#f59e0b", to };
+}
+// My own team's client (one of the projects of a team I'm on): rows get .teamOwn so the
+// lists show it in green, next to the orange of a previous client (taskHandover).
+export function taskTeamOwn(t, teams, me) {
+  me = String(me == null ? "" : me);
+  if (!t || !me || !Array.isArray(teams) || !teams.length) return null;
+  const c = t.container || {};
+  const names = [t.client, c.listName, c.clientField].filter(Boolean);
+  const has = (p) => names.some((n) => projectMatchesName(projectListName(p), n));
+  const own = teams.find((tm) => (tm.members || []).map(String).includes(me) && (tm.projects || []).some(has));
+  return own ? { team: String(own.name || "your team") } : null;
+}
 export function cuRowAssignees(t) {
   return (Array.isArray(t && t.assignees) ? t.assignees : []).map((a) => ({
     id: a && a.id != null ? String(a.id) : "",
