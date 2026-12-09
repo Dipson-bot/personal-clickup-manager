@@ -851,7 +851,9 @@
   function svgBars(vals, opt) {
     const W = 560, Hh = opt.h || 150, pad = 22, n = vals.length || 1, bw = (W - 10) / n;
     const max = Math.max(1, opt.max || 0, ...vals.map((v) => Math.max(v.line || 0, (Array.isArray(v.parts) ? v.parts.reduce((a, b) => a + b, 0) : v.v) || 0)));
-    let s = '<svg viewBox="0 0 ' + W + " " + (Hh + pad) + '" role="img" aria-label="' + esc(opt.label || "") + '">';
+    const tot = (v) => (Array.isArray(v.parts) ? v.parts[0] || 0 : v.v || 0);
+    const cx = window.PcmChartExplain ? window.PcmChartExplain.attr({ t: opt.label, per: opt.kind === "week" ? "week (starting Monday)" : undefined, pl: opt.kind === "week" ? 1 : 0, d: vals.map((v) => v.key), s: [{ n: (opt.names || [])[0] || opt.label, v: vals.map(tot), f: opt.card === "week" ? "h" : "n" }].concat((opt.names || []).slice(1).map((nm, k) => ({ n: nm, v: vals.map((v) => (Array.isArray(v.parts) ? v.parts[k + 1] || 0 : 0)) }))) }) + " data-cx-nh" : "";
+    let s = '<span class="cx-wrap"><button type="button" class="cx-btn" data-cx-for=".cx-wrap" title="What this chart says, in plain words">💬 Explain</button><svg viewBox="0 0 ' + W + " " + (Hh + pad) + '" role="img"' + cx + ' aria-label="' + esc(opt.label || "") + '">';
     vals.forEach((v, i) => {
       const x0 = 5 + i * bw, x = x0 + bw * 0.18, w = bw * 0.64;
       const on = drill && drill.card === opt.card && String(drill.key) === String(v.key);
@@ -865,7 +867,7 @@
       if (v.lbl != null) s += '<text pointer-events="none" x="' + (x + w / 2).toFixed(1) + '" y="' + (Hh + 14) + '" text-anchor="middle">' + esc(v.lbl) + "</text>";
       if (v.line) { const ly = Hh - Math.round((v.line / max) * (Hh - 8)); s += '<line pointer-events="none" x1="' + (x - 3).toFixed(1) + '" x2="' + (x + w + 3).toFixed(1) + '" y1="' + ly + '" y2="' + ly + '" stroke="var(--text)" stroke-opacity=".55" stroke-width="2" stroke-dasharray="4 3"/>'; }
     });
-    return s + "</svg>";
+    return s + "</svg></span>";
   }
   function heatColor(ratio) {
     if (ratio >= 0.98) return "rgba(22,163,74," + Math.min(0.95, 0.45 + (ratio - 0.98) * 1.5) + ")";
@@ -1020,7 +1022,7 @@
       }
     }
     h += '<div class="ip-card"><h3>Tracked per week</h3><p class="hint">Bars: time you tracked. Dashed line: that week\'s target (working days × ' + fmt(tMs) + ").</p>" +
-      svgBars(weeks.map((w) => ({ key: w.mon, v: w.tracked, line: w.target, lbl: dShort(w.mon), color: w.target && w.tracked >= w.target * 0.98 ? "var(--green)" : "var(--indigo)", tip: "Week of " + dShort(w.mon) + ": " + fmt(w.tracked) + " of " + fmt(w.target) })), { card: "week", kind: "week", label: "Tracked per week" }) + wkDrill + "</div>";
+      svgBars(weeks.map((w) => ({ key: w.mon, v: w.tracked, line: w.target, lbl: dShort(w.mon), color: w.target && w.tracked >= w.target * 0.98 ? "var(--green)" : "var(--indigo)", tip: "Week of " + dShort(w.mon) + ": " + fmt(w.tracked) + " of " + fmt(w.target) })), { card: "week", kind: "week", label: "Tracked per week", names: ["Hours tracked"] }) + wkDrill + "</div>";
     // Heatmap
     let hm = '<div class="heat"><span></span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span>';
     for (const w of weeks.slice().reverse()) {
@@ -1050,7 +1052,7 @@
         simpleRows(list.slice().sort((a, b) => late(b) - late(a)), (t) => late(t) ? '<span class="flag bad">' + daysLate(t) + "d late</span>" : '<span class="flag mut">on time</span>', (t) => (t.client ? esc(t.client) + " · " : "") + "due " + esc(dShort(t.dueDateMs)) + " · done " + esc(dShort(t.doneAt)), (t) => late(t) ? " ip-short bad" : ""));
     }
     h += '<div class="ip-card"><h3>Deadlines met</h3><p class="hint">Finished tasks per week that had a due date: green on time, red late. Click a week for the tasks.</p>' +
-      svgBars(weeks.map((w) => { const inW = finWeek(w.mon).filter((t) => t.dueDateMs > 0); const lt = inW.filter(late).length; return { key: w.mon, parts: [inW.length - lt, lt], lbl: dShort(w.mon), tip: "Week of " + dShort(w.mon) + ": " + (inW.length - lt) + " on time, " + lt + " late" }; }), { card: "deadlines", kind: "week", colors: ["var(--green)", "var(--red)"], label: "Deadlines met per week" }) + dlDrill + "</div>";
+      svgBars(weeks.map((w) => { const inW = finWeek(w.mon).filter((t) => t.dueDateMs > 0); const lt = inW.filter(late).length; return { key: w.mon, parts: [inW.length - lt, lt], lbl: dShort(w.mon), tip: "Week of " + dShort(w.mon) + ": " + (inW.length - lt) + " on time, " + lt + " late" }; }), { card: "deadlines", kind: "week", colors: ["var(--green)", "var(--red)"], label: "Deadlines met per week", names: ["Deadlines met on time", "Late"] }) + dlDrill + "</div>";
     // Finished per week
     let fnDrill = "";
     if (drill && drill.card === "finished") {
@@ -1059,7 +1061,7 @@
         simpleRows(list, (t) => t.spentMs ? fmt(t.spentMs) : '<span class="ip-meta">—</span>', (t) => (t.client ? esc(t.client) + " · " : "") + "done " + esc(dDay(t.doneAt))));
     }
     h += '<div class="ip-card"><h3>Tasks finished per week</h3><p class="hint">Everything you closed, with or without a due date. Click a week for the list.</p>' +
-      svgBars(weeks.map((w) => { const c = finWeek(w.mon).length; return { key: w.mon, v: c, lbl: dShort(w.mon), tip: c + " finished in the week of " + dShort(w.mon) }; }), { card: "finished", kind: "week", label: "Tasks finished per week" }) + fnDrill + "</div>";
+      svgBars(weeks.map((w) => { const c = finWeek(w.mon).length; return { key: w.mon, v: c, lbl: dShort(w.mon), tip: c + " finished in the week of " + dShort(w.mon) }; }), { card: "finished", kind: "week", label: "Tasks finished per week", names: ["Tasks finished"] }) + fnDrill + "</div>";
     h += "</div>";
     // Workload ahead
     let wl = "";

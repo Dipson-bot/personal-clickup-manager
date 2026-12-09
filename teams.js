@@ -63,6 +63,9 @@
   // "Bolt Furnishings Australia SEO"; a word may start a longer one).
   const CC = { au: "australia", ie: "ireland", uk: "kingdom", gb: "britain", us: "usa", nz: "zealand", ca: "canada", in: "india", np: "nepal", ae: "uae" };
   function nameMatch(project, name) {
+    // "Agency - Client" (a parent business, then the brand): the brand part alone also counts
+    const dash = String(project || "").split(/\s+[-–—]\s+/);
+    if (dash.length > 1 && dash[dash.length - 1].trim().length >= 3 && nameMatch(dash[dash.length - 1].trim(), name)) return true;
     const p = key(project), n = key(name);
     if (p.length < 2 || !n) return false;
     if (n.includes(p) || (n.length >= 5 && p.includes(n))) return true;
@@ -149,7 +152,7 @@
     out.forEach((t) => { t.share = totalEst ? t.est / totalEst : 0; });
     return { teams: out, totalEst, workdays: days };
   }
-  globalThis.PcmTeamsCalc = { periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, cleanTasks, isLate };
+  globalThis.PcmTeamsCalc = { periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate };
   if (typeof document === "undefined") return; // node test
 
   // ---- page ----
@@ -458,12 +461,15 @@
     return '<em class="td-d ' + (good ? "up" : "dn") + '">' + (d > 0 ? "▲ " : "▼ ") + Math.abs(Math.round(d * 100)) + "%</em>";
   }
   const pctChg = (cur, base) => (cur == null || base == null || !base ? "" : Math.round(((cur - base) / Math.abs(base)) * 1000) / 10);
-  function spark(cur, prev) {
+  // data-cx: hover a day / click for what the chart says (chart-explain.js; absent in exported reports)
+  const cxA = (o) => (window.PcmChartExplain ? window.PcmChartExplain.attr(o) : "");
+  function spark(cur, prev, o) {
     if (!cur || cur.length < 2) return "";
+    o = o || {};
     const mx = Math.max(1, ...cur, ...(prev || [])), W = 96, Hh = 26, x = (i, l) => (i / (l - 1)) * W, y = (v) => Hh - 2 - (v / mx) * (Hh - 4);
     const line = (a) => a.map((v, i) => (i ? "L" : "M") + x(i, a.length).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
     const s = (a) => a.reduce((p, v) => p + v, 0), up = !prev || !prev.length || s(cur) >= s(prev);
-    return '<svg class="td-spark" viewBox="0 0 ' + W + " " + Hh + '" preserveAspectRatio="none" aria-hidden="true">' + (prev && prev.length > 1 ? '<path d="' + line(prev) + '" class="pv"/>' : "") + '<path d="' + line(cur) + '" class="' + (up ? "up" : "dn") + '"/></svg>';
+    return '<svg class="td-spark"' + cxA({ t: o.t || "Trend", d: o.d || [], s: [{ n: String(o.t || "Value").split(" · ")[0], v: cur, p: (prev || []).slice(-cur.length) }], g: [0, W, 2, Hh - 2, 0, mx, W] }) + ' viewBox="0 0 ' + W + " " + Hh + '" preserveAspectRatio="none" aria-hidden="true">' + (prev && prev.length > 1 ? '<path d="' + line(prev) + '" class="pv"/>' : "") + '<path d="' + line(cur) + '" class="' + (up ? "up" : "dn") + '"/></svg>';
   }
   // "2026-11" -> Nov 26, "2026-11-04" -> Nov 4
   const lab = (d, long) => (!d ? "" : /^\d{4}-\d{2}$/.test(d) ? new Date(d + "-15T12:00:00").toLocaleDateString(undefined, { month: "short", year: long ? "numeric" : "2-digit" }) : new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: long ? "numeric" : undefined }));
@@ -483,7 +489,7 @@
     const dots = cur.map((v, i) => '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="' + (cur.length <= 12 ? 4 : 7) + '" class="hit' + (cur.length <= 12 ? " pt" : "") + '"><title>' + lab(dates[i], true) + ": " + fmtN(v) + " " + label + (prev[i] != null ? " (before: " + fmtN(prev[i]) + ")" : "") + "</title></circle>").join("");
     const xl = cur.length <= 12 ? dates.map((d, i) => '<text x="' + x(i) + '" y="' + (Hh - 4) + '" class="ax" text-anchor="' + (i === 0 ? "start" : i === dates.length - 1 ? "end" : "middle") + '">' + lab(d) + "</text>").join("")
       : '<text x="' + L + '" y="' + (Hh - 4) + '" class="ax">' + lab(dates[0]) + '</text><text x="' + (W - 8) + '" y="' + (Hh - 4) + '" class="ax" text-anchor="end">' + lab(dates[dates.length - 1]) + "</text>";
-    return '<svg class="td-chart ' + (o.cmp ? "cmp" : up ? "up" : "dn") + '" viewBox="0 0 ' + W + " " + Hh + '" role="img" aria-label="' + esc(label) + '">' + g +
+    return '<svg class="td-chart ' + (o.cmp ? "cmp" : up ? "up" : "dn") + '"' + cxA({ t: label, d: dates, s: [{ n: label, v: cur, p: o.cmp ? [] : prev.slice(-cur.length) }], g: [L, W - 8, 8, Hh - B, 0, top, W] }) + ' viewBox="0 0 ' + W + " " + Hh + '" role="img" aria-label="' + esc(label) + '">' + g +
       '<path d="' + area + '" class="ar"/>' + (prev.length > 1 ? '<path d="' + path(prev.slice(-cur.length)) + '" class="pv"/>' : "") + '<path d="' + path(cur) + '" class="ln"/>' + dots + xl + "</svg>";
   }
   // Team totals per day (or month): each site once, lined up from the latest day.
@@ -530,7 +536,7 @@
       trafExport.push([pj.name, site.url, m.clicks, bb.clicks, pctChg(m.clicks, bb.clicks), m.imp, bb.imp, pctChg(m.imp, bb.imp), r1(m.pos), r1(bb.pos), m.organic, bb.organic, pctChg(m.organic, bb.organic), m.keyEvents, bb.keyEvents, via ? "on " + via + "'s site" : ""]);
       if (!dup) w.dates.forEach((d, i) => dailyExport.push([pj.name, site.url, d, (w.s.clicks || [])[i], (w.s.imp || [])[i], (w.s.organic || [])[i]].concat(mon ? [(w.s.keyEvents || [])[i]] : [])));
       return { cls: dup ? "dup" : "", cells: { name, clicks: cell(m.clicks, bb.clicks, fmtN), imp: cell(m.imp, bb.imp, fmtN), pos: cell(m.pos, bb.pos, (x) => x.toFixed(1), true), org: cell(m.organic, bb.organic, fmtN), ke: cell(m.keyEvents, bb.keyEvents, fmtN),
-        tr: { v: 0, t: "", h: spark(w.s[mt] || w.s.clicks || [], (w.ps || {})[mt] || []) } } };
+        tr: { v: 0, t: "", h: spark(w.s[mt] || w.s.clicks || [], (w.ps || {})[mt] || [], { t: (METRICS.find(([k]) => k === mt) || [, "Search clicks"])[1] + " · " + (site.name || site.url), d: w.dates }) } } };
     });
     const tile = (k, label) => { const off = k === "keyEvents" && keOff, cur = sumOf((u) => W[u].cur, k), base = sumOf(baseOf, k);
       return '<button type="button" class="td-tile td-mt' + (mt === k ? " on" : "") + '" data-metric="' + k + '"' + (off ? " disabled" : "") + ' title="' + (off ? "Key events are read for 28 days or whole months" : "Show " + label + " on the charts") + '"><span>' + label + "</span><b>" + (off ? "—" : fmtN(cur)) + "</b><em>" + (off ? "28 days or months only" : base != null ? "was " + fmtN(base) + " " + chg(cur, base) : mon && cur != null && (k === "clicks" || k === "imp") && tfOpt.cmp !== "none" ? "earlier months: Search Console keeps 16" : startFresh ? "starting point: today" : got.length ? "" : traffic[flag] ? "reading…" : "no data") + "</em></button>"; };

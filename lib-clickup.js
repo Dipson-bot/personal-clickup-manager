@@ -3434,6 +3434,9 @@ const COUNTRY_CODES = { au: "australia", ie: "ireland", uk: "kingdom", gb: "brit
 // so a project with a list of its own doesn't also take a shorter one.
 export function projectMatchesName(project, name, strict) {
   const low = (s) => String(s || "").toLowerCase();
+  // "Agency - Client" (a parent business, then the brand): the brand part alone also counts
+  const dash = String(project || "").split(/\s+[-–—]\s+/);
+  if (dash.length > 1 && dash[dash.length - 1].trim().length >= 3 && projectMatchesName(dash[dash.length - 1].trim(), name, strict)) return true;
   const p = low(project).replace(/[^a-z0-9]+/g, ""), n = low(name).replace(/[^a-z0-9]+/g, "");
   if (p.length < 2 || !n) return false;
   if (n.includes(p) || (!strict && n.length >= 5 && p.includes(n))) return true;

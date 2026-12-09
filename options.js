@@ -3584,6 +3584,15 @@ function renderWeekChartOpt(w, targetMs) {
   lg.innerHTML = '<span><i style="background:color-mix(in srgb, var(--amber, #f5b400) 80%, transparent)"></i>Estimated</span><span><i style="background:var(--blue, #4d8ef7)"></i>Tracked</span>' +
     (targetMs > 0 ? '<span>- - Daily target</span>' : "");
   box.appendChild(lg);
+  // 💬 Explain: the week in plain words (chart-explain.js); a click on a day still picks that day
+  if (window.PcmChartExplain) {
+    const ymdOf = (ts) => { const t = new Date(ts); return t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0"); };
+    const upTo = days.map((d) => new Date(d.ts).setHours(0, 0, 0, 0) <= today);
+    box.setAttribute("data-cx", JSON.stringify({ t: "This week by day", d: days.map((d) => ymdOf(d.ts)), s: [{ n: "Tracked", v: days.map((d, i) => (upTo[i] ? Number(d.spentMs) || 0 : null)), f: "h" }, { n: "Estimated", v: days.map((d) => Number(d.estimateMs) || 0), f: "h" }], goal: targetMs > 0 ? targetMs : null }));
+    box.setAttribute("data-cx-nh", "");
+    const xb = document.createElement("button"); xb.type = "button"; xb.className = "cx-btn"; xb.textContent = "💬 Explain"; xb.title = "What this chart says, in plain words";
+    xb.setAttribute("data-cx-for", ".wk-chart"); lg.appendChild(xb);
+  }
   box.hidden = false;
 }
 
@@ -10601,7 +10610,7 @@ function renderSiteMonitorStatus(cfg) {
     const srchLine = (url) => {
       const gc = gdCache[url], q = gc && gc.gsc;
       if (!q || !q.cur || !PT.spark) return "";
-      return '<div class="sm-srch" title="' + escapeHtml("Search Console clicks, last 28 days, against the 28 days before" + (gc.at ? ". Read " + new Date(gc.stale || gc.at).toLocaleString() : "") + (gc.stale ? " (older numbers - Google didn't answer the last time)" : "") + ". Click the site for the full Search & traffic.") + '"><div class="sm-srchn">\uD83D\uDD0D ' + PT.fmtN(q.cur.clicks) + " clicks " + PT.chg(q.cur.clicks, q.prev ? q.prev.clicks : null) + "</div>" + PT.spark((q.daily || []).map((d) => Number(d.v) || 0), (q.prevDaily || []).map((d) => Number(d.v) || 0)) + "</div>";
+      return '<div class="sm-srch" title="' + escapeHtml("Search Console clicks, last 28 days, against the 28 days before" + (gc.at ? ". Read " + new Date(gc.stale || gc.at).toLocaleString() : "") + (gc.stale ? " (older numbers - Google didn't answer the last time)" : "") + ". Click the site for the full Search & traffic.") + '"><div class="sm-srchn">\uD83D\uDD0D ' + PT.fmtN(q.cur.clicks) + " clicks " + PT.chg(q.cur.clicks, q.prev ? q.prev.clicks : null) + "</div>" + PT.spark((q.daily || []).map((d) => Number(d.v) || 0), (q.prevDaily || []).map((d) => Number(d.v) || 0), { t: "Search clicks · " + String(url).replace(/^https?:\/\/(www\.)?/, ""), d: (q.daily || []).map((d) => d.d) }) + "</div>";
     };
     const phpOf = (url) => php2shell((phpMap[url] || {}).php, (phpMap[url] || {}).platform);
     const wpLatestV = (sg && sg.wpLatest && sg.wpLatest.v) || "";
@@ -11890,7 +11899,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",

@@ -112,7 +112,7 @@ const setting = (k, d) => { const v = props().getProperty(k); return v == null ?
 // ---------- web app ----------
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
-const HUB_VERSION = "2026-12-08d";
+const HUB_VERSION = "2026-12-09a";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -160,6 +160,7 @@ function doPost(e) {
       case "wnClients": return out(wnClients(q, meRow, owner));
       case "wnCells": return out(wnCells(q, meRow, owner));
       case "wnTabs": return out(wnTabsGet(q, meRow, owner));
+      case "schemaSrc": return out(schemaSrcGet(q, meRow, owner));
       case "teams": return out(teamsGet());
       case "cnotes": return out(cnotes(q));
       case "users": if (admin) { const r = users(); r.youOwner = !!q._owner; return out(r); } break;
@@ -178,6 +179,7 @@ function doPost(e) {
         case "cnotePost": return out(cnotePost(q));
         case "deliveredSave": return out(deliveredSave(q, meRow, owner));
         case "wnTabsPut": return out(wnTabsPut(q, meRow, owner));
+        case "schemaSrcPut": return out(schemaSrcPut(q, meRow, owner));
         case "nudge": return out(nudge(q));
         case "nudges": return out(nudges(q));
       }
@@ -1465,6 +1467,29 @@ function wnTabsPut(q, meRow, owner) {
   if (s.length > 200000) return { ok: false, error: "Too many clients (over 200 KB)." };
   bigPropSet("WN_TABS", s);
   return { ok: true, tabs: d };
+}
+// Each client site's schema sources (where each page's schema is printed from: a theme file, a WPCode
+// snippet, a page widget), pasted once by anyone on the team and seen by everyone, for edits and handovers:
+// SCHEMA_SRC { [site key]: { site, rows: [{ page, src, note }], by, at } }.
+function schemaKey(s) { return String(s || "").toLowerCase().trim().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[\/?#].*$/, ""); }
+function schemaSrcGet(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  return { ok: true, map: js(bigPropGet("SCHEMA_SRC"), {}) };
+}
+function schemaSrcPut(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const k = schemaKey(q.site); if (!k) return { ok: false, error: "no site" };
+  const d = js(bigPropGet("SCHEMA_SRC"), {});
+  if (q.remove) delete d[k];
+  else {
+    const str = (x, n) => String(x == null ? "" : x).slice(0, n);
+    const rows = (js(q.rows, []) || []).slice(0, 80).map(function (r) { return { page: str(r && r.page, 200), src: str(r && r.src, 400), note: str(r && r.note, 600) }; }).filter(function (r) { return r.page || r.src; });
+    d[k] = { site: k, rows: rows, by: str((meRow && meRow.name) || (owner ? "admin" : ""), 80), at: now() };
+  }
+  const s = JSON.stringify(d);
+  if (s.length > 400000) return { ok: false, error: "Too much saved (over 400 KB)." };
+  bigPropSet("SCHEMA_SRC", s);
+  return { ok: true, entry: d[k] || null };
 }
 // Insights > Teams, the same for everyone: TEAMS { teams: [{ id, name, color, members: [ClickUp user id], pending: [names], projects: [names] }], by, at }.
 // Anyone on the team reads it; only a hub admin saves it.

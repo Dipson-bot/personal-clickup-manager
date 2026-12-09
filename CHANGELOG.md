@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.5.8
+- Charts you can point at and click: hover any day on the Search & traffic charts, the client trend lines (Insights › Teams and Site monitor) and a site's Uptime, Reply time, PageSpeed and Page size charts to see that day's number and the same day of the period before. Click a chart for what it says in plain words: going well or getting worse, the total against the period before, whether it's been rising or falling, the best and weakest day, and how many days met the goal. Charts where a click already does something (Insights weekly bars, This week by day) have a 💬 Explain button.
+- A client named “Agency - Brand” in the team list (for example “Acme Group - Zed Duct”) now also matches its site and tasks by the brand part alone, so it shows as your team's client in Site monitor and on tasks.
+- New: Schema sources on each client's site page (Site monitor › click a site): paste or import (.csv, .tsv, .md, .txt, .json) a table of each page and where its schema is printed from (theme file, WPCode snippet, page widget), shared with the whole team. WPCode snippet ids link to their edit page, theme file paths have a copy button. Needs the team hub updated to 2026-12-09a to share (until then it stays in your browser and is sent later).
+- Admin › Team hub users list: helper profiles of the same Google account are one row (“Helper profile · account · 5 copies”) with one ✓ Approve for all of them. A copy added later shows “✓ Approve 1 new”. Helper copies no longer count as older copies or go with Remove all older copies.
+- Admin › Team hub users list: Approve, Unapprove, Ban and Mute show what they’re doing on the button (“Approving 2 of 5…”), then a line above the list says what was done (“✓ Approved: … (5 copies)”).
+
 ## v4.5.7
 - A helper profile (Google data reader or WordPress helper, no ClickUp sign-in) now shows in Admin › Team hub’s users list as “Helper profile · its Google account”, so an admin can ✓ Approve it. Before, it never checked in, so it couldn’t be approved and the hub refused its Google data (“the team hub hasn’t approved this copy yet”).
 - Insights › Teams opens straight away: it shows the last team list and numbers at once (read in the background as soon as the page opens) and checks the team hub behind, instead of “Loading…” until the hub answered.

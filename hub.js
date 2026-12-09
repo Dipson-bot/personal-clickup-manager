@@ -1018,10 +1018,12 @@
     const seen = new Map(), out = [];
     for (const u of Array.isArray(list) ? list : []) {
       if (!u) continue;
-      const k = String(u.cuUserId || "").trim();
+      // Helper profiles (no ClickUp id) of the same Google account are one row: "5 copies", one Approve for all.
+      const hp = !String(u.cuUserId || "").trim() && /^Helper profile \u00B7 /.test(String(u.name || ""));
+      const k = String(u.cuUserId || "").trim() || (hp ? "hp:" + String(u.name).toLowerCase() : "");
       if (!k) { out.push({ row: u, dupes: [] }); continue; }
       const g = seen.get(k);
-      if (!g) { const n = { row: u, dupes: [] }; seen.set(k, n); out.push(n); continue; }
+      if (!g) { const n = { row: u, dupes: [], helper: hp }; seen.set(k, n); out.push(n); continue; }
       g.dupes.push(u);
     }
     // The hub sorts newest-first already, but which row is "the current one" is
@@ -1147,6 +1149,7 @@
     }
     for (const p of presencePaint) p.paint();
   }, 60000);
+  let usersNote = ""; // what the last row action did, shown under the list once it reloads
   async function loadUsers() {
     const box = $("hubAdmUsers");
     if (!box) return;
@@ -1159,7 +1162,7 @@
     box.textContent = "";
     if (!r || !r.ok) { box.appendChild(el("div", "hb-msg err", (r && r.error) || "Couldn't load the users.")); return; }
     const people = dedupeUsers(r.users);
-    const extra = people.reduce((n, g) => n + g.dupes.length, 0);
+    const extra = people.reduce((n, g) => n + (g.helper ? 0 : g.dupes.length), 0); // helper copies are not leftovers
     // What these numbers are: each copy's own last check-in.
     note = el("div", "hint hb-usersnote");
     note.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;";
@@ -1212,6 +1215,7 @@
     const msg = el("div", "hb-msg");
     msg.style.display = "none";
     const say = (t, bad) => { msg.style.display = t ? "" : "none"; msg.textContent = t || ""; msg.className = "hb-msg" + (bad ? " err" : ""); };
+    if (usersNote) { say(usersNote); usersNote = ""; }
     const tbl = el("table", "hb-users");
     tbl.dataset.long = "hub-users"; tbl.dataset.longRows = "tr.hb-urow"; tbl.dataset.longMax = "15";
     paintRoleCol(tbl);
@@ -1232,6 +1236,7 @@
         all.disabled = true; all.textContent = "Removing…";
         let done = 0, stop = "";
         for (const g of people) {
+          if (g.helper) continue;
           for (const d of g.dupes) {
             const rr = await hub("mod", { op: "forget", install: d.install }, true);
             if (rr && rr.ok) { done++; continue; }
@@ -1245,7 +1250,7 @@
       };
       box.appendChild(all);
     }
-    box.appendChild(msg);
+    box.insertBefore(msg, tbl); // above the list, where the row buttons are (the list can be long)
   }
 
   // One person's row, plus the two rows that fold out of it: their older copies
@@ -1264,11 +1269,11 @@
     un.onclick = (e) => { e.stopPropagation(); openDayPop(u, un); };
     cn.appendChild(un);
     if (g.dupes.length) {
-      const label = () => g.dupes.length + " older cop" + (g.dupes.length === 1 ? "y" : "ies");
+      const label = () => g.helper ? (g.dupes.length + 1) + " copies" : g.dupes.length + " older cop" + (g.dupes.length === 1 ? "y" : "ies");
       const more = el("button", "hb-mini", "▸ " + label());
       more.type = "button";
       more.style.marginTop = "3px";
-      more.title = "The same person on an older install id - from a reinstall or a second Chrome profile. Only the copy they are using now is listed above.";
+      more.title = g.helper ? "Every Chrome profile helping with this Google account (one per computer). One Approve on this row approves them all." : "The same person on an older install id - from a reinstall or a second Chrome profile. Only the copy they are using now is listed above.";
       more.onclick = () => { const open = dupRow.style.display === "none"; dupRow.style.display = open ? "" : "none"; more.textContent = (open ? "▾ " : "▸ ") + label(); };
       cn.appendChild(more);
     }
@@ -1372,9 +1377,25 @@
         : "No ClickUp id for this copy yet, so the hub has no way to address it. It gets one the next time they open the extension with ClickUp connected.",
         () => { const open = noteRow.style.display === "none"; noteRow.style.display = open ? "" : "none"; if (open) ta.focus(); });
       nb.disabled = !canNotify;
-      const act = (label, o) => mini(label, "", async (b) => { b.disabled = true; const rr = await hub("mod", { install: u.install, ...o }, true); if (!(rr && rr.ok)) { b.disabled = false; say(hubErr(rr), true); return; } loadUsers(); });
+      const ING = { approve: "Approving", unapprove: "Unapproving", ban: "Banning", unban: "Unbanning", mute: "Muting", unmute: "Unmuting" };
+      const ED = { approve: "Approved", unapprove: "Unapproved", ban: "Banned", unban: "Unbanned", mute: "Muted for 24 h", unmute: "Unmuted" };
+      const act = (label, o, list) => mini(label, "", async (b) => {
+        const all = list || [u], who = u.name || "this copy"; b.disabled = true;
+        for (let i = 0; i < all.length; i++) {
+          b.textContent = (ING[o.op] || "Saving") + (all.length > 1 ? " " + (i + 1) + " of " + all.length : "") + "…";
+          const rr = await hub("mod", { install: all[i].install, ...o }, true);
+          if (!(rr && rr.ok)) { b.disabled = false; b.textContent = label; say((i ? "Stopped after " + i + " of " + all.length + ": " : "") + hubErr(rr), true); return; }
+        }
+        usersNote = "✓ " + (ED[o.op] || "Done") + ": " + who + (all.length > 1 ? " (" + all.length + " copies)" : "") + ".";
+        loadUsers(); });
       // Approval: a new copy gets the clients' Google data, technical reports and the PageSpeed key only once approved.
-      if (u.role === "user") { if (u.approved) act("Unapprove", { op: "unapprove" }); else act("✓ Approve", { op: "approve" }); }
+      // A helper row approves every copy of that Google account at once; a copy added later shows "Approve 1 new"
+      // (never approved by itself: any copy could call itself after that account).
+      if (g.helper && u.role === "user") {
+        const all = [u].concat(g.dupes), todo = all.filter((x) => !x.approved);
+        if (!todo.length) act("Unapprove", { op: "unapprove" }, all);
+        else act(todo.length === all.length ? "✓ Approve" + (all.length > 1 ? " all " + all.length : "") : "✓ Approve " + todo.length + " new", { op: "approve" }, todo);
+      } else if (u.role === "user") { if (u.approved) act("Unapprove", { op: "unapprove" }); else act("✓ Approve", { op: "approve" }); }
       if (u.state === "banned") act("Unban", { op: "unban" }); else act("Ban", { op: "ban" });
       if (u.state === "muted") act("Unmute", { op: "unmute" }); else if (u.state !== "banned") act("Mute 24 h", { op: "mute", hours: 24 });
       mini("✕", "Remove this copy from the list. It comes back the next time that computer opens the extension.", async (b) => {

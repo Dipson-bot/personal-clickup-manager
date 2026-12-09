@@ -45,7 +45,9 @@
     }
     if (opt.goal != null) body += '<line x1="0" x2="' + W + '" y1="' + y(opt.goal).toFixed(1) + '" y2="' + y(opt.goal).toFixed(1) + '" class="sd-goal"/>';
     const note = days.length < 3 ? '<div class="sd-chnote">' + days.length + " day" + (days.length === 1 ? "" : "s") + " so far · fills in over 30 days</div>" : "";
-    return '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" class="sd-svg" role="img" aria-label="' + esc(opt.label) + '">' + body + "</svg>" + note;
+    const full = new Array(N).fill(null), fd = new Array(N).fill(""); for (const p of pts) { full[p.i] = p.v; fd[p.i] = p.d; }
+    const cx = window.PcmChartExplain ? window.PcmChartExplain.attr({ t: opt.label, d: fd, s: [{ n: opt.label, v: full, k: "avg", f: key === "up" ? "pct" : key === "ms" ? "ms" : key === "kb" ? "kb" : "n", lb: key === "ms" || key === "kb" }], goal: opt.goal, gl: key === "ms" ? 1 : 0, g: [P + slot * 0.5, P + slot * (N - 0.5), P, H - P, min, max, W] }) : "";
+    return '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" class="sd-svg" role="img"' + cx + ' aria-label="' + esc(opt.label) + '">' + body + "</svg>" + note;
   }
   // What to do next, most important first: [level 0 urgent / 1 soon / 2 nice, text, task title].
   function todo(c, days) {
@@ -373,7 +375,7 @@
     bigReg.set(id, { o, W, H, PT, PB, PL, PR, X, Y });
     const legend = o.series.map((sr, si) => '<button type="button" class="bc-leg on" data-s="' + si + '" style="--c:' + sr.color + '"><i></i>' + esc(sr.name) + "</button>").join("") + (o.series.some((x) => x.prev && x.prev.length) ? '<span class="bc-prevkey"><i></i>28 days before</span>' : "");
     return '<div class="bc" data-bc="' + id + '"><div class="bc-h"><b>' + esc(o.title) + '</b><span class="bc-legs">' + legend + "</span></div>" +
-      '<div class="bc-wrap"><svg viewBox="0 0 ' + W + " " + H + '" class="bc-svg" role="img" aria-label="' + esc(o.title) + '"><defs>' + defs + "</defs>" + g + lines +
+      '<div class="bc-wrap"><svg viewBox="0 0 ' + W + " " + H + '" class="bc-svg" role="img"' + (window.PcmChartExplain ? window.PcmChartExplain.attr({ t: o.title, d: o.labels, s: o.series.map((sr) => ({ n: sr.name, v: sr.vals || [], p: sr.prev || [] })) }) + " data-cx-nh" : "") + ' aria-label="' + esc(o.title) + '"><defs>' + defs + "</defs>" + g + lines +
       '<line class="bc-cross" y1="' + PT + '" y2="' + (H - PB) + '" x1="0" x2="0" visibility="hidden"/><g class="bc-dots"></g><rect class="bc-hit" x="' + PL + '" y="' + PT + '" width="' + (W - PL - PR) + '" height="' + (H - PT - PB) + '" fill="transparent"/></svg><div class="bc-tip" hidden></div></div></div>';
   }
   function wireBig(root) {
@@ -634,6 +636,81 @@
     paint(d || { ok: false, err: "no answer" });
   }
   let box = null, cur = null, curDays = [], gen = 0;
+  // ---- Schema sources: where each page's schema is printed from, fed by the team (paste or a file) ----
+  // Rows from a pasted table (chat, sheet, doc: tabs, | pipes, or 2+ spaces between columns) or a .csv/.tsv/
+  // .md/.txt/.json file: [{ page, src, note }]. A header row and markdown --- lines are skipped. Pure (tested).
+  function parseSchemaSrc(text, name) {
+    const t = String(text || "").replace(/^\uFEFF/, "").trim();
+    if (!t) return [];
+    if (/\.json$/i.test(name || "") || /^[[{]/.test(t)) {
+      try { const j = JSON.parse(t), list = Array.isArray(j) ? j : Array.isArray(j.rows) ? j.rows : [];
+        return list.map((r) => ({ page: String(r.page || r.Page || "").trim(), src: String(r.src || r.source || r.Source || "").trim(), note: String(r.note || r.notes || r.Note || "").trim() })).filter((r) => r.page || r.src);
+      } catch (e) { /* not JSON after all: read it as a table */ }
+    }
+    const csv = /\.csv$/i.test(name || "");
+    const splitCsv = (l) => { const out = []; let cur = "", q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ",") { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; };
+    const rows = [];
+    for (const raw of t.split(/\r?\n/)) {
+      const l = raw.trim();
+      if (!l || /^\|?\s*:?-{3,}/.test(l)) continue;
+      let cells = csv ? splitCsv(l) : l.includes("|") ? l.replace(/^\|/, "").replace(/\|$/, "").split("|") : l.includes("\t") ? l.split("\t") : l.split(/\s{2,}/);
+      cells = cells.map((x) => x.trim().replace(/\*\*/g, ""));
+      if (cells.length < 2 && /:\s/.test(l)) cells = [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()];
+      if (cells.length < 2) continue;
+      if (!rows.length && /^page/i.test(cells[0]) && /(source|from|where|schema)/i.test(cells[1])) continue; // the header
+      rows.push({ page: cells[0], src: cells[1], note: cells.slice(2).filter(Boolean).join(" · ") });
+    }
+    return rows;
+  }
+  // What a source line points at: a WPCode snippet's edit page (by its id), a theme file path, any link in it.
+  function schemaSrcLinks(src, siteUrl) {
+    let origin = ""; try { origin = new URL(siteUrl).origin; } catch (e) {}
+    const s = String(src || ""), out = [];
+    // every snippet id on a WPCode line: "snippet 10396", "(2746) and ... (2749)"
+    const ids = /wpcode|snippet/i.test(s) ? [...new Set([...s.matchAll(/(?:snippet\s*#?|\()(\d{2,7})\b/gi)].map((m) => m[1]))] : [];
+    if (origin) for (const id of ids) out.push({ k: "link", label: "Edit snippet " + id + " ↗", href: origin + "/wp-admin/admin.php?page=wpcode-snippet-manager&snippet_id=" + id });
+    for (const f of s.match(/[\w.-]+(?:\/[\w.-]+)*\.php\b/g) || []) out.push({ k: "file", label: f });
+    for (const u of s.match(/https?:\/\/[^\s)"'<>]+/g) || []) out.push({ k: "link", label: "Open ↗", href: u });
+    return out;
+  }
+  async function loadSchema(root, c, force) {
+    const el = root.querySelector("[data-schema]"); if (!el) return;
+    const site = c.site.url, body = el.querySelector(".sd-schema-body");
+    const r = await chrome.runtime.sendMessage({ type: "SCHEMA_SRC", site, force: !!force }).catch(() => null);
+    if (!root.isConnected) return;
+    const e = r && r.ok ? r.entry : null, rows = (e && e.rows) || [];
+    const where = !r || !r.ok ? "Couldn't read it: " + ((r && r.error) || "no answer") : e ? (e.local ? "Saved in this browser only - the team hub " + (r.why ? "said: " + r.why : "doesn't have it yet") + ". It's sent there when it can." : "Shared with the team" + (e.by ? " · by " + e.by : "") + (e.at ? " · " + new Date(e.at).toLocaleDateString() : "")) : "";
+    body.innerHTML = rows.length
+      ? '<table class="sd-schema-t"><thead><tr><th>Page</th><th>Schema comes from</th><th></th></tr></thead><tbody>' + rows.map((x) => '<tr><td>' + esc(x.page) + "</td><td>" + esc(x.src) + (x.note ? '<div class="hint">' + esc(x.note) + "</div>" : "") + "</td><td>" +
+          schemaSrcLinks(x.src + " " + (x.note || ""), site).map((l) => l.k === "file" ? '<button type="button" class="lnk sd-schema-copy" data-copy="' + esc(l.label) + '" title="Copy the path (open it over SSH or the host\'s file manager)">📋 ' + esc(l.label) + "</button>" : '<a href="' + esc(l.href) + '" target="_blank" rel="noopener">' + esc(l.label) + "</a>").join(" ") + "</td></tr>").join("") + "</tbody></table>" + '<div class="hint">' + esc(where) + "</div>"
+      : '<div class="hint">' + (r && r.ok ? "Nobody has added this site's schema sources yet. Paste the table (page and where its schema comes from) or import a file." + (where ? " " + esc(where) : "") : esc(where)) + "</div>";
+    body.querySelectorAll(".sd-schema-copy").forEach((b) => { b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "✓ copied"; setTimeout(() => { b.textContent = "📋 " + b.dataset.copy; }, 1500); } catch (x) {} }; });
+    el._rows = rows;
+  }
+  function wireSchema(root, c, say) {
+    const el = root.querySelector("[data-schema]"); if (!el) return;
+    const ed = el.querySelector(".sd-schema-ed"), ta = ed.querySelector("textarea"), prev = ed.querySelector(".sd-schema-prev"), file = el.querySelector(".sd-schema-file");
+    let parsed = [];
+    const show = () => { parsed = parseSchemaSrc(ta.value, ta.dataset.name || ""); prev.textContent = parsed.length ? parsed.length + " line" + (parsed.length === 1 ? "" : "s") + " read: " + parsed.slice(0, 4).map((x) => x.page).join(", ") + (parsed.length > 4 ? "…" : "") : ta.value.trim() ? "No lines read - each line needs a page and where its schema comes from (tab, | or two spaces between them)." : ""; };
+    const openEd = (text, name) => { ed.hidden = false; ta.value = text; ta.dataset.name = name || ""; show(); ta.focus(); };
+    el.querySelector(".sd-schema-paste").onclick = () => openEd((el._rows || []).map((x) => [x.page, x.src, x.note].filter((v, i) => i < 2 || v).join("\t")).join("\n"), "");
+    el.querySelector(".sd-schema-imp").onclick = () => file.click();
+    file.onchange = async () => { const f = file.files && file.files[0]; if (!f) return; openEd(await f.text(), f.name); file.value = ""; };
+    ta.oninput = () => { ta.dataset.name = ""; show(); };
+    ed.querySelector(".sd-schema-cancel").onclick = () => { ed.hidden = true; };
+    ed.querySelector(".sd-schema-save").onclick = async (ev) => {
+      const b = ev.currentTarget;
+      if (!parsed.length && ta.value.trim()) { say("Nothing to save - no lines were read."); return; }
+      if (!parsed.length && !confirm("Clear this site's schema sources for everyone?")) return;
+      b.disabled = true; b.textContent = "Saving…";
+      const r = await chrome.runtime.sendMessage({ type: "SCHEMA_SRC", site: c.site.url, put: true, rows: parsed }).catch(() => null);
+      b.disabled = false; b.textContent = "Save";
+      if (!r || !r.ok) { say("Not saved: " + ((r && r.error) || "no answer")); return; }
+      ed.hidden = true;
+      say(r.shared ? "Saved for the whole team." : "Saved in this browser - the team hub didn't take it (" + (r.why || "no answer") + "), so it's sent later.");
+      loadSchema(root, c, false);
+    };
+  }
   function close() { gen++; cur = null; if (box) { box.remove(); box = null; } document.removeEventListener("keydown", onKey, true); }
   function onKey(e) { if (e.key === "Escape" && !document.querySelector(".lt-modal")) close(); }
   // New PageSpeed results (or a test starting / ending) redraw an open panel in place.
@@ -697,7 +774,14 @@
         "<div><span>Tags</span>" + esc(tagTxt) + "</div>" +
         (tg && tg.gtm.length ? "<div><span>GTM</span>" + esc(tg.gtm.join(", ")) + "</div>" : "") +
         "<div><span>Last check</span>" + (st.lastCheck ? esc(new Date(st.lastCheck).toLocaleString()) : "never") + "</div>" +
-      "</div></div></div>";
+      "</div></div>" +
+      '<div class="sd-gd sd-schema" data-schema><div class="sd-perf-h"><span>SCHEMA SOURCES</span><small>where each page\'s schema is printed from · shared with the team</small><span class="sd-sp"></span>' +
+        '<button type="button" class="sd-gdref sd-schema-paste" title="Paste a table: page, where its schema comes from, an optional note">📋 Paste / edit</button> <button type="button" class="sd-gdref sd-schema-imp" title=".csv, .tsv, .md, .txt or .json">📂 Import file</button>' +
+        '<input type="file" class="sd-schema-file" accept=".csv,.tsv,.md,.txt,.json,text/plain,text/csv,application/json" hidden /></div>' +
+        '<div class="sd-schema-ed" hidden><textarea rows="7" spellcheck="false" placeholder="Homepage\tTheme file inc/home-schema.php\nDrain cleaning\tWPCode snippet 10396\nFAQ\tElementor accordion widget on the page"></textarea>' +
+        '<div class="sd-schema-prev hint"></div><div><button type="button" class="sd-gdref sd-schema-save">Save</button> <button type="button" class="lnk sd-schema-cancel">Cancel</button></div></div>' +
+        '<div class="sd-schema-body"><div class="hint">Loading…</div></div></div>' +
+      "</div>";
     document.body.appendChild(box);
     if (keepScroll) box.querySelector(".sd-panel").scrollTop = keepScroll;
     const msgEl = box.querySelector(".sd-msg"), say = (t) => { msgEl.textContent = t; setTimeout(() => { if (msgEl.textContent === t) msgEl.textContent = ""; }, 4000); };
@@ -722,6 +806,7 @@
       if (wRef) wRef.onclick = () => loadWins(box, c, true, wAll && wAll.checked);
       if (wCopy) wCopy.onclick = async () => { try { await navigator.clipboard.writeText(winsCopyText(siteName(c), clientWins(c._wins, c._wins.today))); say("Wins copied - paste them into the report."); } catch (e) { say("Couldn't copy."); } };
     }
+    loadSchema(box, c, false); wireSchema(box, c, say);
     loadGd(box, c, false); { const gr = box.querySelector(".sd-gdref"); if (gr) gr.onclick = () => loadGd(box, c, true); }
     const tb = box.querySelector(".sd-tunebtn"), tbox = box.querySelector(".sd-tune");
     if (tb && tbox) {
@@ -747,5 +832,5 @@
     };
     document.addEventListener("keydown", onKey, true);
   }
-  window.PcmSiteDetail = { clientWins, winPeriods, winsCopyText, reportHtml, bigChart, open, close, series, trend, todo, verdict, ring, perfCard, report, taskFor, lhScore };
+  window.PcmSiteDetail = { parseSchemaSrc, schemaSrcLinks, clientWins, winPeriods, winsCopyText, reportHtml, bigChart, open, close, series, trend, todo, verdict, ring, perfCard, report, taskFor, lhScore };
 })();

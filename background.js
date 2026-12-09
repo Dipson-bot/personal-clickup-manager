@@ -10207,6 +10207,44 @@ async function wnCuTasks(msg) {
 function teamProjectHas(project, names) {
   return (names || []).some((w) => projectMatchesName(project, w));
 }
+// Schema sources per client site (team hub SCHEMA_SRC, cached 30 min in schemaSrcShared). Until the hub
+// has it (older script, or this copy not approved) a save stays in this browser (schemaSrcLocal) and is
+// sent to the hub at the next read that works.
+const schemaKey = (s) => String(s || "").toLowerCase().trim().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/?#].*$/, "");
+async function schemaSrc(msg) {
+  const k = schemaKey(msg.site); if (!k) return { ok: false, error: "no site" };
+  const g = await chrome.storage.local.get(["schemaSrcShared", "schemaSrcLocal"]);
+  const local = g.schemaSrcLocal || {};
+  if (msg.put) {
+    const rows = Array.isArray(msg.rows) ? msg.rows : [];
+    const r = await hubCall("schemaSrcPut", { site: k, rows: JSON.stringify(rows), remove: !rows.length }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+    if (r && r.ok) {
+      const map = { ...((g.schemaSrcShared && g.schemaSrcShared.map) || {}) };
+      if (r.entry) map[k] = r.entry; else delete map[k];
+      delete local[k];
+      await chrome.storage.local.set({ schemaSrcShared: { at: Date.now(), map }, schemaSrcLocal: local });
+      return { ok: true, entry: r.entry || null, shared: true };
+    }
+    if (rows.length) local[k] = { site: k, rows, by: "", at: Date.now(), local: true }; else delete local[k];
+    await chrome.storage.local.set({ schemaSrcLocal: local });
+    return { ok: true, entry: local[k] || null, shared: false, why: (r && r.error) || "no answer" };
+  }
+  let map = g.schemaSrcShared && g.schemaSrcShared.map, why = "";
+  if (msg.force || !map || Date.now() - (g.schemaSrcShared.at || 0) > 30 * 60000) {
+    const r = await hubCall("schemaSrc", {}).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+    if (r && r.ok && r.map) {
+      map = r.map; await chrome.storage.local.set({ schemaSrcShared: { at: Date.now(), map } });
+      // saved here while the hub couldn't take it: send it now
+      for (const [lk, le] of Object.entries(local)) {
+        const p = await hubCall("schemaSrcPut", { site: lk, rows: JSON.stringify(le.rows || []) }).catch(() => null);
+        if (p && p.ok) { if (p.entry) map[lk] = p.entry; delete local[lk]; }
+      }
+      await chrome.storage.local.set({ schemaSrcLocal: local, schemaSrcShared: { at: Date.now(), map } });
+    } else why = (r && r.error) || "no answer";
+  }
+  if (local[k]) return { ok: true, entry: local[k], shared: false, why };
+  return { ok: true, entry: (map || {})[k] || null, shared: !why, why };
+}
 async function wnShared(msg) {
   const keep = async (tabs) => { await chrome.storage.local.set({ wnShared: { at: Date.now(), tabs } }); };
   if (msg.put) {
@@ -15469,6 +15507,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "WN_TASK_ROW": case "WN_CU_TASKS": { sendResponse(await wnCuTasks(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_PUSH_ROWS": { sendResponse(await hubCall("wnFill", { sheet: String(msg.sheet || ""), out: "write", rows: Array.isArray(msg.rows) ? msg.rows.slice(0, 200) : [] }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_CELLS": { sendResponse(await hubCall("wnCells", { sheet: String(msg.sheet || ""), edits: Array.isArray(msg.edits) ? msg.edits.slice(0, 500) : [] }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "SCHEMA_SRC": { sendResponse(await schemaSrc(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_SHARED": { sendResponse(await wnShared(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_CLIENTS": { sendResponse(await hubCall("wnClients", { sheet: String(msg.sheet || ""), plain: !!msg.plain }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "GDATA_READER_NOW": { gdataReaderTick(true).catch(() => {}); sendResponse({ ok: true }); break; }
