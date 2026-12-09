@@ -212,14 +212,14 @@
       if (pp && pp.ok && !prevData) prevData = pp;
     }
     paint();
-    const res = await ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: r.from, to: r.to, force: !!force }, 120000);
+    const res = await ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: r.from, to: r.to, force: !!force }, 600000);
     if (want !== period) return;
     busy = false;
     if (res && res.ok) data = res; else err = res && res.reason === "not-configured" ? "Connect ClickUp first (ClickUp setup)." : ((res && res.error) || "Couldn't read ClickUp.");
     paint();
     // 5. The period before, for the ▲▼ trend (kept 10 minutes like the rest).
     if (!pr) return;
-    const pv = await ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: pr.from, to: pr.to }, 120000);
+    const pv = await ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: pr.from, to: pr.to }, 600000);
     if (want === period && pv && pv.ok) { prevData = pv; paint(); }
   }
 
@@ -403,6 +403,7 @@
     let o; try { o = Object.assign(d, JSON.parse(localStorage.getItem("teamsTraffic") || "{}")); } catch (e) { o = d; }
     if (!RANGES.some((x) => x[0] === o.range)) o.range = [7, 14].includes(Number(o.days)) ? o.days + "d" : "28d";
     if (!CMPS.some((x) => x[0] === o.cmp)) o.cmp = "prev";
+    o.client = ""; // opens on All clients: a client picked last time is not kept (it read as everyone's numbers)
     return o;
   })();
   const isMon = () => /m$/.test(tfOpt.range), rangeN = () => parseInt(tfOpt.range, 10);
@@ -734,6 +735,9 @@
       });
     };
     patch(root, tpl.content);
+    // Options swapped in place leave the browser's pick on whichever came last (a client showed while the
+    // numbers were for all clients): every dropdown shows what the page drew as selected, else its first option.
+    if (!edit) root.querySelectorAll("select").forEach((s) => { const o = [...s.options].find((x) => x.hasAttribute("selected")) || s.options[0]; if (o && s.value !== o.value) s.value = o.value; });
   }
   function paint() {
     if (!host) return;
@@ -774,7 +778,7 @@
     host.addEventListener("change", (e) => {
       const sel = e.target.closest && e.target.closest("select[data-tfclient]");
       if (!sel) return;
-      tfOpt.client = sel.value; localStorage.setItem("teamsTraffic", JSON.stringify(tfOpt)); paint();
+      tfOpt.client = sel.value; localStorage.setItem("teamsTraffic", JSON.stringify({ ...tfOpt, client: "" })); paint(); // the pick lasts while the page is open
     });
     host.addEventListener("click", async (e) => {
       const b = e.target.closest("button");

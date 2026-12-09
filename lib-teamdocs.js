@@ -8,6 +8,7 @@
   "use strict";
   const KINDS = [
     { k: "kpi", label: "KPI targets", word: "KPI", re: /\bkpis?\b|\btargets?\b/i },
+    { k: "wins", label: "SEO wins", word: "wins", re: /\bwins?\b/i }, // "Acme SEO wins (Dec)": what the work achieved
     { k: "strategy", label: "Strategy", word: "strategy", re: /\bstrateg(?:y|ies)\b/i },
     { k: "roadmap", label: "Roadmap", word: "roadmap", re: /\broadmaps?\b/i },
     { k: "guide", label: "Guidelines", word: "guidelines", re: /\bguidelines?\b|\bsops?\b|\bplaybooks?\b/i },
@@ -156,7 +157,57 @@
     const mine = (list || []).filter((d) => same(d.client));
     return current(mine).map((d) => ({ ...d, older: mine.filter((o) => o.kind === d.kind && o.at < d.at).sort((a, b) => b.at - a.at)[0] || null }));
   }
-  const api = { KINDS, typeOf, kindOf, matchClient, gdocId, exportUrl, docLinks, fromMessage, merge, current, forClient, key };
+  // A KPI targets doc's text (Google Doc exported as text) -> { main: [the main number lines], cols: ["Now (Nov)",
+  // "Dec", ...], groups: [{ name, rows: [{ label, source, vals }] }] }. Its "Main number" bullets, and its
+  // "What we measure" table, where each cell is one line starting with a tab (an empty cell is a lone tab).
+  // null when the doc has neither.
+  const MONTH_RE = /^(now\b|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]\b|week|month)/i;
+  function parseKpi(text) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const at = (re, from) => { for (let i = from || 0; i < lines.length; i++) if (!/^\t/.test(lines[i]) && re.test(lines[i].trim())) return i; return -1; };
+    const out = { main: [], cols: [], groups: [] };
+    const m = at(/^main (number|target|kpi)s?:?$/i);
+    if (m >= 0) for (let i = m + 1; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l.trim()) continue;
+      if (/^\s*[*•-]\s+/.test(l)) out.main.push(l.replace(/^\s*[*•-]\s+/, "").trim()); else break;
+    }
+    const h = at(/^what we measure/i);
+    if (h >= 0) {
+      const cells = [];
+      for (let i = h + 1; i < lines.length; i++) {
+        const l = lines[i];
+        if (l === "") continue;
+        if (!/^\t/.test(l)) break; // the table ends where a line isn't a cell
+        cells.push(l.replace(/^\t/, "").trim());
+      }
+      let n = 0;
+      while (n < cells.length && MONTH_RE.test(cells[n])) n++;
+      out.cols = cells.slice(0, n);
+      let g = null;
+      for (let i = n; n && i + n < cells.length + 1; i += n + 1) {
+        const label = cells[i], vals = cells.slice(i + 1, i + 1 + n);
+        if (vals.length < n) break;
+        if (vals.every((v) => !v)) { g = { name: label, rows: [] }; out.groups.push(g); continue; }
+        if (!g) { g = { name: "", rows: [] }; out.groups.push(g); }
+        // "Calls from the profile (GBP Performance, Nov 2026)": the last brackets say where the Now figure comes from
+        const s = label.match(/^(.*\S)\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)$/);
+        g.rows.push({ label: s ? s[1] : label, source: s ? s[2] : "", vals });
+      }
+      out.groups = out.groups.filter((x) => x.rows.length);
+    }
+    return out.main.length || out.groups.length ? out : null;
+  }
+  // "$136.9k" -> 136900, "about 43" -> 43, "20% (10 of 49)" -> 20; a change ("+10%"), a range or words -> null.
+  function kpiNum(v) {
+    const s = String(v || "").trim();
+    if (!s || /^[+-]/.test(s) || /\bto\b/i.test(s)) return null;
+    const m = s.match(/\$?\s*(\d[\d,]*\.?\d*|\.\d+)\s*([km])?\b/i);
+    if (!m) return null;
+    const x = parseFloat(m[1].replace(/,/g, ""));
+    return Number.isFinite(x) ? x * (m[2] ? (/k/i.test(m[2]) ? 1e3 : 1e6) : 1) : null;
+  }
+  const api = { KINDS, typeOf, kindOf, matchClient, gdocId, exportUrl, docLinks, fromMessage, merge, current, forClient, key, parseKpi, kpiNum };
   g.PcmTeamDocs = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

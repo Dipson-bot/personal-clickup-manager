@@ -201,7 +201,7 @@
   let drag = null, dragged = false;
   document.addEventListener("mousedown", (e) => {
     const svg = e.button === 0 && e.target.closest && !e.target.closest(".hit, .bc-leg") && e.target.closest("svg[data-cx]");
-    if (!svg || svg.hasAttribute("data-cx-nh")) return;
+    if (!svg) return; // a chart with its own hover (data-cx-nh) still drags to zoom when it gives its geometry (g)
     const cx = parse(svg); if (!cx || !cx.g || !cx.s || !cx.s[0]) return;
     e.preventDefault(); drag = { svg, cx, i0: idxAt(svg, cx, e.clientX), i1: null }; dragged = false;
   }, true);
@@ -228,7 +228,7 @@
   document.addEventListener("wheel", (e) => {
     if (!e.ctrlKey || !e.target.closest) return;
     const svg = e.target.closest("svg[data-cx]");
-    if (!svg || svg.hasAttribute("data-cx-nh")) return;
+    if (!svg) return;
     const inCard = card && card.contains(svg);
     const src = inCard ? card.__src : srcFor(svg);
     if (!src || !src.cx.g || (src.cx.s[0].v || []).length < 5) return;

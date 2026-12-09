@@ -13757,7 +13757,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const ids = [...new Set((msg.userIds || []).map(String))].sort(), from = Number(msg.from) || 0, to = Number(msg.to) || 0;
         const projects = [...new Set((msg.projects || []).map((p) => String(p).trim()).filter(Boolean))].sort();
         const admin = cfg.adminToken && String(cfg.adminToken).trim();
-        const key = "v6|" + ids.join(",") + "|" + projects.join(",") + "|" + from + "|" + to;
+        const key = "v7|" + ids.join(",") + "|" + projects.join(",") + "|" + from + "|" + to;
         const g = await chrome.storage.local.get(["teamProgress", "teamLists"]);
         const kept = g.teamProgress && g.teamProgress.v === 5 ? g.teamProgress.by || {} : {};
         // peek: the last numbers kept for this window, however old, so the page shows them while it refreshes

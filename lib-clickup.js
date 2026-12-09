@@ -2640,6 +2640,8 @@ export async function fetchTimeEntriesByDayTask(token, teamId, fromTs, toTs, ass
 // ones too, so done vs due can be counted) plus each person's tracked time in
 // that window. Other people's tasks and time need the workspace Admin token;
 // tracked is null when ClickUp refused to scope the time entries (unknown, not 0).
+// Three months of every team's tasks can pass 2,000 (20 pages): up to 6,000 per read here.
+const TEAM_MAX_PAGES = 60;
 export async function fetchTeamProgress(token, adminToken, teamId, userIds, fromTs, toTs, selfId, listIds) {
   const ids = [...new Set((userIds || []).map(String))].filter(Boolean);
   const lists = [...new Set((listIds || []).map(String))].filter(Boolean);
@@ -2662,7 +2664,7 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
     // The shared admin key only sees lists its account is in; the viewer's own key adds the lists they're in.
     for (const key of tk === token ? [tk] : [tk, token])
     for (const win of [["due_date_gt", "due_date_lt"], ["date_done_gt", "date_done_lt"]]) {
-      for (let page = 0; page < MAX_PAGES; page++) {
+      for (let page = 0; page < TEAM_MAX_PAGES; page++) {
         const params = scope.concat([
           [win[0], String(fromTs - 1)], [win[1], String(toTs + 1)],
           ["subtasks", "true"], ["include_closed", "true"], ["page", String(page)],
@@ -2670,7 +2672,9 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
         const j = await cuFetch(key, "/team/" + teamId + "/task", params);
         const batch = Array.isArray(j && j.tasks) ? j.tasks : [];
         for (const t of batch) if (counts(t) && !seen.has(String(t.id))) { seen.add(String(t.id)); out.push(slim(t)); }
-        if (batch.length < 100 || j.last_page === true) break;
+        // ClickUp can send a page short of 100 (tasks this key can't see are taken out after the page is cut) with more
+        // pages after it: its last_page says when the list ends; only without it does a short page mean the end.
+        if (!batch.length || (j && typeof j.last_page === "boolean" ? j.last_page : batch.length < 100)) break;
       }
     }
     return out;

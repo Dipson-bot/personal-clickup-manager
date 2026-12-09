@@ -142,7 +142,7 @@ async function gscReport(token, site) {
   const agg = (rs) => { const imp = sum(rs, "imp"), clicks = sum(rs, "clicks"); return { clicks, imp, ctr: imp ? clicks / imp : 0, pos: imp ? rs.reduce((a, r) => a + r.pos * r.imp, 0) / imp : null }; };
   const q = await gget(token, base, { startDate: p.cur[0], endDate: p.cur[1], dimensions: ["query"], rowLimit: 10 });
   const pg = await gget(token, base, { startDate: p.cur[0], endDate: p.cur[1], dimensions: ["page"], rowLimit: 5 });
-  return { range: p, cur: agg(inCur), prev: agg(inPrev), daily: inCur.map((r) => ({ d: r.d, v: r.clicks, imp: r.imp, pos: r.pos })), prevDaily: inPrev.map((r) => ({ d: r.d, v: r.clicks, imp: r.imp })),
+  return { range: p, cur: agg(inCur), prev: agg(inPrev), daily: inCur.map((r) => ({ d: r.d, v: r.clicks, imp: r.imp, pos: r.pos })), prevDaily: inPrev.map((r) => ({ d: r.d, v: r.clicks, imp: r.imp, pos: r.pos })),
     queries: (q.rows || []).map((r) => ({ q: r.keys[0], clicks: r.clicks, imp: r.impressions, pos: r.position })),
     pages: (pg.rows || []).map((r) => ({ p: r.keys[0], clicks: r.clicks, imp: r.impressions })) };
 }
@@ -157,7 +157,7 @@ async function gaReport(token, id) {
   for (const r of rows) r.o = org.get(r.d) || 0;
   const inCur = rows.filter((r) => r.d >= p.cur[0]), inPrev = rows.filter((r) => r.d < p.cur[0]);
   const agg = (rs) => { const s = sum(rs, "s"); return { sessions: s, users: sum(rs, "u"), organic: sum(rs, "o"), engaged: s ? sum(rs, "e") / s : 0, keyEvents: sum(rs, "k") }; };
-  return { range: p, cur: agg(inCur), prev: agg(inPrev), daily: inCur.map((r) => ({ d: r.d, v: r.s, o: r.o, u: r.u })), prevDaily: inPrev.map((r) => ({ d: r.d, v: r.s, o: r.o })) };
+  return { range: p, cur: agg(inCur), prev: agg(inPrev), daily: inCur.map((r) => ({ d: r.d, v: r.s, o: r.o, u: r.u, k: r.k })), prevDaily: inPrev.map((r) => ({ d: r.d, v: r.s, o: r.o, u: r.u, k: r.k })) };
 }
 
 // One site's report (cached 12 hours unless force). Never throws: errors come back in .err.

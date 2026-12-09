@@ -1640,6 +1640,73 @@
   .sd-sharenote { font-size: 11.5px; color: var(--muted); padding: 4px 10px 6px; }
   .sd-teamlinks { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; margin: 8px 0 4px; font-size: 13px; }
   .sd-teamlinks small { color: var(--muted); }
+  .sd-kpit { border: 1px solid var(--border); border-radius: 14px; padding: 12px 16px 14px; margin-bottom: 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--indigo) 6%, var(--card)), var(--card)); }
+  .sd-kpit .sd-perf-h small a { color: var(--indigo); }
+  .sd-kpit-main { margin: 10px 0 12px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--indigo) 10%, transparent); font-size: 14px; line-height: 1.45; }
+  .sd-kpit-main b { display: block; font-size: 12px; letter-spacing: .04em; color: var(--indigo); margin-bottom: 2px; }
+  .sd-kpit-t { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .sd-kpit-t th { text-align: left; font-size: 11.5px; color: var(--muted); font-weight: 700; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .sd-kpit-t td { padding: 7px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); vertical-align: top; }
+  .sd-kpit-t td small { display: block; font-size: 11px; color: var(--muted); }
+  .sd-kpit-t .cur { font-weight: 800; color: var(--indigo); }
+  .sd-kpit-t tr.g td { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding-top: 12px; }
+  .sd-kbar { display: inline-block; width: 90px; height: 8px; border-radius: 99px; background: color-mix(in srgb, var(--muted) 20%, transparent); overflow: hidden; vertical-align: middle; }
+  .sd-kbar i { display: block; height: 100%; background: var(--red); border-radius: 99px; }
+  .sd-kbar.near i { background: var(--amber, #f59e0b); }
+  .sd-kbar.ok i { background: var(--green); }
+  .sd-kpit-more { margin-top: 8px; font-size: 12.5px; }
+  .sd-kpit-more summary { cursor: pointer; color: var(--indigo); font-weight: 600; }
+  .sd-kpit-t.all td, .sd-kpit-t.all th { white-space: nowrap; }
+  .sd-kpit-more { overflow-x: auto; }
+  /* A site's page: full window, sticky top bar with section tabs, main + side columns */
+  .sd-back { background: var(--bg, #f6f7fb); display: block; padding: 0; }
+  .sd-panel { width: 100%; max-height: 100vh; height: 100vh; border-radius: 0; box-shadow: none; padding: 0; background: var(--bg, #f6f7fb); }
+  .sd-top { position: sticky; top: 0; z-index: 6; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding: 12px max(20px, calc((100% - 1440px) / 2)) 0; }
+  .sd-backbtn { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 999px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .sd-backbtn:hover { border-color: var(--indigo); color: var(--indigo); }
+  .sd-nav { display: flex; gap: 4px; overflow-x: auto; margin-top: 10px; }
+  .sd-nav button { border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 600; padding: 8px 12px; border-bottom: 2.5px solid transparent; cursor: pointer; white-space: nowrap; }
+  .sd-nav button:hover { color: var(--text); }
+  .sd-nav button.on { color: var(--indigo); border-bottom-color: var(--indigo); }
+  .sd-body { padding: 16px max(20px, calc((100% - 1440px) / 2)) 40px; }
+  .sd-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 16px; align-items: start; }
+  .sd-main, .sd-aside { min-width: 0; display: grid; gap: 14px; align-content: start; }
+  .sd-main > *, .sd-aside > * { margin: 0 !important; }
+  .sd-kpit, .sd-perf, .sd-gd { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+  .sd-aside .sd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sd-aside .sd-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Nothing wider than its column: tiles, charts and to-do rows shrink and wrap, so the page never scrolls sideways */
+  .sd-panel { overflow-x: hidden; }
+  .sd-layout { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); }
+  .sd-main *, .sd-aside * { min-width: 0; }
+  .sd-kpi small, .sd-kpi span, .sd-item p, .sd-facts div { overflow-wrap: anywhere; }
+  .sd-ch svg, .sd-ch .sd-svg { max-width: 100%; }
+  .sd-aside .sd-cols { grid-template-columns: 1fr; margin-top: 0; }
+  .sd-aside .sd-todo, .sd-aside .sd-facts { background: var(--card); }
+  @media (max-width: 1100px) { .sd-layout { grid-template-columns: 1fr; } .sd-aside .sd-charts { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); } }
+  /* KPI targets: main target + summary counts, status chips, a path line per row */
+  .sd-ktop { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: stretch; margin: 10px 0 12px; }
+  @media (max-width: 760px) { .sd-ktop { grid-template-columns: 1fr; } }
+  .sd-ktop .sd-kpit-main { margin: 0; font-size: 15px; padding: 14px 16px; border-left: 4px solid var(--indigo); }
+  .sd-ksum { display: grid; grid-template-columns: repeat(4, minmax(78px, 1fr)); gap: 8px; align-content: start; }
+  .sd-ksum-n { grid-column: 1 / -1; font-size: 11px; color: var(--muted); text-align: center; }
+  .sd-ksum-b { border: 1px solid var(--border); background: var(--card); border-radius: 12px; padding: 8px 10px; display: grid; gap: 2px; cursor: pointer; text-align: left; color: var(--text); }
+  .sd-ksum-b b { font-size: 22px; line-height: 1.1; }
+  .sd-ksum-b span { font-size: 11.5px; color: var(--muted); }
+  .sd-ksum-b.ok b { color: var(--green); } .sd-ksum-b.near b { color: var(--amber, #d97706); } .sd-ksum-b.behind b { color: var(--red); }
+  .sd-ksum-b.on { border-color: var(--indigo); box-shadow: 0 0 0 2px color-mix(in srgb, var(--indigo) 25%, transparent); }
+  .sd-kchip { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin: 0 6px 4px 0; background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); white-space: nowrap; }
+  .sd-kchip.ok { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+  .sd-kchip.near { background: color-mix(in srgb, #f59e0b 18%, transparent); color: #b45309; }
+  .sd-kchip.behind { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
+  .sd-kbar.behind i { background: var(--red); }
+  .sd-kspark { width: 120px; height: 30px; display: block; }
+  .sd-kspark circle { fill: var(--indigo); opacity: .55; } .sd-kspark circle.now { fill: var(--text); opacity: 1; } .sd-kspark circle.cur { opacity: 1; }
+  .sd-kpit-t tbody tr:not(.g):hover td { background: color-mix(in srgb, var(--indigo) 5%, transparent); }
+  .sd-winsdoc { background: linear-gradient(180deg, color-mix(in srgb, var(--green) 6%, var(--card)), var(--card)); }
+  .sd-wl { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 5px; font-size: 13px; line-height: 1.45; }
+  .sd-wl li::marker { color: var(--green); }
+  .sd-wl li.h { list-style: none; margin-left: -18px; font-weight: 700; margin-top: 4px; }
   .sd-sharechk { display: block; font-size: 12px; padding: 6px 10px 8px; border-top: 1px solid var(--border); cursor: pointer; }
   .sd-sharechk small { display: block; color: var(--muted); margin-left: 20px; }
   .sd-panel .sm-spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--indigo); border-right-color: transparent; border-radius: 50%; animation: cu-spin .7s linear infinite; vertical-align: -1px; flex: none; }
@@ -3178,7 +3245,7 @@
     #siteMonitorStatus .sm-filter .hint { font-weight: 500; }
     /* The sites as a table: Site | Status | WordPress | Hosting | Last check | Check ⋯ */
     #siteMonitorStatus .sm-table { margin-top: 6px; border: 1px solid var(--border); border-radius: 10px; overflow: visible; }
-    #siteMonitorStatus .imp-row.sm-tr { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, .75fr) minmax(0, .95fr) minmax(0, .85fr) minmax(0, 1.1fr) minmax(0, .9fr) minmax(88px, .6fr) 92px; /* the same tracks on every row (header too): content never moves a column */ gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12.5px; line-height: 1.45; }
+    #siteMonitorStatus .imp-row.sm-tr { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .85fr) minmax(0, .8fr) minmax(0, .8fr) minmax(0, .95fr) minmax(0, 1.15fr) 104px; /* the same tracks on every row (header too): content never moves a column */ gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12.5px; line-height: 1.45; }
     #siteMonitorStatus .sm-tr:last-child { border-bottom: 0; }
     #siteMonitorStatus .sm-tr:nth-child(even):not(.sm-thead) { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
     #siteMonitorStatus .imp-row.sm-tr:not(.sm-thead) { padding-top: 10px; padding-bottom: 10px; }
@@ -3194,7 +3261,19 @@
     #siteMonitorStatus .sm-c { min-width: 0; overflow-wrap: anywhere; }
     #siteMonitorStatus .sm-site b { font-weight: 600; }
     #siteMonitorStatus .sm-site .hint { display: block; font-weight: 400; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #siteMonitorStatus .sm-tr .sm-acts { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+    #siteMonitorStatus .sm-tr .sm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; justify-content: flex-end; }
+    #siteMonitorStatus .sm-tr .sm-when { flex-basis: 100%; text-align: right; font-size: 11.5px; } /* the last check, above Check and ⋯ */
+    /* Site cell: name and address, then the team tag and What's Next on one even line; Details › floats at the top right on hover */
+    #siteMonitorStatus .sm-tr > .sm-site { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; padding-right: 54px; }
+    #siteMonitorStatus .sm-site > b { flex-basis: 100%; min-width: 0; }
+    #siteMonitorStatus .sm-site .sm-own-tag, #siteMonitorStatus .sm-site .sm-prev-tag { margin-left: 0; }
+    #siteMonitorStatus .sm-site .sm-open { position: absolute; top: 0; right: 0; margin: 0; }
+    #siteMonitorStatus .sm-site .sm-wn:empty { display: none; }
+    #siteMonitorStatus .sm-site .sm-wn a { font-size: 11.5px; }
+    /* Hosting: the cache tags sit on the line with Cache and wrap tightly */
+    #siteMonitorStatus .sm-cacheln { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; line-height: 1.4; }
+    #siteMonitorStatus .sm-cacheln .sm-cache { margin: 0; font-size: 10.5px; }
+    #siteMonitorStatus .sm-thead > :last-child { text-align: right; }
     /* One summary line (WordPress / PHP / GA / GTM / Clarity counts) - each count filters the table. */
     .sm-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 10px 0 4px; font-size: 12px; }
     .sm-sum { gap: 8px; }
@@ -3270,6 +3349,7 @@
       #siteMonitorStatus .sm-tr > .sm-site { grid-column: 1 / -1; }
       #siteMonitorStatus .sm-tr > .sm-c[data-lbl]::before { content: attr(data-lbl) ": "; color: var(--muted); font-size: 11px; }
       #siteMonitorStatus .sm-tr .sm-acts { grid-column: 1 / -1; justify-content: flex-start; }
+      #siteMonitorStatus .sm-tr .sm-when { flex-basis: auto; text-align: left; margin-right: 6px; }
     }
     .sm-phpsum { margin: 6px 0 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg2, transparent); font-size: 12.5px; line-height: 1.7; }
   </style>

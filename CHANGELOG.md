@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.6.3
+
+- Insights › Teams: every task is counted. ClickUp can send a page of tasks short of 100 with more after it, and the read stopped there, so teams and people showed far fewer tasks than they had (most of all on Overall). It now reads until ClickUp says the list ends, up to 6,000 tasks.
+- Insights › Teams › Search & traffic: opens on All clients together every time, and the Client box always shows the client whose numbers you see (it could show one client while the numbers were for another, or for all).
+- Site monitor: a site now opens as its own full page instead of a popup: a top bar with ← Site monitor (or Esc), the buttons and tabs that jump to each section (KPI targets, Performance, Search & traffic, Client wins, Health, To do, Schema), the big cards on the left and site health, setup and to-dos on the right.
+- A site's page: KPI targets section. The main target from the newest KPI doc sent in Slack sits at the top so the whole team works towards it, with counts of measures on track, close, behind or to check by hand (click one to show only those rows); each measure shows its Now figure, this month's target, next month's, a small line of its path to the last month, and how close Now is.
+- A site's page › Search & traffic: a Range menu (last 7, 14 or 28 days, each against the same days before), and the charts now zoom: drag across days, or hold Ctrl and scroll.
+- Site monitor: the last check time sits above Check and ⋯ instead of taking its own column, so the other columns get more room.
+- A site's page: SEO wins. The newest wins doc sent in Slack for a client (a doc whose name says wins, like "Acme SEO wins (Dec)") is kept like the KPI targets and shown as a list on the client's page, with a link to the doc.
+- A site's page never needs sideways scrolling at 100% zoom: tiles, charts and to-do rows shrink and wrap to fit.
+- Site monitor table: tidier rows. The team tag and What's Next sit on one even line under the address, Details shows at the top right on hover, the Hosting column is wider so its cache tags wrap less, and Last check lines up on the right.
+
 ## v4.6.2
 - ClickUp Tracker 0.5.4 (taskbar app): drag the strip directly to move it, and New task writes the team's description format.
 - Site monitor › Schema sources for many sites: a row now goes to the site whose whole name or domain matches first, so a client whose name shares a word with another site is no longer skipped or saved to the wrong site.

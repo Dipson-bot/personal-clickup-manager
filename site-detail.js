@@ -144,8 +144,8 @@
     const head = '<div class="sd-perf-h"><span>PERFORMANCE</span><small>Google PageSpeed' + (ps && ps.n > 1 ? " · average of " + ps.n + " runs" : "") + '</small><span class="sd-sp"></span>' +
       (running ? '<span class="sd-testing"><i class="sm-spin"></i>Testing…</span>' : "") + (hasKey ? runSel : "") + tuneBtn +
       '<button type="button" class="sd-psi"' + (hasKey && !running ? "" : " disabled") + (hasKey ? ' title="Test this site again now (mobile and desktop, up to a minute)"' : ' title="Add a PageSpeed key first: Site monitor › Tools › PageSpeed key"') + ">Test now</button></div>";
-    if (!hasKey && (!ps || ps.score == null)) return '<div class="sd-perf">' + head + '<div class="sd-empty">PageSpeed needs a free Google key: Site monitor › Tools › PageSpeed key.</div></div>';
-    return '<div class="sd-perf">' + head + (ps && ps.score != null ? cruxBlock(ps.crux, ps.d && ps.d.crux) : "") +
+    if (!hasKey && (!ps || ps.score == null)) return '<div class="sd-perf" data-sec="Performance">' + head + '<div class="sd-empty">PageSpeed needs a free Google key: Site monitor › Tools › PageSpeed key.</div></div>';
+    return '<div class="sd-perf" data-sec="Performance">' + head + (ps && ps.score != null ? cruxBlock(ps.crux, ps.d && ps.d.crux) : "") +
       '<div class="sd-sides">' + side("Mobile", "📱", ps, running) + side("Desktop", "🖥", ps && ps.d, running) + '</div><div class="sd-tune" hidden></div></div>';
   }
 
@@ -381,7 +381,7 @@
     bigReg.set(id, { o, W, H, PT, PB, PL, PR, X, Y });
     const legend = o.series.map((sr, si) => '<button type="button" class="bc-leg on" data-s="' + si + '" style="--c:' + sr.color + '"><i></i>' + esc(sr.name) + "</button>").join("") + (o.series.some((x) => x.prev && x.prev.length) ? '<span class="bc-prevkey"><i></i>28 days before</span>' : "");
     return '<div class="bc" data-bc="' + id + '"><div class="bc-h"><b>' + esc(o.title) + '</b><span class="bc-legs">' + legend + "</span></div>" +
-      '<div class="bc-wrap"><svg viewBox="0 0 ' + W + " " + H + '" class="bc-svg" role="img"' + (window.PcmChartExplain ? window.PcmChartExplain.attr({ t: o.title, d: o.labels, s: o.series.map((sr) => ({ n: sr.name, v: sr.vals || [], p: sr.prev || [] })) }) + " data-cx-nh" : "") + ' aria-label="' + esc(o.title) + '"><defs>' + defs + "</defs>" + g + lines +
+      '<div class="bc-wrap"><svg viewBox="0 0 ' + W + " " + H + '" class="bc-svg" role="img"' + (window.PcmChartExplain ? window.PcmChartExplain.attr({ t: o.title, d: o.labels, s: o.series.map((sr) => ({ n: sr.name, v: sr.vals || [], p: sr.prev || [] })), g: [PL, W - PR, PT, H - PB, 0, max.l, W] }) + " data-cx-nh" : "") + ' aria-label="' + esc(o.title) + '"><defs>' + defs + "</defs>" + g + lines +
       '<line class="bc-cross" y1="' + PT + '" y2="' + (H - PB) + '" x1="0" x2="0" visibility="hidden"/><g class="bc-dots"></g><rect class="bc-hit" x="' + PL + '" y="' + PT + '" width="' + (W - PL - PR) + '" height="' + (H - PT - PB) + '" fill="transparent"/></svg><div class="bc-tip" hidden></div></div></div>';
   }
   function wireBig(root) {
@@ -424,6 +424,30 @@
     return '<span class="sd-tr ' + (good ? "better" : "worse") + '">' + (p > 0 ? "▲ " : "▼ ") + Math.abs(Math.round(p)) + "%</span>";
   }
   const nf = (n) => Math.round(Number(n) || 0).toLocaleString();
+  // Search & traffic range: 7, 14 or 28 days, each against the same number of days before, cut from the
+  // 56 daily rows the report already holds (no new Google reads). Kept in this browser.
+  const GD_DAYS = [7, 14, 28];
+  let gdDays = 28;
+  try { const v = Number(localStorage.getItem("sdGdDays")); if (GD_DAYS.includes(v)) gdDays = v; } catch (e) {}
+  function gdWindow(r, n) {
+    if (!r || !r.ok || n >= 28) return r;
+    const by = (x, y) => (x.d < y.d ? -1 : 1), sum = (rs, k) => rs.reduce((t, x) => t + (Number(x[k]) || 0), 0);
+    const all = (rs, k) => (rs.length && rs.every((x) => x[k] != null) ? sum(rs, k) : null); // a field an older report lacks -> "-"
+    const cut = (o) => { const rows = (o.prevDaily || []).concat(o.daily || []).slice().sort(by); return [rows.slice(-2 * n, -n), rows.slice(-n)]; };
+    const span = (rs) => [rs.length ? rs[0].d : "", rs.length ? rs[rs.length - 1].d : ""];
+    const out = { ...r };
+    if (r.gsc) {
+      const [p, c] = cut(r.gsc);
+      const agg = (rs) => { const imp = sum(rs, "imp"), clicks = sum(rs, "v"); let w = 0, t = 0; for (const x of rs) if (x.pos != null && x.imp) { w += x.imp; t += x.pos * x.imp; } return { clicks, imp, ctr: imp ? clicks / imp : 0, pos: w ? t / w : null }; };
+      out.gsc = { ...r.gsc, cur: agg(c), prev: agg(p), daily: c, prevDaily: p, range: { cur: span(c), prev: span(p) } };
+    }
+    if (r.ga) {
+      const [p, c] = cut(r.ga);
+      const agg = (rs) => ({ sessions: sum(rs, "v"), organic: sum(rs, "o"), users: all(rs, "u"), keyEvents: all(rs, "k") });
+      out.ga = { ...r.ga, cur: agg(c), prev: agg(p), daily: c, prevDaily: p };
+    }
+    return out;
+  }
   function gdVerdict(r) {
     const out = [];
     if (r.gsc) { const p = pct(r.gsc.cur.clicks, r.gsc.prev.clicks); out.push([p, "Google search clicks " + (p >= 0 ? "up " : "down ") + Math.abs(Math.round(p)) + "%"]); }
@@ -431,13 +455,13 @@
     if (!out.length) return null;
     const avgp = out.reduce((a, x) => a + x[0], 0) / out.length;
     const k = avgp >= 5 ? "better" : avgp <= -10 ? "worse" : "steady";
-    return { k, text: (k === "better" ? "Growing: " : k === "worse" ? "Dropping: " : "Holding steady: ") + out.map((x) => x[1]).join(", ") + " (last 28 days vs the 28 before)." + (k === "worse" ? " Check the top searches and pages below for what fell." : "") };
+    return { k, text: (k === "better" ? "Growing: " : k === "worse" ? "Dropping: " : "Holding steady: ") + out.map((x) => x[1]).join(", ") + " (last " + gdDays + " days vs the " + gdDays + " before)." + (k === "worse" ? " Check the top searches and pages below for what fell." : "") };
   }
   function gdBody(r, props, url) {
     const sel = (kind, list, cur, auto) => '<label class="sd-gdpick">' + (kind === "gsc" ? "Search Console" : "Analytics") + ' <select data-gd-pick="' + kind + '"><option value="__auto"' + (auto ? " selected" : "") + ">Automatic" + (auto && cur ? "" : auto ? " (none found)" : "") + "</option><option value=\"\"" + (!auto && !cur ? " selected" : "") + ">None</option>" +
       list.map((o) => '<option value="' + esc(o.v) + '"' + (o.t ? ' title="' + esc(o.t) + '"' : "") + (!auto && o.v === cur ? " selected" : "") + ">" + esc(o.l) + (auto && o.v === cur ? " (auto)" : "") + "</option>").join("") + "</select></label>";
     const pk = (r && r.pick) || (props && props.picks && props.picks[url]) || { gsc: "", ga: "", auto: { gsc: true, ga: true } };
-    const pickers = props && props.ok ? '<div class="sd-gdpicks">' + sel("gsc", (props.gsc || []).map((x) => ({ v: x, l: x.replace(/^sc-domain:/, "Domain: "), t: "via " + ((props.gscAcct || {})[x] || "") })), pk.gsc, pk.auto && pk.auto.gsc) + sel("ga", (props.ga || []).map((x) => ({ v: x.id, l: x.name + " (" + x.account + ")", t: "via " + (x.acct || "") })), pk.ga, pk.auto && pk.auto.ga) + "</div>" : "";
+    const pickers = props && props.ok ? '<div class="sd-gdpicks">' + sel("gsc", (props.gsc || []).map((x) => ({ v: x, l: x.replace(/^sc-domain:/, "Domain: "), t: "via " + ((props.gscAcct || {})[x] || "") })), pk.gsc, pk.auto && pk.auto.gsc) + sel("ga", (props.ga || []).map((x) => ({ v: x.id, l: x.name + " (" + x.account + ")", t: "via " + (x.acct || "") })), pk.ga, pk.auto && pk.auto.ga) + '<label class="sd-gdpick">Range <select data-gd-days title="Each range is compared with the same number of days just before it">' + GD_DAYS.map((d) => '<option value="' + d + '"' + (d === gdDays ? " selected" : "") + ">Last " + d + " days</option>").join("") + "</select></label></div>" : "";
     if (!r) return pickers + '<div class="sd-empty"><i class="sm-spin"></i> Loading Search Console and Analytics…</div>';
     if (!r.ok && /not connected/i.test(r.err || "")) return '<div class="sd-empty">Google data isn\'t set up yet. Easiest: whoever runs the team hub updates it (Admin › Team hub › Check the hub version) - then everyone sees it with no Google sign-in. Or connect your own Google account: Site monitor › Tools › 📈 Google data.</div>';
     if (!r.ok) return pickers + '<div class="sd-empty">Couldn\'t read it: ' + esc(r.err || "unknown") + ".</div>";
@@ -452,7 +476,7 @@
       : "No Search Console or Analytics property is picked for this site. Pick them above (only properties your Google account can see are listed)." + (errs.length ? " " + esc(errs.slice(0, 2).join(" · ")) : "")) + "</div>";
     h += '<div class="sd-kpis">';
     if (g) h += kpi("Clicks", nf(g.cur.clicks), delta(g.cur.clicks, g.prev.clicks), "from Google") + kpi("Impressions", nf(g.cur.imp), delta(g.cur.imp, g.prev.imp)) + kpi("Avg position", g.cur.pos != null ? g.cur.pos.toFixed(1) : "-", delta(g.cur.pos, g.prev.pos, true, (x) => x.toFixed(1))) + kpi("CTR", (g.cur.ctr * 100).toFixed(1) + "%", delta(g.cur.ctr, g.prev.ctr));
-    if (a) h += kpi("Organic visits", nf(a.cur.organic), delta(a.cur.organic, a.prev.organic)) + kpi("All visits", nf(a.cur.sessions), delta(a.cur.sessions, a.prev.sessions)) + kpi("Users", nf(a.cur.users), delta(a.cur.users, a.prev.users)) + kpi("Key events", nf(a.cur.keyEvents), delta(a.cur.keyEvents, a.prev.keyEvents), "(leads, calls…)");
+    if (a) h += kpi("Organic visits", nf(a.cur.organic), delta(a.cur.organic, a.prev.organic)) + kpi("All visits", nf(a.cur.sessions), delta(a.cur.sessions, a.prev.sessions)) + kpi("Users", a.cur.users == null ? "-" : nf(a.cur.users), delta(a.cur.users, a.prev.users)) + kpi("Key events", a.cur.keyEvents == null ? "-" : nf(a.cur.keyEvents), delta(a.cur.keyEvents, a.prev.keyEvents), "(leads, calls…)");
     h += "</div>";
     const col = (list, k) => (list || []).map((x) => x[k]);
     h += '<div class="bc-grid2">' + (g && g.daily.length ? bigChart({ title: "Google Search: clicks and impressions", labels: g.daily.map((x) => x.d), series: [
@@ -472,13 +496,15 @@
   async function loadGd(boxEl, c, force) {
     const host = boxEl.querySelector("[data-gd]");
     if (!host) return;
-    const my = gen, paint = (r, props) => { if (my !== gen || !host.isConnected) return; if (r && r.ok) c._gd = r; host.querySelector(".sd-gd-b").innerHTML = gdBody(r, props, c.site.url); wire(props); wireBig(host); };
+    let last = [null, null];
+    const my = gen, paint = (r, props) => { if (my !== gen || !host.isConnected) return; last = [r, props]; if (r && r.ok) c._gd = r; host.querySelector(".sd-gd-b").innerHTML = gdBody(gdWindow(r, gdDays), props, c.site.url); wire(props); wireBig(host); };
     let props = null;
-    const wire = (p) => host.querySelectorAll("[data-gd-pick]").forEach((sl) => { sl.onchange = async () => {
+    const wire = (p) => { const ds = host.querySelector("[data-gd-days]"); if (ds) ds.onchange = () => { gdDays = Number(ds.value) || 28; localStorage.setItem("sdGdDays", String(gdDays)); paint(last[0], last[1]); };
+      host.querySelectorAll("[data-gd-pick]").forEach((sl) => { sl.onchange = async () => {
       const kind = sl.dataset.gdPick, v = sl.value;
       await chrome.runtime.sendMessage({ type: "GDATA_SET_MAP", url: c.site.url, [kind]: v === "__auto" ? null : v }).catch(() => {});
       paint(null, p); const r2 = await chrome.runtime.sendMessage({ type: "GDATA_REPORT", url: c.site.url, force: true }).catch(() => null); paint(r2, p);
-    }; });
+    }; }); };
     paint(null, null);
     props = await chrome.runtime.sendMessage({ type: "GDATA_PROPS", urls: [c.site.url] }).catch(() => null);
     paint(null, props);
@@ -736,6 +762,28 @@
       loadSchema(root, c, false);
     };
   }
+  // The page's section tabs: a click scrolls to the section; the one in view is lit. Sections that fill in
+  // later (KPI targets) get their tab once they show.
+  function navInto(b) {
+    const panel = b.querySelector(".sd-panel"), nav = b.querySelector(".sd-nav"), topH = () => b.querySelector(".sd-top").offsetHeight;
+    const secs = () => [...b.querySelectorAll("[data-sec]")].filter((x) => !x.hidden);
+    let drawn = "";
+    const draw = () => {
+      if (!nav.isConnected) return;
+      const list = secs(), key = list.map((x) => x.dataset.sec).join("|");
+      if (key !== drawn) { drawn = key; nav.innerHTML = list.map((x, i) => '<button type="button" data-i="' + i + '">' + esc(x.dataset.sec) + "</button>").join(""); }
+      const line = panel.getBoundingClientRect().top + topH() + 40;
+      // Two columns: the side column's sections sit near the top, so scrolling lights only the main column's; a click lights any.
+      const lay = b.querySelector(".sd-layout"), two = lay && getComputedStyle(lay).gridTemplateColumns.split(" ").length > 1;
+      let on = -1; list.forEach((x, i) => { if ((!two || !x.closest(".sd-aside")) && x.getBoundingClientRect().top <= line) on = i; });
+      if (picked >= 0 && Date.now() - pickedAt < 1500) on = picked; else if (on < 0) on = 0;
+      nav.querySelectorAll("button").forEach((x, i) => x.classList.toggle("on", i === on));
+    };
+    let picked = -1, pickedAt = 0;
+    nav.onclick = (e) => { const t = e.target.closest("button"); const x = t && secs()[Number(t.dataset.i)]; if (x) { picked = Number(t.dataset.i); pickedAt = Date.now(); t.parentNode.querySelectorAll("button").forEach((y) => y.classList.toggle("on", y === t)); } if (x) panel.scrollTo({ top: panel.scrollTop + x.getBoundingClientRect().top - panel.getBoundingClientRect().top - topH() - 10, behavior: "smooth" }); };
+    panel.addEventListener("scroll", draw, { passive: true });
+    draw(); setTimeout(draw, 1500); setTimeout(draw, 5000);
+  }
   function close() { gen++; cur = null; if (box) { box.remove(); box = null; } document.removeEventListener("keydown", onKey, true); }
   function onKey(e) { if (e.key === "Escape" && !document.querySelector(".lt-modal")) close(); }
   // New PageSpeed results (or a test starting / ending) redraw an open panel in place.
@@ -759,13 +807,87 @@
     if (T) {
       const { teamDocs } = await chrome.storage.local.get("teamDocs").catch(() => ({}));
       const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-      for (const x of T.forClient((teamDocs && teamDocs.list) || [], [name]).slice(0, 4)) {
+      for (const x of T.forClient((teamDocs && teamDocs.list) || [], [name]).slice(0, 6)) {
         parts.push('<span><a href="' + esc(x.url) + '" target="_blank" rel="noopener"' + (/^(doc|sheet|slides|file):/.test(x.id) ? ' data-gprof="1"' : "") + ' title="The newest ' + esc(x.label) + " sent in Slack" + (x.older ? " - replaces " + esc(x.older.title) : "") + '">📌 ' + esc(x.label) + ": " + esc(x.title) + "</a> <small>sent " + esc(when(x.at)) + (x.byName ? " by " + esc(x.byName) : "") + "</small></span>");
       }
     }
+    const pg = el.closest(".sd-panel") || el.parentNode;
+    if (T) kpiInto(pg.querySelector(".sd-kpit:not(.sd-winsdoc)"), T, name).catch(() => {});
+    if (T) winsDocInto(pg.querySelector(".sd-winsdoc"), T, name).catch(() => {});
     if (!parts.length || !el.isConnected) return;
     el.innerHTML = parts.join("");
     el.hidden = false;
+  }
+  // The client's KPI targets, read from the newest KPI doc sent in Slack (its text, read with this Chrome's
+  // Google sign-in): the main number first, so the whole team works towards it, then each measure with its
+  // Now figure, this month's target and the next, and a bar from Now to this month's target.
+  // The newest SEO wins doc sent in Slack for this client ("Acme SEO wins (Dec)"): its text as a list, the
+  // first lines shown and the rest under "Show all", with a link to the doc. Read only.
+  async function winsDocInto(box, T, name) {
+    if (!box) return;
+    const { teamDocs } = await chrome.storage.local.get("teamDocs").catch(() => ({}));
+    const d = T.forClient((teamDocs && teamDocs.list) || [], [name]).find((x) => x.kind === "wins");
+    if (!d || !box.isConnected) return;
+    const lines = String(d.text || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\t+/g, " · ").replace(/^[\s·]+|[\s·]+$/g, "")).filter(Boolean);
+    const body = lines.slice(lines[0] && d.title && lines[0].toLowerCase() === String(d.title).toLowerCase() ? 1 : 0);
+    const li = (l) => (/^[*•-]\s+/.test(l) ? '<li>' + esc(l.replace(/^[*•-]\s+/, "")) + "</li>" : '<li class="h">' + esc(l) + "</li>");
+    const when = d.at ? new Date(d.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+    box.innerHTML = '<div class="sd-perf-h"><span>SEO WINS</span><small>' + esc(d.title || "the newest wins doc") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>' +
+      (body.length ? '<ul class="sd-wl">' + body.slice(0, 12).map(li).join("") + "</ul>" + (body.length > 12 ? '<details class="sd-kpit-more"><summary>Show all (' + body.length + ' lines)</summary><ul class="sd-wl">' + body.slice(12).map(li).join("") + "</ul></details>" : "")
+        : '<div class="hint">The doc\'s text isn\'t read yet (it is read with this Chrome\'s Google sign-in, every 12 hours). Open the doc for now.</div>');
+    box.hidden = false;
+  }
+  async function kpiInto(box, T, name) {
+    if (!box) return;
+    const { teamDocs } = await chrome.storage.local.get("teamDocs").catch(() => ({}));
+    const d = T.forClient((teamDocs && teamDocs.list) || [], [name]).find((x) => x.kind === "kpi");
+    const k = d && d.text ? T.parseKpi(d.text) : null;
+    if (!k || !box.isConnected) return;
+    const mon = new Date().toLocaleString("en", { month: "short" }).toLowerCase();
+    const ci = Math.max(1, k.cols.findIndex((c, i) => i > 0 && c.toLowerCase().startsWith(mon))); // this month's column (else the first after Now)
+    const cur = k.cols[ci] || "", next = k.cols[ci + 1] || "";
+    // Each row: how far Now is towards this month's target. Targets that fall month to month = lower is better (position, errors).
+    const state = (r) => {
+      const now = T.kpiNum(r.vals[0]), want = T.kpiNum(r.vals[ci]);
+      if (now == null || want == null || !want) return { k: "na", p: null };
+      const nums = r.vals.slice(1).map(T.kpiNum).filter((x) => x != null), low = nums.length > 1 && nums[nums.length - 1] < nums[0];
+      const p = Math.max(0, Math.min(1, low ? (now ? want / now : 1) : now / want));
+      return { k: p >= 1 ? "ok" : p >= 0.8 ? "near" : "behind", p };
+    };
+    const LAB = { ok: "On track", near: "Close", behind: "Behind", na: "Check by hand" }; // Now or the target isn't a plain number (a change, a range, words)
+    const rows = k.groups.flatMap((g) => g.rows), counts = { ok: 0, near: 0, behind: 0, na: 0 };
+    rows.forEach((r) => { r._s = state(r); counts[r._s.k]++; });
+    // The row's path: Now, then every month's target that is a plain number (a change like "+10%" or words are skipped).
+    const spark = (r) => {
+      const pts = r.vals.map((v, i) => [i, T.kpiNum(v)]).filter((x) => x[1] != null && !/^[+-]/.test(String(r.vals[x[0]]).trim()));
+      if (pts.length < 3) return "";
+      const W = 120, H = 30, n = r.vals.length - 1, lo = Math.min(...pts.map((x) => x[1])), hi = Math.max(...pts.map((x) => x[1])), span = hi - lo || 1;
+      const X = (i) => 4 + (i / n) * (W - 8), Y = (v) => H - 5 - ((v - lo) / span) * (H - 10);
+      const tip = pts.map((x) => k.cols[x[0]] + ": " + r.vals[x[0]]).join(" · ");
+      return '<svg class="sd-kspark" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(tip) + '"><title>' + esc(tip) + "</title>" +
+        '<polyline points="' + pts.map((x) => X(x[0]).toFixed(1) + "," + Y(x[1]).toFixed(1)).join(" ") + '" fill="none" stroke="var(--indigo)" stroke-width="1.6" stroke-dasharray="3 2"/>' +
+        pts.map((x) => '<circle cx="' + X(x[0]).toFixed(1) + '" cy="' + Y(x[1]).toFixed(1) + '" r="' + (x[0] === 0 ? 3.4 : x[0] === ci ? 3 : 2) + '" class="' + (x[0] === 0 ? "now" : x[0] === ci ? "cur" : "") + '"/>').join("") + "</svg>";
+    };
+    const bar = (r) => r._s.p == null ? "" : '<span class="sd-kbar ' + r._s.k + '" title="' + (r._s.p >= 1 ? "Now already meets " + esc(cur) + "'s target" : Math.round(r._s.p * 100) + "% of the way to " + esc(cur) + "'s target") + '"><i style="width:' + Math.round(r._s.p * 100) + '%"></i></span>';
+    const row = (r) => '<tr data-ks="' + r._s.k + '"><td>' + esc(r.label) + (r.source ? "<small>" + esc(r.source) + "</small>" : "") + "</td><td>" + esc(r.vals[0] || "-") + '</td><td class="cur">' + esc(r.vals[ci] || "-") + "</td><td>" + esc(r.vals[ci + 1] || "") + "</td><td>" + spark(r) + '</td><td><span class="sd-kchip ' + r._s.k + '"' + (r._s.k === "na" ? ' title="Now or this month\x27s target isn\x27t a plain number (a change, a range or words): compare it by hand"' : "") + '>' + LAB[r._s.k] + "</span>" + bar(r) + "</td></tr>";
+    const all = '<table class="sd-kpit-t all"><thead><tr><th>What we measure</th>' + k.cols.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" +
+      k.groups.map((g) => (g.name ? '<tr class="g"><td colspan="' + (k.cols.length + 1) + '">' + esc(g.name) + "</td></tr>" : "") + g.rows.map((r) => "<tr><td>" + esc(r.label) + "</td>" + r.vals.map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>").join("")).join("") + "</tbody></table>";
+    box.innerHTML = '<div class="sd-perf-h"><span>KPI TARGETS</span><small>from the newest KPI doc' + (d.byName ? ", sent by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>' +
+      '<div class="sd-ktop">' + (k.main.length ? '<div class="sd-kpit-main"><b>🎯 Main target</b>' + k.main.map((x) => "<div>" + esc(x) + "</div>").join("") + "</div>" : "") +
+      (rows.length ? '<div class="sd-ksum">' + ["ok", "near", "behind", "na"].map((x) => '<button type="button" class="sd-ksum-b ' + x + '" data-kf="' + x + '" title="Show only these rows (click again for all)"><b>' + counts[x] + "</b><span>" + LAB[x] + "</span></button>").join("") +
+        '<div class="sd-ksum-n">Now vs ' + esc(cur) + "'s target</div></div>" : "") + "</div>" +
+      (k.groups.length ? '<table class="sd-kpit-t"><thead><tr><th>What we measure</th><th>' + esc(k.cols[0] || "Now") + '</th><th class="cur">' + esc(cur) + " target</th><th>" + esc(next) + "</th><th>Path to " + esc(k.cols[k.cols.length - 1] || "") + "</th><th>Now vs " + esc(cur) + "</th></tr></thead><tbody>" +
+        k.groups.map((g) => (g.name ? '<tr class="g"><td colspan="6">' + esc(g.name) + "</td></tr>" : "") + g.rows.map(row).join("")).join("") + "</tbody></table>" +
+        '<details class="sd-kpit-more"><summary>Every month</summary>' + all + "</details>" : "");
+    // A summary count narrows the table to those rows (group headings with none left hide too).
+    box.querySelectorAll("[data-kf]").forEach((btn) => { btn.onclick = () => {
+      const f = btn.classList.contains("on") ? "" : btn.dataset.kf;
+      box.querySelectorAll("[data-kf]").forEach((x) => x.classList.toggle("on", x.dataset.kf === f));
+      const trs = [...box.querySelectorAll(".sd-kpit-t:not(.all) tbody tr")];
+      trs.forEach((tr) => { if (!tr.classList.contains("g")) tr.hidden = !!f && tr.dataset.ks !== f; });
+      trs.forEach((tr, i) => { if (tr.classList.contains("g")) { let j = i + 1, any = false; while (j < trs.length && !trs[j].classList.contains("g")) { if (!trs[j].hidden) any = true; j++; } tr.hidden = !any; } });
+    }; });
+    box.hidden = false;
   }
   async function open(c, keepScroll) {
     const my = ++gen, wasOpen = !!box;
@@ -792,13 +914,19 @@
     box = document.createElement("div");
     box.className = "sd-back" + (wasOpen ? " sd-noanim" : "");
     box.innerHTML = '<div class="sd-panel" role="dialog" aria-label="' + esc(c.site.name || c.site.url) + '">' +
-      '<div class="sd-head"><div><h3>' + esc(c.site.name || c.site.url) + '</h3><a href="' + esc(c.site.url) + '" target="_blank" rel="noopener" class="hint">' + esc(c.site.url) + ' ↗</a></div><span class="sd-st ' + status[0] + '">' + status[1] + '</span><span class="sd-sp"></span><span class="sd-msg" aria-live="polite"></span>' +
+      '<div class="sd-top"><div class="sd-head"><button type="button" class="sd-backbtn" title="Back to Site monitor (Esc)">← Site monitor</button><div><h3>' + esc(c.site.name || c.site.url) + '</h3><a href="' + esc(c.site.url) + '" target="_blank" rel="noopener" class="hint">' + esc(c.site.url) + ' ↗</a></div><span class="sd-st ' + status[0] + '">' + status[1] + '</span><span class="sd-sp"></span><span class="sd-msg" aria-live="polite"></span>' +
       '<span class="sd-sharewrap"><button type="button" class="sd-export" title="Technical checklist, technical stats and win reports, or the monthly leads report">📄 Export report ▾</button></span><span class="sd-sharewrap"><button type="button" class="sd-share" title="Share this site\'s report: open it as a page, save it as PDF or HTML, or copy it">🔗 Share ▾</button></span><button type="button" class="sd-check">Check now</button><button type="button" class="sd-x" title="Close (Esc)">✕</button></div>' +
+      '<nav class="sd-nav" aria-label="Sections"></nav></div><div class="sd-body">' +
       '<div class="sd-verdict ' + v.k + '">' + (v.k === "better" ? "📈 " : v.k === "worse" ? "📉 " : "➖ ") + esc(v.text) + "</div>" +
       '<div class="sd-teamlinks" hidden></div>' +
+      '<div class="sd-layout"><div class="sd-main">' +
+      '<div class="sd-kpit" data-sec="KPI targets" hidden></div>' +
+      '<div class="sd-kpit sd-winsdoc" data-sec="SEO wins" hidden></div>' +
       perfCard(c.ps, !!sg.psiKey, running, runs) +
-      '<div class="sd-gd" data-gd><div class="sd-perf-h"><span>SEARCH &amp; TRAFFIC</span><small>Google Search Console + Analytics 4</small><span class="sd-sp"></span><button type="button" class="sd-gdref" title="Read it again now">↻ Refresh</button></div><div class="sd-gd-b"></div></div>' +
-      '<div class="sd-gd sd-winsbox" data-wins><div class="sd-perf-h"><span>CLIENT WINS</span><small>for the monthly report · complete months only</small><span class="sd-sp"></span><label class="sd-wins-allt" title="Every metric, every tier, up and down - for our own checks, never copied"><input type="checkbox" class="sd-wins-allc" /> All numbers (internal)</label><button type="button" class="sd-wins-copy" hidden title="Copies only the win sentences (plain text) for the client report">📋 Copy for report</button><button type="button" class="sd-winsref" title="Read the monthly numbers again">↻</button></div><div class="sd-wins-b"></div></div>' +
+      '<div class="sd-gd" data-gd data-sec="Search & traffic"><div class="sd-perf-h"><span>SEARCH &amp; TRAFFIC</span><small>Google Search Console + Analytics 4</small><span class="sd-sp"></span><button type="button" class="sd-gdref" title="Read it again now">↻ Refresh</button></div><div class="sd-gd-b"></div></div>' +
+      '<div class="sd-gd sd-winsbox" data-wins data-sec="Client wins"><div class="sd-perf-h"><span>CLIENT WINS</span><small>for the monthly report · complete months only</small><span class="sd-sp"></span><label class="sd-wins-allt" title="Every metric, every tier, up and down - for our own checks, never copied"><input type="checkbox" class="sd-wins-allc" /> All numbers (internal)</label><button type="button" class="sd-wins-copy" hidden title="Copies only the win sentences (plain text) for the client report">📋 Copy for report</button><button type="button" class="sd-winsref" title="Read the monthly numbers again">↻</button></div><div class="sd-wins-b"></div></div>' +
+      '</div><div class="sd-aside">' +
+      '<div class="sd-gd sd-health" data-sec="Health"><div class="sd-perf-h"><span>SITE HEALTH</span><small>from the 5-minute checks</small></div>' +
       '<div class="sd-kpis">' +
         kpi("Uptime", upAvg != null ? upAvg.toFixed(upAvg >= 99.95 ? 0 : 2) + "%" : "-", days.length ? "last " + days.length + " day" + (days.length === 1 ? "" : "s") + " " + tr("up", false) : "no history yet", upAvg != null && upAvg < 99 ? "bad" : "") +
         kpi("Reply time", msAvg != null ? msTxt(msAvg) : st.lastMs ? msTxt(st.lastMs) : "-", (msAvg != null ? "7-day average " : "last check ") + tr("ms", true), (msAvg || st.lastMs || 0) > 2000 ? "bad" : "") +
@@ -810,8 +938,8 @@
         '<div class="sd-ch"><b>Reply time</b>' + chart(days, "ms", { min: 0, goal: 2000, fmt: msTxt, label: "Reply time per day" }) + "</div>" +
         '<div class="sd-ch"><b>PageSpeed score (mobile)</b>' + chart(days, "score", { min: 0, max: 100, goal: 90, fmt: (x) => String(Math.round(x)), label: "PageSpeed score per day" }) + "</div>" +
         '<div class="sd-ch"><b>Page size</b>' + chart(days, "kb", { min: 0, fmt: kbTxt, label: "Page size per day" }) + "</div>" +
-      "</div>" +
-      '<div class="sd-cols"><div class="sd-todo"><div class="sd-todo-h"><b>What to do next</b>' + (items.some((t) => t[2]) ? '<button type="button" class="lnk sd-addall" title="One ClickUp task with every item below: the New task box opens filled in - pick the developer under Assignees and press Save &amp; apply to ClickUp">👤 Assign all to dev</button>' : "") + "</div>" +
+      "</div></div>" +
+      '<div class="sd-cols"><div class="sd-todo" data-sec="To do"><div class="sd-todo-h"><b>What to do next</b>' + (items.some((t) => t[2]) ? '<button type="button" class="lnk sd-addall" title="One ClickUp task with every item below: the New task box opens filled in - pick the developer under Assignees and press Save &amp; apply to ClickUp">👤 Assign all to dev</button>' : "") + "</div>" +
         items.map((t, i) => '<div class="sd-item l' + t[0] + '"><span>' + lv[t[0]] + "</span><p>" + esc(t[1]) + "</p>" + (t[2] ? '<button type="button" class="lnk sd-add" data-i="' + i + '" title="Make a ClickUp task for this fix: the New task box opens filled in - pick the developer under Assignees and press Save &amp; apply to ClickUp">👤 Assign to dev</button>' : "") + "</div>").join("") + "</div>" +
       '<div class="sd-facts"><b>Setup</b>' +
         "<div><span>WordPress</span>" + esc((c.wz && c.wz.text) || "-") + "</div>" +
@@ -821,19 +949,21 @@
         (tg && tg.gtm.length ? "<div><span>GTM</span>" + esc(tg.gtm.join(", ")) + "</div>" : "") +
         "<div><span>Last check</span>" + (st.lastCheck ? esc(new Date(st.lastCheck).toLocaleString()) : "never") + "</div>" +
       "</div></div>" +
-      '<div class="sd-gd sd-schema" data-schema><div class="sd-perf-h"><span>SCHEMA SOURCES</span><small>where each page\'s schema is printed from · shared with the team</small><span class="sd-sp"></span>' +
+      '<div class="sd-gd sd-schema" data-schema data-sec="Schema"><div class="sd-perf-h"><span>SCHEMA SOURCES</span><small>where each page\'s schema is printed from · shared with the team</small><span class="sd-sp"></span>' +
         '<button type="button" class="sd-gdref sd-schema-paste" title="Paste a table: page, where its schema comes from, an optional note">📋 Paste / edit</button> <button type="button" class="sd-gdref sd-schema-imp" title=".csv, .tsv, .md, .txt or .json">📂 Import file</button>' +
         '<input type="file" class="sd-schema-file" accept=".csv,.tsv,.md,.txt,.json,text/plain,text/csv,application/json" hidden /></div>' +
         '<div class="sd-schema-ed" hidden><textarea rows="7" spellcheck="false" placeholder="Homepage\tTheme file inc/home-schema.php\nDrain cleaning\tWPCode snippet 10396\nFAQ\tElementor accordion widget on the page"></textarea>' +
         '<div class="sd-schema-prev hint"></div><div><button type="button" class="sd-gdref sd-schema-save">Save</button> <button type="button" class="lnk sd-schema-cancel">Cancel</button></div></div>' +
         '<div class="sd-schema-body"><div class="hint">Loading…</div></div></div>' +
-      "</div>";
+      "</div></div></div></div>"; // aside, layout, body, panel
     document.body.appendChild(box);
     if (keepScroll) box.querySelector(".sd-panel").scrollTop = keepScroll;
     teamLinksInto(box.querySelector(".sd-teamlinks"), c).catch(() => {});
     const msgEl = box.querySelector(".sd-msg"), say = (t) => { msgEl.textContent = t; setTimeout(() => { if (msgEl.textContent === t) msgEl.textContent = ""; }, 4000); };
     box.addEventListener("mousedown", (e) => { if (e.target === box) close(); });
     box.querySelector(".sd-x").onclick = close;
+    box.querySelector(".sd-backbtn").onclick = close;
+    navInto(box);
     const chk = box.querySelector(".sd-check");
     chk.disabled = !!c.isOff;
     chk.onclick = () => { chk.disabled = true; chk.textContent = "Checking…"; if (c.onCheck) c.onCheck(); setTimeout(close, 600); };
