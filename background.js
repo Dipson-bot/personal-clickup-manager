@@ -9394,6 +9394,15 @@ async function installId() {
   return id;
 }
 const HUB_PROFILE_MS = 3 * 3600000;
+// A helper profile (Google data reader or WordPress helper) has no ClickUp sign-in, so it never
+// checked in and the hub's Users list had no row to approve - its Google data was refused for good.
+// It now checks in under its Google account(s), so an admin can approve it.
+async function helperHubProfile() {
+  const g = await chrome.storage.local.get(["wpHelper", "gdataReader", "gdataAccounts", "gdataAuth"]);
+  if (!g.wpHelper && !(g.gdataReader && g.gdataReader.on)) return null;
+  const mails = (Array.isArray(g.gdataAccounts) ? g.gdataAccounts : g.gdataAuth ? [g.gdataAuth] : []).map((a) => a && a.email).filter(Boolean);
+  return { cuUserId: "", name: ("Helper profile" + (mails.length ? " \u00B7 " + mails.join(", ") : "")).slice(0, 80), avatar: "", color: "", initials: "HP" };
+}
 async function hubProfile(force) {
   const cfg = await getClickupConfig().catch(() => null);
   if (!cfg || !cfg.token) return null;
@@ -9525,9 +9534,10 @@ async function gdataReaderTick(force) {
   const save = async (patch) => { const cur = (await chrome.storage.local.get("gdataReader")).gdataReader || {}; await chrome.storage.local.set({ gdataReader: { ...cur, ...patch } }); };
   try {
     await save({ running: true, started: Date.now(), note: "Checking the team hub…" });
+    await hubHello(true).catch(() => {}); // so this copy is in Admin › Team hub › Users to approve
     // An unapproved copy (or an old hub) would read for minutes and then be refused: ask first.
     const ping = await hubCall("gdataPush", { kind: "ping" }, false, 30000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-    if (!ping || ping.error === "not allowed") throw new Error("the team hub hasn't approved this copy yet - an admin approves it in Admin › Team hub › Users");
+    if (!ping || ping.error === "not allowed") throw new Error("the team hub hasn't approved this copy yet - an admin presses ✓ Approve on its row (Helper profile · … if this profile has no ClickUp sign-in) in Admin › Team hub, in the users list at the bottom, then Read now again");
     if (ping.error !== "unknown kind" && !ping.ok) throw new Error("the team hub didn't answer" + (ping.error ? " (" + ping.error + ")" : "") + " - update it to the latest script");
     await save({ note: "Reading your Google properties…" });
     const p = await gdataProps(true, (n, of) => save({ note: "Reading your Google properties… (Analytics " + n + " of " + of + ")" })); // this profile's own Google sign-in
@@ -10237,8 +10247,8 @@ async function hubHello(force, gapMs = HUB_HELLO_MS) {
   const version = chrome.runtime.getManifest().version;
   if (!force && hubHelloVer === version && Date.now() - (Number(hubHelloAt) || 0) < gapMs) return null;
   if (!(await hubUrl())) return null;
-  const p = await hubProfile();
-  if (!p) return null; // not connected to ClickUp: nothing to say who this is
+  const p = (await hubProfile()) || (await helperHubProfile());
+  if (!p) return null; // not connected to ClickUp and not a helper: nothing to say who this is
   await chrome.storage.local.set({ hubHelloAt: Date.now() });
   let sum = await teamSummary().catch(() => null);
   // My leave now or soon, with it (Admin › Users: "On leave until Fri").

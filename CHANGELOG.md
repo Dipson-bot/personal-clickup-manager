@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.5.7
+- A helper profile (Google data reader or WordPress helper, no ClickUp sign-in) now shows in Admin › Team hub’s users list as “Helper profile · its Google account”, so an admin can ✓ Approve it. Before, it never checked in, so it couldn’t be approved and the hub refused its Google data (“the team hub hasn’t approved this copy yet”).
+- Insights › Teams opens straight away: it shows the last team list and numbers at once (read in the background as soon as the page opens) and checks the team hub behind, instead of “Loading…” until the hub answered.
+
 ## v4.5.6
 - New: Insights › Teams. Make Team A, Team B, Team C… (✎ Edit teams: name, colour, pick people from ClickUp) and see every team's progress for this week, last week or this month: tasks done of those due, on time, late and still open, tracked time against the daily target, and how the work is spread across the teams. Open People on a team for each person's numbers. Other people's tracked time needs the workspace Admin token.
 - Insights › Teams: each team can have its projects (clients), shown on its card with done/due per project (matched to the ClickUp list or folder name; a red outline means late work). ✎ Edit teams › 📋 Paste a list sets everything up at once from lines like Team A: Ann Lee, Bo Park and Projects A: Acme, Zed (or a table copied from a sheet); names are matched to ClickUp people by full name or first name + last initial, and any that don't match are shown to pick by hand.

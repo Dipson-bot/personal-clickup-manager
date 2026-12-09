@@ -179,6 +179,7 @@
   async function loadTeams(force) {
     const [g, hub, info] = await Promise.all([chrome.storage.local.get("pcmTeams"), ask({ type: "TEAMS_SHARED", force: !!force }, 30000), ask({ type: "HUB_INFO" }, 15000)]);
     hubAdmin = !!(info && info.ok && (info.adminKey || (info.me && (info.me.role === "admin" || info.me.role === "owner"))));
+    try { localStorage.setItem("teamsHubAdmin", hubAdmin ? "1" : ""); } catch (e) {}
     // 4. The team hub's list is everyone's; this browser's own list is only the fallback.
     if (hub && hub.ok && Array.isArray(hub.teams) && hub.teams.length) { teams = JSON.parse(JSON.stringify(hub.teams)); shared = { source: "hub", by: hub.by || "", at: hub.setAt || 0 }; }
     else { teams = (g.pcmTeams && Array.isArray(g.pcmTeams.teams)) ? g.pcmTeams.teams : []; shared = { source: "local", by: "", at: 0, hubOk: !!(hub && hub.ok) }; }
@@ -1067,9 +1068,30 @@
   `;
   document.head.appendChild(css);
 
+  // The saved team list (the hub's last copy, else this browser's), so the tab draws at once instead of
+  // waiting up to 30 s for the hub; the hub is asked behind (listBehind) and a change is redrawn.
+  async function quickTeams() {
+    const g = await chrome.storage.local.get(["teamsShared", "pcmTeams"]).catch(() => ({}));
+    const h = g.teamsShared && Array.isArray(g.teamsShared.teams) && g.teamsShared.teams.length ? g.teamsShared : null;
+    if (h) { teams = JSON.parse(JSON.stringify(h.teams)); shared = { source: "hub", by: h.by || "", at: h.setAt || 0 }; }
+    else if (g.pcmTeams && Array.isArray(g.pcmTeams.teams) && g.pcmTeams.teams.length) { teams = g.pcmTeams.teams; shared = { source: "local", by: "", at: 0 }; }
+    else return false;
+    try { hubAdmin = localStorage.getItem("teamsHubAdmin") === "1"; } catch (e) {}
+    teams.forEach(norm);
+    return true;
+  }
+  let listChecked = false;
+  async function listBehind() {
+    if (listChecked) return; listChecked = true;
+    const before = JSON.stringify(teams), keep = teams;
+    await loadTeams().catch(() => {});
+    if (edit) { teams = keep; return; } // never swap the list under an open editor
+    if (JSON.stringify(teams) !== before) { data = null; prevData = null; paint(); if (teams.length) fetchData(false); } else paint();
+  }
   async function render(el) {
     if (host !== el) { host = el; wire(); wireKeys(); }
-    if (teams === null) { host.innerHTML = '<div class="ip-meta">Loading…</div>'; await loadTeams(); }
+    if (teams === null && !(await quickTeams())) { host.innerHTML = '<div class="ip-meta">Loading…</div>'; await loadTeams(); listChecked = true; }
+    else listBehind();
     if (settle(teams)) chrome.storage.local.set({ pcmTeams: { teams, at: Date.now() } });
     paint();
     if (teams.length && !data && !busy) fetchData(false);
@@ -1079,8 +1101,9 @@
   let ownTeams = [];
   const loadOwn = () => chrome.storage.local.get(["teamsShared", "pcmTeams"]).then((g) => { const h = g.teamsShared && g.teamsShared.teams; ownTeams = h && h.length ? h : (g.pcmTeams && g.pcmTeams.teams) || []; }).catch(() => {});
   let myTeamIds = new Set(); // the teams I'm on (with projects), for green/orange in Site monitor
-  const loadMine = () => chrome.runtime.sendMessage({ type: "MY_TEAM_CLIENTS" }).then((r) => { myTeamIds = new Set((r && r.teamIds) || []); }).catch(() => {});
+  const loadMine = () => ask({ type: "MY_TEAM_CLIENTS" }, 15000).then((r) => { myTeamIds = new Set((r && r.teamIds) || []); }).catch(() => {});
   loadOwn(); loadMine();
+  setTimeout(() => { if (teams !== null || host) return; quickTeams().then((ok) => { if (ok && teams.length && !data && !busy) fetchData(false).catch(() => {}); }).catch(() => {}); }, 2500);
   try { chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && (c.teamsShared || c.pcmTeams)) { loadOwn(); loadMine(); } }); } catch (e) {}
   function teamOfName(...names) {
     const ns = names.map((n) => String(n || "").replace(/^https?:\/\/(www\.)?/i, "").replace(/\/.*$/, "")).filter(Boolean);
