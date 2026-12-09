@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.6.0
+- Task panel: when a task says ⚠ Differs from What's Next, 📤 Update What's Next shows each cell that would change (now and new) and writes ClickUp's version into that row in one click.
+- New task: Save & apply to ClickUp + What's Next creates the task and adds it to the client's What's Next tab with its ClickUp Task ID; Apply to What's Next only adds it there without one, so the tab's Send? sends it to ClickUp later. Sent from the tab, ClickUp shows the sheet's account as Created by, like tasks typed into the sheet.
+
 ## v4.5.9
 - Task panel: next to What's Next ↗ it now says whether the task is in that client's What's Next tab: ✓ In sync, ⚠ Differs (point at it to see which fields, ClickUp against the sheet) or ClickUp only. 📤 Send to What's Next shows only for a ClickUp-only task, so tasks that came from What's Next aren't offered again.
 - Charts tell it straight: the headline looks at the last 7 days as well as the whole period, so a chart that rose but is now slipping says "Better over the period, but slipping lately" instead of "Going well". Drag across a chart to read just those days. The grey "period before" chart says it's the earlier period.

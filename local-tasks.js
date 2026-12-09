@@ -204,9 +204,8 @@
       }
       if (flash && Date.now() - flash.at < 20000) {
         const m = el("div", "lt-msg");
-        m.append("\u201C" + flash.name + "\u201D is now in ClickUp \u2713 ");
-        const a = el("a", "", "Open \u2197"); a.href = flash.url; a.target = "_blank"; a.rel = "noopener";
-        m.appendChild(a);
+        m.append(flash.msg || "\u201C" + flash.name + "\u201D is now in ClickUp \u2713 ");
+        if (flash.url) { const a = el("a", "", "Open \u2197"); a.href = flash.url; a.target = "_blank"; a.rel = "noopener"; m.appendChild(a); }
         box.appendChild(m);
       }
       box.hidden = !box.children.length;
@@ -227,9 +226,8 @@
     box.appendChild(head);
     if (flash && Date.now() - flash.at < 20000) {
       const m = el("div", "lt-msg");
-      m.append("“" + flash.name + "” is now in ClickUp ✓ ");
-      const a = el("a", "", "Open ↗"); a.href = flash.url; a.target = "_blank"; a.rel = "noopener";
-      m.appendChild(a);
+      m.append(flash.msg || "“" + flash.name + "” is now in ClickUp ✓ ");
+      if (flash.url) { const a = el("a", "", "Open ↗"); a.href = flash.url; a.target = "_blank"; a.rel = "noopener"; m.appendChild(a); }
       box.appendChild(m);
     }
     if (!drafts.length) return;
@@ -337,7 +335,8 @@
       '<div class="f" style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">Description</div><div data-k="desc"></div>' +
       '<div class="err" data-err></div>' +
       '<div class="bar"><button type="button" class="lt-btn" data-cancel>Cancel</button><span class="sp"></span>' +
-      '<button type="button" class="lt-btn" data-save>Save draft</button><button type="button" class="lt-btn pri" data-apply>Save &amp; apply to ClickUp</button></div>';
+      '<button type="button" class="lt-btn" data-save>Save draft</button><button type="button" class="lt-btn" data-wnonly title="Adds it to the client\'s What\'s Next tab only, with no ClickUp Task ID, so the tab\'s Send? can send it to ClickUp later">Apply to What\'s Next only</button>' +
+      '<button type="button" class="lt-btn" data-applywn title="Creates it in ClickUp, then adds it to the client\'s What\'s Next tab with its ClickUp Task ID">Save &amp; apply to ClickUp + What\'s Next</button><button type="button" class="lt-btn pri" data-apply>Save &amp; apply to ClickUp</button></div>';
     modal.appendChild(dlg);
     document.body.appendChild(modal);
     const $ = (k) => dlg.querySelector('[data-k="' + k + '"]');
@@ -579,6 +578,23 @@
       if (v.applyAt && !v.listId) { sel.classList.add("bad"); errEl.textContent = "Pick the client, so it can be sent at that time."; return; }
       await upsert(v); closeEditor();
     };
+    dlg.querySelector("[data-applywn]").onclick = async () => {
+      const v = read(); if (!v) return;
+      if (!v.listId) { sel.classList.add("bad"); errEl.textContent = "Pick the client first."; return; }
+      v.applyAt = 0; await upsert(v); closeEditor(); apply(v.id, { wn: true });
+    };
+    dlg.querySelector("[data-wnonly]").onclick = async () => {
+      const v = read(); if (!v) return;
+      if (!v.listId) { sel.classList.add("bad"); errEl.textContent = "Pick the client first."; return; }
+      v.applyAt = 0; await upsert(v); // kept as a draft if the sheet says no
+      const btns = [...dlg.querySelectorAll(".bar button")]; btns.forEach((b) => { b.disabled = true; });
+      errEl.textContent = "Saving to What's Next…";
+      const r = await wnPush(v, "").catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+      if (!r.ok) { errEl.textContent = "Not added to What's Next: " + r.error + ". It's kept as a draft."; btns.forEach((b) => { b.disabled = false; }); return; }
+      await remove(v.id); closeEditor();
+      flash = { name: v.name, url: r.url || "", at: Date.now(), msg: r.added ? "“" + v.name + "” is in " + r.where + (r.rows && r.rows.length ? ", row " + r.rows.join(", ") : "") + " (not in ClickUp yet) ✓ " : "“" + v.name + "” was already in " + r.where + " - nothing added. " };
+      paint(); setTimeout(paint, 20500);
+    };
     dlg.querySelector("[data-apply]").onclick = async () => {
       const v = read(); if (!v) return;
       if (!v.listId) { sel.classList.add("bad"); errEl.textContent = "Pick the client (or Save draft and choose later)."; return; }
@@ -604,7 +620,7 @@
   }
 
   // ---------- Apply to ClickUp ----------
-  async function apply(id) {
+  async function apply(id, opt) {
     const d = find(id);
     if (!d || busy.has(id)) return;
     if (!d.listId) { openEditor(d); return; }
@@ -623,9 +639,36 @@
     await moveExtras(id, r.task);
     if (window.PcmTaskPanel) try { window.PcmTaskPanel.close(); } catch (e) {}
     flash = { name: d.name, url: r.task.url, at: Date.now() };
+    if (opt && opt.wn) {
+      flash.msg = "“" + d.name + "” is now in ClickUp ✓ - adding it to What's Next… "; paint();
+      const w = await wnPush(d, String(r.task.id)).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+      flash = { ...flash, at: Date.now(), msg: "“" + d.name + "” is now in ClickUp ✓ " + (w.ok ? (w.added ? "and in " + w.where + (w.rows && w.rows.length ? ", row " + w.rows.join(", ") : "") + " ✓ " : "(already in " + w.where + ") ") : "but NOT in What's Next: " + w.error + " (use 📤 Send to What's Next in its task panel) ") };
+    }
     if (r.relErr) alert(r.relErr);
     setTimeout(paint, 20500);
     await remove(id);
+  }
+  // Adds a task to its client's What's Next tab (the test copy when that's picked), the way 📤 Send to
+  // What's Next does. taskId "" = not in ClickUp yet: no ClickUp Task ID, so the tab's Send? sends it later.
+  async function wnPush(v, taskId) {
+    const TP = window.PcmTaskPanel, W = window.PcmWnSync, client = v.client || v.listName;
+    if (!TP || !TP.wnLinkFor || !W) return { ok: false, error: "What's Next isn't available on this page" };
+    const w = await TP.wnLinkFor(client, true);
+    if (!w || !w.orig) return { ok: false, error: "no What's Next tab is set for " + client };
+    const test = !!(w.useTest && w.test), dest = test ? w.test : w.orig;
+    let row;
+    if (taskId) {
+      const tr = await send({ type: "WN_TASK_ROW", taskId }, 45000);
+      if (!tr || !tr.ok) return { ok: false, error: "couldn't read the new ClickUp task (" + ((tr && tr.error) || "no answer") + ")" };
+      row = tr.row;
+    } else {
+      row = W.rowFor({ id: "", name: v.name, priority: v.priority || "normal", status: "to do", assignees: (v.assignees || []).map((p) => p.name),
+        desc: W.descParts(v.md, window.PcmDescFmt), category: "", taskType: "", estimateMs: v.estimateMs || 0, startMs: v.startDateMs || 0, dueMs: v.dueDateMs || 0 });
+      row.cells["clickup task id"] = ""; row.cells["sent status"] = ""; // empty cells aren't written
+    }
+    const r = await send({ type: "WN_PUSH_ROWS", sheet: dest, rows: [{ week: row.week, start: row.start, due: row.due, cells: row.cells }] }, 120000);
+    if (!r || !r.ok) return { ok: false, error: (r && r.error) || "no answer from the team hub" };
+    return { ...r, where: test ? "the What's Next test copy" : "What's Next" };
   }
   // The draft's notes, pin and reminders now belong to the real task.
   async function moveExtras(fromId, task) {

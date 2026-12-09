@@ -457,6 +457,34 @@
     try { if (tr && tr.ok) diffs = W.diffRow(row, tr.task, tab, window.PcmDescFmt); } catch (e) { diffs = null; }
     return { k: "in", name, row, byName, diffs };
   }
+  // ⚠ Differs → 📤 Update What's Next: each differing field as "sheet now → ClickUp", then one write
+  // (WN_CELLS, matched by the row's ClickUp Task ID) to the tab Send to What's Next uses.
+  async function wnUpdateInto(box, d, w, r, st, up) {
+    const dest = w.useTest && w.test ? w.test : w.orig, where = w.useTest && w.test ? "the test copy" : "the original tab";
+    box.hidden = false; box.dataset.done = ""; box.textContent = "";
+    box.appendChild(el("div", "why", "Writes ClickUp's version into row " + r.row.n + " of " + r.name + " (" + where + "). Only these cells change:"));
+    const t = el("table", ""), set = {};
+    const show = (v) => { v = String(v == null ? "" : v); if (/^d{4}-d{2}-d{2}$/.test(v)) v = new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); return v.length > 400 ? v.slice(0, 400) + "…" : v; };
+    for (const x of r.diffs) {
+      Object.assign(set, x.sheet);
+      const tr = el("tr", ""); tr.appendChild(el("td", "", x.label));
+      const td = el("td", "v"); td.append(el("div", "pcm-note", "Now: " + (show(x.sheetVal) || "(empty)")), el("div", "", "New: " + (show(x.cuVal) || "(empty)")));
+      tr.appendChild(td); t.appendChild(tr);
+    }
+    box.appendChild(t);
+    const acts = el("div", "pcm-wnacts"), go = el("button", "pcm-btn", "📤 Write to What's Next"), no = el("button", "pcm-btn", "Cancel"), msg = el("span", "pcm-note", "");
+    go.type = no.type = "button"; acts.append(go, no, msg); box.appendChild(acts);
+    no.onclick = (e) => { e.stopPropagation(); box.hidden = true; box.textContent = ""; };
+    go.onclick = async (e) => {
+      e.stopPropagation(); go.disabled = no.disabled = true; msg.textContent = "Saving to the sheet…";
+      const res = await send({ type: "WN_CELLS", sheet: dest, edits: [{ id: String(r.row.id), set }] });
+      if (!res || !res.ok || (res.missing || []).includes(String(r.row.id))) { msg.textContent = "Not saved: " + (res && res.ok ? "the row wasn't found (its ClickUp Task ID changed?)" : (res && res.error) || "no answer"); go.disabled = no.disabled = false; return; }
+      wnTabCache.delete(w.orig);
+      acts.textContent = ""; acts.appendChild(el("span", "why", "✓ Row " + r.row.n + " updated in " + r.name + ". "));
+      if (safeUrl(dest)) { const a = link(dest, "Open it ↗"); a.dataset.gprof = "1"; acts.appendChild(a); }
+      st.className = "pcm-wnstat ok"; st.textContent = "✓ Updated in What's Next (row " + r.row.n + ")"; up.remove();
+    };
+  }
   // A client's original What's Next link (Site monitor, a site's popup). resolve: follow the
   // tab called Whats next (one sheet read, 10 min cache) - only where one link is shown.
   async function wnLinkFor(client, resolve) {
@@ -512,7 +540,14 @@
         if (!r.diffs.length) { st.textContent = "✓ In sync with What's Next (" + where + ")"; st.title = "The row in " + r.name + " matches this task."; return; }
         st.textContent = "⚠ Differs from What's Next (" + where + "): " + r.diffs.map((x) => x.label).join(", ");
         const dv = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : v);
-        st.title = r.diffs.map((x) => x.label + ": ClickUp " + (dv(x.cuVal) || "(empty)") + " · sheet " + (x.sheetVal || "(empty)")).join("\n") + "\nFix it on the What's Next page (Compare with ClickUp).";
+        st.title = r.diffs.map((x) => x.label + ": ClickUp " + (dv(x.cuVal) || "(empty)") + " · sheet " + (x.sheetVal || "(empty)")).join("\n") + "\nUpdate What's Next writes ClickUp's version into that row.";
+        // One click: write ClickUp's version into that row (by its ClickUp Task ID), after showing what changes.
+        if (r.row.id) {
+          const up = el("button", "pcm-link", "📤 Update What's Next"); up.type = "button";
+          up.title = "Write this task's ClickUp version into row " + r.row.n + " of " + r.name + " - you see the changes first";
+          st.after(up);
+          up.onclick = (e) => { e.stopPropagation(); wnUpdateInto(box, d, w, r, st, up).catch((x) => { box.hidden = false; box.textContent = "Couldn't: " + ((x && x.message) || x); }); };
+        }
       }).catch(() => { st.textContent = "What's Next: couldn't check"; if (sendBtn) sendBtn.hidden = false; });
     }
     for (const n of add.reverse()) put(n);
