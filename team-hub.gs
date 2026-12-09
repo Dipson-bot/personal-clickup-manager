@@ -114,8 +114,8 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
-const DATA_HUB_BASE = "2026-12-09a";
-const HUB_VERSION = "2026-12-09b";
+const DATA_HUB_BASE = "2026-12-09c";
+const HUB_VERSION = "2026-12-09c";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -1669,6 +1669,7 @@ function wnFillSheet(ss, sh, q, me) {
   const boolCols = tpl ? vals[tpl - 1].map(function (v, j) { return typeof v === "boolean" ? j : -1; }).filter(function (j) { return j >= 0; }) : [];
   const day = function (s) { const a = String(s).split("-").map(Number); return new Date(a[0], a[1] - 1, a[2]); };
   const ranges = []; // where the new rows ended up, to tell the user what to copy
+  const labStyle = wnLabelStyles(sh, p.hr, col, vals.length);
   const write = function (at1, op) { // at1 = first 1-based row of the block, rows already there and empty
     const out = [];
     if (p.sep) { const r = new Array(lastCol).fill(""); r[cD] = op.week.label; out.push(r); }
@@ -1688,6 +1689,7 @@ function wnFillSheet(ss, sh, q, me) {
     }
     if (p.sep && lab) sh.getRange(lab, 1, 1, lastCol).copyTo(sh.getRange(at1, 1, 1, lastCol), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
     sh.getRange(at1, 1, out.length, lastCol).setValues(out);
+    op.rows.forEach(function (x, i) { [col.taskdescription, col.workfile].forEach(function (j) { const v = j == null ? "" : out[(p.sep ? 1 : 0) + i][j]; if (v) wnRich(sh.getRange(firstTask + i, j + 1), v, labStyle); }); });
     ranges.push({ a: at1, n: out.length });
   };
   let added = 0;
@@ -1717,6 +1719,31 @@ function wnFillSheet(ss, sh, q, me) {
 // so rows moved meanwhile are still right). q.sheet = the tab's link (#gid), q.edits = [{ id, set: { header: value } }].
 // The sheet's own sync columns are never written. "YYYY-MM-DD" goes into Start/Due Date as a date.
 const WN_KEEP = { "send?": 1, "edit?": 1, "delete?": 1, "sync?": 1 };
+// Task Description / Work File cells the way the tabs show them: each "Label:" in the tab's own label style
+// (read from its newest rows, else bold blue / green) and every URL a link. ClickUp's [url](url) becomes the URL.
+function wnLabelStyles(sh, hr, col, lastRow) {
+  const out = {}, n = Math.min(lastRow - hr - 1, 60);
+  if (n < 1) return out;
+  [col.taskdescription, col.workfile].forEach(function (j) {
+    if (j == null) return;
+    const rts = sh.getRange(lastRow - n + 1, j + 1, n, 1).getRichTextValues();
+    for (let r = rts.length - 1; r >= 0; r--) {
+      const c = rts[r][0]; if (!c) continue;
+      c.getRuns().forEach(function (run) { const m = run.getText().match(/^\s*(Pre Description|Pre File|Description|File):/); if (m && !out[m[1]]) out[m[1]] = run.getTextStyle(); });
+    }
+  });
+  return out;
+}
+function wnRich(range, text, st) {
+  const s = String(text == null ? "" : text).replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, function (all, t, u) { return !t || t === u ? u : t + " " + u; });
+  const color = { "Pre Description": "#1155cc", "Description": "#1155cc", "Pre File": "#38761d", "File": "#38761d" };
+  const b = SpreadsheetApp.newRichTextValue().setText(s);
+  const lab = /(^|\n)(Pre Description|Pre File|Description|File):/g; let m;
+  while ((m = lab.exec(s))) { const a = m.index + m[1].length; b.setTextStyle(a, a + m[2].length + 1, (st && st[m[2]]) || SpreadsheetApp.newTextStyle().setBold(true).setForegroundColor(color[m[2]]).build()); }
+  const url = /https?:\/\/[^\s"<>]+/g;
+  while ((m = url.exec(s))) b.setLinkUrl(m.index, m.index + m[0].length, m[0]);
+  range.setRichTextValue(b.build());
+}
 function wnCellsHere(q) {
   const me = Session.getEffectiveUser().getEmail(), id = techDocId(q.sheet), gid = (String(q.sheet || "").match(/[#&?]gid=(\d+)/) || [])[1];
   let ss; try { ss = SpreadsheetApp.openById(id); } catch (e) { return { ok: false, error: me + " can't open that sheet" }; }
@@ -1729,14 +1756,16 @@ function wnCellsHere(q) {
   const cI = col.clickuptaskid; if (cI == null) return { ok: false, error: "the tab has no ClickUp Task ID column" };
   const rowOf = {}; for (let r = hr + 1; r < vals.length; r++) { const v = String(vals[r][cI] || "").trim(); if (v && !(v in rowOf)) rowOf[v] = r + 1; }
   const day = function (s) { const a = String(s).split("-").map(Number); return new Date(a[0], a[1] - 1, a[2]); };
-  let done = 0; const missing = [], refused = [];
+  let done = 0, labStyle = null; const missing = [], refused = [];
   (q.edits || []).slice(0, 500).forEach(function (e) {
     const row = rowOf[String(e && e.id || "").trim()]; if (!row) { missing.push(String(e && e.id || "")); return; }
     Object.keys((e && e.set) || {}).forEach(function (h) {
       const k = wnNorm(h), j = col[k];
       if (j == null || j === cI || WN_KEEP[raw[k]] || k === "sentstatu" || k === "log") { refused.push(h); return; }
       let v = e.set[h]; if ((k === "startdate" || k === "duedate") && /^\d{4}-\d{2}-\d{2}$/.test(String(v))) v = day(v);
-      sh.getRange(row, j + 1).setValue(v); done++;
+      if ((k === "taskdescription" || k === "workfile") && v) { if (!labStyle) labStyle = wnLabelStyles(sh, hr, col, vals.length); wnRich(sh.getRange(row, j + 1), v, labStyle); }
+      else sh.getRange(row, j + 1).setValue(v);
+      done++;
     });
   });
   return { ok: true, done: done, missing: missing, refused: refused, tab: sh.getName(), account: me };

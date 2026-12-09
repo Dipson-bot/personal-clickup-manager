@@ -92,7 +92,7 @@
     const week = weekFor(n.startMs, n.dueMs, now), at = new Date(now || Date.now());
     const cells = {
       task: n.name, priority: title(n.priority || "normal"), assignee: n.assignees.join(", "), status: title(n.status || "to do"),
-      "client description": n.desc.cd, "task description": taskDescCell(n.desc), "work file": workFileCell(n.desc),
+      "task description": taskDescCell(n.desc), "work file": workFileCell(n.desc),
       category: n.category, "task type": n.taskType, "estimated time": fmtEst(n.estimateMs), "clickup task id": n.id,
       "sent status": "🔄 From ClickUp (extension) " + at.getDate() + " " + MONTHS[at.getMonth()].slice(0, 3) + " " + at.getFullYear(),
     };
@@ -120,7 +120,8 @@
   // What differs between a sheet row and its ClickUp task. Each difference says what to write either way:
   // sheet: { header: value } for the hub, cu: one change for ClickUp.
   function diffRow(row, n, tab, fmt) {
-    const out = [], has = (k) => tab.col[k] != null;
+    // Client Description is the team's own column: never filled or compared from ClickUp.
+    const out = [], has = (k) => k !== "clientdescription" && tab.col[k] != null;
     const add = (field, label, sv, cv, sheet, cu) => out.push({ field, label, sheetVal: sv, cuVal: cv, sheet, cu });
     if (has("task") && nameKey(row.get("task")) !== n.name) add("name", "Task", row.get("task"), n.name, { Task: n.name }, { kind: "name", value: nameKey(row.get("task")) });
     if (has("statu") && row.get("statu").toLowerCase() !== n.status.toLowerCase()) add("status", "Status", row.get("statu"), title(n.status), { Status: title(n.status) }, { kind: "status", value: row.get("statu").toLowerCase() });
@@ -136,7 +137,8 @@
       const sp = descParts([has("clientdescription") ? "Client Description: " + q(row.get("clientdescription")) : "", row.get("taskdescription"), row.get("workfile")].filter(Boolean).join("\n\n"), fmt);
       const keys = [["cd", "Client Description", "clientdescription"], ["pd", "Pre Description", "taskdescription"], ["pf", "Pre File", "taskdescription"], ["d", "Description", "workfile"], ["f", "File", "workfile"]].filter((x) => has(x[2]));
       // ClickUp's markdown collapses runs of spaces, so whitespace alone is not a difference.
-      const ws = (s) => String(s || "").replace(/\s+/g, " ").trim();
+      // ClickUp's [url](url) is written into the tab as the bare URL (team hub wnRich), so it counts as the same.
+      const ws = (s) => String(s || "").replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, (all, t, u) => (!t || t === u ? u : t + " " + u)).replace(/\s+/g, " ").trim();
       const differ = keys.filter(([k]) => ws(sp[k]) !== ws(n.desc[k]));
       if (differ.length) {
         const set = {}; if (has("clientdescription")) set["Client Description"] = n.desc.cd; if (has("taskdescription")) set["Task Description"] = taskDescCell(n.desc); if (has("workfile")) set["Work File"] = workFileCell(n.desc);

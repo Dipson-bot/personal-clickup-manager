@@ -51,7 +51,7 @@
   function blank() { return { due: 0, done: 0, onTime: 0, late: 0, est: 0, estDone: 0, tracked: 0, trackedKnown: true, target: 0 }; }
   function addTask(s, t, now) {
     s.due++; s.est += t.est;
-    if (t.done) { s.done++; s.estDone += t.est; if (!t.closed || t.closed <= dayStart(t.due) + DAY - 1) s.onTime++; }
+    if (t.done) { s.done++; s.estDone += t.est; if (!t.closed || !t.due || t.closed <= dayStart(t.due) + DAY - 1) s.onTime++; }
     else if (isLate(t, now)) s.late++;
   }
   const key = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, "");

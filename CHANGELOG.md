@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.6.1
+- Insights › Teams (every team): By person, By project and the team totals now also read with your own ClickUp login, not only the shared admin key, so tasks in lists that key's account isn't in are counted. They also count every task finished in the period, not only tasks due in it. Tasks with no due date, finished early, or due in an earlier week and finished now all count (a task with no due date counts as on time; one finished after its due day counts as done late).
+- What's Next rows written from the extension look like the typed ones: Pre Description, Pre File, Description and File labels in the tab's own colours, and every link clickable. ClickUp's [link](link) is written as the plain link (team hub 2026-12-09c; update the team hub and the Google data hubs).
+- Client Description is left to the team: rows from ClickUp no longer fill it, and ⇄ What's Next / ⚠ Differs no longer compare it. A plain link and ClickUp's [link](link) count as the same.
+
 ## v4.6.0
 - Task panel: when a task says ⚠ Differs from What's Next, 📤 Update What's Next shows each cell that would change (now and new) and writes ClickUp's version into that row in one click.
 - New task: Save & apply to ClickUp + What's Next creates the task and adds it to the client's What's Next tab with its ClickUp Task ID; Apply to What's Next only adds it there without one, so the tab's Send? sends it to ClickUp later. Sent from the tab, ClickUp shows the sheet's account as Created by, like tasks typed into the sheet.

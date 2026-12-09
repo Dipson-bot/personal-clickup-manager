@@ -2655,17 +2655,23 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
     list: t.list && t.list.id != null ? String(t.list.id) : "", parent: t.parent ? String(t.parent) : "",
   });
   const counts = (t) => !EXTRA_TASK_NAME_RE.test(t.name || "") && !isPausedTask(t);
+  // Tasks due in the window AND tasks finished in it (no due date, due earlier, or done early): work
+  // finished in the period counts in it whatever its due date says. One list, each task once.
   const read = async (scope) => {
-    const out = [];
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const params = scope.concat([
-        ["due_date_gt", String(fromTs - 1)], ["due_date_lt", String(toTs + 1)],
-        ["subtasks", "true"], ["include_closed", "true"], ["page", String(page)],
-      ]);
-      const j = await cuFetch(tk, "/team/" + teamId + "/task", params);
-      const batch = Array.isArray(j && j.tasks) ? j.tasks : [];
-      for (const t of batch) if (counts(t)) out.push(slim(t));
-      if (batch.length < 100 || j.last_page === true) break;
+    const out = [], seen = new Set();
+    // The shared admin key only sees lists its account is in; the viewer's own key adds the lists they're in.
+    for (const key of tk === token ? [tk] : [tk, token])
+    for (const win of [["due_date_gt", "due_date_lt"], ["date_done_gt", "date_done_lt"]]) {
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const params = scope.concat([
+          [win[0], String(fromTs - 1)], [win[1], String(toTs + 1)],
+          ["subtasks", "true"], ["include_closed", "true"], ["page", String(page)],
+        ]);
+        const j = await cuFetch(key, "/team/" + teamId + "/task", params);
+        const batch = Array.isArray(j && j.tasks) ? j.tasks : [];
+        for (const t of batch) if (counts(t) && !seen.has(String(t.id))) { seen.add(String(t.id)); out.push(slim(t)); }
+        if (batch.length < 100 || j.last_page === true) break;
+      }
     }
     return out;
   };
