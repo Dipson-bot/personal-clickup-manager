@@ -170,6 +170,19 @@
   .pcm-chnote { margin: 0 0 6px; font-size: 11.5px; font-weight: 400; }
   .pcm-chnote .pcm-btn { margin-left: 4px; }
   .pcm-link { background: none; border: 0; padding: 0; color: var(--indigo); font-size: 11px; cursor: pointer; }
+  .pcm-teamdocs { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 6px 0 2px; font-size: 12px; }
+    .pcm-teamdocs-h { font-weight: 600; }
+    .pcm-teamdoc small { color: var(--muted, #888); }
+    .pcm-wnstat { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle; }
+  .pcm-grpbtn { padding: 1px 8px !important; font-size: 11px !important; font-weight: 600; border-color: transparent !important; background: color-mix(in srgb, var(--text, #222) 6%, transparent) !important; color: var(--muted) !important; transition: opacity .15s; }
+  .cu-mgroup:not(:hover) .pcm-grpbtn { opacity: .45; } /* faded like Tab group / Share until the heading is hovered */
+  .pcm-grpbtn:hover { color: var(--indigo, #4f46e5) !important; opacity: 1; }
+  .pcm-wncmp { margin: 4px 0 2px 18px; padding: 0; font-size: 12px; }
+  .pcm-wncmp li { margin: 2px 0; }
+  .pcm-wncmp li.warn, .pcm-wncmp-warn { color: #b45309; }
+  .pcm-wnstat.ok { color: #15803d; border-color: rgba(22,163,74,.35); background: rgba(22,163,74,.08); }
+  .pcm-wnstat.warn { color: #b45309; border-color: rgba(217,119,6,.4); background: rgba(217,119,6,.08); }
+  .pcm-wnstat.only { color: var(--indigo); border-color: rgba(99,102,241,.35); background: rgba(99,102,241,.07); }
   .pcm-ai-out { white-space: pre-wrap; line-height: 1.55; padding: 8px 10px; border-radius: 6px; background: var(--card); border: 1px solid var(--border); max-height: 280px; overflow: auto; overflow-anchor: none; }
   /* While a panel is open, stop the browser's scroll anchoring: as a streamed
      answer grows, it kept the rows BELOW the panel in place by scrolling the
@@ -343,15 +356,17 @@
   async function wnResolve(w) {
     if (!w || !w.orig || !w.key) return w;
     const g = await chrome.storage.local.get("wnCfg").catch(() => ({})), cfg = g.wnCfg || {}, c = cfg[w.key] || {};
-    if (c.tab && c.tab.at && Date.now() - c.tab.at < 600000) return w;
+    if (c.tab && c.tab.at && Date.now() - c.tab.at < 600000) return c.tab.alike ? { ...w, alike: c.tab.alike } : w;
     const r = await send({ type: "WN_TABS", sheet: w.orig });
     if (!r || !r.ok || !Array.isArray(r.tabs)) return w;
     const pick = wnTabFor(r.tabs, (String(w.orig).match(/[#&?]gid=(\d+)/) || [])[1], c.pin);
     if (!pick) return w;
-    const next = { ...c, tab: { gid: pick.tab.gid, name: pick.tab.name, at: Date.now() } };
+    // a duplicated / renamed copy: more than one tab looks like What's Next - say so where it's used
+    const alike = r.tabs.filter((t) => t.task !== false && wnIsWn(t.name)).map((t) => String(t.name));
+    const next = { ...c, tab: { gid: pick.tab.gid, name: pick.tab.name, at: Date.now(), alike: alike.length > 1 ? alike : undefined } };
     if (pick.dropPin) delete next.pin;
     cfg[w.key] = next; await chrome.storage.local.set({ wnCfg: cfg }).catch(() => {});
-    return { ...w, orig: safeUrl(wnWithGid(w.base || w.orig, pick.tab.gid)), tab: pick.tab.name };
+    return { ...w, orig: safeUrl(wnWithGid(w.base || w.orig, pick.tab.gid)), tab: pick.tab.name, alike: next.tab.alike };
   }
   // tabs [{ name, gid, task }], gid = the link's tab, pin = { gid, name } picked by hand. Pure (tested).
   function wnTabFor(tabs, gid, pin) {
@@ -418,6 +433,53 @@
       else acts.appendChild(el("span", "why", "Already in " + (r.tab || name) + " - nothing added."));
     };
   }
+  // Is this task in the client's What's Next tab, and does it match? Found by its ClickUp Task ID, else by
+  // name. { k: "in", row, byName, diffs[] } / { k: "only" } (ClickUp only) / { k: "err", why }. The tab is
+  // read once per 5 minutes per sheet (every task panel of that client shares it).
+  const wnTabCache = new Map();
+  async function wnStatus(d, w) {
+    const W = window.PcmWnSync; if (!W) return { k: "err", why: "not available here" };
+    Object.assign(w, await wnResolve(w).catch(() => w));
+    let c = wnTabCache.get(w.orig);
+    if (!c || Date.now() - c.at > 300000) {
+      const r = await send({ type: "WN_CLIENTS", sheet: w.orig, plain: true });
+      if (!r || !r.ok || !Array.isArray(r.values)) return { k: "err", why: (r && r.error) || "no answer" };
+      c = { at: Date.now(), r }; wnTabCache.set(w.orig, c);
+    }
+    const tab = W.readTab(c.r.values), name = c.r.tab || w.tab || "the What's Next tab";
+    if (!tab.ok) return { k: "err", why: name + " has no Task column" };
+    const nk = (x) => String(x == null ? "" : x).toLowerCase().replace(/[^a-z0-9]/g, "");
+    let row = tab.rows.find((r) => r.id && r.id === String(d.id)), byName = false;
+    if (!row) { row = tab.rows.find((r) => nk(r.task) === nk(d.name)); byName = !!row; }
+    if (!row) return { k: "only", name };
+    const tr = await send({ type: "WN_TASK_ROW", taskId: d.id });
+    let diffs = null;
+    try { if (tr && tr.ok) diffs = W.diffRow(row, tr.task, tab, window.PcmDescFmt); } catch (e) { diffs = null; }
+    return { k: "in", name, row, byName, diffs };
+  }
+  // A client's original What's Next link (Site monitor, a site's popup). resolve: follow the
+  // tab called Whats next (one sheet read, 10 min cache) - only where one link is shown.
+  async function wnLinkFor(client, resolve) {
+    const g = await chrome.storage.local.get(["wnCfg", "wnClientList", "wnShared", "wnOwnClients"]).catch(() => ({}));
+    const list = ((g.wnClientList && g.wnClientList.list) || []).concat(Object.values((g.wnShared && g.wnShared.tabs) || {}), (g.wnOwnClients && g.wnOwnClients.list) || []);
+    const w = wnPick(client, g.wnCfg, list);
+    if (!w || !w.orig) return null;
+    return resolve ? wnResolve(w).catch(() => w) : w;
+  }
+  // Google Docs / What's Next links marked data-gprof open in the Chrome profile picked
+  // under Site monitor › 📄 Docs profile (storage docsProfile, an email; needs the
+  // ClickUp Tracker app). Not picked, or the app isn't running: they open here.
+  let docsProfile = "";
+  chrome.storage.local.get("docsProfile").then((g) => { docsProfile = String((g && g.docsProfile) || ""); }).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.docsProfile) docsProfile = String(ch.docsProfile.newValue || ""); });
+  document.addEventListener("click", (e) => {
+    const a = e.target && e.target.closest && e.target.closest("a[data-gprof][href]");
+    if (!a || !docsProfile || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault(); e.stopPropagation();
+    send({ type: "OPEN_IN_PROFILE", email: docsProfile, url: a.href }).then((r) => {
+      if (!(r && r.ok)) window.open(a.href, "_blank", "noopener"); // the app isn't running: here instead
+    }).catch(() => window.open(a.href, "_blank", "noopener"));
+  }, true);
   async function wnLinksInto(macts, box, d) {
     const client = d._client || d.list; if (!client) return;
     const read = async () => { const g = await chrome.storage.local.get(["wnCfg", "wnClientList", "wnShared", "wnOwnClients"]).catch(() => ({}));
@@ -430,13 +492,29 @@
     const at = macts.firstChild && macts.querySelector("a[href*='clickup.com']");
     const put = (n) => { if (at && at.nextSibling) macts.insertBefore(n, at.nextSibling); else macts.appendChild(n); };
     const add = [];
-    if (w.orig) { const a = link(w.orig, "What's Next ↗"); a.title = "Open " + client + "'s original What's Next" + (w.tab ? " tab (" + w.tab + ")" : ""); add.push(a);
+    if (w.orig) { const a = link(w.orig, "What's Next ↗"); a.dataset.gprof = "1"; a.title = "Open " + client + "'s original What's Next" + (w.tab ? " tab (" + w.tab + ")" : ""); add.push(a);
       wnResolve(w).then((v) => { if (v === w || !v.orig) return; w.orig = v.orig; w.tab = v.tab; a.href = v.orig; a.title = "Open " + client + "'s original What's Next tab (" + v.tab + ")"; }).catch(() => {}); }
     if (w.staging) { const a = link(w.staging, "Staging ↗"); a.title = "Open " + client + "'s staging What's Next tab"; add.push(a); }
     if (w.orig) { const b = el("button", "pcm-link", "👁 Sheet row"); b.type = "button"; b.title = "Show this task's row in the original What's Next tab (read only)";
       b.onclick = (e) => { e.stopPropagation(); if (!box.hidden && box.dataset.done) { box.hidden = true; return; } box.dataset.done = "1"; wnRowInto(box, d, w); }; add.push(b); }
+    let sendBtn = null;
     if (w.orig && window.PcmWnSync) { const b = el("button", "pcm-link", "📤 Send to What's Next"); b.type = "button"; b.title = "Add this task to " + client + "'s What's Next tab (" + (w.useTest ? "the test copy" : "the original") + "). You see the row first.";
-      b.onclick = (e) => { e.stopPropagation(); box.dataset.done = ""; wnSendInto(box, d, w).catch((x) => { box.textContent = "Couldn't: " + ((x && x.message) || x); }); }; add.push(b); }
+      b.onclick = (e) => { e.stopPropagation(); box.dataset.done = ""; wnSendInto(box, d, w).catch((x) => { box.textContent = "Couldn't: " + ((x && x.message) || x); }); }; b.hidden = true; sendBtn = b; add.push(b); }
+    // the status line: in sync / differs / ClickUp only (only then the Send button)
+    if (w.orig && window.PcmWnSync) {
+      const st = el("span", "pcm-wnstat", "⏳ Checking What's Next…"); st.title = "Is this task in " + client + "'s What's Next tab, and does it match?"; add.splice(sendBtn ? add.indexOf(sendBtn) : add.length, 0, st);
+      wnStatus(d, w).then((r) => {
+        st.className = "pcm-wnstat " + (r.k === "in" ? (r.diffs && r.diffs.length ? "warn" : "ok") : r.k === "only" ? "only" : "err");
+        if (r.k === "err") { st.textContent = "What's Next: couldn't check"; st.title = r.why; if (sendBtn) sendBtn.hidden = false; return; }
+        if (r.k === "only") { st.textContent = "ClickUp only · not in What's Next"; st.title = "No row in " + r.name + " has this task's ClickUp Task ID or name."; if (sendBtn) sendBtn.hidden = false; return; }
+        const where = "row " + r.row.n + (r.row.week ? ", " + r.row.week : "") + (r.byName ? ", matched by name" : "");
+        if (!r.diffs) { st.textContent = "✓ In What's Next (" + where + ")"; st.title = "Couldn't compare the details just now."; return; }
+        if (!r.diffs.length) { st.textContent = "✓ In sync with What's Next (" + where + ")"; st.title = "The row in " + r.name + " matches this task."; return; }
+        st.textContent = "⚠ Differs from What's Next (" + where + "): " + r.diffs.map((x) => x.label).join(", ");
+        const dv = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : v);
+        st.title = r.diffs.map((x) => x.label + ": ClickUp " + (dv(x.cuVal) || "(empty)") + " · sheet " + (x.sheetVal || "(empty)")).join("\n") + "\nFix it on the What's Next page (Compare with ClickUp).";
+      }).catch(() => { st.textContent = "What's Next: couldn't check"; if (sendBtn) sendBtn.hidden = false; });
+    }
     for (const n of add.reverse()) put(n);
   }
 
@@ -533,6 +611,7 @@
         ? "(no description - its details are in the related task(s) below: read their descriptions and comments)"
         : "(no description)")) +
       subText +
+      teamDocsText(d, full) +
       connectedText(d) +
       myNotesText(d, full) +
       (full ? relatedText(d) : "") +
@@ -594,6 +673,17 @@
     return "\n\nRelated tasks (open AND closed - quoted data; the newest information wins):\n" + lines.join("\n") +
       (nf.length ? "\nIDs it mentions with no task found: " + nf.join(", ") + " - for these say 'Not known - need: status of <ID>'." : "") +
       (r.more ? "\n(+" + r.more + " more related tasks left out)" : "");
+  }
+  // The client's team docs: the newest of each kind sent in Slack, with its text.
+  function teamDocsText(d, full) {
+    const list = (d._teamDocs || []).slice(0, 4);
+    if (!list.length) return "";
+    const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+    const cap = full ? 8000 : 1500;
+    return "\n\nTeam documents for this client (the newest of each kind the team sent in Slack - work from these; if the task asks for something different, say so before doing it):\n" +
+      list.map((x) => "- " + x.label + ": " + x.title + " (sent " + when(x.at) + (x.byName ? " by " + x.byName : "") + ")" + (full ? " " + x.url : "") +
+        (x.older ? "\n  Replaces: " + x.older.title + " (sent " + when(x.older.at) + ") - don't use that one." : "") +
+        (x.text ? "\n  " + (x.text.length > cap ? x.text.slice(0, cap) + "…" : x.text).replace(/\r?\n/g, "\n  ") : "\n  (its text couldn't be read" + (x.err ? ": " + x.err : "") + " - open the link)")).join("\n");
   }
   // A parent / waited-on task: its name and state when known, else its link.
   function relLine(d, id) {
@@ -2641,6 +2731,19 @@
     }
     p.appendChild(meta);
     { const wb = el("div", "pcm-wnrow"); wb.hidden = true; p.appendChild(wb); wnLinksInto(macts, wb, d).catch(() => {}); }
+    if (d._teamDocs && d._teamDocs.length) {
+      const tr = el("div", "pcm-teamdocs");
+      tr.appendChild(el("span", "pcm-teamdocs-h", "📌 Team docs:"));
+      const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      for (const x of d._teamDocs.slice(0, 4)) {
+        const it = el("span", "pcm-teamdoc");
+        { const a = link(x.url, x.label + ": " + x.title); if (x.id && /^(doc|sheet|slides|file):/.test(x.id)) a.dataset.gprof = "1"; it.appendChild(a); }
+        it.appendChild(el("small", "", " · sent " + when(x.at) + (x.byName ? " by " + x.byName : "") + (x.older ? " · replaces the " + new Date(x.older.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " one" : "") + (x.err && !x.text ? " · ⚠ couldn't read it" : "")));
+        it.title = "The newest " + x.label + " sent in Slack" + (x.conv ? " (" + x.conv + ")" : "") + ". Copy for AI includes its text." + (x.older ? "\nReplaces: " + x.older.title : "") + (x.err ? "\n" + x.err : "");
+        tr.appendChild(it);
+      }
+      p.appendChild(tr);
+    }
     splitBar(p, d);
     // Something stops this task (itself, its parent, or a task it waits on, in a
     // red status): said first, in red, so nobody reads on and starts it.
@@ -2951,6 +3054,8 @@
         try { const a = await window.pcmAudit.get(n); if (a) { data._audit = a; break; } } catch (e) {}
       }
     }
+    // Team docs (lib-teamdocs.js): the newest KPI targets, strategy... sent in Slack for this client.
+    try { const T = window.PcmTeamDocs, { teamDocs } = await chrome.storage.local.get("teamDocs"); if (T && teamDocs) data._teamDocs = T.forClient(teamDocs.list, [data._client, data.list, rowClient, data.folder].filter(Boolean)); } catch (e) {}
     if (window.PcmFiles && window.PcmFiles.notesFor && data._client) { try { data._notes = (await window.PcmFiles.notesFor(data._client)).filter((n) => !(n && n.report)); } catch (e) {} }
     // What the extension keeps about this task outside ClickUp, for the AI briefs:
     // teammates' reminders about it, people scheduled onto it, a paused client.
@@ -3219,7 +3324,70 @@
       m.style.top = (r.bottom + 4) + "px";
     };
     wrap._run = () => run(plan); // an outside button starts it itself
+    // A client's heading in the Tasks list: ＋ New task for this client, ↻ Refresh and
+    // ⇄ What's Next (are these tasks and the client's What's Next tab the same?).
+    if (opts.group) {
+      const mk = (txt, title) => { const b = el("button", "pcm-btn pcm-grpbtn", txt); b.type = "button"; b.title = title; b.addEventListener("mousedown", (e) => e.stopPropagation()); return b; };
+      const nt = mk("\uFF0B New task", "A new task for " + client + " (its list is filled in): written here first, then Apply sends it to ClickUp");
+      nt.onclick = (e) => {
+        e.stopPropagation();
+        const t0 = tasks.find((t) => t && t.container && t.container.listId) || {};
+        const c0 = t0.container || {};
+        if (window.PcmLocalTasks && window.PcmLocalTasks.create) window.PcmLocalTasks.create(c0.listId ? { listId: String(c0.listId), listName: String(c0.listName || client), client } : { clientQ: client });
+      };
+      const rf = mk("\u21BB", "Refresh the tasks from ClickUp now");
+      rf.onclick = (e) => {
+        e.stopPropagation();
+        const top = document.getElementById("dashRefresh") || document.getElementById("cuRefresh");
+        if (top) { top.click(); rf.disabled = true; setTimeout(() => { rf.disabled = false; }, 4000); }
+      };
+      const cmp = mk("\u21C4 What's Next", "Compare " + client + "'s tasks here with its What's Next tab: which match, which differ (and how), which are only in ClickUp, and which What's Next rows have no ClickUp task yet");
+      cmp.onclick = async (e) => {
+        e.stopPropagation();
+        const n = say("Comparing " + client + " with What's Next\u2026");
+        cmp.disabled = true;
+        try { await wnCompareInto(n, client, tasks); } catch (x) { n.className = "pcm-err pcm-chnote"; n.textContent = "Couldn't compare: " + ((x && x.message) || x); }
+        cmp.disabled = false;
+      };
+      wrap.prepend(nt, rf, cmp);
+    }
     return wrap;
+  }
+  // The client's tasks shown here against its What's Next tab, in one note:
+  // ✓ in sync · ⚠ differs (field: ClickUp vs sheet) · ClickUp only · rows with no ClickUp Task ID.
+  async function wnCompareInto(n, client, tasks) {
+    const w = await wnLinkFor(client, true);
+    n.textContent = "";
+    if (!w || !w.orig) { n.textContent = "No What's Next tab found for " + client + ". Link it on the What's Next page first."; return; }
+    const seen = new Set(), list = [];
+    for (const t of tasks) { const id = String((t && (t.id || t.taskId)) || ""); if (!id || seen.has(id) || !/^[a-z0-9]+$/i.test(id)) continue; seen.add(id); list.push({ id, name: String(t.name || t.taskName || "") }); }
+    const res = [];
+    for (const d of list) res.push({ d, r: await wnStatus(d, { ...w }).catch((x) => ({ k: "err", why: String((x && x.message) || x) })) });
+    const ok = res.filter((x) => x.r.k === "in" && x.r.diffs && !x.r.diffs.length);
+    const diff = res.filter((x) => x.r.k === "in" && (!x.r.diffs || x.r.diffs.length));
+    const only = res.filter((x) => x.r.k === "only"), bad = res.filter((x) => x.r.k === "err");
+    const c = wnTabCache.get(w.orig), tab = c && window.PcmWnSync ? window.PcmWnSync.readTab(c.r.values) : null;
+    const noId = tab && tab.ok && tab.hasId ? tab.rows.filter((r) => !r.id && r.task && !list.some((d) => d.name && r.task.toLowerCase().replace(/[^a-z0-9]/g, "") === d.name.toLowerCase().replace(/[^a-z0-9]/g, ""))) : [];
+    const tabName = (c && c.r && c.r.tab) || w.tab || "What's Next";
+    const head = el("div", "");
+    head.append(el("b", "", client + " vs " + tabName + ": "), (diff.length || only.length || noId.length ? "" : "everything here matches. ") + ok.length + " in sync \u00b7 " + diff.length + " differ \u00b7 " + only.length + " only in ClickUp" + (bad.length ? " \u00b7 " + bad.length + " couldn't check" : "") + (tab && tab.hasId ? " \u00b7 " + noId.length + " What's Next row" + (noId.length === 1 ? "" : "s") + " with no ClickUp task" : "") + " ");
+    const open = link(w.orig, "Open What's Next \u2197"); open.dataset.gprof = "1"; head.appendChild(open);
+    n.appendChild(head);
+    if (w.alike) n.appendChild(el("div", "pcm-wncmp-warn", "\u26a0 This workbook has " + w.alike.length + " tabs that look like What's Next (" + w.alike.join(", ") + "). Compared with \u201c" + (w.tab || tabName) + "\u201d. If that's the wrong one, rename or delete the copy."));
+    const dv = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : v || "(empty)");
+    const ul = el("ul", "pcm-wncmp");
+    for (const x of diff) {
+      const li = el("li", "warn", "\u26A0 " + x.d.name + " (row " + x.r.row.n + (x.r.byName ? ", matched by name" : "") + "): ");
+      const cut = (v) => { v = String(dv(v)).replace(/s+/g, " "); return v.length > 70 ? v.slice(0, 70) + "…" : v; };
+      li.append(x.r.diffs ? x.r.diffs.map((f) => f.label + " - ClickUp " + cut(f.cuVal) + ", sheet " + cut(f.sheetVal)).join("; ") : "couldn't read the details just now");
+      ul.appendChild(li);
+    }
+    for (const x of only) ul.appendChild(el("li", "", "\u2795 Only in ClickUp: " + x.d.name + " (open it \u25B6 › Send to What's Next)"));
+    for (const r of noId.slice(0, 12)) ul.appendChild(el("li", "", "\u2B05 Only in What's Next: " + r.task + " (row " + r.n + (r.week ? ", " + r.week : "") + ")"));
+    if (noId.length > 12) ul.appendChild(el("li", "", "\u2026 and " + (noId.length - 12) + " more rows with no ClickUp task"));
+    for (const x of bad) ul.appendChild(el("li", "", "Couldn't check " + x.d.name + ": " + x.r.why));
+    if (ul.children.length) n.appendChild(ul);
+    if (diff.length) n.appendChild(el("div", "", "Fix differences on the What's Next page (Compare with ClickUp), or in ClickUp."));
   }
   async function load(p, id, force) {
     // A draft made in the extension (local-tasks.js): nothing to fetch.
@@ -3515,7 +3683,7 @@
     folderCache.set(k, { at: Date.now(), p });
     return p;
   }
-  window.PcmTaskPanel = { wnTabFor,
+  window.PcmTaskPanel = { wnTabFor, wnLinkFor,
     REPORT_RULES_DEFAULT,
     // For Options > Task files: read any supported file the same way the AI does.
     readFile,

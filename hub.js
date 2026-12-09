@@ -630,8 +630,10 @@
       // The version this extension's team-hub.gs has: what an up-to-date data hub says too.
       let gdWant = "";
       const gdCheck = async () => {
-        if (!gdWant) { try { gdWant = ((await (await fetch(chrome.runtime.getURL("team-hub.gs"))).text()).match(/const HUB_VERSION = "([^"]+)"/) || [])[1] || ""; } catch (e) {} }
-        const r = await hub("gdataHubs", { check: true }, true).catch(() => null);
+        if (!gdWant) { try { gdWant = ((await (await fetch(chrome.runtime.getURL("team-hub.gs"))).text()).match(/const DATA_HUB_BASE = "([^"]+)"/) || [])[1] || ""; } catch (e) {} }
+        let r = await hub("gdataHubs", { check: true }, true).catch(() => null);
+        // an older hub script takes the write lock for this: one quiet retry before saying busy
+        if (r && r.busy) { await new Promise((x) => setTimeout(x, 4000)); r = await hub("gdataHubs", { check: true }, true).catch(() => null); }
         gdPaint(r);
         if (r && r.ok && (r.hubs || []).length && !r.checked) gdMsg("Update the team hub first to see each data hub's version (How to update the hub, above).", true);
       };
@@ -654,7 +656,7 @@
             "const js = (s, d) => { try { const v = JSON.parse(s); return v == null ? d : v; } catch (e) { return d; } };",
             "const setting = (k, d) => { const v = props().getProperty(k); return v == null ? d : v; };",
             "function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }",
-            'const DATA_HUB_VERSION = "' + ((src.match(/const HUB_VERSION = "([^"]+)"/) || [])[1] || "") + '"; // the team hub script it was copied from',
+            'const DATA_HUB_VERSION = "' + ((src.match(/const DATA_HUB_BASE = "([^"]+)"/) || [])[1] || "") + '"; // the team hub script it was copied from',
             'function doGet() { return out({ ok: true, service: "pcm-data-hub", version: DATA_HUB_VERSION }); }',
             "// Run this once after pasting (pick authorize, press Run, Allow): asks for every permission in appsscript.json.",
             "function authorize() { ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); return \"Authorized\"; }",

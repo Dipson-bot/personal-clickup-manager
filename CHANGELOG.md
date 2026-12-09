@@ -1,5 +1,25 @@
 # Changelog
 
+## v4.5.9
+- Task panel: next to What's Next ↗ it now says whether the task is in that client's What's Next tab: ✓ In sync, ⚠ Differs (point at it to see which fields, ClickUp against the sheet) or ClickUp only. 📤 Send to What's Next shows only for a ClickUp-only task, so tasks that came from What's Next aren't offered again.
+- Charts tell it straight: the headline looks at the last 7 days as well as the whole period, so a chart that rose but is now slipping says "Better over the period, but slipping lately" instead of "Going well". Drag across a chart to read just those days. The grey "period before" chart says it's the earlier period.
+- A site's ↗ Share report has an Include schema sources tickbox (off by default), so schema notes only go into a report when you want them for a handover.
+- Search (Ctrl K): Insights how-tos open the right sub-tab (they opened whichever one was used last), Insights › Teams can be linked to, and the Schema sources, chart and team-colour how-tos point at the right spot.
+- Team docs: the KPI targets, strategies, roadmaps, guidelines and briefs teammates send in Slack for a client (group chats too) are found every 3 hours. The newest one sent for each client and kind is the one used: the task panel shows it (who sent it, when, what it replaces), Copy for AI includes its text, and with the ClickUp Tracker app it's saved in the client's folder as "KPI targets (latest from Slack).txt", replaced when a newer one is sent. One notification when a newer version arrives.
+- Charts zoom for real: pinch the trackpad or hold Ctrl and scroll on a chart, or use ＋ Zoom in / － Zoom out in its card; the card draws just those days bigger, and you can hover or drag on that too.
+- Site monitor: under each site, What's Next ↗ opens its client's original What's Next tab. A site's popup shows its What's Next and its newest team docs (KPI targets etc.) under the verdict.
+- Site monitor › Tools › 📄 Docs open in…: What's Next and team doc links open in the Chrome profile signed in to the Google account that has them (with the ClickUp Tracker app).
+- Team docs take any format: Google Docs and Sheets, PDF, HTML, images, txt and .url files, and links to documents (Looker Studio, Dropbox, OneDrive, Notion, Canva...). Files sent in Slack are saved in the client's folder next to a "(latest from Slack)" note that says which one is current.
+- Insights › Teams › Search & traffic: a Client menu shows the tiles and charts for one client (All clients together by default); the HTML report follows it.
+- Insights › Teams no longer flickers: it only redraws the parts that changed, so charts, open sections and scrolling stay put while numbers load.
+- Site monitor › Tools › 📋 Schema sources for many sites: paste one table (a row per site, a column per kind of page) and each site gets its Schema sources, shared with the whole team through the team hub. A teammate's changes now show up within 5 minutes (was 30). "WPCode 1975" and lists like "1414 / 1415" now get Edit snippet links too.
+- Guide › Install the ClickUp Tracker: what to do when Windows says "Smart App Control blocked an app that may be unsafe" - where to turn it off, why the antivirus still protects the computer, and how to turn it back on later. Also in Ctrl K.
+- Dashboard › Tasks: each client's heading has ＋ New task (that client filled in), ↻ Refresh and ⇄ What's Next, which shows which of the client's tasks match its What's Next tab, which differ and how, which are only in ClickUp, and which What's Next rows have no ClickUp task yet.
+- The client heading's New task, ↻ and What's Next buttons are faded like Tab group and Share until you point at the heading.
+- Admin › Google data hubs › Check data hub versions no longer says "The hub is busy": the check no longer waits behind other people's saves (update the team hub script to 2026-12-09b; the data hubs themselves don't need re-pasting).
+- What's Next › Clients' What's Next tabs › Paste many at once: paste a client name and its What's Next link per line, and all of them are shared with the team in one go. The clients-sheet import also reads a "Project" column.
+- ⇄ What's Next warns when a client's workbook has more than one tab that looks like What's Next (a renamed or duplicated copy) and says which one it compared.
+
 ## v4.5.8
 - Charts you can point at and click: hover any day on the Search & traffic charts, the client trend lines (Insights › Teams and Site monitor) and a site's Uptime, Reply time, PageSpeed and Page size charts to see that day's number and the same day of the period before. Click a chart for what it says in plain words: going well or getting worse, the total against the period before, whether it's been rising or falling, the best and weakest day, and how many days met the goal. Charts where a click already does something (Insights weekly bars, This week by day) have a 💬 Explain button.
 - A client named “Agency - Brand” in the team list (for example “Acme Group - Zed Duct”) now also matches its site and tasks by the brand part alone, so it shows as your team's client in Site monitor and on tasks.

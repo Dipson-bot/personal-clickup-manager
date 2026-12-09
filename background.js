@@ -43,6 +43,7 @@ import { tidyCollect, tidyLines, tidyResolved, tidyDayOk, tidyUrgent, tidyDateSh
 import "./lib-rules.js"; // globalThis.PcmRules - the Automation tab's rule blocks
 import "./lib-dailyupdate.js"; // globalThis.PcmDailyUpdate - the Daily Tasks Update text (wrap-up page + scheduled send)
 import "./wn-sync.js"; // globalThis.PcmWnSync - What's Next <-> ClickUp rows
+import "./lib-teamdocs.js"; // globalThis.PcmTeamDocs - KPI targets etc. sent in Slack, newest per client + kind
 import "./lib-descfmt.js"; // globalThis.PcmDescFmt - Insights > Descriptions (closing fields check)
 import { syncClientFolders } from "./lib-syncall.js"; // Drive Sync › Sync everything: client folders both ways
 
@@ -10207,7 +10208,7 @@ async function wnCuTasks(msg) {
 function teamProjectHas(project, names) {
   return (names || []).some((w) => projectMatchesName(project, w));
 }
-// Schema sources per client site (team hub SCHEMA_SRC, cached 30 min in schemaSrcShared). Until the hub
+// Schema sources per client site (team hub SCHEMA_SRC, cached 5 min in schemaSrcShared). Until the hub
 // has it (older script, or this copy not approved) a save stays in this browser (schemaSrcLocal) and is
 // sent to the hub at the next read that works.
 const schemaKey = (s) => String(s || "").toLowerCase().trim().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/?#].*$/, "");
@@ -10230,7 +10231,7 @@ async function schemaSrc(msg) {
     return { ok: true, entry: local[k] || null, shared: false, why: (r && r.error) || "no answer" };
   }
   let map = g.schemaSrcShared && g.schemaSrcShared.map, why = "";
-  if (msg.force || !map || Date.now() - (g.schemaSrcShared.at || 0) > 30 * 60000) {
+  if (msg.force || !map || Date.now() - (g.schemaSrcShared.at || 0) > 5 * 60000) { // 5 min: a teammate's edit shows up soon
     const r = await hubCall("schemaSrc", {}).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
     if (r && r.ok && r.map) {
       map = r.map; await chrome.storage.local.set({ schemaSrcShared: { at: Date.now(), map } });
@@ -12144,6 +12145,7 @@ async function slackPoll(force) {
   await chrome.storage.local.set({ slackIndex: index, slackPoll: { at: Date.now(), err: authErr ? "Slack signed out - open Slack in Chrome and press Reconnect" : err, authErr, listed: count } });
   if (authErr && !poll.authErr) await notify("slack-auth", "Slack needs reconnecting", "Slack signed this browser out, so the briefs can't look in your Slack channels. Open Slack in Chrome, then Clients › Slack › Reconnect.", undefined, chrome.runtime.getURL("options.html#files")).catch(() => {});
   if (!authErr) slackReportsCollect().catch(() => {}); // new monthly reports, filed for their client
+  if (!authErr) teamDocsCheck().catch((e) => diagLog("team docs", String(e && e.message ? e.message : e))); // KPI targets etc. sent in any chat
   return { ok: !authErr, listed: count, error: authErr ? "Slack signed out - open Slack in Chrome and press Reconnect" : err };
 }
 // What Slack has for one task: its client's channel(s), the files that fit it
@@ -12323,6 +12325,102 @@ async function slackReportsCollect(onlyClient) {
   } finally { reportsBusy = false; }
   await chrome.storage.local.set({ clientReports: have });
   return { ok: true, saved, failed, waiting: Math.max(0, todo.length - 12) };
+}
+// ---------- Team docs (lib-teamdocs.js) ----------
+// The KPI targets, strategies, guidelines... teammates send in Slack for a client,
+// in any chat you're in (group DMs too). Every 3 hours (with the Slack check) a few
+// Slack searches, one per kind word, over the last 60 days; the newest SENT of each
+// client + kind is the current one. Its text is read with this Chrome's Google
+// sign-in (again every 12 hours, so edits show) and, with the taskbar app, written
+// to the client's folder as "<kind> (latest from Slack).txt" - overwritten when a
+// newer one is sent, so the folder never holds a stale "latest". Read only: nothing
+// is changed in Slack or Google.
+// storage teamDocs { at, list: [doc (lib-teamdocs.js) + { byName, text, readAt, hash, err, file }] }
+const TEAMDOCS_MS = 3 * 3600000, TEAMDOCS_READ_MS = 12 * 3600000, TEAMDOCS_DAYS = 60, TEAMDOCS_TEXT = 60000;
+let teamDocsBusy = false;
+async function teamDocRead(T, d, s) {
+  if (d.slack && d.slack.dl) {
+    // Any format (PDF, image, HTML, sheet, .url...): the file itself goes to the client's folder.
+    if (d.slack.size > 25 * 1048576) throw new Error("over 25 MB - open it in Slack");
+    const blob = await slackFetchFile(d.slack.dl, s);
+    if (/text\/html/i.test(blob.type) && !/\.html?$/i.test(d.slack.name)) throw new Error("Slack sent its sign-in page");
+    const where = await saveSlackFile(blob, d.slack.name, d.client, d.conv, d.slack.id).catch(() => "");
+    return { text: /\.(txt|md|csv|tsv|json|url|html?)$/i.test(d.slack.name) ? (await blob.text()).slice(0, TEAMDOCS_TEXT) : "", saved: where };
+  }
+  if (!T.exportUrl(d.id)) return { text: "" }; // a plain link or a Drive file: kept as its link
+  // Signed in to several Google accounts: the doc may be in the 2nd or 3rd.
+  for (const au of [0, 1, 2]) {
+    const url = T.exportUrl(d.id, au);
+    if (!url) return { text: "" };
+    const res = await fetch(url, { credentials: "include", cache: "no-store" }).catch(() => null);
+    if (res && res.ok && !/text\/html/i.test(res.headers.get("content-type") || "")) return { text: (await res.text()).slice(0, TEAMDOCS_TEXT) };
+  }
+  throw new Error("couldn't open it with this Chrome's Google sign-in");
+}
+async function teamDocsCheck(force) {
+  const T = globalThis.PcmTeamDocs;
+  if (!T || (await isHelperOnly())) return { ok: false, error: "not available" };
+  if (teamDocsBusy) return { ok: false, error: "already checking" };
+  const g = await chrome.storage.local.get(["slackSession", "teamDocs", "slackChannels"]);
+  const s = g.slackSession, prev = g.teamDocs || { list: [] }, map = g.slackChannels || {};
+  if (!s) return { ok: false, error: "Connect Slack first." };
+  if (!force && Date.now() - (Number(prev.at) || 0) < TEAMDOCS_MS) return { ok: true, skipped: true };
+  teamDocsBusy = true;
+  try {
+    const clients = await slackClientNames();
+    const after = new Date(Date.now() - TEAMDOCS_DAYS * 864e5).toISOString().slice(0, 10);
+    const found = [];
+    for (const kd of T.KINDS) {
+      const r = await slackApi("search.messages", { query: kd.word + " after:" + after, count: "40", sort: "timestamp" }, s).catch(() => null);
+      if (r && !r.ok && SLACK_AUTH_ERR.test(r.error || "")) return { ok: false, error: "Slack signed out - open Slack in Chrome and press Reconnect" };
+      for (const m of (r && r.ok && r.messages && r.messages.matches) || []) {
+        const ch = m.channel || {};
+        const conv = ch.is_mpim || /^mpdm-/.test(ch.name || "") ? "group chat" : ch.is_im ? "direct message" : ch.name ? "#" + ch.name : "";
+        found.push(...T.fromMessage(m, { clients, client: (ch.id && map[ch.id] && map[ch.id].client) || "", conv, permalink: m.permalink }));
+      }
+      await new Promise((x) => setTimeout(x, 400)); // a few searches, never a burst
+    }
+    const ids = [...new Set(found.map((d) => d.by).filter(Boolean))];
+    const names = ids.length ? await cnoteNames(ids, s).catch(() => ({})) : {};
+    for (const d of found) d.byName = names[d.by] || "";
+    const { list, fresh } = T.merge(prev.list, found);
+    const cur = new Set(T.current(list));
+    for (const d of list) if (!cur.has(d)) { delete d.text; delete d.hash; } // only the current one keeps its text
+    let reads = 0;
+    for (const d of cur) {
+      const isFresh = fresh.some((f) => f.id === d.id && f.client === d.client);
+      if (reads >= 8 || (!isFresh && d.readAt && Date.now() - d.readAt < TEAMDOCS_READ_MS)) continue;
+      reads++;
+      try {
+        const r = await teamDocRead(T, d, s);
+        d.err = ""; d.readAt = Date.now();
+        if (r.saved) d.saved = r.saved; // "folder" / "inbox" / "dup:<name>": where the file itself went
+        const hash = await sha256(new TextEncoder().encode(r.text || d.id + "|" + d.at).buffer);
+        // The "latest" note in the client's folder - also for an image, a PDF or a plain link (then it says where it is).
+        if (hash !== d.hash || isFresh) {
+          d.text = r.text || ""; d.hash = hash;
+          const older = list.filter((o) => o.client === d.client && o.kind === d.kind && o.at < d.at).sort((a, b) => b.at - a.at)[0];
+          const when = (ms) => new Date(ms).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+          const head = d.label + " for " + d.client + " - the newest one sent in Slack. Work from this one.\r\n" +
+            "Title: " + d.title + (d.type ? " (" + d.type + ")" : "") +
+            (d.slack ? "\r\nFile: " + d.slack.name + (d.saved === "folder" || /^dup:/.test(d.saved || "") ? " - saved in this folder" : " - in Slack (link below)") : "") +
+            "\r\nSent: " + when(d.at) + (d.byName ? " by " + d.byName : "") + (d.conv ? " in " + d.conv : "") +
+            "\r\nLink: " + d.url + (d.permalink ? "\r\nSlack message: " + d.permalink : "") +
+            (older ? "\r\nReplaces: " + older.title + " (sent " + when(older.at) + ") - don't use that one any more." : "") +
+            "\r\n\r\n";
+          const w = await deskFiles({ op: "clientFile", client: d.client, name: (d.label + " (latest from Slack).txt"), b64: abToB64(new TextEncoder().encode(head + (r.text || "(No text to show: " + (d.slack ? "the file is saved next to this note" : "open the link above") + ")")).buffer) }, 30000);
+          if (w && w.ok) d.file = "folder";
+        }
+      } catch (e) { d.err = String((e && e.message) || e).slice(0, 120); d.readAt = Date.now(); }
+      await new Promise((x) => setTimeout(x, 300));
+    }
+    await chrome.storage.local.set({ teamDocs: { at: Date.now(), list } });
+    // A newer version: said once. Not on the very first look (that's everything at once).
+    if (prev.at) for (const d of fresh.slice(0, 3)) {
+      await notify("teamdoc-" + sKey(d.client + d.kind), "New " + d.label + " for " + d.client, d.title + (d.byName ? " · sent by " + d.byName : "") + ". Tasks and Copy for AI use this one from now on.", false, d.url).catch(() => {});
+    }
+    return { ok: true, found: found.length, fresh: fresh.length };
+  } finally { teamDocsBusy = false; }
 }
 // ---------- Slack › reply-by reminder ----------
 // A message that tags you, or a DM, still unanswered after your reply window (storage
@@ -15597,6 +15695,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         break;
       }
       case "HUB_VERSION_CHECK": { sendResponse(await hubVersionCheck().catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "TEAM_DOCS": { const r = msg.force ? await teamDocsCheck(true).catch((e) => ({ ok: false, error: String((e && e.message) || e) })) : { ok: true }; const { teamDocs } = await chrome.storage.local.get("teamDocs"); sendResponse({ ...r, at: (teamDocs && teamDocs.at) || 0, list: (teamDocs && teamDocs.list) || [] }); break; }
       case "SLACK_POLL_NOW": { sendResponse(await slackPoll(true).catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; }
       case "ASG_CANCEL": {
         const g = await chrome.storage.local.get(ASG_KEY);

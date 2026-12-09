@@ -1638,6 +1638,10 @@
   .sd-sharemenu button:hover { background: color-mix(in srgb, var(--indigo) 9%, transparent); }
   .sd-sharemenu small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
   .sd-sharenote { font-size: 11.5px; color: var(--muted); padding: 4px 10px 6px; }
+  .sd-teamlinks { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; margin: 8px 0 4px; font-size: 13px; }
+  .sd-teamlinks small { color: var(--muted); }
+  .sd-sharechk { display: block; font-size: 12px; padding: 6px 10px 8px; border-top: 1px solid var(--border); cursor: pointer; }
+  .sd-sharechk small { display: block; color: var(--muted); margin-left: 20px; }
   .sd-panel .sm-spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--indigo); border-right-color: transparent; border-radius: 50%; animation: cu-spin .7s linear infinite; vertical-align: -1px; flex: none; }
   .sd-testing { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
   .sd-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -1860,7 +1864,9 @@
   .gd-cmd { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
   .gd-cmd code { flex: 1; padding: 6px 10px; border-radius: 8px; background: var(--bg2, #f3f3f5); font-size: 12.5px; overflow-x: auto; white-space: nowrap; }
   .gd-cmd button { font-size: 12px; padding: 4px 10px; }
-  .gd-mock { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 12.5px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+  .gd-sac { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--border); border-left: 3px solid #d97706; border-radius: 8px; }
+    .gd-sac summary { cursor: pointer; }
+    .gd-mock { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 12.5px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
   .gd-mock-h { color: #fff; padding: 10px 12px; font-weight: 700; }
   .gd-mock-b { padding: 10px 12px; line-height: 1.5; }
   .gd-mock-link { color: #0063b1; text-decoration: underline; margin: 6px 0; }
@@ -2763,6 +2769,17 @@
           <li>If Chrome or Edge says the download “isn't commonly downloaded”, open the downloads list (Ctrl+J), click <b>⋯ › Keep › Keep anyway</b> first.</li>
           <li>It installs by itself and starts. The timer shows in the taskbar; it starts with Windows from now on.</li>
         </ol>
+        <details class="gd-sac">
+          <summary><b>“Smart App Control blocked an app that may be unsafe”</b> (only an <b>Okay</b> button)? Here's what to do</summary>
+          <p class="hint">Smart App Control is a Windows 11 setting that blocks every app without a paid signature, and it can't make an exception for one app. The only way to install the tracker is to turn it off. That's your choice: the computer keeps its antivirus (Microsoft Defender, or Bitdefender, Kaspersky and the like), which still scans everything. You only lose the extra block on unsigned apps.</p>
+          <ol class="gd-steps">
+            <li>Press the <b>Start</b> button, type <b>Smart App Control</b> and open <b>Smart App Control settings</b>.<br>(Or: Start › Settings › Privacy &amp; security › <b>Windows Security</b> › <b>App &amp; browser control</b> › <b>Smart App Control settings</b>.)</li>
+            <li>Choose <b>Off</b>, and click <b>Yes</b> if Windows asks.</li>
+            <li>Open <b>ClickUp-Tracker-Setup.exe</b> again. If it says “Windows protected your PC”, click <b>More info › Run anyway</b>.</li>
+            <li>Keep an antivirus on: Windows Security › <b>Virus &amp; threat protection</b> should say no action needed, or show your Bitdefender / Kaspersky.</li>
+          </ol>
+          <p class="hint">Turning it back on later: up-to-date Windows 11 (24H2 / 25H2) lets you switch it back on from the same page. On older versions it could only come back after resetting Windows, so update Windows first if you want to keep that option.</p>
+        </details>
         <div class="gd-mock" aria-hidden="true"><div class="gd-mock-h" style="background:#0063b1">Windows protected your PC</div><div class="gd-mock-b">Microsoft Defender SmartScreen prevented an unrecognized app from starting…<div class="gd-mock-link">More info</div><div class="gd-mock-btns"><span class="hl">Run anyway</span><span>Don't run</span></div></div></div>
       </div>
       <div class="gd-ospane" data-gd-pane="mac" hidden>
@@ -4005,6 +4022,7 @@
 <script src="export-tasks.js"></script>
 <script src="lib-zip.js"></script>
 <script src="wn-sync.js"></script>
+<script src="lib-teamdocs.js"></script>
 <script src="task-panel.js"></script>
 <script src="assignees.js"></script>
 <script src="tracker.js"></script>

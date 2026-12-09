@@ -317,7 +317,7 @@
   function closeEditor() { if (modal) { modal.remove(); modal = null; } }
   function openEditor(d0, focus, pre) {
     closeEditor();
-    const d = d0 ? { ...d0 } : { id: uid(), name: "", md: "", listId: "", listName: "", client: "", dueDateMs: 0, startDateMs: 0, estimateMs: 0, priority: "", assignees: null, parentId: "", parentName: "", applyAt: 0, ...(pre && !d0 ? { name: pre.name || "", md: pre.md || "", estimateMs: Number(pre.estimateMs) || 0, priority: pre.priority || "" } : {}) };
+    const d = d0 ? { ...d0 } : { id: uid(), name: "", md: "", listId: "", listName: "", client: "", dueDateMs: 0, startDateMs: 0, estimateMs: 0, priority: "", assignees: null, parentId: "", parentName: "", applyAt: 0, ...(pre && !d0 ? { name: pre.name || "", md: pre.md || "", estimateMs: Number(pre.estimateMs) || 0, priority: pre.priority || "", ...(pre.listId ? { listId: String(pre.listId), listName: String(pre.listName || ""), client: String(pre.client || "") } : {}) } : {}) };
     modal = el("div", "lt-modal");
     const dlg = el("div", "lt-dlg");
     dlg.setAttribute("role", "dialog");

@@ -179,7 +179,7 @@
     const lnk = (r, j) => { const u = String((links[r] || [])[j] || ""); return SHEET_RE.test(u) ? u : SHEET_RE.test(cell(r, j)) ? cell(r, j) : ""; };
     let hr = -1, cc = -1, lc = -1, sc = -1;
     for (let r = 0; r < Math.min(6, values.length) && hr < 0; r++) {
-      (values[r] || []).forEach((v, j) => { const k = cnorm(v); if (cc < 0 && /client|name|site|business/.test(k) && !/staging|original|link|url/.test(k)) cc = j; });
+      (values[r] || []).forEach((v, j) => { const k = cnorm(v); if (cc < 0 && /client|name|site|business|project/.test(k) && !/staging|original|link|url/.test(k)) cc = j; });
       if (cc >= 0) {
         hr = r; const row = (values[r] || []).map(cnorm);
         row.forEach((k, j) => { if (sc < 0 && j !== cc && /staging/.test(k)) sc = j; });
@@ -480,6 +480,7 @@
     <p class="hint">Saved once by anyone on the team, seen by everyone (through the team hub), so nobody pastes it twice. Paste each client's <b>original</b> What's Next tab once (open the tab, copy the address so it ends in <code>#gid=…</code>). The task panel then shows <b>What's Next ↗</b>, <b>Staging ↗</b>, <b>👁 Sheet row</b> and <b>📤 Send to What's Next</b> on that client's tasks, and audits for the client later go to the right tab. Staging is optional: empty = the shared staging workbook.</p>
     <div class="wn-otools"><button type="button" class="wn-oaddbtn" aria-expanded="false">+ Add a client</button><input type="search" class="wn-ofind" placeholder="Find a client" aria-label="Find a client" hidden /></div>
     <div class="wn-owngrid" hidden><label class="wn-fld">Client<input class="wn-oname" list="wnClientDl" placeholder="as its ClickUp list is named" /></label><label class="wn-fld">Original What's Next tab<input type="url" class="wn-olink" placeholder="https://docs.google.com/spreadsheets/d/…#gid=…" /></label><label class="wn-fld">Staging tab <small>(optional)</small><input type="url" class="wn-ostage" placeholder="https://docs.google.com/spreadsheets/d/…#gid=…" /></label><button type="button" class="wn-oadd">Add</button></div>
+    <details class="wn-obulk"><summary>Paste many at once</summary><p class="hint">One client per line: its name, then its original What's Next tab link (and a staging link, if any) - e.g. copied from a sheet's columns. Each is shared with the whole team.</p><textarea class="wn-obulktxt" rows="6" placeholder="Acme Plumbing&#9;https://docs.google.com/spreadsheets/d/…/edit#gid=…"></textarea><div><button type="button" class="wn-obulkgo">Share these with the team</button> <small class="wn-obulkmsg" aria-live="polite"></small></div></details>
     <small class="wn-omsg" aria-live="polite"></small>
     <div class="wn-otw"><table class="wn-owntbl"></table></div>
     <div class="wn-cmp" hidden></div>
@@ -522,6 +523,7 @@
     });
     const addBtn = $(".wn-oaddbtn");
     addBtn.onclick = () => { const g = $(".wn-owngrid"); g.hidden = !g.hidden; addBtn.setAttribute("aria-expanded", String(!g.hidden)); addBtn.textContent = g.hidden ? "+ Add a client" : "Cancel"; if (!g.hidden) $(".wn-oname").focus(); };
+    $(".wn-obulkgo").onclick = () => addBulk().catch((e) => { $(".wn-obulkmsg").textContent = "Couldn't: " + ((e && e.message) || e); $(".wn-obulkgo").disabled = false; });
     $(".wn-ofind").oninput = () => { const q = $(".wn-ofind").value.trim().toLowerCase(); root.querySelectorAll(".wn-owntbl tr[data-n]").forEach((tr) => { tr.hidden = !!q && !tr.dataset.n.includes(q); }); };
     wireHow();
     $(".wn-go").onclick = create;
@@ -714,6 +716,40 @@
     const r = await send({ type: "WN_SHARED", maxAge: fresh ? 0 : 30 * 60000 });
     if (r && !r.ok && /not allowed/i.test(r.error || "") && $(".wn-omsg")) $(".wn-omsg").textContent = "The team hub hasn't approved this copy yet, so the team's tabs can't be read or shared - ask your admin.";
     if (root && built) { await loadClients(); paintMany(); }
+  }
+  // Many clients at once: "name <tab> original link [<tab> staging link]" per line, shared like Add.
+  function parseBulk(text) {
+    const out = [];
+    for (const raw of String(text || "").split(/\r?\n/)) {
+      const urls = raw.match(/https:\/\/docs\.google\.com\/spreadsheets\/[^\s"'<>]+/g) || [];
+      if (!urls.length) continue;
+      const name = raw.slice(0, raw.indexOf(urls[0])).replace(/[\t|,;]+/g, " ").replace(/\s+/g, " ").trim();
+      if (name) out.push({ name, link: urls[0], staging: urls[1] || "" });
+    }
+    return out;
+  }
+  async function addBulk() {
+    const m = $(".wn-obulkmsg"), go = $(".wn-obulkgo"), list = parseBulk($(".wn-obulktxt").value);
+    if (!list.length) { m.textContent = "No line has a name and a Google Sheets link."; return; }
+    go.disabled = true;
+    const cfg = await store.get("wnCfg", {});
+    let own = (await store.get("wnOwnClients", {})).list || [], ok = 0;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i], k = cnorm(c.name);
+      m.textContent = "Sharing " + (i + 1) + " of " + list.length + ": " + c.name + "…";
+      const e = { ...(cfg[k] || {}), sheet: c.link }; delete e.tab; delete e.pin;
+      if (c.staging) { e.staging = c.staging; delete e.stagingTab; }
+      cfg[k] = e;
+      const r = await send({ type: "WN_SHARED", put: true, name: c.name, link: c.link, staging: c.staging });
+      own = own.filter((x) => cnorm(x.name) !== k);
+      if (r && r.ok) ok++; else own.push(c.staging ? c : { name: c.name, link: c.link });
+    }
+    await store.set("wnCfg", cfg); wcfg = cfg;
+    await store.set("wnOwnClients", { list: own });
+    go.disabled = false;
+    m.textContent = ok === list.length ? "Shared " + ok + " clients with the whole team ✓" : "Shared " + ok + " of " + list.length + "; the rest are saved on this computer and sent again next time (the team hub didn't take them).";
+    if (ok === list.length) $(".wn-obulktxt").value = "";
+    await loadClients(); paintMany();
   }
   async function addOwn() {
     const name = $(".wn-oname").value.trim(), link = $(".wn-olink").value.trim(), stg = $(".wn-ostage").value.trim(), m = $(".wn-omsg");

@@ -7541,7 +7541,7 @@ function renderClickupPreviewBody(st) {
         (withG !== 0 ? " \u00b7 ~" + fmtDurOpt(Math.max(0, est + withG)) + " with guesses" : "") + " \u00b7 tracked " + fmtDurOpt(trk);
       head.append(nameB, subSpan);
       head.appendChild(cuTabGroupBtn(c, () => t1.concat(d1, k1), "orange"));
-      if (window.PcmTaskPanel && window.PcmTaskPanel.clientTools) head.appendChild(window.PcmTaskPanel.clientTools(c, t1.concat(d1, k1)));
+      if (window.PcmTaskPanel && window.PcmTaskPanel.clientTools) head.appendChild(window.PcmTaskPanel.clientTools(c, t1.concat(d1, k1), { group: true }));
       gw.appendChild(head);
       const tmp = document.createElement("div");
       renderSections(tmp, d1, t1, k1, true, c);
@@ -10578,7 +10578,7 @@ document.addEventListener("click", (e) => {
 })();
 let smGdPanelOpen = false; // Tools › Google data stays open while the table redraws
 let smPsiPanelOpen = false; // Tools › PageSpeed settings stays open while the table redraws
-let smHostProfile = ""; // Chrome profile (its account) that hosting links open in; "" = this one
+let smHostProfile = "", smDocsProfile = ""; // smDocsProfile: storage docsProfile (task-panel.js opens data-gprof links there) // Chrome profile (its account) that hosting links open in; "" = this one
 function smToast(msg) { let el = document.getElementById("smToast"); if (!el) { el = document.createElement("div"); el.id = "smToast"; el.setAttribute("role", "status"); document.body.appendChild(el); } el.textContent = msg; el.className = "on"; clearTimeout(smToast.t); smToast.t = setTimeout(() => { el.className = ""; }, 4000); }
 function renderSiteMonitorStatus(cfg) {
   const el = $("siteMonitorStatus");
@@ -10592,7 +10592,7 @@ function renderSiteMonitorStatus(cfg) {
     return;
   }
   // Background replies { ok, state } - read the state object, not the wrapper.
-  Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub", "gdataReader", "gdataCache", "hostProfile"]).catch(() => ({})),
+  Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub", "gdataReader", "gdataCache", "hostProfile", "docsProfile"]).catch(() => ({})),
     window.PcmMyClients ? window.PcmMyClients().catch(() => []) : Promise.resolve([])]).then(([resp, sg, mineNames]) => {
     // Only my clients (the Clients tab's list): just their sites are shown, counted
     // and checked (the background skips the rest too); the others stay saved.
@@ -10605,6 +10605,7 @@ function renderSiteMonitorStatus(cfg) {
     const vSites = mineOnly ? cfg.sites.filter(isMineSite) : cfg.sites;
     const phpMap = (sg && sg.sitePhp) || {};
     smHostProfile = String((sg && sg.hostProfile) || "");
+    smDocsProfile = String((sg && sg.docsProfile) || "");
     const gdCache = (sg && sg.gdataCache) || {}, PT = window.PcmTeams || {};
     // Search Console clicks for the last 28 days (the copy Search & traffic keeps, refreshed in the background): shown at once, never from 0.
     const srchLine = (url) => {
@@ -10783,7 +10784,7 @@ function renderSiteMonitorStatus(cfg) {
       const cz = pRec && pRec.cache;
       const cacheCell = isOff ? "" : !Array.isArray(cz) ? '<div class="sm-cacheln"><span class="hint">Cache</span> <span class="hint" title="Read from the page at the next check (every few minutes).">not read yet</span></div>' : '<div class="sm-cacheln"><span class="hint">Cache</span> ' + (cz.length ? cz.map((x) => '<span class="sm-cache" title="' + escapeHtml(x.n + (x.v ? " " + x.v : " - the version isn't shown publicly") + ", seen in the page or its headers at the last check") + '">' + escapeHtml(x.n + (x.v ? " " + x.v : "")) + "</span>").join(" ") : '<span class="hint" title="No caching plugin or host cache shows in the page or its headers (some hide themselves).">none seen</span>') + "</div>";
       return '<div class="imp-row sm-tr' + (tmKind ? " sm-" + tmKind : "") + '" data-sm-row="' + u + '">'
-        + '<div class="imp-entry sm-c sm-site" title="Click for this site\'s detail: graphs, trend and what to fix next"><b>' + label + "</b>" + tmTag + '<span class="sm-open">Details ›</span></div>'
+        + '<div class="imp-entry sm-c sm-site" title="Click for this site\'s detail: graphs, trend and what to fix next"><b>' + label + "</b>" + tmTag + '<span class="sm-open">Details ›</span><span class="sm-wn" data-sm-wn="' + escapeHtml(s.name || "") + '"></span></div>'
         + '<div class="sm-c sm-st" data-lbl="Status">' + stCell + "</div>"
         + '<div class="sm-c" data-lbl="WP / PHP"><div><span class="hint">WP</span> ' + wpCell + '</div><div><span class="hint">PHP</span> ' + phpCell + "</div></div>"
         + '<div class="sm-c" data-lbl="Page">' + pageCellAll + "</div>"
@@ -10862,11 +10863,14 @@ function renderSiteMonitorStatus(cfg) {
     const tools = '<details class="sm-more sm-tools"><summary title="Read from WordPress, Copy, Paste from the sheet, Find hosting, PageSpeed key">Tools ⋯</summary><div class="sm-menu">'
       + '<button type="button" class="sm-act" data-sm-wpread="1" title="Read the WordPress and PHP versions of your clients\' sites from their WordPress Site Health page, with a WordPress sign-in already in Chrome (this profile, or your other profile through the taskbar app)">🔑 Read from WordPress</button>'
       + '<button type="button" class="sm-act" data-sm-copy="1" title="Copy the sites with their PHP version as two columns (site URL, PHP version), like the team sheet">📋 Copy</button>'
+      + '<button type="button" class="sm-act" data-sm-schemawide="1" title="Paste a table with a row per site and a column per kind of page (Site | Homepage | Service pages | ...): each row goes to that site\'s Schema sources">\uD83D\uDCCB Schema sources for many sites</button>'
       + '<button type="button" class="sm-act" data-sm-phppaste="1" title="Bring in the PHP versions from the team sheet: its link, or the two columns pasted">📥 Paste from the sheet</button>'
       + '<button type="button" class="sm-act" data-sm-hostprof="1" title="Open hosting links in the Chrome profile where the hosting logins are saved (needs the ClickUp Tracker app)">\uD83D\uDDA5 Hosting links open in\u2026' + (smHostProfile ? " (" + escapeHtml(smHostProfile) + ")" : "") + "</button>"
+      + '<button type="button" class="sm-act" data-sm-docprof="1" title="Open What\'s Next and team docs (Google Docs / Sheets) in the Chrome profile signed in to the Google account that has them (needs the ClickUp Tracker app)">📄 Docs open in…' + (smDocsProfile ? " (" + escapeHtml(smDocsProfile) + ")" : "") + "</button>"
       + '<button type="button" class="sm-act" data-sm-hostfind="1" title="Look up who hosts each site and its control panel, from each domain\'s DNS (nothing is asked of the sites). Links you set by hand are kept.">🖥 Find hosting</button>'
       + '<button type="button" class="sm-act" data-sm-psikey="1" title="Google only runs the PageSpeed test with a free API key">⚡ PageSpeed settings' + (psiKeySet ? " ✓" : "") + "</button>"
       + '<button type="button" class="sm-act" data-sm-gdata="1" title="Connect Google Search Console and Analytics 4 to see each client\'s clicks, rankings and visits on its page">📈 Google data' + (gdEmail ? " ✓" : "") + "</button></div></details>";
+    const wideSchemaPanel = '<div class="sm-schemawide sm-panel" hidden><textarea rows="6" placeholder="Paste the table: the first row is the headings (Site, then one column per kind of page), then a row per site, e.g.\nSite\tHomepage\tService pages\nAcme\tWPCode 1975\tTheme inc/schema/service.php"></textarea><div class="sm-sheetrow"><button type="button" class="sm-act" data-sm-wideimport="1">Import</button> <span class="hint" data-sm-widemsg>Each site\'s Schema sources are replaced by its row; shared with the team.</span></div></div>';
     const pastePanel = '<div class="sm-phppaste sm-panel" hidden><div class="sm-sheetrow"><input type="url" data-sm-sheeturl placeholder="The sheet\'s link (docs.google.com/spreadsheets/...)" value="' + escapeHtml((sg && sg.phpSheetUrl) || "") + '" /> <button type="button" class="sm-act" data-sm-sheetget="1" title="Read the sheet straight from Google, with your Google sign-in in this Chrome profile">Update from the sheet</button></div><textarea rows="3" placeholder="or paste the two columns (site URL, PHP version), e.g.\nhttps://example.com/\t8.2.35"></textarea>'
       + '<div><button type="button" class="sm-act" data-sm-phpsave="1">Use these versions</button> <span class="hint" data-sm-phpmsg></span></div></div>';
     // Tools › Google data: connect Search Console + GA4 once (read-only); each client's page then shows its data.
@@ -10898,8 +10902,17 @@ function renderSiteMonitorStatus(cfg) {
       '<div class="sm-filter"><label>Show <select data-sm-show>' + SM_SHOW.map(([v, l]) => '<option value="' + v + '"' + (v === fShow ? " selected" : "") + ">" + escapeHtml(l) + "</option>").join("") + "</select></label>" +
       '<label>Sort <select data-sm-sort>' + [["", "As listed"], ["name", "Name"], ["slow", "Slowest first"], ["size", "Largest page first"], ["score", "Lowest page score"], ["dom", "Largest DOM"]].map(([v, l]) => '<option value="' + v + '"' + (v === fSort ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" +
       '<span class="hint">' + shownSites.length + " of " + vSites.length + " sites" + (fShow ? ' <button type="button" class="sm-act" data-sm-fclear="1">Show all</button>' : "") + "</span>" + tools + "</div>" +
-      pastePanel + keyPanel + gdPanel + '<div class="hint sm-wpmsg" data-sm-wpmsg' + (wpNote ? "" : " hidden") + ">" + wpNote + "</div>" +
+      pastePanel + wideSchemaPanel + keyPanel + gdPanel + '<div class="hint sm-wpmsg" data-sm-wpmsg' + (wpNote ? "" : " hidden") + ">" + wpNote + "</div>" +
       '<div class="sm-table">' + thead + (rows || '<div class="hint" style="padding:12px">No site matches this filter.</div>') + "</div>";
+    // Under each site: its client's original What's Next, when one is set up (task-panel.js).
+    if (window.PcmTaskPanel && window.PcmTaskPanel.wnLinkFor) el.querySelectorAll("[data-sm-wn]").forEach(async (sp) => {
+      const w = await window.PcmTaskPanel.wnLinkFor(sp.dataset.smWn).catch(() => null);
+      if (!w || !w.orig || !sp.isConnected) return;
+      const a = document.createElement("a");
+      a.href = w.orig; a.target = "_blank"; a.rel = "noopener"; a.dataset.gprof = "1"; a.textContent = "What's Next ↗";
+      a.title = "Open this client's original What's Next" + (w.tab ? " tab (" + w.tab + ")" : "");
+      sp.appendChild(a);
+    });
     // A site's name opens its detail view (its address still opens the site).
     el.querySelectorAll("[data-sm-row]").forEach((r) => {
       const cell = r.querySelector(".sm-site"), url = r.getAttribute("data-sm-row");
@@ -10949,6 +10962,29 @@ function renderSiteMonitorStatus(cfg) {
     if (fcl) fcl.onclick = () => fSave({ show: "" });
     const mb = el.querySelector("[data-sm-mine]");
     if (mb) mb.onchange = async () => { await chrome.storage.local.set({ smMineOnly: mb.checked }); renderSiteMonitorStatus(cfg); };
+    // Schema sources for many sites at once (site-detail.js parseSchemaWide; saved like a site's own Paste / edit).
+    const swb = el.querySelector("[data-sm-schemawide]"), swp = el.querySelector(".sm-schemawide");
+    if (swb && swp) swb.onclick = () => { swp.hidden = !swp.hidden; swb.closest("details").open = false; if (!swp.hidden) swp.querySelector("textarea").focus(); };
+    const swi = el.querySelector("[data-sm-wideimport]");
+    if (swi && swp) swi.onclick = async () => {
+      const msg = swp.querySelector("[data-sm-widemsg]"), SD = window.PcmSiteDetail, T = window.PcmTeamDocs;
+      const list = SD && SD.parseSchemaWide ? SD.parseSchemaWide(swp.querySelector("textarea").value) : [];
+      if (!list.length) { msg.textContent = "No table found: the first row must start with Site (or Client), then the kinds of page."; return; }
+      const stem = (u) => { try { return new URL(u).hostname.replace(/^www\./, "").replace(/\.[a-z.]+$/i, ""); } catch (e) { return ""; } };
+      const names = cfg.sites.map((x) => x.name || stem(x.url));
+      const plan = list.map((r) => { const nm = T ? T.matchClient(r.site, names) || T.matchClient(r.site, cfg.sites.map((x) => stem(x.url))) : ""; const site = nm ? cfg.sites.find((x) => (x.name || stem(x.url)) === nm || stem(x.url) === nm) : null; return { name: r.site, rows: r.rows, site }; });
+      const ok = plan.filter((p) => p.site), missNames = plan.filter((p) => !p.site).map((p) => p.name);
+      if (!ok.length) { msg.textContent = "None of these rows matched a site in Site monitor: " + missNames.join(", "); return; }
+      if (!confirm("Save Schema sources for " + ok.length + " site" + (ok.length === 1 ? "" : "s") + "?\n\n" + ok.map((p) => p.name + "  ->  " + (p.site.name || p.site.url) + " (" + p.rows.length + " lines)").join("\n") + (missNames.length ? "\n\nNot matched (skipped): " + missNames.join(", ") : "") + "\n\nEach site's current Schema sources are replaced.")) return;
+      swi.disabled = true; let done = 0, bad = 0, mine = 0, why = "";
+      for (const p of ok) {
+        msg.textContent = "Saving " + (done + bad + 1) + " of " + ok.length + "…";
+        const r = await send({ type: "SCHEMA_SRC", site: p.site.url, put: true, rows: p.rows }).catch(() => null);
+        if (r && r.ok) { done++; if (!r.shared) { mine++; why = r.why || why; } } else bad++;
+      }
+      swi.disabled = false;
+      msg.textContent = "Saved " + done + " site" + (done === 1 ? "" : "s") + " \u2713" + (bad ? " · " + bad + " couldn't be saved" : "") + (mine ? " · " + mine + " saved in this browser only for now (team hub: " + (why || "no answer") + "); they go to the team the next time the hub answers" : " · shared with the team") + (missNames.length ? " · not matched: " + missNames.join(", ") : "") + ". Open a site for its Schema sources.";
+    };
     const pp = el.querySelector("[data-sm-phppaste]"), pbox = el.querySelector(".sm-phppaste");
     if (pp && pbox) pp.onclick = () => { pbox.hidden = !pbox.hidden; pp.closest("details").open = false; if (!pbox.hidden) pbox.querySelector("textarea").focus(); };
     const useSheet = async (text) => {
@@ -11167,6 +11203,20 @@ if ($("siteMonitorStatus")) $("siteMonitorStatus").addEventListener("click", asy
     e.preventDefault();
     const r = await send({ type: "OPEN_IN_PROFILE", email: smHostProfile, url: hl.href }).catch(() => null);
     if (!(r && r.ok)) { window.open(hl.href, "_blank", "noopener"); smToast("Opened here: " + (r && r.why === "noapp" ? "the ClickUp Tracker app isn't running" : (r && r.error) || "the other profile couldn't be opened")); }
+    return;
+  }
+  const dp = t.closest("[data-sm-docprof]");
+  if (dp) {
+    const r = await send({ type: "CHROME_PROFILES" }).catch(() => null);
+    const list = r && r.ok ? (r.profiles || []).filter((p) => p.email) : [];
+    if (!list.length) { smToast(r && r.why === "noapp" ? "Start the ClickUp Tracker app first - it opens the other Chrome profile." : "No signed-in Chrome profiles found on this computer."); return; }
+    const { docsProfile } = await chrome.storage.local.get("docsProfile");
+    const pick = prompt("Open What's Next and team docs (Google Docs / Sheets) in the Chrome profile signed in as (blank = this profile):\n\n" + list.map((p, i) => i + 1 + ". " + p.email + " (" + p.name + ")").join("\n") + "\n\nType a number or an email:", docsProfile || "");
+    if (pick === null) return;
+    const v = pick.trim(), n = Number(v), email = !v ? "" : n >= 1 && n <= list.length ? list[n - 1].email : v;
+    if (email && !list.some((p) => p.email.toLowerCase() === email.toLowerCase())) { smToast("No Chrome profile here is signed in as " + email); return; }
+    await chrome.storage.local.set({ docsProfile: email });
+    smToast(email ? "What's Next and team docs now open in " + email + "'s Chrome profile" : "What's Next and team docs open in this profile");
     return;
   }
   const hp = t.closest("[data-sm-hostprof]");
@@ -11435,7 +11485,7 @@ setInterval(() => { if (!document.hidden) syncClickupRunning(); }, 60000);
 const OPT_TABS = ["dashboard", "insights", "slack", "clickup", "builtin", "agent", "sites", "whatsnext", "hub", "guide", "reminders", "files", "bulk", "admin", "general", "automation"];
 function showOptTab(name) {
   // "insights/plan" = the Insights tab on its Plan sub-tab (links, notifications).
-  const subM = /^insights\/(health|plan|performance|descriptions)$/.exec(String(name || ""));
+  const subM = /^insights\/(health|plan|performance|teams|descriptions)$/.exec(String(name || ""));
   if (subM) { insSetSub(subM[1]); name = "insights"; }
   if (!OPT_TABS.includes(name)) name = "dashboard";
   // The Automation tab exists only once /automation has shown it (automation.js).
@@ -11455,7 +11505,7 @@ if (document.body.classList.contains("tabbed")) {
   document.querySelectorAll("#sideNav [data-tab]").forEach((b) => { b.onclick = () => { showOptTab(b.dataset.tab); window.scrollTo({ top: 0 }); }; });
   document.querySelectorAll("[data-goto]").forEach((b) => { b.onclick = () => showOptTab(b.dataset.goto); });
   let first = (location.hash || "").replace("#", "");
-  if (!OPT_TABS.includes(first) && !/^insights\/(health|plan|performance)$/.test(first)) { try { first = localStorage.getItem("optTab") || ""; } catch (e) { first = ""; } }
+  if (!OPT_TABS.includes(first) && !/^insights\/(health|plan|performance|teams|descriptions)$/.test(first)) { try { first = localStorage.getItem("optTab") || ""; } catch (e) { first = ""; } }
   showOptTab(first || "dashboard");
   window.addEventListener("hashchange", () => showOptTab((location.hash || "").replace("#", "")));
 }
@@ -11899,7 +11949,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",

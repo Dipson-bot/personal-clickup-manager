@@ -199,7 +199,9 @@
   }
 
   // ---------- Share / Add to task ----------
-  function report(c, days) {
+  // Schema sources go into a share only when "Include schema sources" is ticked (team handover, not for the business).
+  const schemaRows = (c, opt) => (opt && opt.schema && Array.isArray(c._schema) ? c._schema : []);
+  function report(c, days, opt) {
     const ps = c.ps || {}, st = c.st || {}, lines = [];
     lines.push(siteName(c) + " - site check (" + new Date().toLocaleDateString() + ")", c.site.url, "");
     lines.push("Status: " + (st.up === true ? "Up" : st.up === false ? "Down" : "not checked") + (st.lastMs ? " · reply " + msTxt(st.lastMs) : ""));
@@ -213,11 +215,13 @@
     if (c.rec && c.rec.pageKb) lines.push("Page: " + kbTxt(c.rec.pageKb) + (c.rec.pageGzKb ? " (" + kbTxt(c.rec.pageGzKb) + " sent)" : "") + (dom ? " · DOM " + Number(dom).toLocaleString() + " elements" : ""));
     lines.push("", "To do:");
     todo(c, days).forEach((t) => lines.push("- [" + ["Fix now", "Soon", "Nice to have"][t[0]] + "] " + t[1]));
+    const sr = schemaRows(c, opt);
+    if (sr.length) { lines.push("", "Schema sources (where each page's schema is printed from):"); sr.forEach((x) => lines.push("- " + x.page + ": " + x.src + (x.note ? " (" + x.note + ")" : ""))); }
     return lines.join("\n");
   }
 
   // ---------- Share: the site report as a page / PDF / HTML file / formatted copy ----------
-  function reportHtml(c, days) {
+  function reportHtml(c, days, opt) {
     const ps = c.ps || {}, st = c.st || {}, g = c._gd && c._gd.gsc, a = c._gd && c._gd.ga, n = siteName(c);
     const col = { good: "#0a9e54", mid: "#d98a00", poor: "#e5392d" };
     const zc = (sc) => (sc >= 90 ? col.good : sc >= 50 ? col.mid : col.poor);
@@ -259,7 +263,7 @@
     h += '<h2>Page</h2><table class="t"><tr><td>Page size</td><td>' + (c.rec && c.rec.pageKb ? kbTxt(c.rec.pageKb) + (c.rec.pageGzKb ? " (" + kbTxt(c.rec.pageGzKb) + " sent compressed)" : "") : "-") + "</td></tr><tr><td>DOM size</td><td>" + (dom ? Number(dom).toLocaleString() + " elements (Google suggests under 1,500)" : "-") + "</td></tr>" +
       (c.wz ? "<tr><td>WordPress</td><td>" + esc(c.wz.text) + "</td></tr>" : "") + (c.rec && c.pz ? "<tr><td>PHP</td><td>" + esc(c.pz.text) + "</td></tr>" : "") + "</table>";
     h += '<h2>What to do next</h2><ol class="todo">' + items.map((t) => '<li><b style="color:' + lvc[t[0]] + '">' + lv[t[0]] + ":</b> " + esc(t[1]) + "</li>").join("") + "</ol>";
-    h += '<div class="foot">Search data from Google Search Console and Google Analytics 4; speed from Google PageSpeed Insights' + (ps.at ? " (tested " + esc(new Date(ps.at).toLocaleDateString()) + ")" : "") + ".</div></body></html>";
+    h += '<div class="foot">Search data from Google Search Console and Google Analytics 4; speed from Google PageSpeed Insights' + (ps.at ? " (tested " + esc(new Date(ps.at).toLocaleDateString()) + ")" : "") + ".</div>" + (schemaRows(c, opt).length ? '<h2>Schema sources</h2><table><tr><th>Page</th><th>Schema comes from</th></tr>' + schemaRows(c, opt).map((x) => "<tr><td>" + esc(x.page) + "</td><td>" + esc(x.src) + (x.note ? "<br><small>" + esc(x.note) + "</small>" : "") + "</td></tr>").join("") + "</table>" : "") + "</body></html>";
     return h;
   }
   function shareMenu(btn, c, days, say) {
@@ -274,19 +278,21 @@
       ["rich", "📋 Copy formatted", "Paste into Gmail, Google Docs, ClickUp, Slack"],
       ["text", "📋 Copy as text", "Plain text"],
     ];
-    m.innerHTML = opts.map(([k, l, d]) => '<button type="button" data-k="' + k + '"><b>' + l + "</b><small>" + d + "</small></button>").join("") + (c._gd ? "" : '<div class="sd-sharenote">Search &amp; traffic is added once it has loaded on this page.</div>');
+    m.innerHTML = opts.map(([k, l, d]) => '<button type="button" data-k="' + k + '"><b>' + l + "</b><small>" + d + "</small></button>").join("") + (c._gd ? "" : '<div class="sd-sharenote">Search &amp; traffic is added once it has loaded on this page.</div>') +
+      (Array.isArray(c._schema) && c._schema.length ? '<label class="sd-sharechk"><input type="checkbox" class="sd-share-schema" /> Include schema sources <small>for the team (handover); leave it off for reports to the business</small></label>' : "");
     btn.parentElement.appendChild(m);
     const fileName = siteName(c).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") + "-site-report-" + new Date().toISOString().slice(0, 10);
     const off = (e) => { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener("mousedown", off, true); } };
     document.addEventListener("mousedown", off, true);
     m.querySelectorAll("button").forEach((b) => { b.onclick = async () => {
-      const k = b.dataset.k, html = reportHtml(c, days);
+      const sk = m.querySelector(".sd-share-schema"), opt = { schema: !!(sk && sk.checked) };
+      const k = b.dataset.k, html = reportHtml(c, days, opt);
       m.remove(); document.removeEventListener("mousedown", off, true);
       try {
-        if (k === "text") { await navigator.clipboard.writeText(report(c, days)); say("Report copied as text."); return; }
+        if (k === "text") { await navigator.clipboard.writeText(report(c, days, opt)); say("Report copied as text."); return; }
         if (k === "rich") {
           const body = html.replace(/^[\s\S]*<body>/, "").replace(/<\/body>[\s\S]*$/, ""), css = (html.match(/<style>([\s\S]*?)<\/style>/) || ["", ""])[1];
-          await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob(["<style>" + css + "</style>" + body], { type: "text/html" }), "text/plain": new Blob([report(c, days)], { type: "text/plain" }) })]);
+          await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob(["<style>" + css + "</style>" + body], { type: "text/html" }), "text/plain": new Blob([report(c, days, opt)], { type: "text/plain" }) })]);
           say("Formatted report copied - paste it into an email, Doc or task."); return;
         }
         const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
@@ -662,12 +668,31 @@
     }
     return rows;
   }
+  // Many sites at once: a table with a row per site and a column per kind of page
+  // (Site | SEO / cache plugins | Homepage | Service pages | ...). Each filled cell becomes
+  // one line of that site's Schema sources: page = the column's heading, source = the cell.
+  // -> [{ site, rows }] (the header row is the one whose first cell is Site / Client).
+  function parseSchemaWide(text) {
+    const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^\|?\s*:?-{3,}/.test(l));
+    const cellsOf = (l) => (l.includes("\t") ? l.split("\t") : l.includes("|") ? l.replace(/^\|/, "").replace(/\|$/, "").split("|") : l.split(/\s{2,}/)).map((x) => x.trim().replace(/\*\*/g, "").replace(/`/g, ""));
+    const hi = lines.findIndex((l) => /^(site|client|website)s?$/i.test(cellsOf(l)[0] || ""));
+    if (hi < 0) return [];
+    const head = cellsOf(lines[hi]);
+    const out = [];
+    for (const l of lines.slice(hi + 1)) {
+      const c = cellsOf(l);
+      if (!c[0] || c.length < 2) continue;
+      const rows = head.slice(1).map((h, i) => ({ page: h, src: c[i + 1] || "", note: "" })).filter((r) => r.page && r.src);
+      if (rows.length) out.push({ site: c[0], rows });
+    }
+    return out;
+  }
   // What a source line points at: a WPCode snippet's edit page (by its id), a theme file path, any link in it.
   function schemaSrcLinks(src, siteUrl) {
     let origin = ""; try { origin = new URL(siteUrl).origin; } catch (e) {}
     const s = String(src || ""), out = [];
     // every snippet id on a WPCode line: "snippet 10396", "(2746) and ... (2749)"
-    const ids = /wpcode|snippet/i.test(s) ? [...new Set([...s.matchAll(/(?:snippet\s*#?|\()(\d{2,7})\b/gi)].map((m) => m[1]))] : [];
+    const ids = /wpcode|snippet/i.test(s) ? [...new Set([...s.matchAll(/(?:snippet\s*#?|\()(\d{2,7})\b|\b(\d{3,7})\b/gi)].map((m) => m[1] || m[2]))] : [];
     if (origin) for (const id of ids) out.push({ k: "link", label: "Edit snippet " + id + " ↗", href: origin + "/wp-admin/admin.php?page=wpcode-snippet-manager&snippet_id=" + id });
     for (const f of s.match(/[\w.-]+(?:\/[\w.-]+)*\.php\b/g) || []) out.push({ k: "file", label: f });
     for (const u of s.match(/https?:\/\/[^\s)"'<>]+/g) || []) out.push({ k: "link", label: "Open ↗", href: u });
@@ -685,7 +710,7 @@
           schemaSrcLinks(x.src + " " + (x.note || ""), site).map((l) => l.k === "file" ? '<button type="button" class="lnk sd-schema-copy" data-copy="' + esc(l.label) + '" title="Copy the path (open it over SSH or the host\'s file manager)">📋 ' + esc(l.label) + "</button>" : '<a href="' + esc(l.href) + '" target="_blank" rel="noopener">' + esc(l.label) + "</a>").join(" ") + "</td></tr>").join("") + "</tbody></table>" + '<div class="hint">' + esc(where) + "</div>"
       : '<div class="hint">' + (r && r.ok ? "Nobody has added this site's schema sources yet. Paste the table (page and where its schema comes from) or import a file." + (where ? " " + esc(where) : "") : esc(where)) + "</div>";
     body.querySelectorAll(".sd-schema-copy").forEach((b) => { b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "✓ copied"; setTimeout(() => { b.textContent = "📋 " + b.dataset.copy; }, 1500); } catch (x) {} }; });
-    el._rows = rows;
+    el._rows = rows; c._schema = rows; // the Share menu offers them (unticked)
   }
   function wireSchema(root, c, say) {
     const el = root.querySelector("[data-schema]"); if (!el) return;
@@ -722,6 +747,26 @@
     });
   } catch (e) {}
 
+  // The client's original What's Next and its team docs (the newest KPI targets,
+  // strategy... sent in Slack, lib-teamdocs.js), under the verdict. Google links carry
+  // data-gprof: task-panel.js opens them in the Docs profile when one is picked.
+  async function teamLinksInto(el, c) {
+    if (!el) return;
+    const name = c.site.name || "", parts = [];
+    const TP = window.PcmTaskPanel, T = window.PcmTeamDocs;
+    const w = TP && TP.wnLinkFor ? await TP.wnLinkFor(name, true).catch(() => null) : null;
+    if (w && w.orig) parts.push('<a href="' + esc(w.orig) + '" target="_blank" rel="noopener" data-gprof="1" title="This client\'s original What\'s Next' + (w.tab ? " tab (" + esc(w.tab) + ")" : "") + '">📋 What\'s Next' + (w.tab ? " · " + esc(w.tab) : "") + " ↗</a>");
+    if (T) {
+      const { teamDocs } = await chrome.storage.local.get("teamDocs").catch(() => ({}));
+      const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      for (const x of T.forClient((teamDocs && teamDocs.list) || [], [name]).slice(0, 4)) {
+        parts.push('<span><a href="' + esc(x.url) + '" target="_blank" rel="noopener"' + (/^(doc|sheet|slides|file):/.test(x.id) ? ' data-gprof="1"' : "") + ' title="The newest ' + esc(x.label) + " sent in Slack" + (x.older ? " - replaces " + esc(x.older.title) : "") + '">📌 ' + esc(x.label) + ": " + esc(x.title) + "</a> <small>sent " + esc(when(x.at)) + (x.byName ? " by " + esc(x.byName) : "") + "</small></span>");
+      }
+    }
+    if (!parts.length || !el.isConnected) return;
+    el.innerHTML = parts.join("");
+    el.hidden = false;
+  }
   async function open(c, keepScroll) {
     const my = ++gen, wasOpen = !!box;
     cur = c;
@@ -750,6 +795,7 @@
       '<div class="sd-head"><div><h3>' + esc(c.site.name || c.site.url) + '</h3><a href="' + esc(c.site.url) + '" target="_blank" rel="noopener" class="hint">' + esc(c.site.url) + ' ↗</a></div><span class="sd-st ' + status[0] + '">' + status[1] + '</span><span class="sd-sp"></span><span class="sd-msg" aria-live="polite"></span>' +
       '<span class="sd-sharewrap"><button type="button" class="sd-export" title="Technical checklist, technical stats and win reports, or the monthly leads report">📄 Export report ▾</button></span><span class="sd-sharewrap"><button type="button" class="sd-share" title="Share this site\'s report: open it as a page, save it as PDF or HTML, or copy it">🔗 Share ▾</button></span><button type="button" class="sd-check">Check now</button><button type="button" class="sd-x" title="Close (Esc)">✕</button></div>' +
       '<div class="sd-verdict ' + v.k + '">' + (v.k === "better" ? "📈 " : v.k === "worse" ? "📉 " : "➖ ") + esc(v.text) + "</div>" +
+      '<div class="sd-teamlinks" hidden></div>' +
       perfCard(c.ps, !!sg.psiKey, running, runs) +
       '<div class="sd-gd" data-gd><div class="sd-perf-h"><span>SEARCH &amp; TRAFFIC</span><small>Google Search Console + Analytics 4</small><span class="sd-sp"></span><button type="button" class="sd-gdref" title="Read it again now">↻ Refresh</button></div><div class="sd-gd-b"></div></div>' +
       '<div class="sd-gd sd-winsbox" data-wins><div class="sd-perf-h"><span>CLIENT WINS</span><small>for the monthly report · complete months only</small><span class="sd-sp"></span><label class="sd-wins-allt" title="Every metric, every tier, up and down - for our own checks, never copied"><input type="checkbox" class="sd-wins-allc" /> All numbers (internal)</label><button type="button" class="sd-wins-copy" hidden title="Copies only the win sentences (plain text) for the client report">📋 Copy for report</button><button type="button" class="sd-winsref" title="Read the monthly numbers again">↻</button></div><div class="sd-wins-b"></div></div>' +
@@ -784,6 +830,7 @@
       "</div>";
     document.body.appendChild(box);
     if (keepScroll) box.querySelector(".sd-panel").scrollTop = keepScroll;
+    teamLinksInto(box.querySelector(".sd-teamlinks"), c).catch(() => {});
     const msgEl = box.querySelector(".sd-msg"), say = (t) => { msgEl.textContent = t; setTimeout(() => { if (msgEl.textContent === t) msgEl.textContent = ""; }, 4000); };
     box.addEventListener("mousedown", (e) => { if (e.target === box) close(); });
     box.querySelector(".sd-x").onclick = close;
@@ -832,5 +879,5 @@
     };
     document.addEventListener("keydown", onKey, true);
   }
-  window.PcmSiteDetail = { parseSchemaSrc, schemaSrcLinks, clientWins, winPeriods, winsCopyText, reportHtml, bigChart, open, close, series, trend, todo, verdict, ring, perfCard, report, taskFor, lhScore };
+  window.PcmSiteDetail = { parseSchemaSrc, parseSchemaWide, schemaSrcLinks, clientWins, winPeriods, winsCopyText, reportHtml, bigChart, open, close, series, trend, todo, verdict, ring, perfCard, report, taskFor, lhScore };
 })();

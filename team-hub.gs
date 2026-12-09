@@ -112,7 +112,10 @@ const setting = (k, d) => { const v = props().getProperty(k); return v == null ?
 // ---------- web app ----------
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
-const HUB_VERSION = "2026-12-09a";
+// The data hub script (Admin › Google data hubs) is built from this file; bump this only when
+// the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
+const DATA_HUB_BASE = "2026-12-09a";
+const HUB_VERSION = "2026-12-09b";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -166,6 +169,9 @@ function doPost(e) {
       case "users": if (admin) { const r = users(); r.youOwner = !!q._owner; return out(r); } break;
       case "nudges": if (!nudgesWaiting(q)) return out({ ok: true, nudges: [] }); break; // most checks: nothing new, no lock
       case "hello": if (!helloNeedsWrite(q, meRow)) return out(helloReply(q, meRow)); break; // nothing changed: no write
+      // Admin › data hubs: listing them, checking their versions and copying a key only read -
+      // no lock, so the slow version check never waits behind (or blocks) everyone else's writes.
+      case "gdataHubs": if (admin && !q.add && q.remove == null) return out(gdataHubs(q)); break;
     }
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(25000)) return out({ ok: false, busy: true, error: "The hub is busy - try again in a minute." });
