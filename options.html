@@ -1656,19 +1656,33 @@
   .sd-kbar.ok i { background: var(--green); }
   .sd-kpit-more { margin-top: 8px; font-size: 12.5px; }
   .sd-kpit-more summary { cursor: pointer; color: var(--indigo); font-weight: 600; }
+  /* Wide tables fit their card: labels and headings wrap, numbers stay on one line */
   .sd-kpit-t.all td, .sd-kpit-t.all th { white-space: nowrap; }
+  .sd-kpit-t.all td:first-child { white-space: normal; min-width: 150px; }
+  .sd-kpit-t.all th { white-space: normal; }
+  .sd-wins-all table { width: 100%; }
+  .sd-wins-all th { white-space: normal; }
+  .sd-wins-all td:first-child { white-space: normal; }
+  /* Search & traffic tiles in even rows (4, or 2 on narrow screens): never one tile alone on a row */
+  [data-gd] .sd-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 760px) { [data-gd] .sd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* Two columns: the side column (health, to do, setup) stays in view while the main column scrolls */
+  @media (min-width: 1241px) { .sd-aside { position: sticky; top: 118px; max-height: calc(100vh - 136px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; } }
   .sd-kpit-more { overflow-x: auto; }
   /* A site's page: full window, sticky top bar with section tabs, main + side columns */
   .sd-back { background: var(--bg, #f6f7fb); display: block; padding: 0; }
   .sd-panel { width: 100%; max-height: 100vh; height: 100vh; border-radius: 0; box-shadow: none; padding: 0; background: var(--bg, #f6f7fb); }
-  .sd-top { position: sticky; top: 0; z-index: 6; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding: 12px max(20px, calc((100% - 1440px) / 2)) 0; }
+  .sd-top { position: sticky; top: 0; z-index: 6; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding: 12px 24px 0; }
   .sd-backbtn { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 999px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
   .sd-backbtn:hover { border-color: var(--indigo); color: var(--indigo); }
   .sd-nav { display: flex; gap: 4px; overflow-x: auto; margin-top: 10px; }
   .sd-nav button { border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 600; padding: 8px 12px; border-bottom: 2.5px solid transparent; cursor: pointer; white-space: nowrap; }
   .sd-nav button:hover { color: var(--text); }
   .sd-nav button.on { color: var(--indigo); border-bottom-color: var(--indigo); }
-  .sd-body { padding: 16px max(20px, calc((100% - 1440px) / 2)) 40px; }
+  .sd-body { padding: 16px 24px 40px; }
+  /* Centred: top bar and page share one width, so nothing hugs the left with empty space on the right */
+  .sd-top > *, .sd-body > * { max-width: 1760px; margin-left: auto !important; margin-right: auto !important; }
+  @media (min-width: 1500px) { .sd-layout { grid-template-columns: minmax(0, 1fr) 420px !important; } }
   .sd-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 16px; align-items: start; }
   .sd-main, .sd-aside { min-width: 0; display: grid; gap: 14px; align-content: start; }
   .sd-main > *, .sd-aside > * { margin: 0 !important; }
@@ -1683,7 +1697,7 @@
   .sd-ch svg, .sd-ch .sd-svg { max-width: 100%; }
   .sd-aside .sd-cols { grid-template-columns: 1fr; margin-top: 0; }
   .sd-aside .sd-todo, .sd-aside .sd-facts { background: var(--card); }
-  @media (max-width: 1100px) { .sd-layout { grid-template-columns: 1fr; } .sd-aside .sd-charts { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); } }
+  @media (max-width: 1240px) { .sd-layout { grid-template-columns: 1fr !important; } .sd-aside .sd-charts { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); } }
   /* KPI targets: main target + summary counts, status chips, a path line per row */
   .sd-ktop { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: stretch; margin: 10px 0 12px; }
   @media (max-width: 760px) { .sd-ktop { grid-template-columns: 1fr; } }

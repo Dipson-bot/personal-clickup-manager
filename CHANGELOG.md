@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.6.4
+
+- A site's page fits any zoom level: it is centred with even space on both sides, switches to one column on narrower windows, and never needs sideways scrolling; wide tables (Every month, All numbers) wrap their labels to fit.
+- A site's page: Schema sources moved to the wide main column so its table reads properly; the side column (health, to do, setup) stays in view while you scroll; Search & traffic tiles sit in even rows of four.
+
 ## v4.6.3
 
 - Insights › Teams: every task is counted. ClickUp can send a page of tasks short of 100 with more after it, and the read stopped there, so teams and people showed far fewer tasks than they had (most of all on Overall). It now reads until ClickUp says the list ends, up to 6,000 tasks.

@@ -963,6 +963,7 @@
     box.addEventListener("mousedown", (e) => { if (e.target === box) close(); });
     box.querySelector(".sd-x").onclick = close;
     box.querySelector(".sd-backbtn").onclick = close;
+    { const sch = box.querySelector("[data-schema]"), mainCol = box.querySelector(".sd-main"); if (sch && mainCol) mainCol.appendChild(sch); } // the wide schema table belongs in the main column
     navInto(box);
     const chk = box.querySelector(".sd-check");
     chk.disabled = !!c.isOff;
