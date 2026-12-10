@@ -4586,6 +4586,8 @@ function renderCuFilterMenu() {
   // All on (no saved list): every client is drawn ticked, as it really shows them all
   cuBuildFacetList($("cuFilterClientList"), "data-cf-client", clientVals, clients.length || cuFilterSingle || cuClientsCleared ? clients : clientVals, (v) => v);
   cuAddAllClientsBox($("cuFilterClientList"), clientVals, clients);
+  // "Your client filters": All, the teams, saved sets of ticks (client-filters.js)
+  if (window.PcmClientFilters) window.PcmClientFilters.paint($("cuFilterClientGroup"), { clients, mine: clientVals, apply: (list) => { cuFilter.clients = list; cuClientsCleared = false; cuFilter.clientsFlat = false; chrome.storage.local.set({ cuFilter }).catch(() => {}); renderCuFilterMenu(); cuFilterBtnLabel(); cuClientPaintSearch(); renderClickup(); } }).catch(() => {});
   const sg = $("cuFilterStatusGroup"); if (sg) sg.hidden = !statusVals.length;
   const pg = $("cuFilterPriorityGroup"); if (pg) pg.hidden = !priorityVals.length;
   // Your colours (🎨): a dot and its meaning each, then "No colour". Ticks for a

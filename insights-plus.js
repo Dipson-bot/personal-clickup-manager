@@ -18,6 +18,7 @@
     return h ? h + "h" + (r ? " " + r + "m" : "") : r + "m";
   };
   const dayStart = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const weekEnd = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); const g = d.getDay(); d.setDate(d.getDate() + (g >= 1 && g <= 5 ? 5 - g : 0) + 1); return d.getTime(); }; // done within the due date's week = on time
   const monday = (ts) => { const d = new Date(dayStart(ts)); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
   const addDays = (ts, n) => { const d = new Date(ts); d.setDate(d.getDate() + n); return d.getTime(); };
   const dShort = (ts) => new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -757,7 +758,7 @@
     // costs 1/7 of a miss, a week or more late a full one.
     if (o.dated.length) {
       const on = o.dated.filter((t) => !o.late(t)).length;
-      const cost = o.dated.reduce((a, t) => a + (o.late(t) ? Math.min(1, Math.max(1, Math.ceil((t.doneAt - (dayStart(t.dueDateMs) + DAY)) / DAY)) / 7) : 0), 0);
+      const cost = o.dated.reduce((a, t) => a + (o.late(t) ? Math.min(1, Math.max(1, Math.ceil((t.doneAt - weekEnd(t.dueDateMs)) / DAY)) / 7) : 0), 0);
       parts.push({ k: "deadlines", w: 35, s: (1 - cost / o.dated.length) * 100, label: "Deadlines met", sub: on + " of " + o.dated.length + " on time" });
     }
     // Finishing under the estimate is never a penalty - only going over it is.
@@ -903,8 +904,8 @@
     // The weekly Extra Task is your own time bucket (often closed a day late): not a deadline or a deliverable.
     const done = (perf.done || []).filter((t) => t.doneAt && !/\bextra(?:\(s\)|s)?\s+task(?:\(s\)|s)?\b/i.test(t.name || "")).map((t) => myPart(t, perf)).filter(Boolean);
     const dated = done.filter((t) => t.dueDateMs > 0);
-    const late = (t) => t.doneAt > dayStart(t.dueDateMs) + DAY - 1;
-    const daysLate = (t) => Math.max(1, Math.ceil((t.doneAt - (dayStart(t.dueDateMs) + DAY)) / DAY));
+    const late = (t) => t.doneAt >= weekEnd(t.dueDateMs);
+    const daysLate = (t) => Math.max(1, Math.ceil((t.doneAt - weekEnd(t.dueDateMs)) / DAY));
     const dRecent = dated.filter((t) => t.doneAt >= addDays(today, -28));
     const onTimePct = (xs) => xs.length ? Math.round((xs.filter((t) => !late(t)).length / xs.length) * 100) : null;
     const acc = done.filter((t) => t.estimateMs > 0 && t.spentMs > 0);

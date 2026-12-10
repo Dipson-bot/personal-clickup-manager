@@ -1,5 +1,20 @@
 # Changelog
 
+## v4.6.5
+
+- Insights › Teams counted only each team's newest 100 tasks: ClickUp said "last page" after the first 100, so people with more tasks (and whole client lists) were left out. Every page is now read, so each person's and team's numbers include all their tasks.
+- Insights › Teams: a person's tasks also come from their team's client lists, because ClickUp's search by person can skip some tasks that its search by list returns. Each task still counts once.
+- Insights › Teams: a team's numbers now include every task in its clients' lists, whoever it's assigned to. People who aren't on the team but have tasks there are listed under Not on this team (with their own team, if any), and client tasks with nobody on them under Unassigned.
+- Insights › Teams: People show on every team card without opening them. Click a person (on a card or in By person) for their tasks this period: late, still to do, done late and done on time, each with its status, list, dates, estimate, who it's shared with and its description. On time, Tracked and Work done on a card open the team page at that part.
+- Tasks › Client: the menu starts with Your client filters - All, one per team (its clients from Insights › Teams) and your own saved sets. Tick clients and press + Save these ticks as a filter; change the ticks later and Update puts the new ones into it. Saved filters sync with your other settings through Drive.
+- On time now means done within the due date's week: a task due Monday and finished by Friday is on time (a weekend due day is its own end). Teams, Insights › Deadlines missed and the rating all count it this way, and a task is late and still open only once its week is over.
+- Site monitor: a site's hosting can be set to Not provided by client (pencil › Not provided), with your reason shown when you point at it. The Helper profile card is folded until you open it.
+- A site's page: KPI targets and SEO wins show at once when the page opens or redraws, instead of after a few seconds.
+- A site's page › KPI targets: My part buttons (Technical, On-page, Content, Off-page, Local) show only the measures your work moves, each row says how far off it is ("4 more to reach Dec"), the last month's target has its own column instead of the small path chart, and "Check by hand" is now "Not scored" with the reason when you point at it.
+- A site's page › SEO wins: each win is its own card with its headline figure (a change like 18.9 → 3.4, a rank like Top 4, or a percentage), what it means in one line, and the proof folded under How we know.
+- Slack › Connect Slack: if Slack isn't open in Chrome it now says so in the card, with an Open Slack button, instead of seeming to do nothing. Messages are read straight after connecting. New messages now show within about 30 seconds (was up to 10 minutes for client channels and 2 for tags and DMs): Slack is checked every 30 seconds, client channels with something new are read at once, and opening the Slack page checks straight away.
+- New task: the description starts with the team's format (Client Description, Pre Description, Pre File, Description, File), and a Category picker fills the What's Next Category column when the task goes to What's Next.
+
 ## v4.6.4
 
 - A site's page fits any zoom level: it is centred with even space on both sides, switches to one column on narrower windows, and never needs sideways scrolling; wide tables (Every month, All numbers) wrap their labels to fit.

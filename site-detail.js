@@ -798,96 +798,155 @@
   // The client's original What's Next and its team docs (the newest KPI targets,
   // strategy... sent in Slack, lib-teamdocs.js), under the verdict. Google links carry
   // data-gprof: task-panel.js opens them in the Docs profile when one is picked.
+  // KPI targets / SEO wins: the page is drawn again on every check, so both cards paint at once from their
+  // last drawing and are drawn again only when the doc behind them changed.
+  const docMemo = new Map(); // "kpi|name" / "wins|name" -> { sig, html }
+  let kpiRole = "", kpiStatus = "";
+  try { kpiRole = localStorage.getItem("sdKpiRole") || ""; } catch (e) {}
+  const memoPaint = (box, kind, name) => {
+    const m = box && docMemo.get(kind + "|" + name);
+    if (!m) return;
+    box.innerHTML = m.html; box.hidden = false;
+    if (kind === "kpi") wireKpi(box);
+  };
+  const docSig = (d) => (d ? [d.url, d.at, String(d.text || "").length].join("|") : "");
   async function teamLinksInto(el, c) {
     if (!el) return;
     const name = c.site.name || "", parts = [];
     const TP = window.PcmTaskPanel, T = window.PcmTeamDocs;
+    const pg = el.closest(".sd-panel") || el.parentNode;
+    const kBox = pg.querySelector(".sd-kpit:not(.sd-winsdoc)"), wBox = pg.querySelector(".sd-winsdoc");
+    if (T) { memoPaint(kBox, "kpi", name); memoPaint(wBox, "wins", name); } // before any wait
+    const { teamDocs } = T ? await chrome.storage.local.get("teamDocs").catch(() => ({})) : {};
+    const docs = T ? T.forClient((teamDocs && teamDocs.list) || [], [name]) : [];
+    if (T) { try { kpiInto(kBox, T, name, docs.find((x) => x.kind === "kpi")); } catch (e) {} try { winsDocInto(wBox, T, name, docs.find((x) => x.kind === "wins")); } catch (e) {} }
+    const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const w = TP && TP.wnLinkFor ? await TP.wnLinkFor(name, true).catch(() => null) : null;
     if (w && w.orig) parts.push('<a href="' + esc(w.orig) + '" target="_blank" rel="noopener" data-gprof="1" title="This client\'s original What\'s Next' + (w.tab ? " tab (" + esc(w.tab) + ")" : "") + '">📋 What\'s Next' + (w.tab ? " · " + esc(w.tab) : "") + " ↗</a>");
-    if (T) {
-      const { teamDocs } = await chrome.storage.local.get("teamDocs").catch(() => ({}));
-      const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-      for (const x of T.forClient((teamDocs && teamDocs.list) || [], [name]).slice(0, 6)) {
-        parts.push('<span><a href="' + esc(x.url) + '" target="_blank" rel="noopener"' + (/^(doc|sheet|slides|file):/.test(x.id) ? ' data-gprof="1"' : "") + ' title="The newest ' + esc(x.label) + " sent in Slack" + (x.older ? " - replaces " + esc(x.older.title) : "") + '">📌 ' + esc(x.label) + ": " + esc(x.title) + "</a> <small>sent " + esc(when(x.at)) + (x.byName ? " by " + esc(x.byName) : "") + "</small></span>");
-      }
+    for (const x of docs.slice(0, 6)) {
+      parts.push('<span><a href="' + esc(x.url) + '" target="_blank" rel="noopener"' + (/^(doc|sheet|slides|file):/.test(x.id) ? ' data-gprof="1"' : "") + ' title="The newest ' + esc(x.label) + " sent in Slack" + (x.older ? " - replaces " + esc(x.older.title) : "") + '">📌 ' + esc(x.label) + ": " + esc(x.title) + "</a> <small>sent " + esc(when(x.at)) + (x.byName ? " by " + esc(x.byName) : "") + "</small></span>");
     }
-    const pg = el.closest(".sd-panel") || el.parentNode;
-    if (T) kpiInto(pg.querySelector(".sd-kpit:not(.sd-winsdoc)"), T, name).catch(() => {});
-    if (T) winsDocInto(pg.querySelector(".sd-winsdoc"), T, name).catch(() => {});
     if (!parts.length || !el.isConnected) return;
     el.innerHTML = parts.join("");
     el.hidden = false;
   }
-  // The client's KPI targets, read from the newest KPI doc sent in Slack (its text, read with this Chrome's
-  // Google sign-in): the main number first, so the whole team works towards it, then each measure with its
-  // Now figure, this month's target and the next, and a bar from Now to this month's target.
-  // The newest SEO wins doc sent in Slack for this client ("Acme SEO wins (Dec)"): its text as a list, the
-  // first lines shown and the rest under "Show all", with a link to the doc. Read only.
-  async function winsDocInto(box, T, name) {
+
+  // ---- SEO wins: one card per win, its headline figure big, "what it means" in one line, the proof folded ----
+  const hiText = (t) => esc(t)
+    .replace(/(?:&quot;|“)([^“”<>]{2,70}?)(?:&quot;|”)/g, '<span class="sd-kw">$1</span>')
+    .replace(/\b(from\s+\$?\d[\d.,]*%?\s+(?:[a-z]+\s+){0,4}?to\s+\$?\d[\d.,]*%?|\d[\d.,]*\s?%|\d{1,2}(?:st|nd|rd|th)|top\s+\d{1,2}|page (?:one|1))\b/gi, "<mark>$1</mark>");
+  function winsDocInto(box, T, name, d) {
     if (!box) return;
-    const { teamDocs } = await chrome.storage.local.get("teamDocs").catch(() => ({}));
-    const d = T.forClient((teamDocs && teamDocs.list) || [], [name]).find((x) => x.kind === "wins");
-    if (!d || !box.isConnected) return;
-    const lines = String(d.text || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\t+/g, " · ").replace(/^[\s·]+|[\s·]+$/g, "")).filter(Boolean);
-    const body = lines.slice(lines[0] && d.title && lines[0].toLowerCase() === String(d.title).toLowerCase() ? 1 : 0);
-    const li = (l) => (/^[*•-]\s+/.test(l) ? '<li>' + esc(l.replace(/^[*•-]\s+/, "")) + "</li>" : '<li class="h">' + esc(l) + "</li>");
+    if (!d) { if (!docMemo.has("wins|" + name)) box.hidden = true; return; }
+    const sig = docSig(d), key = "wins|" + name;
+    if (docMemo.has(key) && docMemo.get(key).sig === sig) return;
     const when = d.at ? new Date(d.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
-    box.innerHTML = '<div class="sd-perf-h"><span>SEO WINS</span><small>' + esc(d.title || "the newest wins doc") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>' +
-      (body.length ? '<ul class="sd-wl">' + body.slice(0, 12).map(li).join("") + "</ul>" + (body.length > 12 ? '<details class="sd-kpit-more"><summary>Show all (' + body.length + ' lines)</summary><ul class="sd-wl">' + body.slice(12).map(li).join("") + "</ul></details>" : "")
+    const head = '<div class="sd-perf-h"><span>SEO WINS</span><small>' + esc(d.title || "the newest wins doc") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>';
+    const W = T.parseWins ? T.parseWins(d.text) : null;
+    let html;
+    if (W) {
+      const metric = (m) => !m ? '<div class="sd-win-m none">✓</div>'
+        : m.kind === "change" ? '<div class="sd-win-m"><s>' + esc(m.from) + "</s><i>→</i><b>" + esc(m.to) + "</b>" + (m.label ? "<small>" + esc(m.label) + "</small>" : "") + "</div>"
+        : '<div class="sd-win-m"><b>' + esc(m.value) + "</b>" + (m.label ? "<small>" + esc(m.label) + "</small>" : "") + "</div>";
+      const card = (w) => '<article class="sd-win"><div class="sd-win-top"><span class="sd-win-n">' + w.n + "</span>" + (w.section ? '<span class="sd-win-sec" title="' + esc(w.section) + '">' + esc(w.section) + "</span>" : "") + "</div>" +
+        metric(w.metric) + "<h4>" + hiText(w.title) + "</h4>" +
+        (w.meaning ? '<p class="sd-win-mean">💡 ' + esc(w.meaning) + "</p>" : "") +
+        (w.details.length || w.proof.length ? '<details class="sd-win-more"><summary>How we know</summary>' + w.details.map((x) => "<p>" + hiText(x) + "</p>").join("") + w.proof.map((x) => '<p class="sd-win-proof">📷 ' + esc(x) + "</p>").join("") + "</details>" : "") + "</article>";
+      const secs = [...new Set(W.wins.map((w) => w.section).filter(Boolean))];
+      html = head + '<div class="sd-wsum"><b>' + W.wins.length + "</b><span>" + (W.wins.length === 1 ? "win" : "wins") + "</span>" + (W.sub ? '<small>' + esc(W.sub) + "</small>" : "") + "</div>" +
+        (W.intro ? '<p class="sd-wintro" title="' + esc(W.intro) + '">' + esc(W.intro) + "</p>" : "") +
+        (secs.length > 1 ? '<div class="sd-wsecs">' + secs.map((s) => "<span>" + esc(s) + "</span>").join("") + "</div>" : "") +
+        '<div class="sd-wgrid">' + W.wins.slice(0, 6).map(card).join("") + "</div>" +
+        (W.wins.length > 6 ? '<details class="sd-kpit-more"><summary>' + (W.wins.length - 6) + " more " + (W.wins.length - 6 === 1 ? "win" : "wins") + '</summary><div class="sd-wgrid">' + W.wins.slice(6).map(card).join("") + "</div></details>" : "");
+    } else {
+      // Not in the usual shape: its lines as a list, the first ones shown.
+      const lines = String(d.text || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\t+/g, " · ").replace(/^[\s·]+|[\s·]+$/g, "")).filter(Boolean);
+      const body = lines.slice(lines[0] && d.title && lines[0].toLowerCase() === String(d.title).toLowerCase() ? 1 : 0);
+      const li = (l) => (/^[*•-]\s+/.test(l) ? "<li>" + hiText(l.replace(/^[*•-]\s+/, "")) + "</li>" : '<li class="h">' + hiText(l) + "</li>");
+      html = head + (body.length ? '<ul class="sd-wl">' + body.slice(0, 12).map(li).join("") + "</ul>" + (body.length > 12 ? '<details class="sd-kpit-more"><summary>Show all (' + body.length + ' lines)</summary><ul class="sd-wl">' + body.slice(12).map(li).join("") + "</ul></details>" : "")
         : '<div class="hint">The doc\'s text isn\'t read yet (it is read with this Chrome\'s Google sign-in, every 12 hours). Open the doc for now.</div>');
+    }
+    docMemo.set(key, { sig, html });
+    if (!box.isConnected) return;
+    box.innerHTML = html;
     box.hidden = false;
   }
-  async function kpiInto(box, T, name) {
+
+  // ---- KPI targets: the main number first, each measure's Now, this month's target, the next one and the final
+  // one, how far off it is ("4 more to reach Dec"), and a role filter (Technical, On-page, ...) so each person
+  // sees what is theirs to move. ----
+  const KPI_ROLES = [
+    ["technical", "Technical", /technical|tracking|speed|schema|page error|crawl|index|core web|site health/i],
+    ["onpage", "On-page", /on-?page|website pages|service pages|city pages|location pages|town pages/i],
+    ["content", "Content", /content|blog|posts?\b|article|writing/i],
+    ["offpage", "Off-page", /off-?page|links? from|backlinks?|local links|citations?/i],
+    ["local", "Local", /local|map|google profile|business profile|gbp|reviews?|listings?/i],
+  ];
+  const kpiRoleOf = (g, r) => {
+    const by = (t) => { for (const [k, , re] of KPI_ROLES) if (re.test(t || "")) return k; return ""; };
+    if (KPI_ROLES[2][2].test(r.label)) return "content"; // a "posts published" row is the writers' even under Website pages
+    return by(g.name) || by(r.label);
+  };
+  function wireKpi(box) {
+    const apply = () => {
+      box.querySelectorAll("[data-kf]").forEach((x) => x.classList.toggle("on", x.dataset.kf === kpiStatus));
+      box.querySelectorAll("[data-krole]").forEach((x) => x.classList.toggle("on", x.dataset.krole === kpiRole));
+      const trs = [...box.querySelectorAll(".sd-kpit-t:not(.all) tbody tr")];
+      trs.forEach((tr) => { if (!tr.classList.contains("g")) tr.hidden = (!!kpiStatus && tr.dataset.ks !== kpiStatus) || (!!kpiRole && tr.dataset.kr !== kpiRole); });
+      trs.forEach((tr, i) => { if (tr.classList.contains("g")) { let j = i + 1, any = false; while (j < trs.length && !trs[j].classList.contains("g")) { if (!trs[j].hidden) any = true; j++; } tr.hidden = !any; } });
+      const none = box.querySelector(".sd-knone"); if (none) none.hidden = trs.some((tr) => !tr.classList.contains("g") && !tr.hidden);
+    };
+    box.querySelectorAll("[data-kf]").forEach((b) => { b.onclick = () => { kpiStatus = kpiStatus === b.dataset.kf ? "" : b.dataset.kf; apply(); }; });
+    box.querySelectorAll("[data-krole]").forEach((b) => { b.onclick = () => { kpiRole = b.dataset.krole; try { localStorage.setItem("sdKpiRole", kpiRole); } catch (e) {} apply(); }; });
+    apply();
+  }
+  function kpiInto(box, T, name, d) {
     if (!box) return;
-    const { teamDocs } = await chrome.storage.local.get("teamDocs").catch(() => ({}));
-    const d = T.forClient((teamDocs && teamDocs.list) || [], [name]).find((x) => x.kind === "kpi");
     const k = d && d.text ? T.parseKpi(d.text) : null;
-    if (!k || !box.isConnected) return;
+    if (!k) { if (!docMemo.has("kpi|" + name)) box.hidden = true; return; }
+    const sig = docSig(d) + "|" + new Date().getMonth(), key = "kpi|" + name;
+    if (docMemo.has(key) && docMemo.get(key).sig === sig) return;
     const mon = new Date().toLocaleString("en", { month: "short" }).toLowerCase();
     const ci = Math.max(1, k.cols.findIndex((c, i) => i > 0 && c.toLowerCase().startsWith(mon))); // this month's column (else the first after Now)
-    const cur = k.cols[ci] || "", next = k.cols[ci + 1] || "";
+    const cur = k.cols[ci] || "", next = k.cols[ci + 1] || "", li = k.cols.length - 1, last = li > ci + 1 ? k.cols[li] : "";
     // Each row: how far Now is towards this month's target. Targets that fall month to month = lower is better (position, errors).
     const state = (r) => {
       const now = T.kpiNum(r.vals[0]), want = T.kpiNum(r.vals[ci]);
       if (now == null || want == null || !want) return { k: "na", p: null };
       const nums = r.vals.slice(1).map(T.kpiNum).filter((x) => x != null), low = nums.length > 1 && nums[nums.length - 1] < nums[0];
       const p = Math.max(0, Math.min(1, low ? (now ? want / now : 1) : now / want));
-      return { k: p >= 1 ? "ok" : p >= 0.8 ? "near" : "behind", p };
+      return { k: p >= 1 ? "ok" : p >= 0.8 ? "near" : "behind", p, now, want, low };
     };
-    const LAB = { ok: "On track", near: "Close", behind: "Behind", na: "Check by hand" }; // Now or the target isn't a plain number (a change, a range, words)
-    const rows = k.groups.flatMap((g) => g.rows), counts = { ok: 0, near: 0, behind: 0, na: 0 };
-    rows.forEach((r) => { r._s = state(r); counts[r._s.k]++; });
-    // The row's path: Now, then every month's target that is a plain number (a change like "+10%" or words are skipped).
-    const spark = (r) => {
-      const pts = r.vals.map((v, i) => [i, T.kpiNum(v)]).filter((x) => x[1] != null && !/^[+-]/.test(String(r.vals[x[0]]).trim()));
-      if (pts.length < 3) return "";
-      const W = 120, H = 30, n = r.vals.length - 1, lo = Math.min(...pts.map((x) => x[1])), hi = Math.max(...pts.map((x) => x[1])), span = hi - lo || 1;
-      const X = (i) => 4 + (i / n) * (W - 8), Y = (v) => H - 5 - ((v - lo) / span) * (H - 10);
-      const tip = pts.map((x) => k.cols[x[0]] + ": " + r.vals[x[0]]).join(" · ");
-      return '<svg class="sd-kspark" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(tip) + '"><title>' + esc(tip) + "</title>" +
-        '<polyline points="' + pts.map((x) => X(x[0]).toFixed(1) + "," + Y(x[1]).toFixed(1)).join(" ") + '" fill="none" stroke="var(--indigo)" stroke-width="1.6" stroke-dasharray="3 2"/>' +
-        pts.map((x) => '<circle cx="' + X(x[0]).toFixed(1) + '" cy="' + Y(x[1]).toFixed(1) + '" r="' + (x[0] === 0 ? 3.4 : x[0] === ci ? 3 : 2) + '" class="' + (x[0] === 0 ? "now" : x[0] === ci ? "cur" : "") + '"/>').join("") + "</svg>";
-    };
-    const bar = (r) => r._s.p == null ? "" : '<span class="sd-kbar ' + r._s.k + '" title="' + (r._s.p >= 1 ? "Now already meets " + esc(cur) + "'s target" : Math.round(r._s.p * 100) + "% of the way to " + esc(cur) + "'s target") + '"><i style="width:' + Math.round(r._s.p * 100) + '%"></i></span>';
-    const row = (r) => '<tr data-ks="' + r._s.k + '"><td>' + esc(r.label) + (r.source ? "<small>" + esc(r.source) + "</small>" : "") + "</td><td>" + esc(r.vals[0] || "-") + '</td><td class="cur">' + esc(r.vals[ci] || "-") + "</td><td>" + esc(r.vals[ci + 1] || "") + "</td><td>" + spark(r) + '</td><td><span class="sd-kchip ' + r._s.k + '"' + (r._s.k === "na" ? ' title="Now or this month\x27s target isn\x27t a plain number (a change, a range or words): compare it by hand"' : "") + '>' + LAB[r._s.k] + "</span>" + bar(r) + "</td></tr>";
+    const LAB = { ok: "On track", near: "Close", behind: "Behind", na: "Not scored" };
+    const NA_TIP = "Not scored: this month's target is a task, a change (like +10%) or words, not a number the extension can compare with Now. Check it in the doc.";
+    const rows = [], counts = { ok: 0, near: 0, behind: 0, na: 0 }, roleN = {};
+    k.groups.forEach((g) => g.rows.forEach((r) => { r._s = state(r); r._r = kpiRoleOf(g, r); counts[r._s.k]++; if (r._r) roleN[r._r] = (roleN[r._r] || 0) + 1; rows.push(r); }));
+    const num = (x) => (Math.abs(x) >= 1000 ? (Math.round(x / 100) / 10) + "k" : String(Math.round(x * 10) / 10));
+    const gap = (s) => (s.k === "near" || s.k === "behind" ? (s.low ? num(s.now - s.want) + " lower" : num(s.want - s.now) + " more") + " to reach " + cur : "");
+    const bar = (s) => s.p == null ? "" : '<span class="sd-kbar ' + s.k + '" title="' + (s.p >= 1 ? "Now already meets " + esc(cur) + "'s target" : Math.round(s.p * 100) + "% of the way to " + esc(cur) + "'s target") + '"><i style="width:' + Math.round(s.p * 100) + '%"></i></span>';
+    const roleName = (x) => (KPI_ROLES.find((y) => y[0] === x) || [, ""])[1];
+    const row = (r, g) => '<tr data-ks="' + r._s.k + '" data-kr="' + r._r + '"><td>' + esc(r.label) + (r.source ? "<small>" + esc(r.source) + "</small>" : "") + (r._r && r._r !== kpiRoleOf(g, { label: "" }) ? '<span class="sd-krt">' + roleName(r._r) + "</span>" : "") + "</td><td>" + esc(r.vals[0] || "-") + '</td><td class="cur">' + esc(r.vals[ci] || "-") + "</td><td>" + esc(r.vals[ci + 1] || "") + "</td>" +
+      (last ? '<td class="fin">' + esc(r.vals[li] || "") + "</td>" : "") +
+      '<td><span class="sd-kchip ' + r._s.k + '"' + (r._s.k === "na" ? ' title="' + esc(NA_TIP) + '"' : "") + ">" + LAB[r._s.k] + "</span>" + bar(r._s) + (gap(r._s) ? '<small class="sd-kgap">' + esc(gap(r._s)) + "</small>" : "") + "</td></tr>";
+    const cols = 5 + (last ? 1 : 0);
     const all = '<table class="sd-kpit-t all"><thead><tr><th>What we measure</th>' + k.cols.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" +
       k.groups.map((g) => (g.name ? '<tr class="g"><td colspan="' + (k.cols.length + 1) + '">' + esc(g.name) + "</td></tr>" : "") + g.rows.map((r) => "<tr><td>" + esc(r.label) + "</td>" + r.vals.map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>").join("")).join("") + "</tbody></table>";
-    box.innerHTML = '<div class="sd-perf-h"><span>KPI TARGETS</span><small>from the newest KPI doc' + (d.byName ? ", sent by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>' +
+    const roles = KPI_ROLES.filter((x) => roleN[x[0]]);
+    if (kpiRole && !roleN[kpiRole]) kpiRole = "";
+    const html = '<div class="sd-perf-h"><span>KPI TARGETS</span><small>from the newest KPI doc' + (d.byName ? ", sent by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>' +
       '<div class="sd-ktop">' + (k.main.length ? '<div class="sd-kpit-main"><b>🎯 Main target</b>' + k.main.map((x) => "<div>" + esc(x) + "</div>").join("") + "</div>" : "") +
-      (rows.length ? '<div class="sd-ksum">' + ["ok", "near", "behind", "na"].map((x) => '<button type="button" class="sd-ksum-b ' + x + '" data-kf="' + x + '" title="Show only these rows (click again for all)"><b>' + counts[x] + "</b><span>" + LAB[x] + "</span></button>").join("") +
+      (rows.length ? '<div class="sd-ksum">' + ["ok", "near", "behind", "na"].map((x) => '<button type="button" class="sd-ksum-b ' + x + '" data-kf="' + x + '" title="' + (x === "na" ? esc(NA_TIP) + " " : "") + 'Show only these rows (click again for all)"><b>' + counts[x] + "</b><span>" + LAB[x] + "</span></button>").join("") +
         '<div class="sd-ksum-n">Now vs ' + esc(cur) + "'s target</div></div>" : "") + "</div>" +
-      (k.groups.length ? '<table class="sd-kpit-t"><thead><tr><th>What we measure</th><th>' + esc(k.cols[0] || "Now") + '</th><th class="cur">' + esc(cur) + " target</th><th>" + esc(next) + "</th><th>Path to " + esc(k.cols[k.cols.length - 1] || "") + "</th><th>Now vs " + esc(cur) + "</th></tr></thead><tbody>" +
-        k.groups.map((g) => (g.name ? '<tr class="g"><td colspan="6">' + esc(g.name) + "</td></tr>" : "") + g.rows.map(row).join("")).join("") + "</tbody></table>" +
+      (roles.length > 1 ? '<div class="sd-kroles" role="group" aria-label="My part"><span>My part:</span><button type="button" data-krole="" title="Every measure">All</button>' + roles.map((x) => '<button type="button" data-krole="' + x[0] + '" title="Only the measures ' + x[1] + ' work moves">' + x[1] + " <small>" + roleN[x[0]] + "</small></button>").join("") + "</div>" : "") +
+      (k.groups.length ? '<table class="sd-kpit-t"><thead><tr><th>What we measure</th><th>' + esc(k.cols[0] || "Now") + '</th><th class="cur">' + esc(cur) + " target</th><th>" + esc(next) + (next ? " target" : "") + "</th>" + (last ? '<th class="fin">' + esc(last) + " target</th>" : "") + "<th>Now vs " + esc(cur) + "</th></tr></thead><tbody>" +
+        k.groups.map((g) => (g.name ? '<tr class="g"><td colspan="' + cols + '">' + esc(g.name) + "</td></tr>" : "") + g.rows.map((r) => row(r, g)).join("")).join("") + "</tbody></table>" +
+        '<div class="hint sd-knone" hidden>No measure for this part matches - pick All.</div>' +
         '<details class="sd-kpit-more"><summary>Every month</summary>' + all + "</details>" : "");
-    // A summary count narrows the table to those rows (group headings with none left hide too).
-    box.querySelectorAll("[data-kf]").forEach((btn) => { btn.onclick = () => {
-      const f = btn.classList.contains("on") ? "" : btn.dataset.kf;
-      box.querySelectorAll("[data-kf]").forEach((x) => x.classList.toggle("on", x.dataset.kf === f));
-      const trs = [...box.querySelectorAll(".sd-kpit-t:not(.all) tbody tr")];
-      trs.forEach((tr) => { if (!tr.classList.contains("g")) tr.hidden = !!f && tr.dataset.ks !== f; });
-      trs.forEach((tr, i) => { if (tr.classList.contains("g")) { let j = i + 1, any = false; while (j < trs.length && !trs[j].classList.contains("g")) { if (!trs[j].hidden) any = true; j++; } tr.hidden = !any; } });
-    }; });
+    docMemo.set(key, { sig, html });
+    if (!box.isConnected) return;
+    box.innerHTML = html;
     box.hidden = false;
+    wireKpi(box);
   }
   async function open(c, keepScroll) {
     const my = ++gen, wasOpen = !!box;

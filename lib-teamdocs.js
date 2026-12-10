@@ -207,7 +207,61 @@
     const x = parseFloat(m[1].replace(/,/g, ""));
     return Number.isFinite(x) ? x * (m[2] ? (/k/i.test(m[2]) ? 1e3 : 1e6) : 1) : null;
   }
-  const api = { KINDS, typeOf, kindOf, matchClient, gdocId, exportUrl, docLinks, fromMessage, merge, current, forClient, key, parseKpi, kpiNum };
+  // An "SEO wins" doc's text -> { title, sub, intro, wins: [{ n, title, section, meaning, details: [], proof: [], metric }] }.
+  // Wins are the numbered lines ("1. Top 4 on Google in three towns"); "Part 2: ..." lines are sections;
+  // "What this means: ..." is the plain-words line; screenshot captions ("Live Google search ...", "Boxed: ...")
+  // are proof. A doc without numbered wins: each short heading-like line starts one.
+  function parseWins(text) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\t+/g, " ").replace(/^[\s*•·-]+|\s+$/g, "").trim()).filter(Boolean);
+    if (!lines.length) return null;
+    const NUM = /^(\d{1,2})[.)]\s+(\S.{2,})$/, PART = /^part\s+(\d+|[a-z]+)\s*[:.\-–]\s*(.+)$/i, MEAN = /^what (?:this|it) means\s*[:\-–]\s*/i;
+    const PROOF = /^(?:live google search|google search on|boxed|source|screenshot|image|photo|see the screenshot)\b/i;
+    const numbered = lines.some((l) => NUM.test(l));
+    const head = (l) => !numbered && l.length <= 90 && !/[.:;,]$/.test(l) && !MEAN.test(l) && !PROOF.test(l) && /[a-z]/i.test(l) && l.split(/\s+/).length >= 2;
+    const out = { title: "", sub: "", intro: "", wins: [] };
+    let section = "", cur = null, pre = [];
+    for (const l of lines) {
+      const m = l.match(NUM), p = l.match(PART);
+      if (p) { section = p[2].trim(); cur = null; continue; }
+      if (m || (out.wins.length || pre.some((x) => x.length > 80)) && head(l)) {
+        cur = { n: m ? Number(m[1]) : out.wins.length + 1, title: (m ? m[2] : l).trim(), section, meaning: "", details: [], proof: [], metric: null };
+        out.wins.push(cur); continue;
+      }
+      if (!cur) { pre.push(l); continue; }
+      if (MEAN.test(l)) cur.meaning = (cur.meaning ? cur.meaning + " " : "") + l.replace(MEAN, "");
+      else if (PROOF.test(l)) cur.proof.push(l);
+      else cur.details.push(l);
+    }
+    // Before the first win: short lines are the doc's heading (the one with "|" or a date is the subtitle), the long one the intro.
+    for (const l of pre) {
+      if (l.length > 80) out.intro = out.intro ? out.intro + " " + l : l;
+      else if (/\|/.test(l) || /\b\d{1,2}\s+[A-Z][a-z]+\s+20\d\d\b/.test(l)) out.sub = l;
+      else if (!/^rank\s*me\s*top$/i.test(l)) out.title = out.title || l;
+    }
+    for (const w of out.wins) w.metric = winMetric(w.title, w.details.join(" "));
+    return out.wins.length ? out : null;
+  }
+  // The one figure a win is about: a change ("18.9 -> 3.4"), a rank ("Top 4", "2nd", "page one") or a percentage.
+  function winMetric(title, body) {
+    const all = title + " " + body;
+    const ch = all.match(/\bfrom\s+(\$?[\d][\d.,]*%?)\s+(?:[a-z]+\s+){0,4}?to\s+(\$?[\d][\d.,]*%?)/i);
+    if (ch) {
+      const what = /position/i.test(all.slice(Math.max(0, ch.index - 120), ch.index)) ? "average position" : /click/i.test(all.slice(Math.max(0, ch.index - 120), ch.index)) ? "clicks" : "";
+      return { kind: "change", from: ch[1].replace(/[.,]+$/, ""), to: ch[2].replace(/[.,]+$/, ""), label: what };
+    }
+    const up = all.match(/\b(\$?\d[\d.,]*%?)\s+[a-z ]{0,30}?,?\s*up from\s+(\$?\d[\d.,]*%?)/i); // "41 reviews, up from 21"
+    if (up) return { kind: "change", from: up[2].replace(/[.,]+$/, ""), to: up[1].replace(/[.,]+$/, ""), label: "" };
+    const top = title.match(/\btop\s+(\d{1,2})\b/i);
+    if (top) return { kind: "rank", value: "Top " + top[1], label: "on Google" };
+    if (/\bpage (?:one|1)\b/i.test(title)) return { kind: "rank", value: "Page 1", label: "on Google" };
+    const pc = title.match(/[+-]?\d[\d.,]*\s?%/) || body.match(/[+-]?\d[\d.,]*\s?%/);
+    if (pc) return { kind: "pct", value: pc[0].replace(/\s/g, ""), label: "" };
+    const ord = all.match(/\b(\d{1,2})(?:st|nd|rd|th)\b/i);
+    if (ord) return { kind: "rank", value: ord[0], label: "position" };
+    const n = title.match(/\b\d[\d,]*\b/);
+    return n ? { kind: "num", value: n[0], label: "" } : null;
+  }
+  const api = { KINDS, typeOf, kindOf, matchClient, gdocId, exportUrl, docLinks, fromMessage, merge, current, forClient, key, parseKpi, kpiNum, parseWins, winMetric };
   g.PcmTeamDocs = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

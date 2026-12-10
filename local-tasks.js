@@ -315,7 +315,9 @@
   function closeEditor() { if (modal) { modal.remove(); modal = null; } }
   function openEditor(d0, focus, pre) {
     closeEditor();
-    const d = d0 ? { ...d0 } : { id: uid(), name: "", md: "", listId: "", listName: "", client: "", dueDateMs: 0, startDateMs: 0, estimateMs: 0, priority: "", assignees: null, parentId: "", parentName: "", applyAt: 0, ...(pre && !d0 ? { name: pre.name || "", md: pre.md || "", estimateMs: Number(pre.estimateMs) || 0, priority: pre.priority || "", ...(pre.listId ? { listId: String(pre.listId), listName: String(pre.listName || ""), client: String(pre.client || "") } : {}) } : {}) };
+    // A new task starts with the team's description format, ready to fill in (same as the taskbar tracker's New task).
+    const DESC0 = "Client Description: \u201c\u201d\n\nPre Description: \u201c\u201d\n\nPre File: \u201c\u201d\n\nDescription: \u201c\u201d\n\nFile: \u201c\u201d";
+    const d = d0 ? { ...d0 } : { id: uid(), name: "", md: DESC0, category: "", listId: "", listName: "", client: "", dueDateMs: 0, startDateMs: 0, estimateMs: 0, priority: "", assignees: null, parentId: "", parentName: "", applyAt: 0, ...(pre && !d0 ? { name: pre.name || "", md: pre.md || "", estimateMs: Number(pre.estimateMs) || 0, priority: pre.priority || "", ...(pre.listId ? { listId: String(pre.listId), listName: String(pre.listName || ""), client: String(pre.client || "") } : {}) } : {}) };
     modal = el("div", "lt-modal");
     const dlg = el("div", "lt-dlg");
     dlg.setAttribute("role", "dialog");
@@ -332,6 +334,7 @@
       '<label class="f">Estimate<input type="text" data-k="est" placeholder="e.g. 1h 30m" /></label></div>' +
       '<div class="row3"><label class="f">Priority<select data-k="prio">' + Object.keys(PRIOS).map((k) => '<option value="' + k + '">' + PRIOS[k] + "</option>").join("") + "</select></label>" +
       '<div class="f" style="grid-column: span 2">Send to ClickUp <span class="opt">(optional - otherwise when you press Apply)</span><div class="lt-when"><button type="button" class="lt-date" data-k="applyday"></button><input type="time" data-k="applytime" /><button type="button" class="lt-x" data-k="applyclear" title="Don\'t schedule it">✕</button></div></div></div>' +
+      '<label class="f" style="max-width:280px">Category <span class="opt">(What\'s Next column)</span><select data-k="cat"><option value="">-</option>' + ((window.PcmWhatsNext && window.PcmWhatsNext.CATEGORIES) || ["Technical", "Developer", "Content", "On-Page", "Off-Page", "Local SEO"]).map((c) => '<option value="' + c + '">' + c + "</option>").join("") + "</select></label>" +
       '<div class="f" style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">Description</div><div data-k="desc"></div>' +
       '<div class="err" data-err></div>' +
       '<div class="bar"><button type="button" class="lt-btn" data-cancel>Cancel</button><span class="sp"></span>' +
@@ -344,6 +347,7 @@
     $("name").value = d.name || "";
     $("est").value = fmt(d.estimateMs);
     $("prio").value = d.priority || "";
+    $("cat").value = d.category || "";
 
     // Dates: the extension's own calendar (holidays, work-from-home days, how full each day is).
     const dates = { start: Number(d.startDateMs) || 0, due: Number(d.dueDateMs) || 0, applyday: d.applyAt ? dayStart(d.applyAt) : 0 };
@@ -567,7 +571,7 @@
       }
       const de = descEl();
       return { ...d, name: name.slice(0, 1000), md: String(de && de.getMarkdown ? de.getMarkdown() : "").trim().slice(0, 20000), listId, listName, client,
-        dueDateMs: dates.due, startDateMs: dates.start, estimateMs: est, priority: $("prio").value,
+        dueDateMs: dates.due, startDateMs: dates.start, estimateMs: est, priority: $("prio").value, category: $("cat").value,
         assignees: (chosen || []).map((p) => ({ id: p.id, name: p.name })), assignMe: undefined,
         parentId: parent ? parent.id : "", parentName: parent ? parent.name : "", relateId: rel ? rel.id : "", relateName: rel ? rel.name : "", relateListId: rel ? rel.listId || "" : "", relateListName: rel ? rel.listName || "" : "", relateClient: rel ? rel.client || "" : "", applyAt, error: "",
         createdAt: d.createdAt || Date.now(), updatedAt: Date.now() };
@@ -661,9 +665,10 @@
       const tr = await send({ type: "WN_TASK_ROW", taskId }, 45000);
       if (!tr || !tr.ok) return { ok: false, error: "couldn't read the new ClickUp task (" + ((tr && tr.error) || "no answer") + ")" };
       row = tr.row;
+      if (v.category) row.cells.category = v.category; // ClickUp has no Category: the one picked here
     } else {
       row = W.rowFor({ id: "", name: v.name, priority: v.priority || "normal", status: "to do", assignees: (v.assignees || []).map((p) => p.name),
-        desc: W.descParts(v.md, window.PcmDescFmt), category: "", taskType: "", estimateMs: v.estimateMs || 0, startMs: v.startDateMs || 0, dueMs: v.dueDateMs || 0 });
+        desc: W.descParts(v.md, window.PcmDescFmt), category: v.category || "", taskType: "", estimateMs: v.estimateMs || 0, startMs: v.startDateMs || 0, dueMs: v.dueDateMs || 0 });
       row.cells["clickup task id"] = ""; row.cells["sent status"] = ""; // empty cells aren't written
     }
     const r = await send({ type: "WN_PUSH_ROWS", sheet: dest, rows: [{ week: row.week, start: row.start, due: row.due, cells: row.cells }] }, 120000);

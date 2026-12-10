@@ -383,6 +383,8 @@
   // borrows the Slack sign-in already in Chrome; Match channels pairs each client
   // with its channel; then new documents arrive every 20 minutes.
   const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : day(ms); };
+  // Why the last Connect failed, shown in the Slack card itself (the page's message line sits on another page).
+  let slackConnErr = "";
   async function slackAutoBox() {
     const g = await chrome.storage.local.get(["slackSession", "slackChannels", "slackPoll"]).catch(() => ({}));
     const s = g.slackSession, map = g.slackChannels || {}, poll = g.slackPoll || {};
@@ -398,11 +400,18 @@
       head.append(line, btn("Connect Slack", "Reads the sign-in from your open Slack tab (app.slack.com)", async (e) => {
         e.target.disabled = true; e.target.textContent = "Connecting\u2026";
         const r = await chrome.runtime.sendMessage({ type: "SLACK_CONNECT" }).catch((x) => ({ ok: false, error: String(x && x.message || x) }));
-        if (!r || !r.ok) { say((r && r.error) || "Couldn't connect.", "var(--red, #dc2626)"); slackBusy = false; paintSlack(); return; }
+        if (!r || !r.ok) { slackConnErr = (r && r.error) || "Couldn't connect."; slackBusy = false; paintSlack(); return; }
+        slackConnErr = "";
         say("Connected to " + r.team + (r.user ? " as " + r.user : "") + ". Now match your channels to clients.");
         slackBusy = false; await paintSlack(); slackMatch();
       }, true));
       w.appendChild(head);
+      if (slackConnErr) {
+        const e = document.createElement("div"); e.className = "hint tf-slackerr"; e.setAttribute("role", "alert");
+        e.textContent = "\u26A0 " + slackConnErr + " ";
+        if (/open slack/i.test(slackConnErr)) e.appendChild(btn("Open Slack", "Opens app.slack.com in a new tab: sign in, let it load, then press Connect Slack again", () => chrome.tabs.create({ url: "https://app.slack.com/client" })));
+        w.appendChild(e);
+      }
       return w;
     }
     line.innerHTML = "\uD83D\uDD04 <b>Slack channels \u2192 clients</b>" + '<span class="hint"> - ' + esc(s.name) + (s.user ? " as " + esc(s.user) : "") + " \u00b7 " + (n ? n + (n === 1 ? " channel" : " channels") + " matched" : "no channels matched yet") +

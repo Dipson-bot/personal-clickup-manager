@@ -12,6 +12,8 @@
 
   // ---- pure parts (tested in dev-tools/t_teams.js) ----
   const dayStart = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  // A task due in a week is on time if it's done within that week: late only after its week's Friday (a weekend due day is its own end).
+  const weekEnd = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); const g = d.getDay(); d.setDate(d.getDate() + (g >= 1 && g <= 5 ? 5 - g : 0) + 1); return d.getTime(); };
   function periodRange(kind, now) {
     const today = new Date(dayStart(now));
     // Overall: the last three calendar months, this one included (ClickUp reads stay a sensible size)
@@ -42,16 +44,18 @@
     }
     return n;
   }
-  const isLate = (t, now) => !t.done && !!t.due && dayStart(t.due) + DAY <= now;
+  const isLate = (t, now) => !t.done && !!t.due && weekEnd(t.due) <= now;
   // 3. A parent and its subtasks both in the list: the subtasks are the work, so the parent is left out.
   function cleanTasks(list) {
     const parents = new Set((list || []).map((t) => t.parent).filter(Boolean));
     return (list || []).filter((t) => !parents.has(t.id));
   }
+  const NONE = "_none"; // the "Unassigned" row
+  const ofPerson = (t, uid) => (uid === NONE ? !t.who.length : t.who.includes(String(uid)));
   function blank() { return { due: 0, done: 0, onTime: 0, late: 0, est: 0, estDone: 0, tracked: 0, trackedKnown: true, target: 0 }; }
   function addTask(s, t, now) {
     s.due++; s.est += t.est;
-    if (t.done) { s.done++; s.estDone += t.est; if (!t.closed || !t.due || t.closed <= dayStart(t.due) + DAY - 1) s.onTime++; }
+    if (t.done) { s.done++; s.estDone += t.est; if (!t.closed || !t.due || t.closed < weekEnd(t.due)) s.onTime++; }
     else if (isLate(t, now)) s.late++;
   }
   const key = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -112,7 +116,10 @@
   }
   // teams: [{ id, name, color, members: [uid], projects: [name] }], data: { tasks, tracked }.
   function teamStats(teams, data, opt) {
-    const now = opt.now, tasks = cleanTasks(data && data.tasks), tracked = data && data.tracked;
+    // ClickUp's by-assignee search can skip some of a person's tasks that its by-list search returns, so the
+    // project lists' tasks fill in the people's (each task once): counts match ClickUp, not one search of it.
+    const merged = new Map(); for (const t of [].concat((data && data.tasks) || [], (data && data.projTasks) || [])) if (!merged.has(t.id)) merged.set(t.id, t);
+    const now = opt.now, tasks = cleanTasks([...merged.values()]), tracked = data && data.tracked;
     const projTasks = cleanTasks(data && data.projTasks), projLists = data && data.projLists;
     const days = workdaysSoFar(opt.from, opt.to, now, opt.isOff), perDay = opt.targetMs || 7 * H;
     const person = (uid) => {
@@ -125,12 +132,6 @@
     };
     const out = teams.map((tm) => {
       const people = tm.members.map((uid) => ({ uid, ...person(uid) }));
-      const s = blank(), seen = new Set();
-      const mine = [];
-      for (const t of tasks) if (!seen.has(t.id) && t.who.some((u) => tm.members.includes(u))) { seen.add(t.id); addTask(s, t, now); mine.push(t); }
-      s.trackedKnown = !!tracked;
-      s.tracked = people.reduce((a, p) => a + p.tracked, 0);
-      s.target = people.reduce((a, p) => a + p.target, 0);
       const projects = (tm.projects || []).map((raw) => {
         // "Name = ClickUp list": shown as Name, counted from that list
         const name = String(raw).split("=")[0].trim() || String(raw), target = String(raw).includes("=") ? String(raw).slice(String(raw).indexOf("=") + 1).trim() : name;
@@ -146,13 +147,29 @@
         for (const t of src) addTask(ps, t, now);
         return { ...ps, name, target, raw, lids: lids || [], found: viaNames || !lids || lids.length > 0, tasks: src };
       });
-      return { ...tm, ...s, people, projects, tasks: mine };
+      // The team's work: its people's tasks and every task of its clients' lists, whoever it's assigned to (each once).
+      const s = blank(), seen = new Set(), mine = [];
+      const take = (t) => { if (!seen.has(t.id)) { seen.add(t.id); addTask(s, t, now); mine.push(t); } };
+      for (const t of tasks) if (t.who.some((u) => tm.members.includes(u))) take(t);
+      for (const pj of projects) for (const t of pj.tasks) take(t);
+      s.trackedKnown = !!tracked;
+      s.tracked = people.reduce((a, p) => a + p.tracked, 0);
+      s.target = people.reduce((a, p) => a + p.target, 0);
+      // People not on this team with tasks in it (another team's, or no team's), and client tasks with nobody on them.
+      const ext = new Map();
+      for (const t of mine) { if (!t.who.length) ext.set(NONE, "Unassigned"); t.who.forEach((u, i) => { if (!tm.members.includes(u) && !ext.has(u)) ext.set(u, (t.people || [])[i] || ""); }); }
+      const extPeople = [...ext].map(([uid, name]) => {
+        const ps = blank(); for (const t of mine) if (ofPerson(t, uid)) addTask(ps, t, now);
+        const home = teams.find((o) => o.id !== tm.id && (o.members || []).includes(uid));
+        return { uid, name, ext: true, home: home ? home.name : "", ...ps, trackedKnown: false };
+      }).sort((a, b) => (a.uid === NONE) - (b.uid === NONE) || b.due - a.due);
+      return { ...tm, ...s, people, extPeople, projects, tasks: mine };
     });
     const totalEst = out.reduce((a, t) => a + t.est, 0);
     out.forEach((t) => { t.share = totalEst ? t.est / totalEst : 0; });
     return { teams: out, totalEst, workdays: days };
   }
-  globalThis.PcmTeamsCalc = { periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate };
+  globalThis.PcmTeamsCalc = { ofPerson, periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate };
   if (typeof document === "undefined") return; // node test
 
   // ---- page ----
@@ -167,6 +184,7 @@
     catch (e) { clearTimeout(t); res({ ok: false, error: String(e && e.message || e) }); }
   });
   const roster = () => { try { return ((typeof optClickup !== "undefined" && optClickup && optClickup.state && optClickup.state.members) || []).filter((m) => m && m.id != null); } catch (e) { return []; } };
+  const pName = (pp) => (pp.uid === NONE ? "Unassigned" : roster().some((x) => String(x.id) === String(pp.uid)) || !pp.name ? nameOf(pp.uid) : pp.name);
   const nameOf = (uid) => { const m = roster().find((x) => String(x.id) === String(uid)); return m ? m.name || m.email || "User " + uid : "User " + uid; };
   const targetMs = () => { try { const h = Number(optClickup && optClickup.targetHours); return (h > 0 ? h : 7) * H; } catch (e) { return 7 * H; } };
   const isOff = (ts) => { try { return !!(window.PcmCalendar && window.PcmCalendar.isHoliday(ts)); } catch (e) { return false; } };
@@ -175,7 +193,7 @@
   let edit = null, open = {}, saveMsg = "", paste = null, prevData = null, drill = null, detail = null;
   let sortBy = {}, tables = {}, summaryText = "", exportRows = [], copyMsg = "", warnMsg = "", teamsNow = [], smSites = [], baseline = {};
   const traffic = { loading: false, loadingM: false, by: {}, mon: {} };
-  let hist = {}, projOpen = "", trafExport = [], dailyExport = [];
+  let hist = {}, projOpen = "", personOpen = "", trafExport = [], dailyExport = [];
   let shared = { source: "local", by: "", at: 0 }, hubAdmin = false;
   if (!PERIODS.some((p) => p[0] === period)) period = "week";
 
@@ -247,16 +265,16 @@
     if (others && !data.admin && seePeople) h += '<div class="tm-note">Only tasks you can see are counted, and other people\'s tracked time needs the workspace Admin token: <b>ClickUp setup › Admin API token</b>.</div>';
     h += '<div class="tm-grid' + (!data ? " tm-wait" : "") + '">' + st.teams.map((t) => {
       const p = pct(t.done, t.due), on = pct(t.onTime, t.done), tp = pct(t.tracked, t.target);
-      const isOpen = !!open[t.id] && seePeople, pt = pst && pst.teams.find((x) => x.id === t.id);
+      const isOpen = seePeople && open[t.id] !== false, pt = pst && pst.teams.find((x) => x.id === t.id);
       const dOpen = (kind, key) => drill && drill.tid === t.id && drill.kind === kind && String(drill.key || "") === String(key || "");
       return '<div class="tm-card" data-card="' + esc(t.id) + '" tabindex="0" role="button" aria-label="Open ' + esc(t.name) + ' in full" style="--tc:' + t.color + '"><div class="tm-head"><span class="tm-dot"></span><h3>' + esc(t.name) + '</h3><span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + "</span></div>" +
         '<button type="button" class="tm-big" data-drill="all" data-tid="' + esc(t.id) + '" aria-expanded="' + dOpen("all") + '" title="Show this team’s tasks"><span class="tm-pct">' + p + '<small>%</small></span><span class="tm-pl">done ' + trend(p, pt ? pct(pt.done, pt.due) : 0, pt && pt.due && t.due) + '<br><b>' + t.done + " of " + t.due + "</b> tasks " + (dOpen("all") ? "▾" : "▸") + "</span></button>" + bar(p, t.color) +
         (dOpen("all") ? drillHtml(t.tasks, "No tasks due in this period") : "") +
         '<div class="tm-stats">' +
-          '<div><span>On time</span><b class="c-' + (t.done ? tone(on) : "mut") + '">' + (t.done ? on + "%" : "—") + " " + trend(on, pt ? pct(pt.onTime, pt.done) : 0, pt && pt.done && t.done) + "</b></div>" +
+          '<button type="button" class="tm-st" data-drill="ontime" data-tid="' + esc(t.id) + '" title="Open the team page at Done late (why on time is what it is)"><span>On time ›</span><b class="c-' + (t.done ? tone(on) : "mut") + '">' + (t.done ? on + "%" : "—") + " " + trend(on, pt ? pct(pt.onTime, pt.done) : 0, pt && pt.done && t.done) + "</b></button>" +
           (t.late ? '<button type="button" class="tm-st" data-drill="late" data-tid="' + esc(t.id) + '" aria-expanded="' + dOpen("late") + '" title="Show the late tasks"><span>Late, still open ' + (dOpen("late") ? "▾" : "▸") + '</span><b class="c-bad">' + t.late + "</b></button>" : '<div><span>Late, still open</span><b class="c-good">0</b></div>') +
-          '<div><span>Tracked</span><b>' + (seePeople && t.trackedKnown ? hrs(t.tracked) : "—") + '</b><em>' + (!seePeople ? "admins only" : t.trackedKnown && t.target ? "of " + hrs(t.target) + " · " + tp + "%" : t.trackedKnown ? "" : "needs Admin token") + "</em></div>" +
-          '<div><span>Work done</span><b>' + hrs(t.estDone) + '</b><em>of ' + hrs(t.est) + " estimated</em></div>" +
+          '<button type="button" class="tm-st" data-drill="person" data-tid="' + esc(t.id) + '" title="Open the team page at By person"><span>Tracked ›</span><b>' + (seePeople && t.trackedKnown ? hrs(t.tracked) : "—") + '</b><em>' + (!seePeople ? "admins only" : t.trackedKnown && t.target ? "of " + hrs(t.target) + " · " + tp + "%" : t.trackedKnown ? "" : "needs Admin token") + "</em></button>" +
+          '<button type="button" class="tm-st" data-drill="todo" data-tid="' + esc(t.id) + '" title="Open the team page at Still to do"><span>Work done ›</span><b>' + hrs(t.estDone) + '</b><em>of ' + hrs(t.est) + " estimated</em></button>" +
         "</div>" +
         (dOpen("late") ? drillHtml(t.tasks.filter((x) => isLate(x, Date.now())), "No late tasks") : "") +
         (t.projects.length ? '<div class="tm-prj"><span class="tm-pl">Projects</span>' + t.projects.map((pj) => '<button type="button" class="tm-pj' + (!pj.found ? " nf" : pj.late ? " late" : pj.due && pj.done === pj.due ? " ok" : "") + (dOpen("proj", pj.name) ? " on" : "") + '" data-drill="proj" data-tid="' + esc(t.id) + '" data-key="' + esc(pj.name) + '" title="' + esc(pj.name) + ": " + (!pj.found ? "no ClickUp list with this name - in ✎ Edit teams rename it, or write it as Name = ClickUp list name" : pj.due ? pj.done + " of " + pj.due + " done" + (pj.late ? ", " + pj.late + " late" : "") + " - click for the tasks" : "nothing due in this period") + '">' + esc(pj.name) + (pj.due ? " <b>" + pj.done + "/" + pj.due + "</b>" : "") + "</button>").join("") + "</div>" : "") +
@@ -264,12 +282,16 @@
         (t.pending && t.pending.length ? '<div class="tm-pend">Not found in ClickUp: ' + esc(t.pending.join(", ")) + " - add them in ✎ Edit teams.</div>" : "") +
         (seePeople ? '<button type="button" class="tm-tog" data-open="' + esc(t.id) + '" aria-expanded="' + isOpen + '">' + (isOpen ? "▾" : "▸") + " People</button>" : "") +
         (isOpen ? '<div class="tm-people">' + (t.people.length ? t.people.map((pp) => {
-          const q = pct(pp.done, pp.due);
-          return '<div class="tm-p"><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><span class="tm-pn" title="' + esc(nameOf(pp.uid)) + '">' + esc(nameOf(pp.uid)) + "</span>" + bar(q, t.color) +
-            '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<button type="button" class="chip c-bad" data-drill="person" data-tid="' + esc(t.id) + '" data-key="' + esc(pp.uid) + '" title="Show the late tasks">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
-            '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>" +
-            (dOpen("person", pp.uid) ? drillHtml(t.tasks.filter((x) => x.who.includes(String(pp.uid)) && isLate(x, Date.now())), "No late tasks") : "");
-        }).join("") : '<p class="ip-meta">No people yet - ✎ Edit teams.</p>') + "</div>" : "") +
+          const q = pct(pp.done, pp.due), nm = pName(pp);
+          return '<div class="tm-p"><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + esc(nameOf(pp.uid)) + "</button>" + bar(q, t.color) +
+            '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
+            '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>";
+        }).join("") : '<p class="ip-meta">No people yet - ✎ Edit teams.</p>') +
+          (t.extPeople.length ? '<div class="tm-exth" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team.">Not on this team · ' + t.extPeople.length + "</div>" + t.extPeople.map((pp) => {
+            const nm = pName(pp);
+            return '<div class="tm-p ext"><span class="tm-av">' + esc(pp.uid === NONE ? "–" : initials(nm)) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="' + esc(nm + (pp.uid === NONE ? "" : " (" + (pp.home ? "on " + pp.home : "not on a team") + ")") + " - show the tasks for this team") + '">' + esc(nm) + (pp.home ? ' <small>' + esc(pp.home) + "</small>" : "") + "</button>" + bar(pct(pp.done, pp.due), t.color) +
+              '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">—</span></div>';
+          }).join("") : "") + "</div>" : "") +
         '<button type="button" class="tm-more" data-drill="all" data-tid="' + esc(t.id) + '">Full details ›</button>' +
         "</div>";
     }).join("") + "</div>";
@@ -281,7 +303,7 @@
   function detailHtml(t, pt, trend, r) {
     const now = Date.now(), seePeople = canSeePeople();
     const dd = (ts) => (ts ? new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
-    const endOf = (x) => dayStart(x.due) + DAY;
+    const endOf = (x) => weekEnd(x.due);
     const doneLate = t.tasks.filter((x) => x.done && x.due && x.closed && x.closed >= endOf(x));
     const lateOpen = t.tasks.filter((x) => isLate(x, now));
     const toDo = t.tasks.filter((x) => !x.done && !isLate(x, now));
@@ -300,7 +322,7 @@
     if (doneLate.length) {
       const avg = Math.round(doneLate.reduce((a, x) => a + daysLate(x), 0) / doneLate.length * 10) / 10;
       const tp2 = top(doneLate, projOf), pp = seePeople ? top(doneLate, (x) => x.people || []) : [];
-      tips.push(doneLate.length + " of " + t.done + " finished tasks were closed after their due day (" + avg + (avg === 1 ? " day" : " days") + " late on average)" + (tp2.length ? ", mostly " + tp2.map((a) => a[0] + " (" + a[1] + ")").join(", ") : "") + (pp.length ? "; " + pp.map((a) => a[0] + " (" + a[1] + ")").join(", ") : "") + ". Closing a task on its due day, or moving the date before it passes, keeps on time up.");
+      tips.push(doneLate.length + " of " + t.done + " finished tasks were closed after their due week (" + avg + (avg === 1 ? " day" : " days") + " late on average)" + (tp2.length ? ", mostly " + tp2.map((a) => a[0] + " (" + a[1] + ")").join(", ") : "") + (pp.length ? "; " + pp.map((a) => a[0] + " (" + a[1] + ")").join(", ") : "") + ". Closing a task within its due week, or moving the date before the week ends, keeps on time up.");
     }
     if (lateOpen.length) tips.push(lateOpen.length + (lateOpen.length === 1 ? " task is" : " tasks are") + " past due and still open" + ((a) => (a.length ? ", mostly " + a.map((b) => b[0] + " (" + b[1] + ")").join(", ") : ""))(top(lateOpen, projOf)) + ". Finish or re-date these first.");
     if (toDo.length) tips.push(toDo.length + " more " + (toDo.length === 1 ? "is" : "are") + " due later in this period (" + hrs(toDo.reduce((a, x) => a + (x.est || 0), 0)) + " estimated).");
@@ -311,7 +333,7 @@
     const onCell = (o, d) => ({ v: d ? o / d : -1, t: d ? pct(o, d) + "%" : "", h: d ? '<span class="td-badge ' + tone(pct(o, d)) + '">' + pct(o, d) + "%</span>" : '<span class="ip-meta">—</span>' });
     const numCell = (n, bad) => ({ v: n, t: String(n), h: '<span class="' + (n && bad ? "c-bad" : n ? "" : "ip-meta") + '">' + n + "</span>" });
     const pbtn = (pj, c) => (pj.found ? { ...c, h: '<button type="button" class="td-numbtn" data-projtasks="' + esc(pj.name) + '" title="Show the tasks behind this number">' + c.h + "</button>" } : c);
-    const projTab = tableHtml("proj", "By project", "click a number for the tasks behind it · On time = done by the end of the due day ÷ done · click a name for Search Console and Analytics", [["name", "Project"], ["done", "Done"], ["late", "Late, open"], ["dl", "Done late"], ["on", "On time"]],
+    const projTab = tableHtml("proj", "By project", "click a number for the tasks behind it · On time = done by the end of the due week (Friday) ÷ done · click a name for Search Console and Analytics", [["name", "Project"], ["done", "Done"], ["late", "Late, open"], ["dl", "Done late"], ["on", "On time"]],
       t.projects.map((pj) => {
         const dl = pj.tasks.filter((x) => x.done && x.due && x.closed && x.closed >= endOf(x)).length;
         return { cls: (pj.found ? "" : "nf") + (projOpen === pj.name ? " sel" : ""), cells: { name: { v: pj.name, t: pj.name, h: '<button type="button" class="td-link" data-traf="' + esc(pj.name) + '" title="Open this client\'s site page with Search Console and Analytics">' + esc(pj.name) + ' <span aria-hidden="true">↗</span></button>' },
@@ -326,10 +348,10 @@
         '<span class="ip-meta">every task due this period in its ClickUp list' + (po.target !== po.name ? " (" + esc(po.target) + ")" : "") + ", whoever it's assigned to. On time " + (ok.length + dl.length ? pct(ok.length, ok.length + dl.length) + "% = " + ok.length + " of " + (ok.length + dl.length) + " done by the end of the due day" : "— (nothing done yet)") + '.</span><span class="sp"></span><button type="button" class="ip-btn sm" data-projtasks="" title="Close">✕ Close</button></div>' +
         grp("Done late", dl, "None - every finished task was on time.") + grp("Late, still open", lo, "Nothing overdue.") + grp("Still to do", td, "Nothing else due.", true) + grp("Done on time", ok, "Nothing finished yet.", true) + "</section>";
     })();
-    const pplTab = seePeople && t.people.length ? tableHtml("people", "By person", "", [["name", "Person"], ["done", "Done"], ["late", "Late, open"], ["dl", "Done late"], ["on", "On time"], ["tr", "Tracked"]],
-      t.people.map((pp) => {
-        const nm = nameOf(pp.uid), dl = doneLate.filter((x) => x.who.includes(String(pp.uid))).length;
-        return { cells: { name: { v: nm, t: nm, h: '<span class="tm-av">' + esc(initials(nm)) + "</span>" + esc(nm) }, done: doneCell(pp.done, pp.due), late: numCell(pp.late, true), dl: numCell(dl, true), on: onCell(pp.onTime, pp.done),
+    const pplTab = seePeople && t.people.length ? tableHtml("people", "By person", "click a name for that person's tasks · shaded rows aren't on this team but have tasks in its clients' lists", [["name", "Person"], ["done", "Done"], ["late", "Late, open"], ["dl", "Done late"], ["on", "On time"], ["tr", "Tracked"]],
+      t.people.concat(t.extPeople).map((pp) => {
+        const nm = pName(pp), dl = doneLate.filter((x) => ofPerson(x, pp.uid)).length, tag = pp.ext ? (pp.uid === NONE ? "no one assigned" : pp.home ? "on " + pp.home : "not on a team") : "";
+        return { cls: (personOpen === String(pp.uid) ? "sel" : "") + (pp.ext ? " ext" : ""), cells: { name: { v: nm, t: nm + (tag ? " (" + tag + ")" : ""), h: '<button type="button" class="td-link" data-person="' + esc(pp.uid) + '" title="Show ' + esc(nm) + '’s tasks"><span class="tm-av">' + esc(pp.uid === NONE ? "–" : initials(nm)) + "</span>" + esc(nm) + "</button>" + (tag ? ' <span class="td-ext">' + esc(tag) + "</span>" : "") }, done: doneCell(pp.done, pp.due), late: numCell(pp.late, true), dl: numCell(dl, true), on: onCell(pp.onTime, pp.done),
           tr: { v: pp.trackedKnown ? pp.tracked : -1, t: pp.trackedKnown ? hrs(pp.tracked) : "", h: pp.trackedKnown ? hrs(pp.tracked) : "—" } } };
       })) : "";
     const others = teamsNow.filter((x) => x.id !== t.id);
@@ -347,17 +369,17 @@
       '<div class="td-tiles">' +
         tile("Done", p + "%", t.done + " of " + t.due + " tasks " + trend(p, pt ? pct(pt.done, pt.due) : 0, pt && pt.due && t.due), "", "done") +
         tile("On time", t.done ? on + "%" : "—", t.onTime + " of " + t.done + " done on time " + trend(on, pt ? pct(pt.onTime, pt.done) : 0, pt && pt.done && t.done), "c-" + (t.done ? tone(on) : "mut"), "ontime") +
-        tile("Late, still open", String(lateOpen.length), "past their due day", lateOpen.length ? "c-bad" : "c-good", "late") +
+        tile("Late, still open", String(lateOpen.length), "past their due week", lateOpen.length ? "c-bad" : "c-good", "late") +
         tile("Still to do", String(toDo.length), "due later in this period", "", "todo") +
         tile("Tracked", seePeople && t.trackedKnown ? hrs(t.tracked) : "—", !seePeople ? "admins only" : t.trackedKnown && t.target ? "of " + hrs(t.target) + " · " + tp + "%" : "needs Admin token", "", "people") +
         tile("Work done", hrs(t.estDone), "of " + hrs(t.est) + " estimated", "", "proj") +
       "</div>" + bar(p, t.color) +
       '<div class="td-tips"><h4>What to work on</h4><ul>' + tips.map((x) => '<li class="' + (/late on average/.test(x) ? "k-dl" : /past due/.test(x) ? "k-late" : /due later/.test(x) ? "k-todo" : /Tracked/.test(x) ? "k-tr" : "k-ok") + '">' + esc(x) + "</li>").join("") + "</ul></div>" +
-      sec("ontime", "Done late", "why on time is " + (t.done ? on + "%" : "—") + ": finished after the due day", doneLate, "None - every finished task was on time.") +
-      sec("late", "Late, still open", "past the due day and not done", lateOpen, "Nothing overdue.") +
+      sec("ontime", "Done late", "why on time is " + (t.done ? on + "%" : "—") + ": finished after the due week (Friday)", doneLate, "None - every finished task was on time.") +
+      sec("late", "Late, still open", "past the due week and not done", lateOpen, "Nothing overdue.") +
       sec("todo", "Still to do", "due later in this period", toDo, "Nothing else due.", true) +
       sec("done", "Done on time", "", doneOk, "Nothing finished yet.", true) +
-      (t.projects.length ? projTab + projPanel : "") + pplTab + trafficHtml(t) +
+      (t.projects.length ? projTab + projPanel : "") + pplTab + (seePeople ? personPanel(t, { row, endOf, dd, daysLate, projOf, now }) : "") + trafficHtml(t) +
       "</div>";
   }
 
@@ -681,6 +703,23 @@
 
   // 8. The tasks behind a number, each linked to ClickUp.
   function canSeePeople() { return !!((data && data.admin) || hubAdmin); }
+  // One person's tasks this period on the team page, grouped like the team's: status, list, due,
+  // estimate and the start of the description, each opening in ClickUp.
+  function personPanel(t, h) {
+    const pp = personOpen && t.people.concat(t.extPeople).find((x) => String(x.uid) === personOpen);
+    if (!pp) return "";
+    const nm = pName(pp), L = t.tasks.filter((x) => ofPerson(x, pp.uid)), now = h.now;
+    const dl = L.filter((x) => x.done && x.due && x.closed && x.closed >= h.endOf(x)), lo = L.filter((x) => isLate(x, now)), td = L.filter((x) => !x.done && !isLate(x, now)), ok = L.filter((x) => x.done && !dl.includes(x));
+    const prow = (x) => '<div class="td-prow">' + h.row(x) + '<div class="td-pmeta">' + (x.status ? '<span class="td-st">' + esc(x.status) + "</span>" : "") +
+      (x.start && x.due && h.dd(x.start) !== h.dd(x.due) ? '<span class="ip-meta">' + esc(h.dd(x.start) + " → " + h.dd(x.due)) + "</span>" : "") + (x.est ? '<span class="ip-meta">est ' + hrs(x.est) + "</span>" : "") +
+      ((x.people || []).length > 1 ? '<span class="ip-meta">with ' + esc(x.people.filter((n) => n !== nm).join(", ")) + "</span>" : "") + "</div>" +
+      (x.desc ? '<div class="td-desc" title="' + esc(x.desc) + '">' + esc(x.desc) + "</div>" : "") + "</div>";
+    const grp = (title, list, none, closed) => '<details class="td-pg"' + (closed ? "" : " open") + "><summary><b>" + title + '</b> <span class="td-n">' + list.length + "</span></summary>" + (list.length ? '<div class="td-list">' + list.slice().sort((a, b) => (a.due || 0) - (b.due || 0)).slice(0, 200).map(prow).join("") + "</div>" : '<p class="ip-meta">' + none + "</p>") + "</details>";
+    const est = L.reduce((a, x) => a + (x.est || 0), 0);
+    return '<section class="td-sec td-projpanel" id="td-personpanel"><div class="td-sh"><h4><span class="tm-av">' + esc(initials(nm)) + "</span>" + esc(nm) + " · " + L.length + (L.length === 1 ? " task" : " tasks") + " this period" + (pp.ext ? (pp.uid === NONE ? " · in this team's clients' lists" : " · " + (pp.home ? "on " + esc(pp.home) : "not on a team") + ", tasks for this team only") : "") + "</h4>" +
+      '<span class="ip-meta">' + pp.done + " done, " + lo.length + " late, " + td.length + " still to do · " + hrs(est) + " estimated" + (pp.trackedKnown ? " · " + hrs(pp.tracked) + " tracked" : "") + '</span><span class="sp"></span><button type="button" class="ip-btn sm" data-person="" title="Close">✕ Close</button></div>' +
+      grp("Late, still open", lo, "Nothing overdue.") + grp("Still to do", td, "Nothing else due.") + grp("Done late", dl, "None - everything finished was on time.") + grp("Done on time", ok, "Nothing finished yet.", true) + "</section>";
+  }
   function drillHtml(list, none) {
     const now = Date.now(), dd = (ts) => (ts ? new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
     if (!list.length) return '<div class="tm-drill"><p class="ip-meta">' + esc(none) + "</p></div>";
@@ -770,7 +809,8 @@
     detail = { tid };
     if (!smSites.length) chrome.storage.local.get(["siteMonitorConfig", "teamBaseline", "teamHistory"]).then((g) => { smSites = (g.siteMonitorConfig && g.siteMonitorConfig.sites) || []; baseline = g.teamBaseline || {}; hist = g.teamHistory || {}; if (detail) paint(); });
     paint();
-    const id = { late: "td-late", proj: "td-proj", person: "td-people" }[kind];
+    const id = { late: "td-late", proj: "td-proj", person: "td-people", ontime: "td-ontime", todo: "td-todo", personpanel: "td-personpanel" }[kind];
+    const sec = id && host.querySelector("#" + id + " details"); if (sec) sec.open = true;
     const el = (id && host.querySelector("#" + id)) || host.querySelector(".td");
     if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
   }
@@ -786,10 +826,16 @@
       if (!b || !host.contains(b)) return;
       const d = b.dataset, i = Number(d.i);
       if (d.period) { period = d.period; localStorage.setItem("teamsPeriod", period); data = null; prevData = null; drill = null; return fetchData(false); }
-      if (d.open) { open[d.open] = !open[d.open]; return paint(); }
-      if ("back" in d) { const tid = detail && detail.tid; detail = null; paint(); const c = tid && host.querySelector('[data-card="' + tid + '"]'); if (c) { c.scrollIntoView({ block: "center" }); c.focus(); } return; }
+      if (d.open) { open[d.open] = open[d.open] === false; return paint(); }
+      if ("back" in d) { const tid = detail && detail.tid; detail = null; personOpen = ""; paint(); const c = tid && host.querySelector('[data-card="' + tid + '"]'); if (c) { c.scrollIntoView({ block: "center" }); c.focus(); } return; }
+      if (d.person != null) {
+        if (d.tid && (!detail || detail.tid !== d.tid)) { personOpen = d.person; openDetail(d.tid, "personpanel"); return; }
+        personOpen = personOpen === d.person ? "" : d.person; paint();
+        const el = personOpen && host.querySelector("#td-personpanel"); if (el) { el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("td-flash"); setTimeout(() => el.classList.remove("td-flash"), 1200); }
+        return;
+      }
       if (d.drill) return openDetail(d.tid, d.drill);
-      if (d.goteam) { openDetail(d.goteam, "all"); return; }
+      if (d.goteam) { personOpen = ""; openDetail(d.goteam, "all"); return; }
       if (d.sort) { const [id, k] = d.sort.split(":"), cur = sortBy[id]; sortBy[id] = cur && cur.k === k ? (cur.dir > 0 ? { k, dir: -1 } : null) : { k, dir: 1 }; if (!sortBy[id]) delete sortBy[id]; return paint(); }
       if (d.copytab) return copyText(tsv(tables[d.copytab] || []), "Table copied - paste it into a sheet");
       if ("copysum" in d) return copyText(summaryText, "Summary copied");
@@ -1110,6 +1156,17 @@
   #insTeamView .td-chart.dn .ln { stroke: #dc2626; } #insTeamView .td-chart.dn .ar { fill: rgba(220,38,38,.10); }
   #insTeamView .td-chart .hit.pt { fill: var(--tc); } #insTeamView .td-chart.cmp .hit.pt { fill: var(--muted); }
   #insTeamView .td-rep { all: unset; cursor: pointer; margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--tc); padding: 1px 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tc) 40%, transparent); }
+  #insTeamView .tm-exth { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); cursor: help; }
+  #insTeamView .tm-p.ext { opacity: .85; } #insTeamView .tm-p.ext .tm-av { background: transparent; border: 1px dashed var(--muted); color: var(--muted); }
+  #insTeamView .tm-p.ext small { font-weight: 500; color: var(--muted); margin-left: 4px; }
+  #insTeamView .td-tab tr.ext td { background: color-mix(in srgb, var(--muted) 8%, transparent); } #insTeamView .td-ext { font-size: 11px; color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: 0 7px; margin-left: 4px; }
+  #insTeamView .td-prow { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+  #insTeamView .td-prow:last-child { border-bottom: 0; }
+  #insTeamView .td-pmeta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-left: 26px; font-size: 12px; }
+  #insTeamView .td-st { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--tc) 14%, transparent); color: var(--text); }
+  #insTeamView .td-desc { padding-left: 26px; font-size: 12.5px; color: var(--muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #insTeamView button.tm-pn { all: unset; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } #insTeamView button.tm-pn:hover { color: var(--tc); text-decoration: underline; }
+  #insTeamView .td-link .tm-av { margin-right: 6px; }
   #insTeamView .td-rep:hover { background: color-mix(in srgb, var(--tc) 12%, transparent); }
   #insTeamView .td-tab tr.dup td .td-num { opacity: .7; }
   #insTeamView .td-tab tr.nf td { color: var(--muted); text-decoration: line-through dotted; }

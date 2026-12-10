@@ -3837,7 +3837,7 @@ async function pushAllToDrive(tok, accounts) {
 // Each key carries its own "last changed" stamp (extrasStamps) so the newest copy
 // wins per key: a fresh install adopts the Drive copy, while a newer local edit is
 // never overwritten by an older remote one.
-const EXTRA_KEYS = ["autoRules", "siteMonitorConfig", "theme", "cuFilter", "cuFilterMode", "cuFilterDefault", "customSounds", "cuManualOrder", "siteDirSeen", "reminders", "clientNotes", "taskNotes", "taskPins", "planOverrides", "localTasks", "cuDupesOk", "siteHosting"];
+const EXTRA_KEYS = ["autoRules", "siteMonitorConfig", "theme", "cuFilter", "cuFilterMode", "cuFilterDefault", "customSounds", "cuManualOrder", "siteDirSeen", "reminders", "clientNotes", "taskNotes", "taskPins", "planOverrides", "localTasks", "cuDupesOk", "siteHosting", "cuClientPresets"];
 // Drive Sync › "Sync everything with my other computers" (settings.syncEverything)
 // also carries the history kept on each computer.
 const EXTRA_KEYS_MORE = ["descAppliedLog", "descStyleExamples", "cnoteDismissed", "cnoteFold", "siteOff", "siteSnooze", "sitePhp", "siteTagManual", "smMineOnly", "autoCompleteLead", "driveSpareShared"];
@@ -9453,8 +9453,10 @@ function perfScores(perf, targetMs, now = Date.now()) {
   const lateDays = (t) => {
     let due = dayStartOf(t.dueDateMs);
     if (isMyLeave(due)) for (let i = 0; i < 60; i++) { due = nextDay(due); const g = new Date(due).getDay(); if (g !== 0 && g !== 6 && !isDayOff(due)) break; }
-    let late = Math.ceil((t.doneAt - (due + DAY)) / DAY);
-    for (let d = nextDay(due), i = 0; late > 0 && d < t.doneAt && i < 400; d = nextDay(d), i++) if (isMyLeave(d)) late--;
+    const wd = new Date(due), wg = wd.getDay(); wd.setDate(wd.getDate() + (wg >= 1 && wg <= 5 ? 5 - wg : 0) + 1); // done within the due week (by Friday) = on time
+    const end = wd.getTime();
+    let late = Math.ceil((t.doneAt - end) / DAY);
+    for (let d = end, i = 0; late > 0 && d < t.doneAt && i < 400; d = nextDay(d), i++) if (isMyLeave(d)) late--;
     return late;
   };
   const score = (from) => {
@@ -11380,7 +11382,7 @@ async function slackFetchFile(url, s) {
 }
 async function slackConnect(teamId) {
   const tab = await slackTab();
-  if (!tab) return { ok: false, error: "Open Slack in Chrome first (app.slack.com), signed in, then press Connect again." };
+  if (!tab) return { ok: false, error: "Slack isn't open in this Chrome. Open Slack in a tab (app.slack.com), sign in and let it load, then press Connect Slack again." };
   let raw = null;
   try { const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => { try { return localStorage.getItem("localConfig_v2"); } catch (e) { return null; } } }); raw = r && r.result; } catch (e) {}
   let cfg = null; try { cfg = JSON.parse(raw || "null"); } catch (e) {}
@@ -12504,15 +12506,17 @@ if (chrome.notifications && chrome.notifications.onButtonClicked) chrome.notific
 // (the 10-minute check reads every client channel - too much for every 2 minutes).
 const SLACK_ACT_PREFIX = "slack-act-";
 const SLACK_QUICK = { eyes: { react: "eyes" }, check: { react: "white_check_mark" }, onit: { reply: "Looking into it" } };
-const slackNotifyCfg = (v) => { const c = { on: true, min: 2, since: 0, ...(v || {}) }; c.min = Math.max(1, Math.min(60, Math.round(Number(c.min) || 2))); return c; };
+// every 30 s by default (Chrome's fastest background timer); half-minute steps up to an hour
+const slackNotifyCfg = (v) => { const c = { on: true, min: 0.5, since: 0, ...(v || {}) }; c.min = Math.max(0.5, Math.min(60, Math.round((Number(c.min) || 0.5) * 2) / 2)); return c; };
+const SLACK_FAST_ALARM = "slack-fast";
 let slackQuickRunning = false;
-async function slackQuickCheck() {
+async function slackQuickCheck(force) {
   if (await isHelperOnly()) return { skipped: "helper" };
   const g = await chrome.storage.local.get(["slackSession", "slackChannels", "slackNotify", "slackPoll", "slackQuickAt", "slackQuickSince"]);
   const s = g.slackSession, cfg = slackNotifyCfg(g.slackNotify);
   if (!s || !s.userId || !cfg.on || (g.slackPoll && g.slackPoll.authErr)) return { skipped: "off" };
   if (!cfg.since) { await chrome.storage.local.set({ slackNotify: { ...cfg, since: Date.now() } }); } // from now on: never a burst of old ones
-  if (Date.now() - (Number(g.slackQuickAt) || 0) < cfg.min * 60000 - 15000) return { skipped: "soon" };
+  if (!force && Date.now() - (Number(g.slackQuickAt) || 0) < cfg.min * 60000 - 10000) return { skipped: "soon" };
   if (slackQuickRunning || slackPolling) return { skipped: "busy" };
   slackQuickRunning = true;
   try {
@@ -12520,16 +12524,22 @@ async function slackQuickCheck() {
     const cc = await slackApi("client.counts", { thread_counts_by_channel: "false" }, s).catch(() => null);
     if (!cc || !cc.ok) return { ok: false, error: (cc && cc.error) || "no answer" };
     const since = { ...(g.slackQuickSince || {}) }, floor = String(Math.floor((Date.now() - 3600000) / 1000));
-    const byChannel = {};
-    const chans = (cc.channels || []).filter((c) => c && c.id && Number(c.mention_count) > 0 && Number(c.latest || 0) > Number(since[c.id] || floor)).slice(0, 10);
+    const byChannel = {}, map = g.slackChannels || {};
+    // Client channels with anything new (Slack's counts carry each channel's latest message): read now, not at the
+    // next 10-minute check. Only channels the full check has read once (it does the first look).
+    const { cnoteSince } = await chrome.storage.local.get("cnoteSince"), cs = cnoteSince || {};
+    const changed = (cc.channels || []).filter((c) => c && c.id && map[c.id] && map[c.id].client && cs[c.id] && Number(c.latest || 0) > Number(cs[c.id])).map((c) => c.id).slice(0, 10);
+    const chans = (cc.channels || []).filter((c) => c && c.id && !changed.includes(c.id) && Number(c.mention_count) > 0 && Number(c.latest || 0) > Number(since[c.id] || floor)).slice(0, 10);
     for (const c of chans) {
       const h = await slackApi("conversations.history", { channel: c.id, oldest: since[c.id] || floor, limit: "50" }, s).catch(() => null);
       if (h && h.ok) { byChannel[c.id] = h.messages || []; since[c.id] = String(c.latest); }
       await new Promise((x) => setTimeout(x, 300));
     }
     await chrome.storage.local.set({ slackQuickSince: since });
-    await slackMentionsUpdate(byChannel, [], g.slackChannels || {}, s); // also reads new DMs; notifies what's new
-    return { ok: true, read: chans.length };
+    // cnotePollChannels files client notices and tags from those channels, and reads new DMs itself
+    if (changed.length) { await cnotePollChannels(changed, map, s).catch(() => null); if (chans.length) await slackMentionsUpdate(byChannel, [], map, s); }
+    else await slackMentionsUpdate(byChannel, [], map, s); // also reads new DMs; notifies what's new
+    return { ok: true, read: chans.length + changed.length };
   } finally { slackQuickRunning = false; }
 }
 // One button: react 👀 / ✅, or reply "Looking into it" in the message's thread - as you.
@@ -13034,6 +13044,7 @@ async function ensurePeriodicAlarms() {
   await ensureAlarm(SYNC_ALARM, { periodInMinutes: 15 });
   // Live balance poll every 5 min - cheap API-only fetch, no tabs.
   await ensureAlarm(BALANCE_ALARM, { periodInMinutes: 5 });
+  await ensureAlarm(SLACK_FAST_ALARM, { periodInMinutes: 0.5 }); // Slack messages: does nothing until Slack is connected
   // Client site uptime monitor - only fires if a site goes down.
   await ensureAlarm(SITE_MONITOR_ALARM, { periodInMinutes: SITE_MONITOR_PERIOD_MIN });
   await otpAlarm(syncS).catch(() => {});
@@ -13171,6 +13182,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       const cfg = await getClickupConfig().catch(() => null);
       await maybeNotifyRunningTask(cfg).catch(() => {});
     }
+  } else if (alarm.name === SLACK_FAST_ALARM) {
+    await slackQuickCheck().catch(() => {});
   } else if (alarm.name === OTP_ALARM) {
     otpBurst().catch(() => {});
   } else if (alarm.name === BALANCE_ALARM) {
@@ -13757,7 +13770,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const ids = [...new Set((msg.userIds || []).map(String))].sort(), from = Number(msg.from) || 0, to = Number(msg.to) || 0;
         const projects = [...new Set((msg.projects || []).map((p) => String(p).trim()).filter(Boolean))].sort();
         const admin = cfg.adminToken && String(cfg.adminToken).trim();
-        const key = "v7|" + ids.join(",") + "|" + projects.join(",") + "|" + from + "|" + to;
+        const key = "v8|" + ids.join(",") + "|" + projects.join(",") + "|" + from + "|" + to;
         const g = await chrome.storage.local.get(["teamProgress", "teamLists"]);
         const kept = g.teamProgress && g.teamProgress.v === 5 ? g.teamProgress.by || {} : {};
         // peek: the last numbers kept for this window, however old, so the page shows them while it refreshes
@@ -13993,6 +14006,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         try {
           const u = String(msg.url || "");
           const cur = (await chrome.storage.local.get("siteHosting")).siteHosting || {};
+          // The client won't give hosting access (e.g. a reseller with 1000+ sites): kept with your reason, never looked up again.
+          if (msg.none) { cur[u] = { provider: "", panel: "", server: "", install: "", cf: false, none: true, note: String(msg.note || "").trim().slice(0, 500), src: "you", at: Date.now() }; await chrome.storage.local.set({ siteHosting: cur }); sendResponse({ ok: true }); break; }
           let panel = String(msg.panel || "").trim();
           if (panel && !/^https?:\/\//i.test(panel)) panel = "https://" + panel;
           if (panel) {
@@ -15375,7 +15390,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true, job });
         break;
       }
-      case "SLACK_CONNECT": { sendResponse(await slackConnect(msg.team).catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; }
+      case "SLACK_CONNECT": {
+        const r = await slackConnect(msg.team).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+        sendResponse(r);
+        // Read the messages straight away instead of waiting for the next check.
+        if (r && r.ok) { chrome.storage.local.set({ slackQuickAt: 0 }).then(() => slackQuickCheck()).catch(() => {}).then(() => slackPoll(true)).catch(() => {}); }
+        break;
+      }
       case "SLACK_DISCONNECT": { await chrome.storage.local.remove(["slackSession"]); await chrome.storage.local.set({ slackPoll: { ...((await chrome.storage.local.get("slackPoll")).slackPoll || {}), authErr: false, err: "" } }); sendResponse({ ok: true }); break; }
       case "SLACK_CHANNELS": { sendResponse(await slackChannelList().catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; }
       case "SLACK_MAP_SET": {
@@ -15713,6 +15734,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case "HUB_VERSION_CHECK": { sendResponse(await hubVersionCheck().catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "TEAM_DOCS": { const r = msg.force ? await teamDocsCheck(true).catch((e) => ({ ok: false, error: String((e && e.message) || e) })) : { ok: true }; const { teamDocs } = await chrome.storage.local.get("teamDocs"); sendResponse({ ...r, at: (teamDocs && teamDocs.at) || 0, list: (teamDocs && teamDocs.list) || [] }); break; }
+      case "SLACK_QUICK_NOW": { sendResponse(await slackQuickCheck(true).catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; } // the Slack page opened
       case "SLACK_POLL_NOW": { sendResponse(await slackPoll(true).catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; }
       case "ASG_CANCEL": {
         const g = await chrome.storage.local.get(ASG_KEY);

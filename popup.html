@@ -627,6 +627,21 @@
      left out above, so they stayed browser-white in dark mode and on backgrounds). */
   :where(input[type="search"], input[type="email"], input[type="url"], input[type="number"], input[type="date"], input[type="time"]) { background: var(--field, var(--card)); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
   :where(input[type="search"])::placeholder { color: var(--muted); }
+  /* Client menu › Your client filters (client-filters.js) */
+  .ccf-box { padding: 2px 7px 6px; }
+  .ccf-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ccf-p { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 999px; background: var(--card, transparent); overflow: hidden; }
+  .ccf-p button { border: 0; background: none; color: inherit; font: inherit; font-size: 12px; font-weight: 600; padding: 3px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  .ccf-p button small { font-weight: 500; opacity: .65; }
+  .ccf-p i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .ccf-p .ccf-x { padding: 3px 7px 3px 2px; opacity: .55; font-size: 11px; } .ccf-p .ccf-x:hover { opacity: 1; color: var(--red, #dc2626); }
+  .ccf-p.on { border-color: var(--accent, #6366f1); background: color-mix(in srgb, var(--accent, #6366f1) 14%, transparent); }
+  .ccf-p.edited { border-style: dashed; }
+  .ccf-acts { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 6px; }
+  .ccf-a { border: 1px dashed var(--border); background: none; color: var(--accent, #6366f1); font: inherit; font-size: 12px; font-weight: 600; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+  .ccf-in { flex: 1 1 140px; min-width: 0; font: inherit; font-size: 12px; padding: 3px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg, transparent); color: inherit; }
+  .ccf-hint { font-size: 11px; color: var(--muted); }
+  .ccf-h2 { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 7px !important; }
 </style>
 <link rel="stylesheet" href="theme-studio.css" />
 <script src="ui-theme.js"></script>
@@ -931,6 +946,7 @@
 <script src="rollup-help.js"></script>
 <script src="week-fold.js"></script>
 <script src="ar-status.js"></script>
+  <script src="client-filters.js"></script>
   <script src="local-tasks.js"></script>
   <script src="ui-extras.js"></script>
   <script src="simple-view.js"></script>

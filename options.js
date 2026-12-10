@@ -8416,6 +8416,8 @@ function optRenderCuFilterMenu() {
   // All on (no saved list): every client is drawn ticked, as it really shows them all
   cuBuildFacetList($("optCuFilterClientList"), "data-cf-client", clientVals, clients.length || cuFilterSingle || cuClientsCleared ? clients : clientVals, (v) => v);
   cuAddAllClientsBox($("optCuFilterClientList"), clientVals, clients);
+  // "Your client filters": All, the teams, saved sets of ticks (client-filters.js)
+  if (window.PcmClientFilters) window.PcmClientFilters.paint($("optCuFilterClientGroup"), { clients, mine: clientVals, apply: (list) => { cuFilter.clients = list; cuClientsCleared = false; cuFilter.clientsFlat = false; chrome.storage.local.set({ cuFilter }).catch(() => {}); optRenderCuFilterMenu(); optCuFilterBtnLabel(); cuClientPaintSearch(); optRepaintCuPreview(); } }).catch(() => {});
   const sg = $("optCuFilterStatusGroup"); if (sg) sg.hidden = !statusVals.length;
   const pg = $("optCuFilterPriorityGroup"); if (pg) pg.hidden = !priorityVals.length;
   // Your colours (🎨): a dot and its meaning each, then "No colour". Ticks for a
@@ -8508,6 +8510,7 @@ try {
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.settings) insSlackChannelOn = !(ch.settings.newValue && ch.settings.newValue.slackTagChannel === false); });
 } catch (e) {}
 try {
+  try { chrome.runtime.sendMessage({ type: "SLACK_QUICK_NOW" }, function () { void chrome.runtime.lastError; }); } catch (e) {} // the page opened: look for new messages now
   chrome.storage.local.get("slackMentions").then(function (g) { insSlackTags = (g && g.slackMentions && g.slackMentions.items) || []; try { renderSlackTab(); } catch (e) {} }).catch(function () {});
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.slackMentions) setTimeout(function () { try { renderSlackTab(); } catch (e) {} }, 0); });
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.slackMentions) insSlackTags = (ch.slackMentions.newValue && ch.slackMentions.newValue.items) || []; });
@@ -8986,7 +8989,8 @@ function insLateFrom(perf, now) {
     // The weekly Extra Task is your own time bucket, often closed a day late: not a deadline.
     if (/\bextra(?:\(s\)|s)?\s+task(?:\(s\)|s)?\b/i.test(t.name || "") || /^daily tracking$/i.test(String(t.client || "").trim())) return;
     var d = new Date(Number(t.dueDateMs)); d.setHours(0, 0, 0, 0);
-    var end = d.getTime() + DAY;
+    var g = d.getDay(); d.setDate(d.getDate() + (g >= 1 && g <= 5 ? 5 - g : 0) + 1); // done within the due week (by Friday) = on time
+    var end = d.getTime();
     if (t.doneAt < end) return;
     out.push({ id: String(t.id || ""), name: t.name || "(task)", url: t.url || (t.id ? "https://app.clickup.com/t/" + t.id : ""), client: t.client || "", due: Number(t.dueDateMs), doneAt: Number(t.doneAt), late: Math.max(1, Math.ceil((t.doneAt - end) / DAY)), state: "done" });
   });
@@ -9420,9 +9424,9 @@ function repOpenFile(fileId) {
   if (typeof document === "undefined") return;
   var on = document.getElementById("slackNotifyOn"), min = document.getElementById("slackNotifyMin");
   if (!on || !min) return;
-  chrome.storage.local.get("slackNotify").then(function (g) { var c = (g && g.slackNotify) || {}; on.checked = c.on !== false; min.value = String(c.min || 2); }).catch(function () {}); // on unless switched off
+  chrome.storage.local.get("slackNotify").then(function (g) { var c = (g && g.slackNotify) || {}; on.checked = c.on !== false; min.value = String(c.min || 0.5); }).catch(function () {}); // on unless switched off
   // Switching it on starts from now: messages already waiting never all fire at once.
-  var save = function () { var m = Math.max(1, Math.min(60, Math.round(Number(min.value) || 2))); min.value = String(m); chrome.storage.local.get("slackNotify").then(function (g) { var p = (g && g.slackNotify) || {}; chrome.storage.local.set({ slackNotify: { on: on.checked, min: m, since: on.checked ? (p.on !== false && p.since ? p.since : Date.now()) : 0 } }); }).catch(function () {}); };
+  var save = function () { var m = Math.max(0.5, Math.min(60, Math.round((Number(min.value) || 0.5) * 2) / 2)); min.value = String(m); chrome.storage.local.get("slackNotify").then(function (g) { var p = (g && g.slackNotify) || {}; chrome.storage.local.set({ slackNotify: { on: on.checked, min: m, since: on.checked ? (p.on !== false && p.since ? p.since : Date.now()) : 0 } }); }).catch(function () {}); };
   on.onchange = save; min.onchange = save;
 })();
 (function wireSlackSla() {
@@ -10770,6 +10774,7 @@ function renderSiteMonitorStatus(cfg) {
       const hzName = hz && hz.provider ? hz.provider + (hz.install ? " \u00b7 " + hz.install : hz.server && !hz.panel ? " \u00b7 " + hz.server : "") : "";
       const hzTip = hz ? (hz.src === "you" ? "Set by you. " : "Found from the domain's DNS" + (hz.server ? " (server " + hz.server + ")" : "") + ". ") + (hz.panel ? "Opens " + hz.panel : "") : "";
       const hostTxt = ' \u00b7 <span class="sm-host">\uD83D\uDDA5 ' + (!hz ? '<span class="hint">hosting not looked up yet</span>'
+        : hz.none ? '<span class="sm-hostnone" title="' + escapeHtml("Not provided by the client" + (hz.note ? ": " + hz.note : "") + ". Set by you - press the pencil to change it.") + '">Not provided by client' + (hz.note ? ' <span class="sm-hostwhy">\u24D8</span>' : "") + "</span>"
         : hz.provider && hz.panel ? '<a href="' + escapeHtml(hz.panel) + '" target="_blank" rel="noopener" title="' + escapeHtml(hzTip) + '">' + escapeHtml(hzName) + "</a>"
         : hz.provider ? '<span title="' + escapeHtml(hzTip) + '">' + escapeHtml(hzName) + "</span>"
         : '<span class="hint" title="' + escapeHtml(hz.cf ? "Cloudflare sits in front of this site and hides the real server. Set the hosting link yourself with the pencil." : "Nothing in the domain's DNS names a known host" + (hz.server ? " (server " + hz.server + ")" : "") + ". Set the hosting link yourself with the pencil.") + '">' + (hz.cf ? "hosting hidden (Cloudflare)" : "hosting unknown" + (hz.server ? " \u00b7 " + escapeHtml(hz.server) : "")) + "</span>")
@@ -11269,7 +11274,7 @@ if ($("siteMonitorStatus")) $("siteMonitorStatus").addEventListener("click", asy
     if (!span || span.querySelector("input")) return;
     span.classList.add("sm-editing");
     const url = he.dataset.smHost;
-    span.innerHTML = '\uD83D\uDDA5 <input type="url" class="sm-hostin" placeholder="Control panel address, e.g. https://server.example.com:2083/" /> <button type="button" class="sm-act" data-sm-hostsave="1">Save</button> <button type="button" class="sm-act" data-sm-hostauto="1" title="Forget your link and look it up again">Automatic</button> <button type="button" class="sm-act" data-sm-hostcancel="1">Cancel</button> <span class="hint" data-sm-hostmsg></span>';
+    span.innerHTML = '\uD83D\uDDA5 <input type="url" class="sm-hostin" placeholder="Control panel address, e.g. https://server.example.com:2083/" /> <button type="button" class="sm-act" data-sm-hostsave="1">Save</button> <button type="button" class="sm-act" data-sm-hostauto="1" title="Forget your link and look it up again">Automatic</button> <button type="button" class="sm-act" data-sm-hostnone="1" title="The client does not give hosting access: show Not provided by client, with your reason">Not provided</button> <button type="button" class="sm-act" data-sm-hostcancel="1">Cancel</button> <span class="hint" data-sm-hostmsg></span>';
     const inp = span.querySelector("input"); inp.value = he.dataset.smPanel || ""; inp.focus(); inp.select();
     const done = async () => renderSiteMonitorStatus(await getSiteMonitorConfigOpt());
     const save = async (panel) => {
@@ -11279,6 +11284,13 @@ if ($("siteMonitorStatus")) $("siteMonitorStatus").addEventListener("click", asy
     };
     span.querySelector("[data-sm-hostsave]").onclick = () => save(inp.value.trim());
     span.querySelector("[data-sm-hostauto]").onclick = () => save("");
+    span.querySelector("[data-sm-hostnone]").onclick = async () => {
+      const note = prompt("Why isn't hosting access provided? (shown when someone points at it)", "");
+      if (note === null) return;
+      const msg = span.querySelector("[data-sm-hostmsg]"); msg.textContent = "Saving\u2026";
+      const r = await send({ type: "SITE_HOSTING_SET", url, none: true, note }).catch(() => null);
+      if (r && r.ok) { span.classList.remove("sm-editing"); done(); } else msg.textContent = "Couldn't: " + ((r && r.error) || "no answer");
+    };
     span.querySelector("[data-sm-hostcancel]").onclick = () => { span.classList.remove("sm-editing"); done(); };
     inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") save(inp.value.trim()); if (ev.key === "Escape") { span.classList.remove("sm-editing"); done(); } });
     return;
@@ -11972,7 +11984,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
