@@ -73,6 +73,8 @@
   const nameOf = (a) => a.username || ("User " + a.id);
 
   let pop = null;
+  let meId = null; // my ClickUp id (CLICKUP_ME), for the ⇄ Hand over button
+  const me = async () => { if (meId == null) { const r = await send({ type: "CLICKUP_ME" }, 8000); meId = (r && r.id) || ""; } return meId; };
   const close = () => { if (pop) { pop.remove(); pop = null; } };
 
   // Take the person off every row of that task right away (a task can be listed
@@ -202,6 +204,22 @@
       bell.title = "Send " + nameOf(a) + " a reminder about this task";
       bell.onclick = () => remind(a, r);
       r.append(av, n, bell, x);
+      // ⇄ Hand over (one owner per task): they keep it, a comment tags them, I come off. Only when I'm on it too.
+      me().then((mid) => {
+        if (!mid || String(a.id) === mid || !(t.assignees || []).some((y) => String(y.id) === mid) || !r.isConnected) return;
+        const h = document.createElement("button");
+        h.type = "button"; h.className = "asg-b"; h.textContent = "\u21C4";
+        h.title = "Hand over to " + nameOf(a) + ": take me off and leave a comment that tags them";
+        h.onclick = async () => {
+          if (!h.dataset.sure) { h.dataset.sure = "1"; say("Hand this task over to " + nameOf(a) + "? You come off it and a comment tags them. Press \u21C4 again to do it."); return; }
+          h.disabled = true; say("Handing over to " + nameOf(a) + "\u2026");
+          const res = await send({ type: "CLICKUP_HANDOVER", taskId: String(t.id), toId: String(a.id), toName: nameOf(a), toOn: true }, 30000);
+          if (!res || !res.ok) { h.disabled = false; delete h.dataset.sure; say("Couldn't hand it over: " + ((res && res.error) || "no answer from ClickUp"), true); return; }
+          dropEverywhere(t, { id: mid, username: "" }, true);
+          say("Handed over to " + nameOf(a) + ". You're off the task and they were tagged in a comment.");
+        };
+        r.insertBefore(h, bell);
+      });
       const addBox = pop.querySelector(".asg-sched, .asg-add");
       if (addBox) pop.insertBefore(r, addBox); else pop.appendChild(r);
     };

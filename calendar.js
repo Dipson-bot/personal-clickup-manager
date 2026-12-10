@@ -168,6 +168,8 @@
 
   // ---- company days (holidays, work from home) ----
   let company = [];
+  // My Google Calendar meetings (lib-gdata.js, storage gcalEvents), as kind "meet" events in `company`.
+  let meetings = [], gcal = { on: false, email: "", err: "", at: 0 }, team = null; // team = meetMine (team meetings from Slack)
   const ymd = (ts) => { const d = new Date(ts); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   const parseYmd = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : 0; };
   function eventsOn(ts) {
@@ -205,7 +207,7 @@
     return String(h).padStart(2, "0") + ":" + String(Math.min(59, Math.max(0, Number(min) || 0))).padStart(2, "0");
   };
   const fmtTime12 = (hhmm) => { const t = to12(hhmm); return t.h12 + ":" + String(t.min).padStart(2, "0") + " " + (t.pm ? "PM" : "AM"); };
-  const icon = (kind) => kind === "holiday" ? "\uD83C\uDF89" : kind === "wfh" ? "\uD83C\uDFE0" : kind === "fest" ? "\uD83E\uDE94" : "\uD83D\uDCCC";
+  const icon = (kind) => kind === "holiday" ? "\uD83C\uDF89" : kind === "wfh" ? "\uD83C\uDFE0" : kind === "fest" ? "\uD83E\uDE94" : kind === "meet" ? "\uD83D\uDCC5" : "\uD83D\uDCCC";
   // An event's time ("2:00 PM") after its title.
   const evTime = (e) => { if (!e || !e.time) return ""; const [h, m] = e.time.split(":").map(Number); return " \u00b7 " + new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
   // Today's status or the next thing starting within two weeks, for the chip.
@@ -216,7 +218,10 @@
     const lv = leaveOn(now);
     if (lv) return "🌴 On leave" + (lv.to && lv.to !== ymd(now) ? " until " + fmtShort(parseYmd(lv.to)) : " today");
     const wfh = today.find((e) => e.kind === "wfh");
-    const soon = company.filter((e) => e.from > ymd(now) && parseYmd(e.from) - now < 14 * 86400000).sort((a, b) => a.from.localeCompare(b.from))[0];
+    // Today's next meeting (or the one on now) beats a company event further off.
+    const mt = meetings.filter((m) => !m.allDay && m.from === ymd(now) && m.endTs > now).sort((a, b) => a.startTs - b.startTs)[0];
+    if (mt) return (wfh ? icon("wfh") + " WFH \u00b7 " : "") + icon("meet") + " " + (mt.startTs <= now ? "Now: " : new Date(mt.startTs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " ") + mt.title;
+    const soon = company.filter((e) => e.kind !== "meet" && e.from > ymd(now) && parseYmd(e.from) - now < 14 * 86400000).sort((a, b) => a.from.localeCompare(b.from))[0];
     if (soon && (!wfh || soon.kind === "holiday")) return (wfh ? icon("wfh") + " WFH \u00b7 " : "") + icon(soon.kind) + " " + soon.title + (soon.kind === "event" ? " " + fmtShort(parseYmd(soon.from)) + evTime(soon) : " from " + fmtShort(parseYmd(soon.from)));
     if (wfh) return icon("wfh") + " Work from home" + (wfh.to ? " until " + fmtShort(parseYmd(wfh.to)) : "");
     return "";
@@ -265,7 +270,16 @@
   // insOpenCache): read when the calendar opens, asked for again when it is
   // more than 2 hours old - ClickUp is read at most once per open (3-min cache).
   let openAll = null, openAsked = 0;
+  // Team meetings: the background works them out at once when the calendar opens (and when the team
+  // list changes), instead of waiting for its once-a-minute check behind every other job.
+  let meetAsked = 0;
+  function meetNow(force) {
+    if (!force && Date.now() - meetAsked < 60000) return;
+    meetAsked = Date.now();
+    try { chrome.runtime.sendMessage({ type: "MEET_REFRESH" }, () => void chrome.runtime.lastError); } catch (e) {}
+  }
   async function freshOpen() {
+    meetNow();
     if (openAll && Date.now() - (Number(openAll.at) || 0) < 2 * 3600000) return;
     if (Date.now() - openAsked < 10 * 60000) return;
     openAsked = Date.now();
@@ -347,7 +361,13 @@
     .pcal-multi button { font: inherit; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; }
     .pcal-day.out { opacity: .38; }
     .pcal-day.we { background: rgba(220,38,38,.14); }
-    .pcal-day.today { border-color: var(--indigo, #6366f1); box-shadow: inset 0 0 0 1px var(--indigo, #6366f1); }
+    /* today: lifted out of the grid in the brand colour, so it is found at a glance */
+    .pcal-day.today { --td: var(--st-brand, var(--indigo, #6366f1)); position: relative; z-index: 2; transform: scale(1.12); background: var(--td) !important; border-color: var(--td); box-shadow: 0 6px 16px color-mix(in srgb, var(--td) 45%, transparent), 0 0 0 2px var(--card, #fff); }
+    .pcal-day.today, .pcal-day.today :is(.ad, .bsd, .mtg, .rm) { color: #fff !important; }
+    .pcal-day.today .ad { font-weight: 800; }
+    .pcal-day.today .n { background: #fff; color: #1f2937; }
+    html[data-pal-light="rankmetop"]:not([data-theme="dark"]) .pcal-day.today, html[data-pal-light="rankmetop"]:not([data-theme="dark"]) .pcal-day.today :is(.ad, .bsd, .mtg, .rm),
+    html[data-theme="dark"][data-pal-dark="rankmetop"] .pcal-day.today, html[data-theme="dark"][data-pal-dark="rankmetop"] .pcal-day.today :is(.ad, .bsd, .mtg, .rm) { color: #1f1300 !important; }
     .pcal-day.hol { background: rgba(239,68,68,.36); }
     .pcal-day.hol .ad { color: #ef4444; }
     .pcal-day.lv { background: rgba(139,92,246,.30); } .pcal-day.lv .ad { color: #7c3aed; }
@@ -369,7 +389,7 @@
     html[data-theme="dark"] .pcal-day.hol { background: linear-gradient(160deg, rgba(244,63,94,.62), rgba(244,63,94,.38)); border-color: rgba(251,113,133,.55); }
     html[data-theme="dark"] .pcal-day.hol .ad { color: #fff; }
     html[data-theme="dark"] .pcal-day.hol .bsd { color: #ffe4e6; }
-    html[data-theme="dark"] .pcal-day.today { border-color: var(--indigo, #6366f1); box-shadow: inset 0 0 0 1px var(--indigo, #6366f1), 0 0 14px rgba(129,140,248,.45); }
+    html[data-theme="dark"] .pcal-day.today { box-shadow: 0 0 18px color-mix(in srgb, var(--td) 60%, transparent), 0 0 0 2px var(--card, #111); }
     html[data-theme="dark"] .pcal-day .rm { color: #fbbf24; }
     html[data-theme="dark"] .pcal-day.out { opacity: .32; }
     .lg-we { background: rgba(220,38,38,.35) !important; } .lg-hol { background: rgba(239,68,68,.8) !important; } .lg-wfh { background: rgba(59,130,246,.6) !important; }
@@ -380,7 +400,15 @@
     .pcal-go input { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 3px 6px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg2, transparent); color: var(--text); color-scheme: light dark; }
     .pcal-day .ad { font-weight: 700; font-size: 12.5px; line-height: 1.1; }
     .pcal-day .bsd { display: block; font-size: 10px; color: var(--muted); }
-    .pcal-day .rm { position: absolute; right: 3px; bottom: 2px; font-size: 9.5px; font-weight: 700; color: var(--amber, #d97706); }
+    .pcal-day .mk { display: flex; justify-content: flex-end; gap: 3px; line-height: 1.05; margin-top: 1px; pointer-events: none; } /* own line under the dates: never on top of them */
+    .pcal-day .mtg { font-size: 9px; font-weight: 700; color: var(--indigo, #6366f1); }
+    .pcal-day.hasmeet { box-shadow: inset 0 -3px 0 var(--indigo, #6366f1); }
+    .pcal-day .bsd.mo { font-size: 9px; letter-spacing: -.25px; } /* "Pou 1" / "Jan 1" fits beside the corner marks */
+    .pcal-lead { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .pcal-gcal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 2px; font-size: 11.5px; color: var(--muted); }
+    .pcal-gcal button { font: inherit; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 6px; border: 1px solid var(--border, #d4d4d8); background: transparent; color: inherit; cursor: pointer; }
+    .pcal-gcal .err { color: var(--red, #dc2626); }
+    .pcal-day .rm { font-size: 9.5px; font-weight: 700; color: var(--amber, #d97706); }
     .pcal-day .n { position: absolute; right: 3px; top: 3px; font-size: 9.5px; font-weight: 700; padding: 0 4px; border-radius: 99px; background: var(--indigo, #6366f1); color: #fff; }
     .pcal-day .n.late { background: var(--amber, #d97706); }
     /* The day the date sits on while a due date is being set (both themes, and
@@ -614,17 +642,23 @@
       if (bsMode && bs) {
         // Nepali month: its day big, the English date small.
         b.appendChild(el("span", "ad", String(bs.d)));
-        b.appendChild(el("span", "bsd", d.getDate() === 1 ? d.toLocaleDateString(undefined, { month: "short" }) + " 1" : String(d.getDate())));
+        b.appendChild(el("span", "bsd" + (d.getDate() === 1 ? " mo" : ""), d.getDate() === 1 ? d.toLocaleDateString(undefined, { month: "short" }) + " 1" : String(d.getDate())));
       } else {
         b.appendChild(el("span", "ad", String(d.getDate())));
-        if (bs) b.appendChild(el("span", "bsd", bs.d === 1 ? BS_NAMES[bs.m - 1].slice(0, 3) + " 1" : String(bs.d)));
+        if (bs) b.appendChild(el("span", "bsd" + (bs.d === 1 ? " mo" : ""), bs.d === 1 ? BS_NAMES[bs.m - 1].slice(0, 3) + " 1" : String(bs.d)));
       }
       const fest = festivalOn(ts);
       if (fest) { b.classList.add("fest"); b.appendChild(fest[3] ? el("span", "fn", fest[1]) : el("span", "fd")); }
       const c = counts.get(k);
       if (c && c.n) { const n = el("span", "n" + (c.open && k < todayK ? " late" : ""), String(c.n)); n.title = c.n + " task" + (c.n === 1 ? "" : "s") + " due" + (c.open ? " (" + c.open + " not done)" : ""); b.appendChild(n); }
-      const rms = remindersOn(ts);
-      if (rms.length) { const rm = el("span", "rm", "\u23F0" + (rms.length > 1 ? rms.length : "")); b.appendChild(rm); }
+      const rms = remindersOn(ts), nm = evs.filter((e) => e.kind === "meet").length;
+      if (rms.length || nm) { // reminder and meeting marks on their own line, clear of both dates
+        const mk = el("span", "mk");
+        if (nm) mk.appendChild(el("span", "mtg", "\uD83D\uDCC5" + (nm > 1 ? nm : "")));
+        if (rms.length) mk.appendChild(el("span", "rm", "\u23F0" + (rms.length > 1 ? rms.length : "")));
+        b.appendChild(mk);
+      }
+      if (nm) b.classList.add("hasmeet");
       b.title = d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) + (bs ? " \u00b7 " + BS_NAMES[bs.m - 1] + " " + bs.d + ", " + bs.y : "") +
         (fest ? "\n\uD83E\uDE94 " + fest[0] : "") +
         (evs.length ? "\n" + evs.map((e) => icon(e.kind) + " " + e.title + evTime(e) + (e.note ? " - " + e.note : "")).join("\n") : "") + (c && c.n ? "\n" + c.n + " task" + (c.n === 1 ? "" : "s") + " due" : "") +
@@ -755,8 +789,32 @@
     }
     if (picker && picker.time) pop.appendChild(timeRow());
     const lg = el("div", "pcal-legend");
-    lg.innerHTML = '<span>\u23F0 Reminder</span><span><i class="lg-we"></i>Weekend</span><span><i class="lg-hol"></i>Holiday</span><span><i class="lg-wfh"></i>Work from home</span><span><i style="background:rgba(139,92,246,.7)"></i>My leave</span><span><i style="background:#d97706;border-radius:50%"></i>Festival</span><span><i style="background:var(--indigo,#6366f1)"></i>Tasks due</span>';
+    lg.innerHTML = '<span>\u23F0 Reminder</span><span><i class="lg-we"></i>Weekend</span><span><i class="lg-hol"></i>Holiday</span><span><i class="lg-wfh"></i>Work from home</span><span><i style="background:rgba(139,92,246,.7)"></i>My leave</span><span><i style="background:#d97706;border-radius:50%"></i>Festival</span><span><i style="background:var(--indigo,#6366f1)"></i>Tasks due</span><span>\uD83D\uDCC5 Meeting</span>';
     pop.appendChild(lg);
+    // Google Calendar, for anyone who connected it before: its status, Refresh and Disconnect.
+    if (!picker) {
+      const gw = el("div", "pcal-gcal"), ask = (type) => new Promise((ok) => { try { chrome.runtime.sendMessage({ type }, (r) => { void chrome.runtime.lastError; ok(r || null); }); } catch (x) { ok(null); } });
+      const btn = (t, f) => { const b = el("button", "", t); b.type = "button"; b.onclick = async (ev2) => { ev2.stopPropagation(); b.disabled = true; await f(b); b.disabled = false; }; return b; };
+      if (gcal.on) { // connected already: refresh / disconnect (no Connect button: it only crowded the calendar)
+        gw.append(el("span", "", "\uD83D\uDCC5 Google Calendar" + (gcal.email ? " \u00b7 " + gcal.email : "") + (gcal.at ? " \u00b7 read " + new Date(gcal.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "")));
+        if (gcal.err) gw.appendChild(el("span", "err", gcal.err));
+        gw.append(btn("Refresh", async () => { await ask("GCAL_REFRESH"); }), btn("Disconnect", async () => { await ask("GCAL_DISCONNECT"); }));
+      }
+      if (gcal.on) pop.appendChild(gw);
+      const tw = el("div", "pcal-gcal");
+      const names = (team && team.teams || []).map((t) => (t === "Global" ? "Global" : "Team " + t)).join(" + ");
+      tw.append(el("span", "", "\uD83D\uDC65 " + (!team || !team.has ? "Team meetings: loading\u2026" : !names ? "Team meetings: join a team (Insights \u203A Teams) to see yours" : names + " meetings" + (team.fromSlack ? " (from Slack)" : "") + " \u00b7 reminder 5 min before")));
+      if (team && team.has && names) {
+        const lb = el("label", "pcal-lead"), cb = document.createElement("input");
+        cb.type = "checkbox"; cb.checked = !!team.lead;
+        cb.onclick = (ev2) => ev2.stopPropagation();
+        cb.onchange = () => { try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { teamLead: cb.checked } }, () => { void chrome.runtime.lastError; chrome.runtime.sendMessage({ type: "MEET_REFRESH" }, () => void chrome.runtime.lastError); }); } catch (x) {} };
+        lb.title = "Team feedback meetings are for team leads only";
+        lb.append(cb, document.createTextNode(" I lead my team"));
+        tw.appendChild(lb);
+      }
+      pop.appendChild(tw);
+    }
     // Company days in this month and the next few weeks.
     const fromK = ymd(first.getTime()), toK = ymd(new Date(last.getFullYear(), last.getMonth() + 1, last.getDate()).getTime());
     // Named days (festivals) in the same weeks, listed with the office's days.
@@ -772,7 +830,8 @@
       days.sort((a, b) => a[0].localeCompare(b[0]));
       return { from: days[0][0], to: days[days.length - 1][0], kind: "fest", title: g, days };
     }));
-    const all = company.filter((e) => e.kind !== "festival" && (e.to || e.from) >= fromK && e.from <= toK).concat(fests).sort((a, b) => a.from.localeCompare(b.from));
+    const meetTo = ymd(Date.now() + 7 * 86400000);
+    const all = company.filter((e) => e.kind !== "festival" && (e.kind !== "meet" || (e.from >= todayK && e.from <= meetTo)) && (e.to || e.from) >= fromK && e.from <= toK).concat(fests).sort((a, b) => a.from.localeCompare(b.from));
     // Only what's still ahead, unless the whole month is in the past; the rest
     // folds into "Show earlier".
     const past = all.filter((e) => (e.to || e.from) < todayK && toK >= todayK);
@@ -801,6 +860,13 @@
         }
         row.append(icon(e.kind) + " " + e.title + evTime(e));
         if (e.note) row.title = e.note + "\n" + row.title;
+        if (e.kind === "meet" && e.url) {
+          row.title = (e.meet ? "Join the meeting" : "Open it in Google Calendar") + (e.note ? "\n" + e.note : "");
+          row.appendChild(el("small", "", fmtShort(parseYmd(e.from))));
+          row.onclick = (ev2) => { ev2.stopPropagation(); window.open(e.url, "_blank", "noopener"); };
+          ev.appendChild(row);
+          return;
+        }
         row.appendChild(el("small", "", fmtShort(parseYmd(e.from)) + (e.to && e.to !== e.from ? " \u2013 " + fmtShort(parseYmd(e.to)) : "")));
         row.onclick = (ev2) => { ev2.stopPropagation(); goTo(e.from); };
         ev.appendChild(row);
@@ -963,21 +1029,32 @@
     if (bs) chip.appendChild(el("span", "bs", "\u00b7 " + bs));
     const hu = headsUp(now);
     if (hu) chip.appendChild(el("span", "ev", "\u00b7 " + hu));
-    chip.title = "Calendar: English and Nepali dates, company holidays, work-from-home days and tasks due. Click to open.";
+    chip.title = "Calendar: English and Nepali dates, company holidays, work-from-home days, your team meetings and tasks due. Click to open.";
   }
   async function load() {
     try {
-      const g = await chrome.storage.local.get(["companyCalendar", "clickupState", "reminders", "insOpenCache", "settings"]);
+      const g = await chrome.storage.local.get(["companyCalendar", "clickupState", "reminders", "insOpenCache", "settings", "gcalAuth", "gcalEvents", "meetMine", "meetSched"]);
+      const ge = g.gcalEvents || {};
+      gcal = { on: !!g.gcalAuth, email: (g.gcalAuth && g.gcalAuth.email) || "", err: ge.err || "", at: ge.at || 0 };
+      meetings = g.gcalAuth ? (ge.items || []).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: !!x.allDay, startTs: x.start, endTs: x.end,
+        ...(x.allDay ? {} : { time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0") }),
+        ...(x.where ? { note: x.where } : {}), url: x.meet || x.link, meet: !!x.meet })) : [];
+      // Team meetings from Slack; one already in Google Calendar at the same time is shown once.
+      team = g.meetMine ? { ...g.meetMine, has: true } : { has: false, teams: [], items: [] };
+      if (!g.meetMine) meetNow(true);
+      const gStarts = new Set(meetings.map((m) => m.startTs));
+      meetings = meetings.concat((team.items || []).filter((x) => !gStarts.has(x.start)).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end,
+        time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0"), note: "reminder 5 min before", ...(team.link ? { url: team.link } : {}) })));
       leave = g.settings && Array.isArray(g.settings.myLeave) ? g.settings.myLeave : [];
       openAll = g.insOpenCache && Array.isArray(g.insOpenCache.tasks) ? g.insOpenCache : openAll;
-      company = Array.isArray(g.companyCalendar) ? g.companyCalendar : [];
+      company = (Array.isArray(g.companyCalendar) ? g.companyCalendar : []).concat(meetings);
       reminders = Array.isArray(g.reminders) ? g.reminders : [];
       state = g.clickupState || null;
     } catch (e) {}
     paintChip();
     if (pop) paintMonth();
   }
-  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.companyCalendar || ch.clickupState || ch.reminders || ch.insOpenCache || (ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)))) load(); }); } catch (e) {}
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.teamsShared || ch.pcmTeams)) meetNow(true); if (area === "local" && (ch.companyCalendar || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.clickupState || ch.reminders || ch.insOpenCache || (ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)))) load(); }); } catch (e) {}
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.calMode && (ch.calMode.newValue === "bs" || ch.calMode.newValue === "ad")) calMode = ch.calMode.newValue; }); } catch (e) {}
   setInterval(paintChip, 60000); // the date rolls over at midnight
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load); else load();

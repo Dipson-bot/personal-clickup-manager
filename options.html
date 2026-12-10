@@ -1697,6 +1697,11 @@
   .sd-ch svg, .sd-ch .sd-svg { max-width: 100%; }
   .sd-aside .sd-cols { grid-template-columns: 1fr; margin-top: 0; }
   .sd-aside .sd-todo, .sd-aside .sd-facts { background: var(--card); }
+  .sd-flash { animation: sdFlash 2.2s ease-out; border-radius: 12px; }
+  .ins-bulkho { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0 8px; }
+  .ins-hopick { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+  .sd-kpitodo-h { margin: 10px 0 4px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  @keyframes sdFlash { 0%, 45% { box-shadow: 0 0 0 3px var(--indigo), 0 0 0 8px color-mix(in srgb, var(--indigo) 22%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
   @media (max-width: 1240px) { .sd-layout { grid-template-columns: 1fr !important; } .sd-aside .sd-charts { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); } }
   /* KPI targets: main target + summary counts, status chips, a path line per row */
   .sd-ktop { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: stretch; margin: 10px 0 12px; }
@@ -2098,6 +2103,37 @@
 </style>
 <link rel="stylesheet" href="theme-studio.css" />
 <script src="ui-theme.js"></script>
+<style id="dashLayout">
+  /* Dashboard layout: cards keep their own height (no empty gap), Extra task in its own panel,
+     one toolbar style, and every client in the Tasks list as its own clearly marked block. */
+  .dash-top { align-items: start; }
+  .dash-top > #cuTodayWrap > #cuAutoExtra { margin-top: 16px; padding: 12px 14px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--st-brand, var(--indigo, #6366f1)) 9%, var(--card, #fff)); }
+  .dash-top > #dashWeekCard > .pcm-foldrow { margin-top: 14px; }
+  #dashTasksCard > .dash-h { gap: 8px; align-items: center; }
+  #dashTasksCard > .dash-h :is([id="dashRefresh"], .cu-tgbtn, .cu-filter-btn, .lt-new-h) { height: 30px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; border-radius: 9px; font-size: 13px; font-weight: 600; line-height: 1; border: 1px solid var(--border, #e4e4e7); background: var(--card, #fff); color: var(--text); opacity: 1; }
+  #dashTasksCard > .dash-h [id="dashRefresh"] { padding: 0 10px; }
+  #dashTasksCard > .dash-h :is([id="dashRefresh"], .cu-tgbtn, .cu-filter-btn):hover { border-color: var(--st-brand, var(--indigo, #6366f1)); }
+  #dashTasksCard > .dash-h .cu-tgwrap { display: inline-flex; gap: 6px; background: none; padding: 0; opacity: 1; }
+  #dashTasksCard > .dash-h #dashSearch { height: 30px; box-sizing: border-box; }
+  #dashTasksCard > .dash-h .lt-new-h { background: var(--st-brand, var(--indigo, #6366f1)); border-color: transparent; color: #1f1300; }
+  html:not([data-pal-light="rankmetop"]) #dashTasksCard > .dash-h .lt-new-h { color: #fff; }
+  html[data-theme="dark"] #dashTasksCard > .dash-h .lt-new-h { color: #1f1300; }
+  html[data-theme="dark"]:not([data-pal-dark="rankmetop"]) #dashTasksCard > .dash-h .lt-new-h { color: #fff; }
+  /* client blocks */
+  #dashTasksCard .cu-groupwrap { --pcm-gedge: color-mix(in srgb, var(--st-brand, var(--indigo, #6366f1)) 32%, var(--border, #e4e4e7)); }
+  #dashTasksCard .cu-groupwrap > .cu-mgroup.ex-client { margin-top: 20px; padding: 10px 12px 10px 16px; min-height: 44px; box-sizing: border-box; color: var(--muted); background: color-mix(in srgb, var(--st-brand, var(--indigo, #6366f1)) 14%, var(--card, #fff)); box-shadow: inset 4px 0 0 var(--st-brand, var(--indigo, #6366f1)); }
+  #dashTasksCard .cu-groupwrap > .cu-mgroup.ex-client:first-child, #dashTasksCard .cu-groupwrap > .pcs-sorthead + .cu-mgroup.ex-client { margin-top: 4px; }
+  #dashTasksCard .cu-groupwrap > .cu-mgroup.ex-client > b { font-size: 14.5px; font-weight: 700; color: var(--text); }
+  #dashTasksCard .cu-groupwrap > .cu-mgroup.ex-client > span:not(.pcm-chtools):not(.cu-tgbtn) { font-size: 12px; }
+  html[data-theme="dark"] #dashTasksCard .cu-groupwrap > .cu-mgroup.ex-client { background: color-mix(in srgb, var(--st-brand, var(--indigo, #818cf8)) 16%, var(--card, #111)); }
+  /* a client's own buttons: out of the way until you point at (or tab into) its heading */
+  #dashTasksCard .cu-groupwrap > .cu-mgroup.ex-client :is(.cu-tgwrap, .pcm-grpbtn) { opacity: 0; transition: opacity .15s; }
+  #dashTasksCard .cu-groupwrap > .cu-mgroup.ex-client:is(:hover, :focus-within) :is(.cu-tgwrap, .pcm-grpbtn) { opacity: 1; }
+  #dashTasksCard .cu-groupwrap > .cu-mgroup.ex-client > .cu-tgwrap > .cu-tgbtn { opacity: 1; }
+  /* the same for a week's sub-heading inside a client ("Week of Dec 6 - 12") */
+  #dashTasksCard .cu-groupwrap > .cu-wkgroup > .cu-tgwrap { opacity: 0; transition: opacity .15s; }
+  #dashTasksCard .cu-groupwrap > .cu-wkgroup:is(:hover, :focus-within) > .cu-tgwrap { opacity: 1; }
+</style>
 </head>
 <body class="tabbed">
 <div class="wrap">
@@ -2190,7 +2226,7 @@
       </div>
 
       <div class="card dash-card cu-needs-config" id="dashWeekCard" style="display:none;">
-        <div class="dash-h"><h3 id="optWeekTitle" class="dash-click" title="Show this week's tasks in the Tasks list (applies the This week filter)">This week</h3><span class="hint" id="optWeekRange"></span><span class="spacer"></span>
+        <div class="dash-h"><h3 id="optWeekTitle" class="dash-click" title="Show this week's tasks in the Tasks list (applies the This week filter)">Week progress</h3><span class="hint" id="optWeekRange"></span><span class="spacer"></span>
           <div class="opt-toggle sm" id="optWeekToggle">
             <button type="button" data-to="today">To today</button>
             <button type="button" data-to="friday" title="The whole week, Sunday to Saturday (tasks due on a weekend count too)">Whole week</button>
@@ -3835,6 +3871,11 @@
   <div class="card" id="featuresCard">
     <h2>Features</h2>
     <div class="checkbox" style="margin-top:0;">
+      <input type="checkbox" id="showPet" />
+      <label for="showPet" style="margin:0;font-weight:400;">Show <b>Ranky, the RankMeTop pet</b> <span class="hint">- the little mascot in the bottom corner: it nudges you about meetings, Slack replies, overdue tasks and the timer, and answers "how do I…" when you click it.</span></label>
+      <select id="petAvatar" aria-label="Pet look" style="margin-left:8px;"><option value="ranky">Ranky</option><option value="cat">Cat</option><option value="dog">Dog</option><option value="dragon">Dragon</option><option value="bunny">Bunny</option></select>
+    </div>
+    <div class="checkbox">
       <input type="checkbox" id="showAdmin" />
       <label for="showAdmin" style="margin:0;font-weight:400;">Show <b>Admin tools</b> (publish new versions) <span class="hint">- for whoever maintains this extension. Off for everyone else; it only hides the section, so anyone can turn it on, but publishing still needs your GitHub token.</span></label>
     </div>
@@ -4186,9 +4227,11 @@
 <script src="celebrate.js"></script>
 <script src="pcm-help.js"></script>
 <script src="pcm-search.js"></script>
+<script src="pet.js"></script>
 <script src="find-many.js"></script>
 <script src="task-sort.js"></script>
 <script src="breakdown.js"></script>
+<script src="lib-meetings.js"></script>
 <script src="calendar.js"></script>
 <script src="notices.js"></script>
 <script src="plan-apply.js"></script>

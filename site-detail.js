@@ -306,6 +306,12 @@
   }
   function taskFor(c, item, days) {
     const ps = c.ps || {}, n = siteName(c);
+    if (item[3] && item[3].kpi) { // a KPI measure behind its target (What to do next › From the KPI targets)
+      const k = item[3], h = String(c.site.url).replace(/^https?:\/\/(www\.)?/i, "").replace(/\/+$/, "");
+      const kmd = "Client Description: “Work on " + k.label.replace(/\s*\(.*$/, "") + " for " + h + " to reach the " + k.month + " target.”\n\n" +
+        "Pre Description: “" + c.site.url + " - " + item[1] + "”\n\n" + "Pre File: “" + (k.doc || "") + "”\n\n" + "Description: “”\n\nFile: “”";
+      return { name: n + ": " + item[2], md: kmd, focus: "people", clientQ: n.replace(/\s+SEO$/i, ""), priority: item[0] === 1 ? "normal" : "" };
+    }
     // The team's description format (Format 1, lib-descfmt.js): Client Description = the fix in plain
     // words for the business; Pre Description = what to fix and the numbers now; Pre File = where to
     // check it; Description and File are left for whoever does the work.
@@ -780,7 +786,12 @@
       nav.querySelectorAll("button").forEach((x, i) => x.classList.toggle("on", i === on));
     };
     let picked = -1, pickedAt = 0;
-    nav.onclick = (e) => { const t = e.target.closest("button"); const x = t && secs()[Number(t.dataset.i)]; if (x) { picked = Number(t.dataset.i); pickedAt = Date.now(); t.parentNode.querySelectorAll("button").forEach((y) => y.classList.toggle("on", y === t)); } if (x) panel.scrollTo({ top: panel.scrollTop + x.getBoundingClientRect().top - panel.getBoundingClientRect().top - topH() - 10, behavior: "smooth" }); };
+    nav.onclick = (e) => { const t = e.target.closest("button"); const x = t && secs()[Number(t.dataset.i)]; if (x) { picked = Number(t.dataset.i); pickedAt = Date.now(); t.parentNode.querySelectorAll("button").forEach((y) => y.classList.toggle("on", y === t)); } if (!x) return;
+      x.classList.remove("sd-flash"); void x.offsetWidth; x.classList.add("sd-flash"); // outline the section so it is clear where the tab went
+      // the side column stays in view with its own scroll (wide windows): scroll it, not the main column
+      const aside = x.closest(".sd-aside");
+      if (aside && getComputedStyle(aside).position === "sticky") { aside.scrollTo({ top: aside.scrollTop + x.getBoundingClientRect().top - aside.getBoundingClientRect().top, behavior: "smooth" }); return; }
+      panel.scrollTo({ top: panel.scrollTop + x.getBoundingClientRect().top - panel.getBoundingClientRect().top - topH() - 10, behavior: "smooth" }); };
     panel.addEventListener("scroll", draw, { passive: true });
     draw(); setTimeout(draw, 1500); setTimeout(draw, 5000);
   }
@@ -809,6 +820,19 @@
     box.innerHTML = m.html; box.hidden = false;
     if (kind === "kpi") wireKpi(box);
   };
+  // What to do next › From the KPI targets: the measures behind / close to this month's target, per client.
+  const kpiTodo = new Map();
+  function paintKpiTodo(pg, name) {
+    const t = pg && pg.querySelector(".sd-todo");
+    if (!t) return;
+    const old = t.querySelector(".sd-kpitodo"); if (old) old.remove();
+    const items = kpiTodo.get(name) || [];
+    if (!items.length) return;
+    const w = document.createElement("div"); w.className = "sd-kpitodo";
+    w.innerHTML = '<div class="sd-kpitodo-h">From the KPI targets</div>' + items.map((it, i) => '<div class="sd-item l' + it[0] + '"><span>' + (it[0] === 1 ? "BEHIND" : "CLOSE") + "</span><p>" + esc(it[1]) + '</p><button type="button" class="lnk sd-add" data-k="' + i + '" title="Make a ClickUp task for this: the New task box opens filled in - pick who does it under Assignees">👤 Make a task</button></div>').join("");
+    w.querySelectorAll("[data-k]").forEach((b) => { b.onclick = () => { if (cur) addTask(cur, items[Number(b.dataset.k)], curDays, () => {}); }; });
+    t.appendChild(w);
+  }
   const docSig = (d) => (d ? [d.url, d.at, String(d.text || "").length].join("|") : "");
   async function teamLinksInto(el, c) {
     if (!el) return;
@@ -819,7 +843,7 @@
     if (T) { memoPaint(kBox, "kpi", name); memoPaint(wBox, "wins", name); } // before any wait
     const { teamDocs } = T ? await chrome.storage.local.get("teamDocs").catch(() => ({})) : {};
     const docs = T ? T.forClient((teamDocs && teamDocs.list) || [], [name]) : [];
-    if (T) { try { kpiInto(kBox, T, name, docs.find((x) => x.kind === "kpi")); } catch (e) {} try { winsDocInto(wBox, T, name, docs.find((x) => x.kind === "wins")); } catch (e) {} }
+    if (T) { try { kpiInto(kBox, T, name, docs.find((x) => x.kind === "kpi")); } catch (e) {} paintKpiTodo(pg, name); try { winsDocInto(wBox, T, name, docs.find((x) => x.kind === "wins")); } catch (e) {} }
     const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const w = TP && TP.wnLinkFor ? await TP.wnLinkFor(name, true).catch(() => null) : null;
     if (w && w.orig) parts.push('<a href="' + esc(w.orig) + '" target="_blank" rel="noopener" data-gprof="1" title="This client\'s original What\'s Next' + (w.tab ? " tab (" + esc(w.tab) + ")" : "") + '">📋 What\'s Next' + (w.tab ? " · " + esc(w.tab) : "") + " ↗</a>");
@@ -933,6 +957,10 @@
       k.groups.map((g) => (g.name ? '<tr class="g"><td colspan="' + (k.cols.length + 1) + '">' + esc(g.name) + "</td></tr>" : "") + g.rows.map((r) => "<tr><td>" + esc(r.label) + "</td>" + r.vals.map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>").join("")).join("") + "</tbody></table>";
     const roles = KPI_ROLES.filter((x) => roleN[x[0]]);
     if (kpiRole && !roleN[kpiRole]) kpiRole = "";
+    kpiTodo.set(name, rows.filter((r) => r._s.k === "behind" || r._s.k === "near").sort((a, b) => (a._s.k === "behind" ? 0 : 1) - (b._s.k === "behind" ? 0 : 1)).map((r) => {
+      const lab = r.label.replace(/\s+/g, " ").trim(), part = r._r ? roleName(r._r) : "";
+      return [r._s.k === "behind" ? 1 : 2, lab + ": now " + (r.vals[0] || "-") + ", " + cur + " target " + (r.vals[ci] || "-") + (gap(r._s) ? " (" + gap(r._s) + ")" : "") + (part ? " · " + part : ""), "Move \u201C" + lab.slice(0, 60) + "\u201D toward " + cur + "'s target", { kpi: true, label: lab, month: cur, doc: d.url || "" }];
+    }));
     const html = '<div class="sd-perf-h"><span>KPI TARGETS</span><small>from the newest KPI doc' + (d.byName ? ", sent by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>' +
       '<div class="sd-ktop">' + (k.main.length ? '<div class="sd-kpit-main"><b>🎯 Main target</b>' + k.main.map((x) => "<div>" + esc(x) + "</div>").join("") + "</div>" : "") +
       (rows.length ? '<div class="sd-ksum">' + ["ok", "near", "behind", "na"].map((x) => '<button type="button" class="sd-ksum-b ' + x + '" data-kf="' + x + '" title="' + (x === "na" ? esc(NA_TIP) + " " : "") + 'Show only these rows (click again for all)"><b>' + counts[x] + "</b><span>" + LAB[x] + "</span></button>").join("") +
@@ -998,8 +1026,8 @@
         '<div class="sd-ch"><b>PageSpeed score (mobile)</b>' + chart(days, "score", { min: 0, max: 100, goal: 90, fmt: (x) => String(Math.round(x)), label: "PageSpeed score per day" }) + "</div>" +
         '<div class="sd-ch"><b>Page size</b>' + chart(days, "kb", { min: 0, fmt: kbTxt, label: "Page size per day" }) + "</div>" +
       "</div></div>" +
-      '<div class="sd-cols"><div class="sd-todo" data-sec="To do"><div class="sd-todo-h"><b>What to do next</b>' + (items.some((t) => t[2]) ? '<button type="button" class="lnk sd-addall" title="One ClickUp task with every item below: the New task box opens filled in - pick the developer under Assignees and press Save &amp; apply to ClickUp">👤 Assign all to dev</button>' : "") + "</div>" +
-        items.map((t, i) => '<div class="sd-item l' + t[0] + '"><span>' + lv[t[0]] + "</span><p>" + esc(t[1]) + "</p>" + (t[2] ? '<button type="button" class="lnk sd-add" data-i="' + i + '" title="Make a ClickUp task for this fix: the New task box opens filled in - pick the developer under Assignees and press Save &amp; apply to ClickUp">👤 Assign to dev</button>' : "") + "</div>").join("") + "</div>" +
+      '<div class="sd-cols"><div class="sd-todo" data-sec="To do"><div class="sd-todo-h"><b>What to do next</b>' + (items.some((t) => t[2]) ? '<button type="button" class="lnk sd-addall" title="One ClickUp task with every site fix below: the New task box opens filled in - pick who does it under Assignees and press Save &amp; apply to ClickUp">👤 One task for all</button>' : "") + "</div>" +
+        items.map((t, i) => '<div class="sd-item l' + t[0] + '"><span>' + lv[t[0]] + "</span><p>" + esc(t[1]) + "</p>" + (t[2] ? '<button type="button" class="lnk sd-add" data-i="' + i + '" title="Make a ClickUp task for this fix: the New task box opens filled in - pick who does it under Assignees and press Save &amp; apply to ClickUp">👤 Make a task</button>' : "") + "</div>").join("") + "</div>" +
       '<div class="sd-facts"><b>Setup</b>' +
         "<div><span>WordPress</span>" + esc((c.wz && c.wz.text) || "-") + "</div>" +
         "<div><span>PHP</span>" + esc((c.rec && c.pz && c.pz.text) || "not read yet") + "</div>" +
@@ -1031,7 +1059,7 @@
     if (exBtn) exBtn.onclick = () => { if (window.PcmReportExport && window.docx) window.PcmReportExport.menu(exBtn, c); else say("The report builder didn't load - reload the extension."); };
     const shareBtn = box.querySelector(".sd-share");
     shareBtn.onclick = () => shareMenu(shareBtn, c, days, say);
-    box.querySelectorAll(".sd-add").forEach((b) => { b.onclick = () => addTask(c, items[Number(b.dataset.i)], days, say); });
+    box.querySelectorAll(".sd-add[data-i]").forEach((b) => { b.onclick = () => addTask(c, items[Number(b.dataset.i)], days, say); });
     const all = box.querySelector(".sd-addall");
     if (all) all.onclick = () => {
       const real = items.filter((t) => t[2]);

@@ -190,6 +190,7 @@
   const isOff = (ts) => { try { return !!(window.PcmCalendar && window.PcmCalendar.isHoliday(ts)); } catch (e) { return false; } };
 
   let host = null, teams = null, period = localStorage.getItem("teamsPeriod") || "week", data = null, busy = false, err = "";
+  let extOpen = {}; try { extOpen = JSON.parse(localStorage.getItem("teamsExtOpen") || "{}") || {}; } catch (e) {} // "Not on this team" shown, per team
   let edit = null, open = {}, saveMsg = "", paste = null, prevData = null, drill = null, detail = null;
   let sortBy = {}, tables = {}, summaryText = "", exportRows = [], copyMsg = "", warnMsg = "", teamsNow = [], smSites = [], baseline = {};
   const traffic = { loading: false, loadingM: false, by: {}, mon: {} };
@@ -287,11 +288,11 @@
             '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
             '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>";
         }).join("") : '<p class="ip-meta">No people yet - ✎ Edit teams.</p>') +
-          (t.extPeople.length ? '<div class="tm-exth" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team.">Not on this team · ' + t.extPeople.length + "</div>" + t.extPeople.map((pp) => {
+          (t.extPeople.length ? '<button type="button" class="tm-exth" data-extopen="' + esc(t.id) + '" aria-expanded="' + !!extOpen[t.id] + '" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team. Click to show or hide them.">' + (extOpen[t.id] ? "▾" : "▸") + " Not on this team · " + t.extPeople.length + "</button>" + (!extOpen[t.id] ? "" : t.extPeople.map((pp) => {
             const nm = pName(pp);
             return '<div class="tm-p ext"><span class="tm-av">' + esc(pp.uid === NONE ? "–" : initials(nm)) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="' + esc(nm + (pp.uid === NONE ? "" : " (" + (pp.home ? "on " + pp.home : "not on a team") + ")") + " - show the tasks for this team") + '">' + esc(nm) + (pp.home ? ' <small>' + esc(pp.home) + "</small>" : "") + "</button>" + bar(pct(pp.done, pp.due), t.color) +
               '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">—</span></div>';
-          }).join("") : "") + "</div>" : "") +
+          }).join("")) : "") + "</div>" : "") +
         '<button type="button" class="tm-more" data-drill="all" data-tid="' + esc(t.id) + '">Full details ›</button>' +
         "</div>";
     }).join("") + "</div>";
@@ -702,7 +703,8 @@
   }
 
   // 8. The tasks behind a number, each linked to ClickUp.
-  function canSeePeople() { return !!((data && data.admin) || hubAdmin); }
+  // everyone: names, tasks and counts come from each user's own key; only other people's tracked time needs the Admin token (trackedKnown)
+  function canSeePeople() { return true; }
   // One person's tasks this period on the team page, grouped like the team's: status, list, due,
   // estimate and the start of the description, each opening in ClickUp.
   function personPanel(t, h) {
@@ -827,6 +829,7 @@
       const d = b.dataset, i = Number(d.i);
       if (d.period) { period = d.period; localStorage.setItem("teamsPeriod", period); data = null; prevData = null; drill = null; return fetchData(false); }
       if (d.open) { open[d.open] = open[d.open] === false; return paint(); }
+      if (d.extopen) { extOpen[d.extopen] = !extOpen[d.extopen]; try { localStorage.setItem("teamsExtOpen", JSON.stringify(extOpen)); } catch (x) {} return paint(); }
       if ("back" in d) { const tid = detail && detail.tid; detail = null; personOpen = ""; paint(); const c = tid && host.querySelector('[data-card="' + tid + '"]'); if (c) { c.scrollIntoView({ block: "center" }); c.focus(); } return; }
       if (d.person != null) {
         if (d.tid && (!detail || detail.tid !== d.tid)) { personOpen = d.person; openDetail(d.tid, "personpanel"); return; }
@@ -1156,7 +1159,8 @@
   #insTeamView .td-chart.dn .ln { stroke: #dc2626; } #insTeamView .td-chart.dn .ar { fill: rgba(220,38,38,.10); }
   #insTeamView .td-chart .hit.pt { fill: var(--tc); } #insTeamView .td-chart.cmp .hit.pt { fill: var(--muted); }
   #insTeamView .td-rep { all: unset; cursor: pointer; margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--tc); padding: 1px 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tc) 40%, transparent); }
-  #insTeamView .tm-exth { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); cursor: help; }
+  #insTeamView .tm-exth { display: block; width: 100%; text-align: left; margin-top: 6px; padding: 6px 0 0; border: 0; border-top: 1px dashed var(--border); background: transparent; font: inherit; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); cursor: pointer; }
+  #insTeamView .tm-exth:hover { color: var(--text); }
   #insTeamView .tm-p.ext { opacity: .85; } #insTeamView .tm-p.ext .tm-av { background: transparent; border: 1px dashed var(--muted); color: var(--muted); }
   #insTeamView .tm-p.ext small { font-weight: 500; color: var(--muted); margin-left: 4px; }
   #insTeamView .td-tab tr.ext td { background: color-mix(in srgb, var(--muted) 8%, transparent); } #insTeamView .td-ext { font-size: 11px; color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: 0 7px; margin-left: 4px; }

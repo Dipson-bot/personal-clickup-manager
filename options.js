@@ -8659,6 +8659,7 @@ function insBuildModel(rows, st) {
       client: (r.client && String(r.client)) || "(no client)",
       isSubtask: !!r.isSubtask, parentId: r.parentId || null, status: r.status ? String(r.status) : "",
       dependsOn: Array.isArray(r.dependsOn) ? r.dependsOn.map(String) : [], // ClickUp "waiting on" tasks
+      assignees: Array.isArray(r.assignees) ? r.assignees : [],
     });
   }
   function mk() { return { n: 0, est: 0 }; }
@@ -8774,7 +8775,32 @@ function insBuildModel(rows, st) {
     k: { overdue: kOverdue, week: kWeek, noEst: kNoEst, noDue: kNoDue, blocked: blockedList.length, open: openTotal },
     buckets: buckets, clients: clients, todayStart: todayStart, twTo: twTo, nwTo: nwTo, byId: byId,
     overdueList: overdueList, noEstList: noEstList, noDueList: noDueList, holList: holList, blockedList: blockedList, bucketRows: bucketRows,
+    sharedList: typeof insSharedFrom === "function" && typeof send === "function" ? insSharedFrom(list) : [], // (tests load this function alone)
   };
+}
+// Shared with others (one owner per task): my open tasks someone else is on too, each with whom.
+// My id comes from CLICKUP_ME once; until then the list is empty and fills on the next paint.
+var insMeId = null, insShared = Object.create(null);
+function insSharedFrom(list) {
+  if (insMeId === null) { insMeId = ""; send({ type: "CLICKUP_ME" }, 8000).then(function (r) { insMeId = (r && r.id) || "-"; if (insTabActive()) { try { renderInsights(); } catch (e) {} } }).catch(function () { insMeId = "-"; }); return []; }
+  if (!insMeId || insMeId === "-") return [];
+  insShared = Object.create(null);
+  return list.filter(function (x) {
+    var mine = x.assignees.some(function (a) { return String(a.id) === insMeId; });
+    var others = x.assignees.filter(function (a) { return String(a.id) !== insMeId; });
+    if (!mine || !others.length) return false;
+    insShared[String(x.id)] = others; x.others = others;
+    return true;
+  }).sort(function (a, b) { return (a.client || "").localeCompare(b.client || "") || (a.due || 9e15) - (b.due || 9e15); });
+}
+function insHandOver(row, a, quiet) {
+  row._busy = true;
+  var b = row.querySelector(".ins-act"); if (b) { b.disabled = true; b.textContent = "Handing over\u2026"; }
+  return send({ type: "CLICKUP_HANDOVER", taskId: row.getAttribute("data-id"), toId: String(a.id), toName: a.username || "", toOn: true, quiet: !!quiet }, 30000).then(function (r) {
+    if (r && r.ok) { insRowDone(row, "handed over to " + (a.username || "them")); return true; }
+    row._busy = false; if (b) { b.disabled = false; b.textContent = "Try again"; b.title = (r && r.error) || "No answer from ClickUp"; }
+    return false;
+  });
 }
 
 // ---- Dashboard health strip (state-only, zero API) ----
@@ -9259,6 +9285,11 @@ function insDrillsHtml(m) {
   out += dupOut;
   // Archived in ClickUp: listed so it can't vanish without a trace. Who did it
   // is in the task's Activity in ClickUp (the name link) - ClickUp's API doesn't say.
+  out += insDrill("shared", "Shared with others · hand over the ones that aren\u2019t yours any more", m.sharedList || [], function (r) {
+    var names = r.others.map(function (a) { return a.username || "someone"; });
+    return { badge: '<span class="badge amber" title="Also assigned: ' + insEsc(names.join(", ")) + '">+' + r.others.length + "</span>",
+      plain: "also on it: " + names.join(", ") + (r.due ? " \u00b7 due " + insDateShort(r.due) : ""), action: r.others.length === 1 ? "Hand over to " + names[0] : "Hand over\u2026", act: "handover" };
+  });
   out += insDrill("archived", "Archived recently" + (insArchivedAt ? " · checked " + insArchWhen(insArchivedAt) : " · not checked yet"), m.archList || [], function (r) {
     return { badge: '<span class="badge amber" title="Archived in ClickUp - open the task and look at its Activity to see who archived it">archived</span>',
       plain: "archived " + (r.at ? insArchWhen(r.at) : "") + (r.parentName ? " · with its parent " + r.parentName : "") + " · open it to see who (Activity)", action: "Unarchive", act: "unarch" };
@@ -9497,6 +9528,13 @@ function renderSlackTab() {
   var dayOf = function (t) { var d = new Date(t), d0 = new Date(); d0.setHours(0, 0, 0, 0); var dd = new Date(d); dd.setHours(0, 0, 0, 0); var diff = Math.round((d0 - dd) / 86400000); return diff === 0 ? "Today" : diff === 1 ? "Yesterday" : d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }); };
   var hue = function (s) { var h = 0; s = String(s || ""); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360; return h; };
   var lastDay = "";
+  // Redraws come every ~30 s (new Slack data): keep what the user opened - a message read in full, a reply being typed.
+  var keep = {};
+  list.querySelectorAll(".sk-row").forEach(function (r) {
+    var t = r.querySelector(".sk-text"), rp = r.querySelector(".sk-reply"), ta = rp && rp.querySelector("textarea");
+    var st = { full: !!(t && t.classList.contains("open")), reply: !!(rp && !rp.hidden), draft: ta ? ta.value : "", focus: !!(ta && document.activeElement === ta), pos: ta ? ta.selectionStart : 0, picked: r._comp && r._comp.picked ? Array.from(r._comp.picked) : [] };
+    if (st.full || st.reply) keep[r.getAttribute("data-k")] = st;
+  });
   list.innerHTML = rows.slice(0, 150).map(function (x) {
     var open = isOpen(x), day = x.pinnedAt ? "📌 Pinned" : dayOf(x.at), sep = "";
     if (day !== lastDay) { sep = '<div class="sk-day"><span>' + escapeHtml(day) + "</span></div>"; lastDay = day; }
@@ -9519,6 +9557,13 @@ function renderSlackTab() {
     // Long messages fold to a few lines; View more opens the whole message.
     var txt = row.querySelector(".sk-text"), more = row.querySelector(".sk-more");
     if (txt && more && txt.scrollHeight > txt.clientHeight + 4) { more.hidden = false; more.onclick = function () { var o = txt.classList.toggle("open"); more.textContent = o ? "Show less" : "View more"; }; }
+    var kept = keep[k];
+    if (kept && kept.full && txt && more && !more.hidden) { txt.classList.add("open"); more.textContent = "Show less"; }
+    if (kept && kept.reply && rep) {
+      var ta0 = rep.querySelector("textarea"); rep.hidden = false; ta0.value = kept.draft;
+      if (window.PcmSlackUi) { row._comp = window.PcmSlackUi.composer(ta0); if (row._comp.picked) kept.picked.forEach(function (p) { row._comp.picked.set(p[0], p[1]); }); }
+      if (kept.focus) { ta0.focus(); try { ta0.setSelectionRange(kept.pos, kept.pos); } catch (e) {} }
+    }
     row.querySelectorAll("[data-do]").forEach(function (b) {
       b.onclick = function () {
         var d = b.getAttribute("data-do");
@@ -9556,12 +9601,13 @@ function insDrill(id, label, listArr, fmt) {
         ? '<button type="button" class="lnk ins-act" data-act="' + f.act + '">' + f.action + "</button>"
         : '<a class="lnk" href="' + insEsc(r.url) + '" target="_blank" rel="noopener">' + f.action + "</a>") + "</div>";
   }
+  if (id === "shared" && n > 1) body = '<div class="ins-bulkho"><button type="button" class="lnk" data-bulkho title="Every task shown below with ONE other person on it: they keep it, you come off, a comment tags them. Narrow it first with the client filter or search.">Hand over all shown</button> <span class="hint" data-bulkmsg>Tasks with several other people are skipped: pick one per row.</span></div>' + body;
   body += '<button type="button" class="det-more det-morebtn" data-more hidden></button>' +
     '<div class="det-more" data-none hidden>No task in this list matches the filter above.</div>';
   if (!n) body += '<div class="det-more">Nothing here — nice.</div>';
   // Shown as a card (a tone, an icon, the big number); opening one spreads it full width.
   var tone = /^(late|overdue|blocked|wk-overdue)$/.test(id) ? "red" : /^(noest|nodue|holiday|nofile|dupe)$/.test(id) ? "amber" : /^(unread|readmention|readwait)$/.test(id) ? "blue" : "grey";
-  var ico = { late: "⏰", overdue: "🔥", blocked: "⛔", noest: "⏱", nodue: "📅", holiday: "🏖", nofile: "📎", dupe: "👯", unread: "💬", readmention: "@", readwait: "✉", archived: "🗄" }[id] || "•";
+  var ico = { shared: "\u21C4", late: "⏰", overdue: "🔥", blocked: "⛔", noest: "⏱", nodue: "📅", holiday: "🏖", nofile: "📎", dupe: "👯", unread: "💬", readmention: "@", readwait: "✉", archived: "🗄" }[id] || "•";
   return '<details class="ins-det ins-card-' + tone + (n ? "" : " ins-zero") + '" data-drill="' + id + '"><summary><span class="ins-ico">' + ico + '</span><b class="ins-n" data-n>' + n + '</b><span class="caret">▸</span> <span class="ins-lab">' + label +
     '</span> <span class="count" data-count>(' + n + ')</span></summary>' +
     '<div class="det-body" data-total="' + n + '">' + body + "</div></details>";
@@ -9777,6 +9823,23 @@ function insWire(view) {
   var clr = document.getElementById("insFClear");
   if (clr) clr.onclick = function () { insSetFilter("", "", ""); };
   view.querySelectorAll(".ins-act").forEach(function (b) { b.onclick = function (e) { e.preventDefault(); insRowAction(b); }; });
+  // Hand over all shown (Shared with others): the visible rows with one other person, one after another.
+  view.querySelectorAll("[data-bulkho]").forEach(function (b) {
+    b.onclick = async function (e) {
+      e.preventDefault();
+      var body = b.closest(".det-body"), msg = body.querySelector("[data-bulkmsg]");
+      var rows = Array.from(body.querySelectorAll(".trow")).filter(function (r) { return !r.hidden && r.offsetParent !== null && !r._busy && !r.classList.contains("ins-fixed") && (insShared[r.getAttribute("data-id")] || []).length === 1; });
+      if (!rows.length) { msg.textContent = "Nothing shown has just one other person on it."; return; }
+      if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Hand over " + rows.length + " task" + (rows.length === 1 ? "" : "s") + "? Press again"; msg.textContent = "Each one: the other person keeps it, you come off, a comment tags them."; return; }
+      b.disabled = true; var ok = 0;
+      for (var i = 0; i < rows.length; i++) {
+        msg.textContent = "Handing over " + (i + 1) + " of " + rows.length + "\u2026";
+        if (await insHandOver(rows[i], insShared[rows[i].getAttribute("data-id")][0], i < rows.length - 1)) ok++;
+      }
+      msg.textContent = "Handed over " + ok + " of " + rows.length + (ok < rows.length ? " (the others show Try again)" : "") + ".";
+      b.textContent = "Hand over all shown"; delete b.dataset.sure; b.disabled = false;
+    };
+  });
   insApplyFilter();
   // A whole Needs tidying / By client row opens its list (not only its small link).
   view.querySelectorAll(".hy-row, tr").forEach(function (r) { var l = r.querySelector("[data-drill]"); if (!l || r.classList.contains("row-click")) return; r.classList.add("row-click"); r.addEventListener("click", function (e) { if (!e.target.closest("button, a, input, select")) l.click(); }); });
@@ -9820,6 +9883,20 @@ function insRowAction(btn) {
   if (btn.getAttribute("data-act") === "seen") {
     row._busy = true;
     (window.PcmComments ? window.PcmComments.markRead(id) : Promise.resolve()).then(function () { insRowDone(row, "marked read"); });
+    return;
+  }
+  if (btn.getAttribute("data-act") === "handover") {
+    var others = insShared[id] || [];
+    if (!others.length) return;
+    if (others.length === 1) {
+      if (!btn.dataset.sure) { btn.dataset.sure = "1"; btn.textContent = "Sure? You come off it"; return; }
+      insHandOver(row, others[0], false);
+      return;
+    }
+    // Several people on it: one button each, pick who keeps it.
+    var pick = document.createElement("span"); pick.className = "ins-hopick";
+    others.forEach(function (a) { var p = document.createElement("button"); p.type = "button"; p.className = "lnk"; p.textContent = "to " + (a.username || "someone"); p.onclick = function (e) { e.preventDefault(); pick.remove(); btn.hidden = false; insHandOver(row, a, false); }; pick.appendChild(p); });
+    btn.hidden = true; btn.after(pick);
     return;
   }
   if (btn.getAttribute("data-act") === "slackdone") {
@@ -10922,7 +10999,7 @@ function renderSiteMonitorStatus(cfg) {
     const wpNote = wpStatusText(sg && sg.wpPhpRelay, sg && sg.wpPhpProgress);
     const th = (key, label, tip) => '<div' + (tip ? ' title="' + tip + " · click to sort, again to reverse\"" : ' title="Click to sort, again to reverse"') + '><button type="button" class="sm-thsort' + (fSort === key ? " on" : "") + '" data-sm-thsort="' + key + '">' + label + (fSort === key ? (fRev ? " ▲" : " ▼") : "") + "</button></div>";
     const thead = '<div class="imp-row sm-tr sm-thead">' + th("name", "Site") + th("status", "Status") + th("wp", "WP / PHP", "WordPress version, and PHP (PHP2Shell: patched from 8.5.12, 8.4.27, 8.3.36, 8.2.35)") + th("score", "Page", "Google PageSpeed score (mobile, needs a key: Tools › PageSpeed key), DOM size and page size") + th("tags", "Tags", "Google Analytics, Google Tag Manager and Microsoft Clarity") + th("host", "Hosting") + th("checked", "Last check") + "</div>";
-    const mineBox = mineCount || (sg && sg.smMineOnly) ? '<label class="sm-mine" title="Show, count and check only the sites of the clients on your Clients tab (from your tasks). The other ' + (cfg.sites.length - mineCount) + ' sites stay saved; untick to see and check them again."><input type="checkbox" data-sm-mine="1"' + (mineOnly ? " checked" : "") + " /> Only my clients (" + mineCount + ")</label>" : "";
+    const mineBox = mineCount || (sg && sg.smMineOnly) ? '<label class="sm-mine" title="Show, count and check only the sites of the clients on your Clients tab (from your tasks). The other ' + (cfg.sites.length - mineCount) + ' sites stay saved; untick to see and check them again."><input type="checkbox" data-sm-mine="1"' + (mineOnly ? " checked" : "") + " /> Only my clients (" + mineCount + ")</label> <button type=\"button\" class=\"lnk sm-mine-edit\" data-goto=\"files\" title=\"Your clients come from your ClickUp tasks: add or hide clients on the Clients tab\">Edit</button>" : "";
     el.innerHTML = '<div class="sm-headrow"><div class="cu-subhead">Current status</div>' + mineBox + '<button type="button" class="sm-act" data-sm-add="1">+ Add site</button></div>' + banner + summary + '<div id="smBlankLine" class="hint"></div><div id="smAddSlot"></div>' +
       '<div class="sm-filter"><label>Show <select data-sm-show>' + SM_SHOW.map(([v, l]) => '<option value="' + v + '"' + (v === fShow ? " selected" : "") + ">" + escapeHtml(l) + "</option>").join("") + "</select></label>" +
       '<label>Sort <select data-sm-sort>' + [["", "As listed"], ["name", "Name"], ["slow", "Slowest first"], ["size", "Largest page first"], ["score", "Lowest page score"], ["dom", "Largest DOM"]].map(([v, l]) => '<option value="' + v + '"' + (v === fSort ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" +
@@ -10985,6 +11062,7 @@ function renderSiteMonitorStatus(cfg) {
     if (fso) fso.onchange = () => fSave({ sort: fso.value, dir: "" });
     el.querySelectorAll("[data-sm-thsort]").forEach((b) => { b.onclick = () => { const k = b.dataset.smThsort; fSave({ sort: k, dir: fSort === k && !fRev ? "rev" : "" }); }; });
     if (fcl) fcl.onclick = () => fSave({ show: "" });
+    const me = el.querySelector(".sm-mine-edit"); if (me) me.onclick = () => showOptTab("files");
     const mb = el.querySelector("[data-sm-mine]");
     if (mb) mb.onchange = async () => { await chrome.storage.local.set({ smMineOnly: mb.checked }); renderSiteMonitorStatus(cfg); };
     // Schema sources for many sites at once (site-detail.js parseSchemaWide; saved like a site's own Paste / edit).
@@ -11984,7 +12062,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "pet.js", "lib-meetings.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -12371,6 +12449,13 @@ if ($("hubRoleColRow")) {
   $("hubRoleCol").onchange = () => { send({ type: "SET_SETTINGS", patch: { hubRoleCol: $("hubRoleCol").checked } }).catch(() => {}); };
   if ($("hubPerfCol")) $("hubPerfCol").onchange = () => { send({ type: "SET_SETTINGS", patch: { hubPerfCol: $("hubPerfCol").checked } }).catch(() => {}); };
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && ch.settings.newValue && $("hubRoleCol")) { $("hubRoleCol").checked = ch.settings.newValue.hubRoleCol !== false; if ($("hubPerfCol")) $("hubPerfCol").checked = ch.settings.newValue.hubPerfCol === true; } }); } catch (e) {}
+}
+// Ranky the pet (pet.js): settings.petOff hides it.
+if ($("showPet")) {
+  chrome.storage.local.get("settings").then((g) => { $("showPet").checked = !(g && g.settings && g.settings.petOff); if ($("petAvatar")) $("petAvatar").value = (g && g.settings && g.settings.petAvatar) || "ranky"; }).catch(() => {});
+  if ($("petAvatar")) $("petAvatar").onchange = () => { send({ type: "SET_SETTINGS", patch: { petAvatar: $("petAvatar").value } }).catch(() => {}); };
+  $("showPet").onchange = () => { send({ type: "SET_SETTINGS", patch: { petOff: !$("showPet").checked } }).catch(() => {}); };
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && ch.settings.newValue) { $("showPet").checked = !ch.settings.newValue.petOff; if ($("petAvatar")) $("petAvatar").value = ch.settings.newValue.petAvatar || "ranky"; } });
 }
 if ($("showAdmin")) $("showAdmin").onchange = async () => {
   const on = $("showAdmin").checked;

@@ -139,6 +139,7 @@
     });
     box.addEventListener("focusout", () => setTimeout(() => { if (!box.contains(document.activeElement)) pop.hidden = true; }, 150));
     return {
+      picked, // the @mentions chosen so far (kept when the list redraws)
       value() {
         let v = ta.value;
         for (const [tag, id] of picked) v = v.split(tag).join("<@" + id + ">");

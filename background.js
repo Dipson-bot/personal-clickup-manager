@@ -4,6 +4,7 @@
 // trigger, the toolbar badge, and all messages from popup.js / options.js.
 // -----------------------------------------------------------------------------
 
+import "./lib-meetings.js"; // globalThis.PcmMeetings (team meetings from Slack)
 import { encryptJSON, decryptJSON, encryptWithPassphrase, decryptWithPassphrase, generateTOTP, totpSecondsRemaining } from "./lib-crypto.js";
 import {
   getFileToken,
@@ -38,7 +39,7 @@ import { runAllAccounts, runAccountLogin, readAgentRouterLogin, URLS, GITHUB_KEE
 import { runTechChecks, bestGscProperty, accountForSite, normUrl as techNormUrl } from "./lib-techcheck.js";
 import { getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, fetchTeamProgress, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, taskHandover, taskTeamOwn, projectMatchesName, projectListName, setPausedClients, setExtraEvenSplit } from "./lib-clickup.js";
 import { resolveRelayKey, pickProbeModel, probeRelay } from "./lib-availability.js";
-import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
+import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly, gcalConnect, gcalDisconnect, gcalRefresh, gcalDue } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
 import { tidyCollect, tidyLines, tidyResolved, tidyDayOk, tidyUrgent, tidyDateShort, tidyComments, tidyClip } from "./lib-tidy.js";
 import "./lib-rules.js"; // globalThis.PcmRules - the Automation tab's rule blocks
 import "./lib-dailyupdate.js"; // globalThis.PcmDailyUpdate - the Daily Tasks Update text (wrap-up page + scheduled send)
@@ -2385,6 +2386,7 @@ async function getOpenTasks(cfg, force, tag, assignee) {
       // How many people share it - Insights > Plan reads a dev-tagged task shared
       // with a developer as "my part is the review", not its whole estimate.
       assigneeCount: Array.isArray(t.assignees) ? t.assignees.length : 0,
+      assignees: (Array.isArray(t.assignees) ? t.assignees : []).map((a) => ({ id: String(a.id), username: String(a.username || a.email || "") })),
       // What it waits on (ClickUp dependencies) - Insights > Plan orders by it.
       dependsOn: (Array.isArray(t.dependencies) ? t.dependencies : []).filter((d) => d && String(d.task_id) === String(t.id) && d.depends_on).map((d) => String(d.depends_on)),
       // When ClickUp last changed it (a new comment counts) - Unread comments rechecks those first.
@@ -8877,6 +8879,68 @@ async function celebrateMilestone({ kind, big, mood, title, sub, force }) {
   } catch (e) {}
 }
 
+// ---- Google Calendar meetings (lib-gdata.js): one reminder 10 minutes before each ----
+// Team meetings from Slack (lib-meetings.js): the newest message that reads as a meeting schedule is kept
+// (meetSched) and a newer one replaces it; my team's meetings (meetMine) feed the calendar and remind me 5 min before.
+async function meetTick(now = Date.now(), force) {
+  const PM = globalThis.PcmMeetings;
+  if (!PM) return;
+  const g = await chrome.storage.local.get(["slackMentions", "meetSched", "meetChecked", "meetSeen", "meetMine", "teamsShared", "pcmTeams", "settings"]);
+  let sched = g.meetSched || null, checked = Number(g.meetChecked) || 0;
+  const tsOf = (x) => parseFloat(x && x.ts) || 0;
+  const fresh = ((g.slackMentions && g.slackMentions.items) || []).filter((x) => x && x.raw && tsOf(x) > checked).sort((a, b) => tsOf(b) - tsOf(a));
+  if (fresh.length) {
+    for (const x of fresh) {
+      if (sched && tsOf(x) <= parseFloat(sched.ts)) break;
+      const p = PM.parse(x.raw, tsOf(x) * 1000);
+      if (!p) continue;
+      const had = !!sched; // the first one read is quiet; a later change is announced
+      sched = { ts: String(x.ts), at: now, link: x.link || "", channel: x.channel || "", meetings: p.meetings };
+      await chrome.storage.local.set({ meetSched: sched });
+      if (had) await notify("meet-sched-" + x.ts, "Meeting times updated from Slack", "Your calendar now has the new times" + (x.channel ? " (#" + x.channel + ")" : "") + ".", undefined, x.link || undefined);
+      break;
+    }
+    checked = Math.max(checked, ...fresh.map(tsOf));
+    await chrome.storage.local.set({ meetChecked: checked });
+  }
+  const use = sched || PM.builtIn(); // until a schedule is read from Slack
+  // My teams: Insights › Teams (the hub's list, else this browser's), by my ClickUp id (kept an hour).
+  let uid = g.meetMine && g.meetMine.uid, uidAt = (g.meetMine && g.meetMine.uidAt) || 0;
+  if (!uid || now - uidAt > 3600000) { const cfg = await getClickupConfig().catch(() => null); if (cfg && cfg.userId != null) { uid = String(cfg.userId); uidAt = now; } }
+  const list = (g.teamsShared && Array.isArray(g.teamsShared.teams) && g.teamsShared.teams.length ? g.teamsShared.teams : (g.pcmTeams && g.pcmTeams.teams) || []);
+  const teams = [...new Set(list.filter((t) => uid && (t.members || []).map(String).includes(uid)).map((t) => PM.teamOf(t.name)).filter(Boolean))];
+  const lead = !!(g.settings && g.settings.teamLead);
+  const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+  const items = PM.occurrences(PM.mine(use, teams, lead), d0.getTime() - 86400000, now + 60 * 86400000);
+  const next = { uid: uid || "", uidAt, teams, lead, schedAt: use.at, fromSlack: !!sched, link: use.link, items };
+  const was = g.meetMine ? JSON.stringify({ ...g.meetMine, at: 0 }) : "";
+  if (force || was !== JSON.stringify({ ...next, at: 0 })) await chrome.storage.local.set({ meetMine: { ...next, at: now } });
+  // 5 minutes before (team rule), once per meeting.
+  const seen = { ...(g.meetSeen || {}) };
+  let changed = false;
+  for (const x of items) {
+    if (seen[x.id] || x.start - now > 5 * 60000 || x.start - now < -60000) continue;
+    seen[x.id] = now; changed = true;
+    const mins = Math.max(0, Math.round((x.start - now) / 60000));
+    await notify("meet-" + x.start + "-" + x.team, (mins ? "Meeting in " + mins + " min: " : "Meeting now: ") + x.title, new Date(x.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " - " + new Date(x.end).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
+  }
+  for (const k of Object.keys(seen)) if (now - seen[k] > 2 * 86400000) { delete seen[k]; changed = true; }
+  if (changed) await chrome.storage.local.set({ meetSeen: seen });
+}
+async function gcalTick(now = Date.now()) {
+  const { gcalAuth } = await chrome.storage.local.get("gcalAuth");
+  if (!gcalAuth) return;
+  await gcalRefresh(false).catch(() => {});
+  const { gcalEvents, gcalSeen } = await chrome.storage.local.get(["gcalEvents", "gcalSeen"]);
+  const seen = { ...(gcalSeen || {}) }, due = gcalDue(gcalEvents && gcalEvents.items, seen, now, 10);
+  for (const x of due) {
+    seen[x.id + "|" + x.start] = now;
+    const mins = Math.max(0, Math.round((x.start - now) / 60000)), at = new Date(x.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    await notify("gcal-" + x.id, mins ? "Meeting in " + mins + " min: " + x.title : "Meeting now: " + x.title, at + (x.where ? " · " + x.where : "") + (x.meet ? " · click to join" : ""), undefined, x.meet || x.link || undefined);
+  }
+  for (const k of Object.keys(seen)) if (now - seen[k] > 2 * 86400000) delete seen[k];
+  if (due.length || Object.keys(seen).length !== Object.keys(gcalSeen || {}).length) await chrome.storage.local.set({ gcalSeen: seen });
+}
 async function notify(id, title, message, sound, targetUrl, opts) {
   // Bell menu: everything off, or paused (e.g. lunch). Update notices don't use notify().
   try {
@@ -13114,6 +13178,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     // adding one on the 30-min check only guarantees an overlapping burst.
     autoSyncIfSignedIn();
   } else if (alarm.name === UPDATE_ALARM) {
+    meetTick().catch(() => {}); // team meetings: the calendar + a reminder 5 min before (first, not behind the slower jobs)
     slackSlaCheck().catch(() => {}); // Slack: a message waiting past your reply window
     rulesTick().catch((e) => diagLog("rules", "tick: " + ((e && e.message) || e))); // Automation rules: time of day, timers, due / overdue, waits
     archiveWatch(false).catch(() => {}); // archived tasks: self-gated (30 min, or a minute after a task vanished)
@@ -13134,6 +13199,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await fireDueReminders();
     await runScheduledAssigns().catch(() => {}); // people scheduled onto tasks ("+ Add someone" > ⏰)
     await runScheduledComments().catch(() => {}); // comments scheduled for a time (▸ details > ⏰ Send at…)
+    await gcalTick().catch(() => {}); // Google Calendar: re-read every 15 min, a reminder 10 min before each meeting
     await slackPoll(false).catch(() => {}); // Slack channels matched to clients: new documents, every 20 min
     await slackQuickCheck().catch(() => {}); // messages that tag you / DMs, every slackNotify.min minutes (default 2)
     await maybeCompanyHeadsUp().catch(() => {});
@@ -15621,6 +15687,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         break;
       }
       // ---- Site monitor › Google data (Search Console + GA4), lib-gdata.js ----
+      case "GCAL_CONNECT": { const e = await gcalConnect().catch(() => null); sendResponse(e ? { ok: true, email: e } : { ok: false, error: "Google sign-in was cancelled or refused." }); break; }
+      case "GCAL_DISCONNECT": { await gcalDisconnect().catch(() => {}); sendResponse({ ok: true }); break; }
+      case "MEET_REFRESH": { await meetTick(Date.now(), true).catch(() => {}); sendResponse({ ok: true }); break; }
+      case "GCAL_REFRESH": { sendResponse(await gcalRefresh(true).catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; }
       case "GDATA_CONNECT": {
         const t = await gdataConnect().catch(() => null); // another Google account (or the same one again)
         if (!t) { sendResponse({ ok: false, error: "Google sign-in was cancelled or refused. If Google said the app isn't verified or the API is off, see the setup steps here." }); break; }
@@ -15759,6 +15829,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         } catch (e) {
           sendResponse({ ok: false, error: String(e && e.message ? e.message : e) });
         }
+        break;
+      }
+      case "CLICKUP_ME": { const cfg = await getClickupConfig().catch(() => null); sendResponse({ ok: !!cfg, id: cfg && cfg.userId != null ? String(cfg.userId) : "" }); break; }
+      case "CLICKUP_HANDOVER": {
+        // One owner per task: the new owner is on it, a comment tags them ("Handed over to @Name"), then I'm taken off.
+        const cfg = await getClickupConfig();
+        if (!cfg || !cfg.token || !cfg.userId) { sendResponse({ ok: false, error: "Connect ClickUp first." }); break; }
+        const taskId = String(msg.taskId || ""), toId = String(msg.toId || ""), toName = String(msg.toName || "").trim();
+        if (!taskId || !/^\d+$/.test(toId)) { sendResponse({ ok: false, error: "No task or person." }); break; }
+        if (toId === String(cfg.userId)) { sendResponse({ ok: false, error: "That's you." }); break; }
+        const step = [];
+        try {
+          if (!msg.toOn) { await addTaskAssignee(cfg.token, taskId, toId); step.push("added"); }
+          const members = ((await getClickupState().catch(() => null)) || {}).members;
+          const note = "Handed over to " + (toName ? "@" + toName : "the new owner") + ". I'm off this task now; ask me if anything about it is unclear." + (msg.note ? "\n\n" + String(msg.note).slice(0, 1000) : "");
+          await addTaskComment(cfg.token, taskId, note, members); step.push("commented");
+          await removeTaskAssignee(cfg.token, taskId, String(cfg.userId)); step.push("off");
+          clearFilterCache();
+          if (!msg.quiet) refreshClickup({ includeTasks: true, forceWeeks: true }).catch(() => {});
+          sendResponse({ ok: true });
+        } catch (e) { sendResponse({ ok: false, done: step, error: String(e && e.message ? e.message : e) }); }
         break;
       }
       case "CLICKUP_REMOVE_ASSIGNEE": {

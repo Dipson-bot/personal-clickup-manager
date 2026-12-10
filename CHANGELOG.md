@@ -1,5 +1,27 @@
 # Changelog
 
+## v4.6.6
+
+- Google Calendar: connect it from the calendar (click the date at the top) and your meetings show on their days, in the list under the month and next to the date, with a reminder 10 minutes before each (click it to join). Read-only; meetings you declined are left out.
+- Hand over a task: in a task's people list, ⇄ next to the person who keeps it puts a “Handed over to @Name” comment on the task and takes you off (one owner per task, and the history stays in ClickUp).
+- Insights › Health › Shared with others: every open task someone else is on with you, with Hand over on each row and Hand over all shown (follows the client filter and search).
+- Insights › Teams: everyone now sees People on the team cards, the By person table and each person's tasks (it was admins only). Other people's tracked hours still need the workspace Admin token.
+- Insights › Teams: Not on this team on a team card folds away (click it to show or hide; each team remembers).
+- Site monitor: Edit next to Only my clients opens the Clients tab, where you add or hide the clients that count as yours.
+- A site's What to do next is for everyone now: it also lists the KPI measures that are Behind or Close to this month's target (with their part), and Make a task / One task for all open the New task box for whoever should do it (was Assign to dev).
+- Meet Ranky, the RankMeTop pet: a little mascot at the bottom of the sidebar. It nudges you about a meeting in the next 15 minutes, Slack messages waiting for your reply, overdue tasks and the timer (none running in work hours, or still running after 5 PM), changes its face with your day, celebrates when you finish a task, and answers "how do I…" when you click it. × on a nudge quiets it for 2 hours; hide Ranky from its card or General › Features.
+- Ranky fills the bottom of the sidebar (bigger when there's room) and always has something to say, with today's tracked and planned time when nothing needs you. Its colours follow your palette and dark mode, and with Task weather on it wears sunglasses, an umbrella or a beanie. Pick a look on its card or in General › Features: Ranky, Cat, Dog, Dragon or Bunny. Whenever you search (Ctrl K, the search bar or asking Ranky), a big Ranky looks it up beside the search box.
+- Slack: a message you opened with View more stays open when new messages arrive, and a reply you're typing (with its @mentions) is kept too. Both used to close every time the list refreshed.
+- Site monitor › a site's page: the Health and To do tabs now bring that part of the right-hand column into view (on wide windows they scrolled the left column instead, so To do never showed). Every tab on that page now outlines its section for a moment, so you can see exactly where it took you.
+- Team meetings in the calendar: your team's Strategy, Weekly delivery, KPI check and Team feedback meetings show on their days (📅 and a blue line), with a reminder 5 minutes before. Only your own team's meetings (plus Global), Team feedback only for leads (tick "I lead my team"). New times posted in Slack update the calendar by themselves.
+- Calendar days no longer pile marks on the dates: reminders and meetings sit on their own line, so a Nepali month start like "Pou 1" is never covered.
+- A tidier dashboard: the top cards no longer leave an empty gap, the Extra task sits in its own panel, the right card is now called Week progress, and the Tasks toolbar buttons are all one size.
+- Each client in the Tasks list is now its own clearly marked block (a coloured heading with a bar on the left and space between clients); a client's own buttons (Tab group, New task, What's Next) show when you point at its heading.
+- Team meetings show in the calendar as soon as it opens (they no longer wait for the next background check), and the reminders 5 minutes before come on time.
+- The calendar no longer has a Connect Google Calendar button. Anyone already connected still sees Refresh and Disconnect there.
+- Today's date stands out in the calendar: it is lifted out of the grid in the brand colour.
+- Simple view is gone (the switch in the page header and in General › Appearance): everyone sees the full extension. Short help text stays.
+
 ## v4.6.5
 
 - Insights › Teams counted only each team's newest 100 tasks: ClickUp said "last page" after the first 100, so people with more tasks (and whole client lists) were left out. Every page is now read, so each person's and team's numbers include all their tasks.

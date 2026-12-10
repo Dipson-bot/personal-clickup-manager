@@ -230,3 +230,68 @@ export async function gdataMonthly(siteUrl, from, force, gaId) {
   await chrome.storage.local.set({ gdataMonthCache: c2 });
   return out;
 }
+
+// ---- Google Calendar (read-only): your own meetings in the extension's calendar, with a
+// reminder before each. Same Google project as above (needs the Google Calendar API on and
+// the calendar.readonly scope on its consent screen). Nothing is ever written to the calendar.
+// storage gcalAuth { email, token, expiresAt } · gcalEvents { at, email, items, err } · gcalSeen { [id|start]: ms }
+const GCAL_SCOPE = "https://www.googleapis.com/auth/calendar.readonly openid email";
+const GCAL_EVERY_MS = 15 * 60000;
+export async function gcalConnect() {
+  const r = await launchAuth({ interactive: true, scope: GCAL_SCOPE, clientId: GDATA_CLIENT_ID, prompt: "select_account consent" });
+  if (!r || !r.token) return null;
+  let email = "";
+  try { const u = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: "Bearer " + r.token } }); if (u.ok) email = String((await u.json()).email || ""); } catch (e) {}
+  await chrome.storage.local.set({ gcalAuth: { email, token: r.token, expiresAt: Date.now() + (r.expiresIn - 60) * 1000 } });
+  await gcalRefresh(true).catch(() => {});
+  return email || "connected";
+}
+export async function gcalDisconnect() {
+  const { gcalAuth } = await chrome.storage.local.get("gcalAuth");
+  if (gcalAuth && gcalAuth.token) { try { await fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(gcalAuth.token), { method: "POST" }); } catch (e) {} }
+  await chrome.storage.local.remove(["gcalAuth", "gcalEvents", "gcalSeen"]);
+}
+async function gcalToken(a) {
+  if (a.token && a.expiresAt > Date.now() + 60000) return a.token;
+  const r = await launchAuth({ interactive: false, scope: GCAL_SCOPE, clientId: GDATA_CLIENT_ID, loginHint: a.email || "" });
+  if (!r || !r.token) return null;
+  await chrome.storage.local.set({ gcalAuth: { ...a, token: r.token, expiresAt: Date.now() + (r.expiresIn - 60) * 1000 } });
+  return r.token;
+}
+// One Calendar API event -> what the extension keeps. null: cancelled, declined, or not a meeting.
+export function gcalItem(e) {
+  if (!e || e.status === "cancelled" || e.eventType === "workingLocation") return null;
+  if ((e.attendees || []).some((x) => x && x.self && x.responseStatus === "declined")) return null;
+  const s = e.start || {}, en = e.end || {}, allDay = !s.dateTime;
+  const day = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : 0; };
+  const start = allDay ? day(s.date) : Date.parse(s.dateTime), end = allDay ? day(en.date) : Date.parse(en.dateTime);
+  if (!start) return null;
+  const video = ((e.conferenceData && e.conferenceData.entryPoints) || []).find((p) => p && p.entryPointType === "video");
+  return { id: String(e.id || ""), title: String(e.summary || "(no title)").slice(0, 120), start, end: end || start, allDay,
+    link: String(e.htmlLink || ""), meet: String(e.hangoutLink || (video && video.uri) || ""), where: String(e.location || "").slice(0, 120) };
+}
+// Today and the next 14 days, every 15 minutes (force: now).
+export async function gcalRefresh(force) {
+  const g = await chrome.storage.local.get(["gcalAuth", "gcalEvents"]), a = g.gcalAuth, old = g.gcalEvents || null;
+  if (!a) return { ok: false, reason: "off" };
+  if (!force && old && Date.now() - (old.at || 0) < GCAL_EVERY_MS) return { ok: true, skipped: true };
+  const keep = (err) => chrome.storage.local.set({ gcalEvents: { ...(old || { items: [] }), at: Date.now(), email: a.email, err } });
+  const token = await gcalToken(a).catch(() => null);
+  if (!token) { await keep("Google sign-in ran out: connect Google Calendar again."); return { ok: false, error: "signed out" }; }
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const q = new URLSearchParams({ timeMin: d0.toISOString(), timeMax: new Date(d0.getTime() + 15 * 86400000).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "250" });
+  try {
+    const j = await gget(token, "https://www.googleapis.com/calendar/v3/calendars/primary/events?" + q);
+    const items = (j.items || []).map(gcalItem).filter(Boolean);
+    await chrome.storage.local.set({ gcalEvents: { at: Date.now(), email: a.email, items, err: "" } });
+    return { ok: true, n: items.length };
+  } catch (e) {
+    const msg = e && e.status === 403 ? "Google Calendar isn't allowed for this sign-in yet (ask the admin to turn on the Calendar API)." : String((e && e.message) || e);
+    await keep(msg);
+    return { ok: false, error: msg };
+  }
+}
+// Meetings starting within `min` minutes that weren't announced yet (each once).
+export function gcalDue(items, seen, now, min) {
+  return (items || []).filter((x) => x && !x.allDay && x.start > now - 60000 && x.start - now <= min * 60000 && !seen[x.id + "|" + x.start]);
+}
