@@ -1582,7 +1582,12 @@
   .wn-job { margin-bottom: 16px; } .wn-jh { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; } .wn-jh h3 { margin: 0 0 2px; font-size: 16px; } .wn-jh small { color: var(--muted); }
   .wn-jb { display: flex; gap: 6px; } .wn-notes { margin: 0 0 10px; font-size: 12.5px; } .wn-notes summary { cursor: pointer; color: var(--muted); } .wn-notes ul { margin: 2px 0 6px 18px; padding: 0; }
   .wn-tw { max-height: 62vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
-  .wn-rt th:nth-child(3) { min-width: 230px; } .wn-rt th:nth-child(4) { min-width: 120px; } .wn-rt th:nth-child(7) { min-width: 130px; } .wn-rt th:nth-child(8) { min-width: 280px; } .wn-rt th:nth-child(10) { min-width: 96px; } .wn-rt th:nth-child(11) { min-width: 110px; }
+  .wn-rt th:nth-child(3) { min-width: 260px; } .wn-rt th:nth-child(4) { min-width: 120px; } .wn-rt th:nth-child(7) { min-width: 130px; } .wn-rt th:nth-child(8) { min-width: 140px; } .wn-rt th:nth-child(9) { min-width: 96px; }
+  /* each task's two long texts sit on their own line under it, side by side */
+  .wn-rt tr.wn-sub td { border-top: 0; padding-top: 0; padding-bottom: 14px; } .wn-rt tr[data-i]:not(.wn-sub) td { border-bottom: 0; padding-top: 12px; }
+  .wn-subg { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; } .wn-subf { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .wn-subf > span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .wn-subf textarea { width: 100%; min-height: 64px; resize: vertical; } .wn-subf.wn-miss textarea { background: rgba(245, 158, 11, .12); }
   .wn-wk { white-space: nowrap; font-weight: 600; } .wn-wk small { display: block; font-weight: 400; color: var(--muted); }
   .wn-tt { display: flex; gap: 6px; align-items: center; white-space: nowrap; } .wn-tt input { width: auto; }
   .wn-rt pre { white-space: pre-wrap; font: inherit; font-size: 12px; max-width: 360px; margin: 6px 0 0; } .wn-rt details summary { cursor: pointer; color: var(--indigo); }
@@ -1596,9 +1601,9 @@
   .wn-wkbtn { border: 1px dashed transparent; background: none; padding: 2px 4px; text-align: left; font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; color: inherit; } .wn-wkbtn:hover { border-color: var(--border); background: var(--bg2, #f6f2ec); }
   .wn-ract { white-space: nowrap; } .wn-ract button { border: 1px solid var(--border); background: transparent; border-radius: 6px; padding: 2px 6px; cursor: pointer; margin: 0 2px; font-size: 12px; }
   .wn-add { margin-top: 8px; border: 1px dashed var(--border); background: transparent; border-radius: 8px; padding: 6px 14px; cursor: pointer; color: var(--indigo); font-weight: 600; } .wn-add:hover { background: var(--bg2, #f6f2ec); }
-  .wn-rt th:nth-child(5) { min-width: 112px; } .wn-rt th:nth-child(6) { min-width: 110px; } .wn-rt th:nth-child(12) { width: 70px; }
+  .wn-rt th:nth-child(5) { min-width: 112px; } .wn-rt th:nth-child(6) { min-width: 110px; } .wn-rt th:nth-child(10) { width: 70px; }
   .wn-rt th:first-child, .wn-rt td:first-child { width: 26px; text-align: center; } .wn-rt tr.wn-skip td { opacity: .45; } .wn-out { color: #b45309 !important; font-weight: 600; }
-  .wn-rt .wn-desc { min-width: 320px; margin-top: 6px; } .wn-tabnote { font-weight: 400; color: var(--muted); }
+  .wn-rt .wn-desc { min-width: 0; } .wn-tabnote { font-weight: 400; color: var(--muted); }
   .wn-dest { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; } .wn-dest > small { color: var(--muted); }
   .wn-radio { display: flex; gap: 8px; align-items: flex-start; } .wn-radio span { line-height: 1.4; } .wn-stlink { margin-left: 24px; }
   .wn-write { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; font-size: 13px; } .wn-write b { color: #b91c1c; } .wn-write small { color: var(--muted); }
@@ -1981,6 +1986,14 @@
   .sk-row:hover .sk-acts, .sk-row:focus-within .sk-acts { opacity: 1; }
   .sk-reply { margin-left: 44px; }
   @media (max-width: 640px) { .sk-text, .sk-more, .sk-mine, .sk-acts, .sk-reply { margin-left: 0; } }
+  .sk-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 2px; }
+  .sk-img { padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--card); cursor: zoom-in; overflow: hidden; max-width: 260px; }
+  .sk-img span { display: block; padding: 8px 10px; font-size: 12.5px; color: var(--muted); }
+  .sk-img img { display: block; max-width: 260px; max-height: 180px; object-fit: cover; }
+  button.sk-file { background: transparent; cursor: pointer; font-family: inherit; }
+  .sk-file { font-size: 12.5px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; text-decoration: none; color: inherit; }
+  .sk-zoom { position: fixed; inset: 0; z-index: 5000; background: rgba(0,0,0,.75); display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
+  .sk-zoom img { max-width: 92vw; max-height: 92vh; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
   .sk-more { margin: 6px 0 0; padding: 0; border: 0; background: none; color: var(--indigo); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
   /* Slack tab, tidied: one even filter bar, everything under the message lined up with its text,
      actions as small buttons that are always readable (they used to sit faded until hover). */
@@ -3944,7 +3957,10 @@
     <div class="checkbox" style="margin-top:0;">
       <input type="checkbox" id="showPet" />
       <label for="showPet" style="margin:0;font-weight:400;">Show <b>Ranky, the RankMeTop pet</b> <span class="hint">- the little mascot in the bottom corner: it nudges you about meetings, Slack replies, overdue tasks and the timer, and answers "how do I…" when you click it.</span></label>
-      <select id="petAvatar" aria-label="Pet look" style="margin-left:8px;"><option value="ranky">Ranky</option><option value="cat">Cat</option><option value="dog">Dog</option><option value="dragon">Dragon</option><option value="bunny">Bunny</option></select>
+    </div>
+    <div class="checkbox">
+      <input type="checkbox" id="petDesktop" />
+      <label for="petDesktop" style="margin:0;font-weight:400;"><b>Show Ranky on the desktop</b> <span class="hint">- Ranky floats on your screen outside the browser, always on top: drag it anywhere, click it for today's time, right-click for more. Needs the ClickUp Tracker app (0.5.5 or newer) running</span></label>
     </div>
     <div class="checkbox">
       <input type="checkbox" id="rankySlack" />
@@ -4304,6 +4320,7 @@
 <script src="pcm-help.js"></script>
 <script src="pcm-search.js"></script>
 <script src="lib-slackwatch.js"></script>
+<script src="ranky-art.js"></script>
 <script src="pet.js"></script>
 <script src="find-many.js"></script>
 <script src="task-sort.js"></script>

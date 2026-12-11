@@ -9495,6 +9495,26 @@ function repOpenFile(fileId) {
 // thread with your own Slack sign-in), Pin to the top, Done (and Undo).
 var slackF = { q: "", kind: "open", client: "", chan: "", side: (function () { try { return localStorage.getItem("skSide") === "chan" ? "chan" : "client"; } catch (e) { return "client"; } })(), sq: "" };
 var rankyFollowList = [];
+// Slack tab pictures: kept for the page's life so a redraw doesn't fetch them again; a click shows one big.
+var skImgCache = {};
+var SK_VIEWABLE = /\.(html?|pdf|txt|csv|md|json)$/i;
+// A Slack file at full size in the extension's viewer (read with your Slack sign-in). false when it couldn't.
+function skOpenFull(k, i, name, done) {
+  chrome.runtime.sendMessage({ type: "SLACK_ITEM_FILE", k: k, i: i, full: true }, function (r) {
+    void chrome.runtime.lastError;
+    if (!r || !r.ok || !window.PcmViewer) return done(false, r && r.error);
+    var bin = atob(r.b64 || ""), u = new Uint8Array(bin.length);
+    for (var j = 0; j < bin.length; j++) u[j] = bin.charCodeAt(j);
+    done(window.PcmViewer.openBlob(new Blob([u], { type: r.type || "" }), name));
+  });
+}
+function skZoom(src) {
+  var d = document.createElement("div");
+  d.className = "sk-zoom"; d.innerHTML = '<img alt="">'; d.firstChild.src = src;
+  d.onclick = function () { d.remove(); };
+  document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { e.preventDefault(); d.remove(); document.removeEventListener("keydown", esc, true); } }, true);
+  document.body.appendChild(d);
+}
 function renderSlackTab() {
   var box = document.getElementById("slackWait");
   if (!box) return;
@@ -9574,6 +9594,10 @@ function renderSlackTab() {
       '<div class="sk-ch"><span class="sk-pill">' + (x.kind === "dm" ? (x.channel && x.channel !== "DM" ? (x.channel.split(",").length > 2 ? '<span title="' + escapeHtml(x.channel) + '">Group DM · ' + x.channel.split(",").length + " people</span>" : escapeHtml(x.channel)) : "direct message") : "#" + escapeHtml(x.channel || "channel")) + "</span>" + (x.client ? '<span class="sk-pill sk-cl">' + escapeHtml(x.client) + "</span>" : "") + "</div></div>" +
       '<span class="sk-time" title="' + escapeHtml(new Date(x.at).toLocaleString()) + '">' + ago(x.at) + "</span>" + (x.pinnedAt ? '<span class="sk-pin">📌</span>' : "") + "</div>" +
       '<div class="sk-text">' + (window.PcmSlackUi && x.raw ? window.PcmSlackUi.render(x.raw, x.names) : escapeHtml(x.text || "")) + '</div><button type="button" class="sk-more" hidden>View more</button>' +
+      ((x.files || []).length ? '<div class="sk-imgs">' + x.files.map(function (f, i) { // the message's pictures (fetched with your Slack sign-in) and other files
+        return /^image\//.test(f.type || "") ? '<button type="button" class="sk-img" data-i="' + i + '" title="' + escapeHtml(f.name) + ' - click to enlarge"><span>🖼 ' + escapeHtml(f.name) + "</span></button>"
+          : SK_VIEWABLE.test(f.name || "") || /html|pdf|^text\//.test(f.type || "") ? '<button type="button" class="sk-file sk-doc" data-i="' + i + '" title="Open it here">📄 ' + escapeHtml(f.name) + "</button>"
+          : '<a class="sk-file" href="' + escapeHtml(x.link || "#") + '" target="_blank" rel="noopener">📎 ' + escapeHtml(f.name) + "</a>"; }).join("") + "</div>" : "") +
       (x.repliedText ? '<div class="sk-mine">↳ You: ' + escapeHtml(x.repliedText) + "</div>" : "") +
       '<div class="sk-acts">' + (x.link ? '<a class="sk-a" href="' + escapeHtml(x.link) + '" target="_blank" rel="noopener">Open in Slack ↗</a>' : "") +
       (open ? '<button type="button" class="sk-a" data-do="reply">Reply</button>' : "") +
@@ -9595,6 +9619,21 @@ function renderSlackTab() {
     // Long messages fold to a few lines; View more opens the whole message.
     var txt = row.querySelector(".sk-text"), more = row.querySelector(".sk-more");
     if (txt && more && txt.scrollHeight > txt.clientHeight + 4) { more.hidden = false; more.onclick = function () { var o = txt.classList.toggle("open"); more.textContent = o ? "Show less" : "View more"; }; }
+    row.querySelectorAll(".sk-img").forEach(function (b) {
+      var key = k + ":" + b.getAttribute("data-i"), show = function (src) { b.innerHTML = '<img alt="" src="' + src + '">'; b.onclick = function () { b.disabled = true; skOpenFull(k, Number(b.getAttribute("data-i")), b.title.replace(/ - click to enlarge$/, ""), function (ok) { b.disabled = false; if (!ok) skZoom(src); }); }; };
+      if (skImgCache[key]) return show(skImgCache[key]);
+      chrome.runtime.sendMessage({ type: "SLACK_ITEM_FILE", k: k, i: Number(b.getAttribute("data-i")) }, function (r) {
+        void chrome.runtime.lastError;
+        if (r && r.ok) { skImgCache[key] = "data:" + (r.type || "image/png") + ";base64," + r.b64; show(skImgCache[key]); }
+        else b.title = "No preview" + (r && r.error ? " (" + r.error + ")" : "") + " - open it in Slack";
+      });
+    });
+    row.querySelectorAll(".sk-doc").forEach(function (b) {
+      b.onclick = function () {
+        var t0 = b.textContent; b.disabled = true; b.textContent = "Opening…";
+        skOpenFull(k, Number(b.getAttribute("data-i")), t0.replace(/^📄 /, ""), function (ok, err) { b.disabled = false; b.textContent = t0; if (!ok) b.title = "Couldn't open it here" + (err ? " (" + err + ")" : "") + " - use Open in Slack"; });
+      };
+    });
     var kept = keep[k];
     if (kept && kept.full && txt && more && !more.hidden) { txt.classList.add("open"); more.textContent = "Show less"; }
     if (kept && kept.reply && rep) {
@@ -12130,7 +12169,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "ranky-art.js", "ranky-desk-ask.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -12525,10 +12564,12 @@ if ($("rankySlack")) {
 }
 // Ranky the pet (pet.js): settings.petOff hides it.
 if ($("showPet")) {
-  chrome.storage.local.get("settings").then((g) => { $("showPet").checked = !(g && g.settings && g.settings.petOff); if ($("petAvatar")) $("petAvatar").value = (g && g.settings && g.settings.petAvatar) || "ranky"; }).catch(() => {});
-  if ($("petAvatar")) $("petAvatar").onchange = () => { send({ type: "SET_SETTINGS", patch: { petAvatar: $("petAvatar").value } }).catch(() => {}); };
+  chrome.storage.local.get("settings").then((g) => { $("showPet").checked = !(g && g.settings && g.settings.petOff); if ($("petDesktop")) $("petDesktop").checked = !!(g && g.settings && g.settings.petDesktop); }).catch(() => {});
+  // Show / Hide Ranky picked in the ClickUp Tracker: the tick follows without a reload
+  chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.settings && $("petDesktop")) $("petDesktop").checked = !!(ch.settings.newValue && ch.settings.newValue.petDesktop); });
+  if ($("petDesktop")) $("petDesktop").onchange = () => { send({ type: "SET_SETTINGS", patch: { petDesktop: $("petDesktop").checked } }).then(() => send({ type: "DESK_STATUS" })).catch(() => {}); };
   $("showPet").onchange = () => { send({ type: "SET_SETTINGS", patch: { petOff: !$("showPet").checked } }).catch(() => {}); };
-  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && ch.settings.newValue) { $("showPet").checked = !ch.settings.newValue.petOff; if ($("petAvatar")) $("petAvatar").value = ch.settings.newValue.petAvatar || "ranky"; } });
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && ch.settings.newValue) { $("showPet").checked = !ch.settings.newValue.petOff; } });
 }
 if ($("showAdmin")) $("showAdmin").onchange = async () => {
   const on = $("showAdmin").checked;
@@ -12878,7 +12919,7 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.5.4";
+const DESK_TAG = "desktop-v0.5.5";
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
 document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {

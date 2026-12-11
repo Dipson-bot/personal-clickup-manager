@@ -195,7 +195,8 @@
     if (!timer && !/\bstop (it|this|tracking|the task|my task)\b/.test(s)) return null;
     return when ? { act: "stop", when } : { act: "stopnow" };
   }
-  window.PcmPetRules = { nudgesFrom, moodFrom, doneCount, dayFacts, intentOf, quickAnswer, clientIn, kpiFacts, parseCmd, durOf, clockOf };
+  const { svg, COSTUMES, costumeFor, tricks, TRICKS } = window.PcmRankyArt; // the drawing (ranky-art.js, shared with the background for the desktop Ranky)
+  window.PcmPetRules = { nudgesFrom, moodFrom, doneCount, dayFacts, intentOf, quickAnswer, clientIn, kpiFacts, parseCmd, durOf, clockOf, costumes: Object.keys(COSTUMES) };
   if (!document.getElementById("sideNav")) return; // the main page only (it has the sidebar)
 
   const LINES = {
@@ -228,6 +229,9 @@
   .pet-row.big .pet-mw { align-self: center; order: 2; }
   .pet-row.big .pet-bub { margin: 0; }
   .pet-row.big .pet-bub::after { left: calc(50% - 5px); bottom: -6px; transform: rotate(-45deg); }
+  #sideNav .pet-row { --pet-over: calc(var(--pet-size) * .42); } /* the tallest costume's hair, same for every look */
+  #sideNav .pet-mw { margin-top: var(--pet-over); }
+  #sideNav .pet-row .pet-n { top: calc(-2px - var(--pet-over)); }
   .pet-mw::after { content: ""; position: absolute; left: 14%; right: 14%; bottom: -3px; height: 7px; border-radius: 50%; background: rgba(0,0,0,.14); z-index: -1; }
   html[data-theme="dark"] .pet-mw::after { background: rgba(0,0,0,.45); }
   html[data-theme="dark"] .pet-me svg { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--pet-body) 35%, transparent)); }
@@ -247,17 +251,28 @@
   .pet-card .pet-grip { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; cursor: nesw-resize; opacity: .45; touch-action: none; border: 0; padding: 0; color: inherit; background:
     linear-gradient(45deg, transparent 45%, currentColor 45% 52%, transparent 52% 64%, currentColor 64% 71%, transparent 71%); }
   .pet-card .pet-grip:hover { opacity: .9; }
-  /* Ranky picked up and carried around: a laughing copy follows the pointer with a smoke trail, then flies home */
-  .pet-fly { position: fixed; z-index: 2600; pointer-events: none; transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)); filter: drop-shadow(0 10px 16px rgba(0,0,0,.28)); }
+  /* Ranky picked up: stretches into the dash, speed lines behind, then glides home */
+  .pet-fly { position: fixed; z-index: 2600; pointer-events: none; transform: translate(-50%, -50%) scale(var(--st, 1), var(--sq, 1)); filter: drop-shadow(0 14px 14px rgba(0,0,0,.25)); transition: transform .08s linear; }
+  .pet-fly .pet-lines { position: absolute; top: 18%; bottom: 18%; width: 70%; right: 78%; display: flex; flex-direction: column; justify-content: space-around; opacity: 0; transform: scaleX(var(--dir, 1)); transform-origin: 140% 50%; transition: opacity .12s; }
+  .pet-fly .pet-lines i { height: 3px; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--pet-edge)); }
+  .pet-fly .pet-lines i:nth-child(2) { margin-left: 25%; } .pet-fly .pet-lines i:nth-child(3) { margin-left: 45%; }
+  .pet-fly.fast .pet-lines { opacity: .7; }
+  .pet-fly.fast svg { animation: petDash .22s ease-in-out infinite; }
+  .pet-fly.home { transition: left .55s cubic-bezier(.34,1.56,.64,1), top .55s cubic-bezier(.34,1.56,.64,1); }
+  #sideNav .pet-me.land { animation: petLand .55s cubic-bezier(.3,1.6,.5,1); }
+  @keyframes petDash { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6%); } }
+  @keyframes petLand { 0% { transform: scale(1.18, .78); } 55% { transform: scale(.94, 1.08); } 100% { transform: none; } }
   .pet-fly svg { width: 100%; height: 100%; overflow: visible; }
   .pet-fly .pb { fill: var(--pet-body); } .pet-fly .pe { fill: var(--pet-edge); } .pet-fly .ps { stroke: var(--pet-edge); } .pet-fly .pl { fill: var(--pet-belly); } .pet-fly .pet-drop { display: none; }
   .pet-fly.home { transition: left .5s cubic-bezier(.34,1.56,.64,1), top .5s cubic-bezier(.34,1.56,.64,1), transform .5s; }
-  .pet-fly .ha { position: absolute; left: 70%; top: -18px; white-space: nowrap; font: 700 13px/1 system-ui, sans-serif; color: var(--text, #18181b); background: var(--card, #fff); border: 1px solid var(--border, #e4e4e7); border-radius: 10px; padding: 4px 7px; animation: petHa .5s ease-in-out infinite alternate; }
-  /* white smoke with a soft grey edge, so it shows on white and cream pages too */
-  .pet-puff { position: fixed; z-index: 2590; pointer-events: none; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: radial-gradient(circle at 40% 38%, #fff 0 38%, #eceef2 60%, #c9ccd4 100%); box-shadow: 0 2px 8px rgba(60,64,80,.28), inset 0 -3px 5px rgba(120,125,140,.25); animation: petPuff 1.1s ease-out forwards; }
   #sideNav .pet-row.away .pet-me { visibility: hidden; }
-  @keyframes petPuff { 0% { transform: scale(.5); opacity: 1; } 60% { opacity: .85; } 100% { transform: scale(2.2) translateY(-14px); opacity: 0; } }
-  @keyframes petHa { from { transform: translateY(0) rotate(-4deg); } to { transform: translateY(-3px) rotate(4deg); } }
+  /* power-up hair: a soft glow that breathes, a flickering flame, lightning that flashes, sparkles */
+  .pet-aura { opacity: .5; filter: blur(2.5px); transform-origin: center; transform-box: fill-box; animation: petAura 1.8s ease-in-out infinite alternate; }
+  .pet-aura.flame { opacity: .45; animation-duration: .5s; }
+  .pet-bolt { animation: petBolt 1.4s steps(1) infinite; }
+  .pet-sparkle { transform-origin: center; transform-box: fill-box; animation: petAura 1.2s ease-in-out infinite alternate; }
+  @keyframes petAura { from { transform: scale(.94); opacity: .38; } to { transform: scale(1.05); opacity: .65; } }
+  @keyframes petBolt { 0%, 70% { opacity: 0; } 72%, 82% { opacity: 1; } 84% { opacity: 0; } 90% { opacity: .9; } }
   @keyframes petLook { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2.2px); } 60% { transform: translateX(2.2px); } }
   @keyframes petMag { 0%, 100% { transform: rotate(0) translate(0, 0); } 50% { transform: rotate(-14deg) translate(-3px, -2px); } }
   .pet-bub .sub { display: block; margin-top: 3px; color: var(--muted, #71717a); font-size: 11px; }
@@ -277,20 +292,31 @@
   .pet-row .pet-conf { position: absolute; inset: -10px; pointer-events: none; }
   .pet-row .pet-conf i { position: absolute; left: 50%; top: 40%; font-style: normal; font-size: 12px; opacity: 0; }
   .pet-row.party .pet-conf i { animation: petConf 1.2s ease-out 2; }
-  .pet-card { position: relative; width: var(--pc-w, 272px); max-width: calc(100vw - 24px); margin: 0 0 8px; padding: 10px; border: 1px solid var(--border, #e4e4e7); border-radius: 12px; background: var(--card, #fff); color: var(--text, #18181b); box-shadow: 0 10px 28px rgba(0,0,0,.18); }
+  .pet-card { position: relative; width: var(--pc-w, 288px); max-width: calc(100vw - 24px); margin: 0 0 8px; padding: 0; overflow: hidden; border: 1px solid var(--border, #e4e4e7); border-radius: 16px; background: var(--card, #fff); color: var(--text, #18181b); box-shadow: 0 14px 36px rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.06); }
   .pet-card[hidden] { display: none; }
   .pet-card h4 { margin: 0 0 6px; font-size: 13px; }
   /* the card's top: title, then New chat / Saved chats / Save / Full screen (the resize grip sits right of them) */
-  .pet-card .pc-hd { display: flex; align-items: center; gap: 6px; padding-right: 16px; }
-  .pet-card .pc-hd h4 { margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pet-card .pc-hd { display: flex; align-items: center; gap: 8px; padding: 10px 22px 10px 12px; background: color-mix(in srgb, var(--st-brand, #fac724) 13%, var(--card, #fff)); border-bottom: 1px solid var(--border, #e4e4e7); }
+  .pet-card .pc-av { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--card, #fff); box-shadow: inset 0 0 0 1px var(--border, #e4e4e7); display: grid; place-items: center; overflow: hidden; }
+  .pet-card .pc-av svg { width: 30px; height: 30px; margin-top: 4px; } .pet-card .pc-av .pet-drop { display: none; }
+  .pet-card .pc-tt { flex: 1; min-width: 0; display: grid; line-height: 1.2; } .pet-card:not(.full) .pc-tt small { display: none; } .pet-card .pc-tt small { font-size: 10.5px; color: var(--muted, #71717a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pet-card .pc-hd h4 { margin: 0; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pet-card .pc-hb { display: inline-flex; gap: 2px; flex: none; }
   .pet-card .pc-hb button { position: relative; width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
-  .pet-card .pc-hb button:hover { border-color: var(--border, #e4e4e7); background: rgba(245,158,11,.12); }
+  .pet-card .pc-hb button:hover, .pet-card .pc-hb button[aria-pressed="true"] { border-color: var(--border, #e4e4e7); background: var(--card, #fff); }
   .pet-card .pc-hb button i { position: absolute; top: -4px; right: -4px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: #f59e0b; color: #fff; font: 700 9px/14px system-ui, sans-serif; font-style: normal; }
-  .pet-card > .pc-hd { margin-bottom: 6px; }
+  
   /* saved chats list */
   .pet-card.sv .qk, .pet-card.sv form, .pet-card.sv .nl, .pet-card.sv .pick { display: none; }
+  .pet-card .pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; padding: 10px 12px; border-bottom: 1px solid var(--border, #e4e4e7); background: rgba(127,127,127,.04); }
+  .pet-card .pick[hidden] { display: none !important; }
+  .pet-card .pick button { min-width: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 0 3px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; background: transparent; cursor: pointer; color: inherit; }
+  .pet-card .pick button[aria-pressed="true"] { border-color: var(--st-brand, #fac724); background: color-mix(in srgb, var(--st-brand, #fac724) 16%, transparent); }
+  .pet-card .pick svg { width: 30px; height: 30px; overflow: visible; }
+  .pet-card .pick small { font-size: 10px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .pet-card .pick .pet-drop { display: none; }
   .pet-card .sv-h { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .pet-card .sv-all { margin-left: auto; padding: 2px 8px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; background: transparent; color: var(--red, #dc2626); font-size: 11.5px; cursor: pointer; }
   .pet-card .sv-back { padding: 2px 8px; border: 1px solid var(--border, #e4e4e7); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 11.5px; cursor: pointer; }
   .pet-card .sv-row { display: flex; align-items: stretch; gap: 4px; }
   .pet-card .sv-open { flex: 1; min-width: 0; display: grid; text-align: left; gap: 1px; padding: 6px 8px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
@@ -305,55 +331,52 @@
      the box to type in at the bottom; the look picker and the small links stay out of the way */
   .pet-card.full { position: fixed; inset: 28px max(28px, calc((100vw - 980px) / 2)); width: auto !important; max-width: none; z-index: 2400; display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 16px; box-shadow: 0 30px 80px rgba(0,0,0,.35), 0 0 0 100vmax rgba(15,18,30,.45); }
   .pet-card.full > * { margin-left: 0; margin-right: 0; }
-  .pet-card.full > .pc-hd { margin: 0; padding: 14px 20px; border-bottom: 1px solid var(--border, #e4e4e7); }
+  .pet-card.full > .pc-hd { margin: 0; padding: 14px 20px; } .pet-card.full .pc-av { width: 40px; height: 40px; } .pet-card.full .pc-av svg { width: 38px; height: 38px; } .pet-card.full .pc-tt small { font-size: 12px; }
   .pet-card.full .pc-hd h4 { font-size: 16px; }
   .pet-card.full .pc-hb { gap: 6px; }
   .pet-card.full .pc-hb button { width: 34px; height: 34px; font-size: 16px; border-color: var(--border, #e4e4e7); border-radius: 9px; }
   .pet-card.full .chat { flex: 1; max-height: none; min-height: 0; margin: 0; padding: 20px 24px; gap: 10px; }
   .pet-card.full .msg { max-width: min(78%, 640px); padding: 9px 13px; border-radius: 14px; font-size: 14px; line-height: 1.55; }
-  .pet-card.full .qk { padding: 10px 24px 0; margin: 0; border-top: 1px solid var(--border, #e4e4e7); }
+  .pet-card.full .qk { padding: 12px 24px 0; margin: 0; border-top: 1px solid var(--border, #e4e4e7); flex-wrap: wrap; mask-image: none; }
   .pet-card.full .qk button { font-size: 12.5px; padding: 5px 11px; }
   .pet-card.full form { padding: 10px 24px 6px; margin: 0; gap: 8px; }
-  .pet-card.full input { padding: 11px 14px; font-size: 14px; border-radius: 12px; }
-  .pet-card.full .go { padding: 0 20px; font-size: 14px; border-radius: 12px; }
+  .pet-card.full input { padding: 12px 18px; font-size: 14px; border-radius: 999px; }
+  .pet-card.full .go { width: 44px; height: 44px; font-size: 17px; border-radius: 50%; }
   .pet-card.full .nl { padding: 4px 24px 0; margin: 0; flex-direction: row; flex-wrap: wrap; }
   .pet-card.full .nl button { font-size: 12px; }
-  .pet-card.full .pick, .pet-card.full .pet-grip { display: none; }
-  .pet-card.full .ft { padding: 8px 24px 12px; justify-content: flex-end; gap: 16px; }
+  .pet-card.full .pet-grip { display: none; } .pet-card.full .pick { padding: 12px 24px; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; } .pet-card.full .pick svg { width: 40px; height: 40px; }
+  .pet-card.full .ft { padding: 6px 24px 14px; gap: 16px; } .pet-card.full .ft button { font-size: 12.5px; }
   .pet-card.full.sv .chat { padding-top: 16px; }
   .pet-card.full .sv-row { max-width: 720px; }
   .pet-card.full .sv-open { padding: 10px 12px; font-size: 13.5px; }
-  .pet-card form { display: flex; gap: 6px; margin-bottom: 8px; }
-  .pet-card input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--border, #d4d4d8); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
-  .pet-card .go { padding: 4px 9px; border: 0; border-radius: 8px; background: var(--st-brand, #f59e0b); color: var(--st-on-brand, #fff); font: inherit; font-weight: 700; cursor: pointer; }
-  .pet-card .chat { display: flex; flex-direction: column; gap: 5px; max-height: var(--pc-h, 230px); overflow-y: auto; margin: 0 0 8px; padding: 2px; }
+  .pet-card form { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 12px 6px; }
+  .pet-card input { flex: 1; min-width: 0; padding: 8px 13px; border: 1px solid var(--border, #d4d4d8); border-radius: 999px; background: rgba(127,127,127,.06); color: inherit; font: inherit; outline: none; }
+  .pet-card input:focus { border-color: var(--st-brand, #f59e0b); background: var(--card, #fff); box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-brand, #f59e0b) 22%, transparent); }
+  .pet-card .go { flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--st-brand, #f59e0b); color: var(--st-on-brand, #fff); font-size: 14px; cursor: pointer; transition: transform .12s; } .pet-card .go:hover { transform: scale(1.07); }
+  .pet-card .chat { display: flex; flex-direction: column; gap: 6px; max-height: var(--pc-h, 230px); overflow-y: auto; margin: 0; padding: 12px; }
   .pet-card .chat[hidden] { display: none; }
-  .pet-card .msg { max-width: 88%; padding: 6px 8px; border-radius: 10px; font-size: 12px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .pet-card .msg.me { align-self: flex-end; background: var(--st-brand, #f59e0b); color: var(--st-on-brand, #fff); border-bottom-right-radius: 3px; }
-  .pet-card .msg.rk { align-self: flex-start; background: rgba(127,127,127,.12); border-bottom-left-radius: 3px; }
+  .pet-card .msg { max-width: 86%; padding: 7px 11px; border-radius: 14px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pet-card .msg.me { align-self: flex-end; background: var(--st-brand, #f59e0b); color: var(--st-on-brand, #fff); border-bottom-right-radius: 4px; }
+  .pet-card .msg.rk { align-self: flex-start; background: rgba(127,127,127,.11); border-bottom-left-radius: 4px; }
   .pet-card .msg.wait { opacity: .7; font-style: italic; }
   .pet-card .msg .og { display: block; margin-top: 5px; padding: 3px 8px; border: 1px solid var(--border, #d4d4d8); border-radius: 7px; background: var(--card, #fff); color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
-  .pet-card .qk { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-  .pet-card .qk button { padding: 3px 8px; border: 1px solid var(--border, #e4e4e7); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 11.5px; cursor: pointer; }
+  .pet-card .qk { display: flex; flex-wrap: nowrap; gap: 5px; margin: 0; padding: 8px 12px 0; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  .pet-card .qk::-webkit-scrollbar { display: none; }
+  .pet-card .qk button { flex: none; white-space: nowrap; padding: 4px 10px; border: 1px solid var(--border, #e4e4e7); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 11.5px; cursor: pointer; }
   .pet-card .qk button:hover, .pet-card .msg .og:hover { background: rgba(245,158,11,.12); }
-  .pet-card .nl { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .pet-card .nl { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 4px 12px 0; } .pet-card .nl:empty { display: none; }
   .pet-card .nl button { text-align: left; padding: 5px 7px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .pet-card .nl button:hover { background: rgba(245,158,11,.1); }
   .pet-card .ok { color: var(--muted, #71717a); }
-  .pet-card .pick { display: flex; gap: 4px; margin-bottom: 8px; --pet-body: var(--st-brand, #fac724); --pet-edge: color-mix(in srgb, var(--pet-body) 70%, #000); --pet-belly: color-mix(in srgb, var(--pet-body) 22%, #fffdf2); }
-  .pet-card .pick button { flex: 1; padding: 4px 0 2px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; background: transparent; cursor: pointer; }
-  .pet-card .pick button[aria-pressed="true"] { border-color: var(--pet-body); background: color-mix(in srgb, var(--pet-body) 16%, transparent); }
-  .pet-card .pick svg { width: 30px; height: 30px; overflow: visible; }
-  .pet-card .pick .pb { fill: var(--pet-body); } .pet-card .pick .pe { fill: var(--pet-edge); } .pet-card .pick .ps { stroke: var(--pet-edge); } .pet-card .pick .pl { fill: var(--pet-belly); } .pet-card .pick .pet-drop { display: none; }
-  .pet-card .ft { display: flex; justify-content: space-between; gap: 8px; }
-  .pet-card .ft button { padding: 0; border: 0; background: transparent; color: var(--muted, #71717a); font: inherit; font-size: 11px; cursor: pointer; text-decoration: underline; }
+  .pet-card .ft { display: flex; align-items: center; gap: 12px; padding: 4px 12px 10px; } .pet-card .ft span { flex: 1; }
+  .pet-card .ft button { padding: 0; border: 0; background: transparent; color: var(--muted, #71717a); font: inherit; font-size: 11px; cursor: pointer; } .pet-card .ft button:hover { color: var(--text, #18181b); text-decoration: underline; }
   .pet-me .tail { transform-origin: 45px 47px; transform-box: view-box; animation: petWag 1.8s ease-in-out infinite; }
   .pet-row.sleepy .pet-me .tail { animation: none; }
   .pet-row.party .pet-me .tail { animation-duration: .5s; }
   @keyframes petWag { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(9deg); } }
   @keyframes petBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
   @keyframes petBlink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
-  @keyframes petJump { 0% { transform: translateY(0); } 35% { transform: translateY(-16px) rotate(-6deg); } 70% { transform: translateY(0) rotate(4deg); } 100% { transform: none; } }
+  @keyframes petJump { 0% { transform: translateY(0); } 35% { transform: translateY(-16px) scale(.96, 1.05); } 70% { transform: translateY(0) scale(1.05, .95); } 100% { transform: none; } }
   @keyframes petPop { from { transform: scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes petZ { 0% { opacity: 0; transform: translate(0, 0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -16px); } }
   @keyframes petDrop { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(6px); opacity: 0; } }
@@ -365,60 +388,18 @@
   @media (max-width: 820px) { .pet-row, .pet { display: none !important; } } /* the sidebar turns into a top bar there */
   @media (prefers-reduced-motion: reduce) { .pet *, .pet-row * { animation: none !important; } }`;
   document.head.appendChild(css);
+  const trickCss = document.createElement("style"); trickCss.textContent = tricks; document.head.appendChild(trickCss);
+  // A trick (jump, wave, dance): a random one, or the one named.
+  let trickT = 0;
+  function trick(name) {
+    const k = name || pick(Object.keys(TRICKS));
+    for (const t of Object.keys(TRICKS)) me.classList.remove("rk-" + t);
+    void me.offsetWidth; me.classList.add("rk-" + k);
+    clearTimeout(trickT); trickT = setTimeout(() => me.classList.remove("rk-" + k), TRICKS[k]);
+    return k;
+  }
 
-  // An original mascot in the RankMeTop colours (yellow #fac724, gold #b8890a, charcoal #1f2124): a round
-  // critter with tall ears, a rising bar chart on its belly and a "rank up" arrow for a tail; face per mood.
-  const INK = "#1f2124";
-  const MOUTH = { laugh: "M22 38 Q29 50 36 38 Z", happy: "M24 40 Q29 44.5 34 40", party: "M23 38.5 Q29 47 35 38.5 Z", worried: "M25 42 Q29 38.5 33 42", sleepy: "M26 41 L32 41", alert: "M27 41 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0" };
-  const eye = (x, mood) => mood === "laugh" ? '<path d="M' + (x - 3.5) + ' 32 Q' + x + ' 26.5 ' + (x + 3.5) + ' 32" stroke="' + INK + '" stroke-width="2.2" fill="none" stroke-linecap="round"/>' : '<g class="eye"><ellipse cx="' + x + '" cy="31" rx="3.3" ry="' + (mood === "alert" ? 4.6 : 4) + '" fill="' + INK + '"/><circle cx="' + (x + (mood === "worried" ? -1.1 : 1.1)) + '" cy="29.4" r="1.25" fill="#fff"/></g>';
-  const WX = {
-    sun: '<g class="wx"><rect x="15.5" y="27" width="11" height="7.5" rx="3" fill="' + INK + '"/><rect x="31.5" y="27" width="11" height="7.5" rx="3" fill="' + INK + '"/><path d="M26.5 30 L31.5 30" stroke="' + INK + '" stroke-width="1.6"/><path d="M18 28.6 L21 28.6" stroke="#fff" stroke-width="1" opacity=".7"/></g>',
-    rain: '<g class="wx"><path d="M5 9 Q29 -15 53 9 Q47 5 41 9 Q35 5 29 9 Q23 5 17 9 Q11 5 5 9 Z" fill="#3e7bfa"/><path d="M29 -3 L29 -6" stroke="#2f5fd0" stroke-width="2" stroke-linecap="round"/><path d="M2 16 l-1.5 4 M56 15 l-1.5 4 M6 24 l-1.5 4" stroke="#6b9cff" stroke-width="1.4" stroke-linecap="round"/></g>',
-    snow: '<g class="wx"><path d="M16 23 Q17 9 29 9 Q41 9 42 23 Z" fill="#dc3d43"/><rect x="15" y="20.5" width="28" height="4.5" rx="2.2" fill="#fff"/><circle cx="29" cy="8.5" r="3.2" fill="#fff"/></g>',
-    hot: '<g class="wx"><path d="M47 20 C49 24 50 26 48 27.5 C46 29 44 27 45 25 Z" fill="#60a5fa"/><path d="M10 22 C11.5 25 12 27 10.6 28 C9.2 29 7.8 27.6 8.5 26 Z" fill="#60a5fa"/></g>',
-  };
-  // Avatars (settings.petAvatar): original animals on the same face, so moods, weather and palette colours work for all.
-  // back = drawn behind the body (tail, ears, wings), front = over the face (whiskers, floppy ears, nose).
-  const AV = {
-    ranky: { name: "Ranky", back: '<g class="tail"><path d="M45 47 Q55 45 54.5 30" class="ps" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M54.5 21 L60 30 L49 30 Z" class="pe ps" stroke-width="1.5" stroke-linejoin="round"/></g>' +
-    '<path d="M14 27 C8 15 9 5 13 1.5 C19 6 21.5 16 21.5 23 Z" class="pb ps" stroke-width="1.2"/><path d="M14.8 21 C12.6 14 13 8.5 14.3 5.5 C17 9 18.4 14.5 18.6 19.5 Z" class="pe" opacity=".75"/>' +
-    '<path d="M44 27 C50 15 49 5 45 1.5 C39 6 36.5 16 36.5 23 Z" class="pb ps" stroke-width="1.2"/><path d="M43.2 21 C45.4 14 45 8.5 43.7 5.5 C41 9 39.6 14.5 39.4 19.5 Z" class="pe" opacity=".75"/>', front: () => "" },
-    cat: { name: "Cat",
-      back: '<g class="tail"><path d="M45 48 C57 46 49 34 56 25" class="ps" stroke-width="4.5" fill="none" stroke-linecap="round"/></g>' +
-        '<path d="M10 27 L13 5 L25 18 Z" class="pb ps" stroke-width="1.2" stroke-linejoin="round"/><path d="M13.6 20 L15 10.5 L20.5 17 Z" class="pe" opacity=".75"/>' +
-        '<path d="M48 27 L45 5 L33 18 Z" class="pb ps" stroke-width="1.2" stroke-linejoin="round"/><path d="M44.4 20 L43 10.5 L37.5 17 Z" class="pe" opacity=".75"/>',
-      front: () => '<path d="M14 37 L4 35 M14 39.5 L4 41 M44 37 L54 35 M44 39.5 L54 41" stroke="' + INK + '" stroke-width="1" opacity=".5" stroke-linecap="round"/>' },
-    dog: { name: "Dog",
-      back: '<g class="tail"><path d="M45 47 Q55 45 53 33" class="ps" stroke-width="5" fill="none" stroke-linecap="round"/></g>',
-      front: (mood) => '<path d="M15 19 C6 19 3 32 7 41 C11.5 42.5 15 35 17.5 26 Z" class="pe ps" stroke-width="1"/><path d="M43 19 C52 19 55 32 51 41 C46.5 42.5 43 35 40.5 26 Z" class="pe ps" stroke-width="1"/>' +
-        '<ellipse cx="29" cy="36.6" rx="2.4" ry="1.7" fill="' + INK + '"/>' + (mood === "happy" || mood === "party" ? '<path d="M27.4 42 Q29 47 30.6 42 Z" fill="#f472b6"/>' : "") },
-    dragon: { name: "Dragon",
-      back: '<path d="M11 31 L-3 15 L1 25 L-5 29 L4 33 L1 37 L9 37 Z" class="pe ps" stroke-width="1" stroke-linejoin="round"/><path d="M47 31 L61 15 L57 25 L63 29 L54 33 L57 37 L49 37 Z" class="pe ps" stroke-width="1" stroke-linejoin="round"/>' +
-        '<g class="tail"><path d="M45 47 Q56 46 55.5 35" class="ps" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M55.5 27 L60 36 L51 36 Z" class="pe ps" stroke-width="1.2" stroke-linejoin="round"/></g>' +
-        '<path d="M19 19 L15 5 L24 15 Z" class="pe ps" stroke-width="1" stroke-linejoin="round"/><path d="M39 19 L43 5 L34 15 Z" class="pe ps" stroke-width="1" stroke-linejoin="round"/><path d="M25.5 16 L29 9.5 L32.5 16 Z" class="pe"/>',
-      front: () => '<circle cx="27.6" cy="37" r=".8" fill="' + INK + '"/><circle cx="30.4" cy="37" r=".8" fill="' + INK + '"/>' },
-    bunny: { name: "Bunny",
-      back: '<g class="tail"><circle cx="50" cy="47" r="5" class="pl ps" stroke-width="1"/></g>' +
-        '<path d="M17.5 22 C12 10 13 -6 19 -6 C25 -6 24.5 10 23.5 20 Z" class="pb ps" stroke-width="1.2"/><path d="M18.6 17 C16 8 16.6 -2.4 19.2 -2.6 C21.6 -2.4 21.6 8 21.2 16 Z" class="pe" opacity=".6"/>' +
-        '<path d="M40.5 22 C46 10 45 -6 39 -6 C33 -6 33.5 10 34.5 20 Z" class="pb ps" stroke-width="1.2"/><path d="M39.4 17 C42 8 41.4 -2.4 38.8 -2.6 C36.4 -2.4 36.4 8 36.8 16 Z" class="pe" opacity=".6"/>',
-      front: (mood) => mood === "happy" || mood === "party" ? '<rect x="27.4" y="40.6" width="3.2" height="2.8" rx=".5" fill="#fff" stroke="' + INK + '" stroke-width=".6"/>' : "" },
-  };
-  const avOf = (g) => (AV[g && g.settings && g.settings.petAvatar] ? g.settings.petAvatar : "ranky");
-  const svg = (mood, wx, av) => '<svg viewBox="0 0 58 58" aria-hidden="true">' + (AV[av] || AV.ranky).back +
-    '<ellipse cx="20.5" cy="54.2" rx="5.5" ry="2.6" class="pe"/><ellipse cx="37.5" cy="54.2" rx="5.5" ry="2.6" class="pe"/>' +
-    '<path d="M29 15 C44 15 51 25 51 36 C51 47.5 42 54 29 54 C16 54 7 47.5 7 36 C7 25 14 15 29 15 Z" class="pb ps" stroke-width="1.2"/>' +
-    '<ellipse cx="29" cy="47" rx="11" ry="6.3" class="pl"/>' +
-    '<rect x="24" y="47.5" width="2.6" height="3" rx=".6" class="pe"/><rect x="27.7" y="45.5" width="2.6" height="5" rx=".6" class="pe"/><rect x="31.4" y="43.5" width="2.6" height="7" rx=".6" class="pe"/>' +
-    (mood === "sleepy"
-      ? '<path d="M18 31 Q21 33.5 24 31" stroke="' + INK + '" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M34 31 Q37 33.5 40 31" stroke="' + INK + '" stroke-width="2" fill="none" stroke-linecap="round"/>'
-      : mood === "search" ? '<g class="look">' + eye(21, mood) + eye(37, mood) + "</g>" : eye(21, mood) + eye(37, mood)) +
-    (mood === "worried" ? '<path d="M17 24.5 L24.5 26" stroke="' + INK + '" stroke-width="1.6" stroke-linecap="round"/><path d="M41 24.5 L33.5 26" stroke="' + INK + '" stroke-width="1.6" stroke-linecap="round"/>' : "") +
-    '<path d="M27.6 36 L30.4 36 L29 37.4 Z" fill="' + INK + '"/>' +
-    '<path d="' + (MOUTH[mood] || MOUTH.happy) + '" stroke="' + INK + '" stroke-width="1.9" fill="' + (mood === "party" || mood === "laugh" ? "#7c2d12" : "none") + '" stroke-linecap="round" stroke-linejoin="round"/>' +
-    (AV[av] || AV.ranky).front(mood) +
-    '<path class="pet-drop" d="M47 20 C49 24 50 26 48 27.5 C46 29 44 27 45 25 Z" fill="#60a5fa"/>' +
-    (WX[wx] || "") +
-    (mood === "search" ? '<g class="mag"><path d="M45 47 L53 55" stroke="' + INK + '" stroke-width="3.2" stroke-linecap="round"/><circle cx="41" cy="43" r="6.5" fill="rgba(190,225,255,.55)" stroke="' + INK + '" stroke-width="2.4"/><path d="M38 40.5 Q39.5 39 41.5 39" stroke="#fff" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>' : "") + "</svg>";
+  const avOf = (g) => costumeFor(g && g.settings); // "ranky" or a costume picked on Ranky's card
   // Task weather (weather.js, when it is on): sunglasses in the sun, an umbrella in rain or storms, a beanie in snow, sweat by the volcano.
   function wxKind() {
     const W = window.PcmWeather;
@@ -430,7 +411,6 @@
     } catch (e) { return ""; }
   }
   window.PcmPetRules.wxKind = wxKind;
-  window.PcmPetRules.avatars = Object.keys(AV).map((k) => [k, AV[k].name]);
 
   const root = document.createElement("div");
   root.className = "pet";
@@ -502,6 +482,14 @@
     }
   };
   const snoozed = (k) => Number(((G.petSnooze || {})[k]) || 0) > Date.now();
+  // The look picker on Ranky's card: plain Ranky or a costume.
+  function setLook(v) {
+    const patch = { petLook: v };
+    G.settings = { ...(G.settings || {}), ...patch }; mood = ""; paint();
+    try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch }, () => void chrome.runtime.lastError); } catch (e) {}
+  }
+  const lookNow = () => { const c = costumeFor(G.settings); return c === "ranky" ? "plain" : "c:" + c; };
+  const costumePicks = () => Object.keys(COSTUMES).map((k) => '<button type="button" data-look="c:' + k + '" title="' + esc(COSTUMES[k].name) + '" aria-pressed="' + (lookNow() === "c:" + k) + '">' + svg("happy", "", k, 0) + "<small>" + esc(COSTUMES[k].name) + "</small></button>").join("");
   function paint() {
     const now = Date.now(), off = !!(G.settings && G.settings.petOff);
     row.hidden = off;
@@ -510,8 +498,10 @@
     nudges = nudgesFrom(G, now);
     const live = nudges.filter((n) => !snoozed(n.key));
     const m = moodFrom(nudges, now, partyUntil);
-    const wx = wxKind(), av = avOf(G), look = m + "|" + wx + "|" + av;
-    if (look !== mood) { mood = look; me.innerHTML = svg(m, wx, av) + conf; for (const k of ["happy", "worried", "alert", "sleepy", "party"]) row.classList.toggle(k, k === m); }
+    const wx = wxKind(), av = avOf(G), hs = 0, look = m + "|" + wx + "|" + av;
+    if (look !== mood) {
+      mood = look; me.innerHTML = svg(m, wx, av, hs) + conf;
+      me.title = (av === "ranky" ? "" : "Look: " + COSTUMES[av].name + " - change it on my card\n") + "Drag me around, double-click for a trick"; for (const k of ["happy", "worried", "alert", "sleepy", "party"]) row.classList.toggle(k, k === m); }
     sizeUp();
     badge.hidden = !live.length; badge.textContent = String(live.length);
     // The bubble: a fresh line (a click, a party), else the top nudge that isn't snoozed.
@@ -533,7 +523,7 @@
     if (!back || !box || back.querySelector(".pet-big")) return;
     const el = document.createElement("div");
     el.className = "pet-big";
-    el.innerHTML = '<div class="pet-big-bub">' + esc(q ? "Let me look that up…" : "What shall we find?") + '</div><div class="pet-big-me">' + svg("search", wxKind(), avOf(G)) + "</div>";
+    el.innerHTML = '<div class="pet-big-bub">' + esc(q ? "Let me look that up…" : "What shall we find?") + '</div><div class="pet-big-me">' + svg("search", wxKind(), avOf(G), 0) + "</div>";
     back.appendChild(el);
     const bub = el.querySelector(".pet-big-bub"), input = back.querySelector("input"), res = back.querySelector(".pcs-res");
     const spot = () => { // left of the box, or under it when the window is narrow
@@ -560,10 +550,6 @@
     new MutationObserver((m, o) => { if (!back.isConnected) { o.disconnect(); removeEventListener("resize", spot); clearTimeout(t); } }).observe(document.body, { childList: true });
     if (q || (input && input.value.trim())) said();
   }
-  function setAvatar(k) {
-    G.settings = { ...(G.settings || {}), petAvatar: k }; mood = ""; paint();
-    try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { petAvatar: k } }, () => void chrome.runtime.lastError); } catch (e) {}
-  }
   // ---- the card: chat with Ranky ----
   const chat = []; // { who: "me" | "rk", text, guides, links } - the chat now, kept across reloads (storage rankyChat)
   // Saved chats (⭐ on the card): storage rankySaved [{ id, title, at, msgs }], newest first, up to 40.
@@ -589,6 +575,14 @@
     await chrome.storage.local.set({ rankySaved: list }).catch(() => {});
     keepChat();
   }
+  // 🗑: wipe the chat on screen (its saved copy too, if it came from Saved chats).
+  async function deleteChat() {
+    if (!chat.some((m) => !m.tmp)) return;
+    const fromSaved = savedId && saved.some((x) => x.id === savedId);
+    if (!confirm("Delete this chat" + (fromSaved ? " and its saved copy" : "") + "? This can't be undone.")) return;
+    if (fromSaved) { saved = saved.filter((x) => x.id !== savedId); await chrome.storage.local.set({ rankySaved: saved }).catch(() => {}); }
+    newChat();
+  }
   function newChat() { chat.length = 0; savedId = ""; if (busy) busy.abort(); keepChat(); view = "chat"; paintCard(); }
   let busy = null; // AbortController of the answer being written
   const QUICK = [["day", "How's my day?"], ["next", "What should I do next?"], ["meet", "Next meeting?"], ["missed", "What did I miss on Slack?"], ["docs", "Docs shared on Slack"], ["follow", "What's new on what I follow?"]];
@@ -611,11 +605,16 @@
     const box = card.querySelector(".chat");
     if (!box) return;
     box.hidden = false;
-    box.innerHTML = '<div class="sv-h"><button type="button" class="sv-back" title="Back (Esc)">‹ Back</button><b>Saved chats</b></div>' +
+    box.innerHTML = '<div class="sv-h"><button type="button" class="sv-back" title="Back (Esc)">‹ Back</button><b>Saved chats</b>' + (saved.length ? '<button type="button" class="sv-all" title="Delete every saved chat">Delete all</button>' : "") + "</div>" +
       (saved.length ? saved.map((x, i) => '<div class="sv-row"><button type="button" class="sv-open" data-i="' + i + '"><span>' + esc(x.title) + "</span><small>" + esc(new Date(x.at).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })) + " · " + x.msgs.length + " messages</small></button>" +
         '<button type="button" class="sv-del" data-i="' + i + '" title="Delete this saved chat" aria-label="Delete">×</button></div>').join("")
         : '<div class="sv-none">Nothing saved yet. Press ☆ at the top of a chat to keep it here.</div>');
     box.querySelector(".sv-back").onclick = () => { view = "chat"; paintCard(); };
+    const all = box.querySelector(".sv-all");
+    if (all) all.onclick = async () => {
+      if (!confirm("Delete all " + saved.length + " saved chats? This can't be undone.")) return;
+      saved = []; savedId = ""; await chrome.storage.local.set({ rankySaved: [] }).catch(() => {}); paintCard();
+    };
     box.querySelectorAll(".sv-open").forEach((b) => { b.onclick = () => { const x = saved[Number(b.dataset.i)]; if (!x) return; chat.length = 0; chat.push(...x.msgs); savedId = x.id; view = "chat"; paintCard(); }; });
     box.querySelectorAll(".sv-del").forEach((b) => { b.onclick = async () => {
       const x = saved[Number(b.dataset.i)]; if (!x) return;
@@ -884,18 +883,21 @@
     } catch (e) {} finally { clearTimeout(stopT); if (busy === ac) busy = null; }
     paintChat();
   }
+  let lookOpen = false; // the look picker stays folded until 🎨 is pressed
   function paintCard() {
-    card.innerHTML = '<button type="button" class="pet-grip" title="Drag to make the chat bigger (double-click: normal size)" aria-label="Resize the chat"></button>' + '<div class="pc-hd"><h4>Hi! I\'m Ranky 👋</h4><span class="pc-hb">' +
+    card.innerHTML = '<button type="button" class="pet-grip" title="Drag to make the chat bigger (double-click: normal size)" aria-label="Resize the chat"></button>' + '<div class="pc-hd"><span class="pc-av" aria-hidden="true">' + svg("happy", "", avOf(G), 0) + '</span><div class="pc-tt"><h4>Ranky</h4><small>Your work helper</small></div><span class="pc-hb">' +
+      '<button type="button" data-looks title="Change my look" aria-label="Change my look" aria-pressed="' + lookOpen + '">🎨</button>' +
       '<button type="button" data-new title="New chat" aria-label="New chat">＋</button>' +
       '<button type="button" data-saved title="Saved chats" aria-label="Saved chats">🗂' + (saved.length ? "<i>" + saved.length + "</i>" : "") + "</button>" +
       '<button type="button" data-save title="Save this chat" aria-label="Save this chat">☆</button>' +
+      '<button type="button" data-del title="Delete this chat" aria-label="Delete this chat">🗑</button>' +
       '<button type="button" data-full title="Full screen" aria-label="Full screen">⤢</button></span></div>' +
       '<div class="chat" aria-live="polite" hidden></div>' +
       '<div class="qk">' + QUICK.map(([k, t]) => '<button type="button" data-q="' + k + '">' + esc(t) + "</button>").join("") + "</div>" +
-      '<form><input type="text" placeholder="Ask me anything…" aria-label="Ask Ranky about your day or how to do something" /><button type="submit" class="go">Ask</button></form>' +
+      '<form><input type="text" placeholder="Ask me anything…" aria-label="Ask Ranky about your day or how to do something" /><button type="submit" class="go" title="Ask" aria-label="Ask">➤</button></form>' +
       '<div class="nl"></div>' +
-      '<div class="pick" role="group" aria-label="Pick a look">' + Object.keys(AV).map((k) => '<button type="button" data-av="' + k + '" title="' + AV[k].name + '" aria-pressed="' + (k === avOf(G)) + '">' + svg("happy", "", k) + "</button>").join("") + "</div>" +
-      '<div class="ft"><button type="button" data-srch title="Search tasks, settings and how-tos (Ctrl K)">Search</button><button type="button" data-hide>Hide the pet</button><button type="button" data-close>Close</button></div>';
+      '<div class="pick" role="group" aria-label="Ranky\u2019s look"' + (lookOpen ? "" : " hidden") + '><button type="button" data-look="plain" title="Plain Ranky" aria-pressed="' + (lookNow() === "plain") + '">' + svg("happy", "", "ranky", 0) + "<small>Ranky</small></button>" + costumePicks() + "</div>" +
+      '<div class="ft"><button type="button" data-srch title="Search tasks, settings and how-tos (Ctrl K)">🔍 Search</button><span></span><button type="button" data-hide>Hide Ranky</button><button type="button" data-close>Close</button></div>';
     const inp = card.querySelector("input");
     card.querySelector("form").onsubmit = (e) => {
       e.preventDefault();
@@ -904,16 +906,18 @@
       inp.value = "";
       ask(q);
     };
+    card.querySelectorAll("[data-look]").forEach((b) => { b.onclick = () => { setLook(b.dataset.look); card.querySelectorAll("[data-look]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.look === lookNow()))); }; });
     card.querySelectorAll("[data-q]").forEach((b) => { b.onclick = () => ask(b.textContent, b.dataset.q); });
+    card.querySelector("[data-looks]").onclick = () => { lookOpen = !lookOpen; card.querySelector(".pick").hidden = !lookOpen; card.querySelector("[data-looks]").setAttribute("aria-pressed", String(lookOpen)); };
     card.querySelector("[data-srch]").onclick = () => openSearch(inp.value.trim());
     card.querySelector("[data-close]").onclick = () => { card.hidden = true; setFull(false); };
     card.querySelector("[data-new]").onclick = () => newChat();
+    card.querySelector("[data-del]").onclick = () => deleteChat();
     card.querySelector("[data-save]").onclick = () => saveChat().then(paintChat);
     card.querySelector("[data-saved]").onclick = () => { view = view === "saved" ? "chat" : "saved"; paintCard(); };
     card.querySelector("[data-full]").onclick = () => setFull(!card.classList.contains("full"));
     setFull(card.classList.contains("full"));
     card.classList.toggle("sv", view === "saved");
-    card.querySelectorAll("[data-av]").forEach((b) => { b.onclick = () => { setAvatar(b.dataset.av); card.querySelectorAll("[data-av]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.av === avOf(G)))); }; });
     card.querySelector("[data-hide]").onclick = async () => {
       const r = await new Promise((ok) => { try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { petOff: true } }, (x) => { void chrome.runtime.lastError; ok(x); }); } catch (e) { ok(null); } });
       void r; row.hidden = true; place(); // back from General › Show the RankMeTop pet
@@ -949,12 +953,13 @@
       };
     };
   }
-  // ---- pick Ranky up: drag it anywhere, it laughs and leaves a smoke trail, then flies back home ----
+  // ---- pick Ranky up: it dashes after the pointer (leaning and stretching into the
+  // run, speed lines behind, wide-eyed), then glides back home and lands with a squash ----
   let dragged = false;
   me.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     const x0 = e.clientX, y0 = e.clientY, home = me.getBoundingClientRect();
-    let fly = null, lastPuff = 0, lx = x0;
+    let fly = null, lx = x0, ly = y0, lt = performance.now(), vx = 0, vy = 0;
     const move = (ev) => {
       if (!fly) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return; // a click, not a drag
@@ -963,33 +968,31 @@
         fly.style.width = home.width + "px"; fly.style.height = home.height + "px";
         const cs = getComputedStyle(me);
         for (const v of ["--pet-body", "--pet-edge", "--pet-belly"]) fly.style.setProperty(v, cs.getPropertyValue(v));
-        fly.innerHTML = svg("laugh", "", avOf(G)) + '<span class="ha">' + pick(["Hahaha! 😆", "Wheee! 🤣", "Hehe, put me down! 😂", "Weee! 😆"]) + "</span>";
+        fly.innerHTML = '<span class="pet-lines" aria-hidden="true"><i></i><i></i><i></i></span>' + svg("alert", "", avOf(G), 0);
         document.body.appendChild(fly);
         row.classList.add("away"); card.hidden = true; place();
       }
+      const now = performance.now(), dt = Math.max(8, now - lt);
+      vx = vx * 0.6 + ((ev.clientX - lx) / dt) * 0.4; vy = vy * 0.6 + ((ev.clientY - ly) / dt) * 0.4; // smoothed speed (px/ms)
+      lx = ev.clientX; ly = ev.clientY; lt = now;
+      const sp = Math.min(1, Math.hypot(vx, vy) / 2.2);
       fly.style.left = ev.clientX + "px"; fly.style.top = ev.clientY + "px";
-      fly.style.setProperty("--tilt", Math.max(-25, Math.min(25, (ev.clientX - lx) * 2)) + "deg"); lx = ev.clientX;
-      const now = performance.now();
-      if (now - lastPuff > 45) { // a puff of white smoke where Ranky just was
-        lastPuff = now;
-        const p = document.createElement("i");
-        p.className = "pet-puff";
-        p.style.left = (ev.clientX + (Math.random() * 16 - 8)) + "px"; p.style.top = (ev.clientY + home.height * 0.35 + (Math.random() * 8 - 4)) + "px";
-        document.body.appendChild(p);
-        setTimeout(() => p.remove(), 1150);
-      }
+      fly.style.setProperty("--st", (1 + sp * 0.16).toFixed(3)); fly.style.setProperty("--sq", (1 - sp * 0.12).toFixed(3));
+      fly.style.setProperty("--dir", vx < 0 ? "-1" : "1");
+      fly.classList.toggle("fast", sp > 0.18);
     };
     const up = () => {
       removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
       if (!fly) return;
       dragged = true; setTimeout(() => { dragged = false; }, 0); // the click after a drag is ignored
       const back = me.getBoundingClientRect(), f = fly;
-      f.classList.add("home"); f.style.setProperty("--tilt", "0deg");
+      f.classList.remove("fast"); f.classList.add("home");
       f.style.left = (back.left + back.width / 2) + "px"; f.style.top = (back.top + back.height / 2) + "px";
-      setTimeout(() => { f.remove(); row.classList.remove("away"); me.classList.remove("bounce"); void me.offsetWidth; me.classList.add("bounce"); say(pick(["That was fun! 😄", "Again? 😆", "Home sweet home!"]), 3000); }, 520);
+      setTimeout(() => { f.remove(); row.classList.remove("away"); me.classList.remove("land"); void me.offsetWidth; me.classList.add("land"); say(pick(["Wheee! What a ride 😄", "Again? 😆", "Home sweet home!", "Zoom zoom! ⚡"]), 3000); setTimeout(() => { const k = trick(); if (k === "wave") say("Hi there! 👋", 3000); }, 560); }, 560);
     };
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
   });
+  me.ondblclick = () => { const k = trick(); say({ jump: "Boing! 🦘", wave: "Hi there! 👋", dance: "Dance break! 🕺" }[k], 3000); };
   me.onclick = () => {
     if (dragged) return; // the end of a drag isn't a click
     me.classList.remove("bounce"); void me.offsetWidth; me.classList.add("bounce");
@@ -1035,4 +1038,7 @@
   window.addEventListener("resize", () => { sizeUp(); place(); });
   new MutationObserver(() => { mood = ""; paint(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "data-pal-light", "data-pal-dark"] }); // theme, palette, rail, weather on/off
   load();
+  // Ranky waves hello, then waves again every 20 to 35 s (now and then another trick) - the same as the desktop Ranky.
+  setTimeout(() => trick("wave"), 1200);
+  (function waveOn() { setTimeout(() => { if (!row.hidden && !row.classList.contains("away") && !document.hidden) trick(Math.random() < 0.75 ? "wave" : ""); waveOn(); }, 20000 + Math.random() * 15000); })();
 })();

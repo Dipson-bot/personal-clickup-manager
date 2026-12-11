@@ -31,6 +31,9 @@
   const IMG_EXT = /\.(?:png|jpe?g|gif|webp|bmp|avif|svg)(?:[?#]|$)/i;
   // Screenshot / image-sharing pages whose picture can be read from the page (its og:image).
   const SHOT_HOST = /^(?:www\.)?(?:prnt\.sc|prntscr\.com|imgur\.com|gyazo\.com|ibb\.co|snipboard\.io|monosnap\.com|snag\.gy|pasteboard\.co|share\.zight\.com|cl\.ly|tinypic\.com)$/i;
+  const FILE_HOST = /(?:^|\.)(?:clickup-attachments\.com|attachments\.clickup\.com|amazonaws\.com|storage\.googleapis\.com|googleusercontent\.com|githubusercontent\.com|cloudfront\.net|files\.slack\.com|dropboxusercontent\.com)$/i;
+  // A file kept in the extension or read from a folder (a Blob): what it is, by its type or its name.
+  const blobKind = (c) => { const t = c.blob.type || "", n = String(c.t || ""); return /^image\//.test(t) || IMG_EXT.test(n) ? "image" : /html/.test(t) || /\.html?$/i.test(n) ? "html" : /pdf/.test(t) || /\.pdf$/i.test(n) ? "pdf" : /^text\/|json/.test(t) || /\.(txt|csv|md|json|log)$/i.test(n) ? "text" : ""; };
   // A link -> what can be shown here, or null (then the link opens as usual).
   function fileOf(url) {
     const u = String(url || "").trim().replace(MD_ESC, "$1");
@@ -49,6 +52,8 @@
     let h; try { h = new URL(u); } catch (e) { return null; }
     if (!/^https?:$/.test(h.protocol)) return null;
     if (IMG_EXT.test(h.pathname)) return { kind: "image", src: u, label: "image" };
+    // An HTML report file uploaded somewhere (a ClickUp attachment, cloud storage) - not ordinary web pages.
+    if (/\.html?$/i.test(h.pathname) && FILE_HOST.test(h.hostname)) return { kind: "html", src: u, label: "a new tab" };
     if (SHOT_HOST.test(h.hostname) && h.pathname.length > 2 && !/^\/(?:a|gallery|user|t|search|upload)\//i.test(h.pathname)) return { kind: "shot", page: u, label: h.hostname.replace(/^www\./, "") };
     return null;
   }
@@ -95,7 +100,7 @@
   document.head.appendChild(css);
 
   function open(list, at) {
-    list = (list || []).filter((x) => x && fileOf(x.href));
+    list = (list || []).filter((x) => x && (x.blob ? blobKind(x) : fileOf(x.href)));
     if (!list.length) return false;
     const old = document.querySelector(".rp-view-back"); if (old) old.remove();
     const back = document.createElement("div");
@@ -108,7 +113,7 @@
     const many = list.length > 1;
     back.querySelector("[data-prev]").hidden = back.querySelector("[data-next]").hidden = !many;
     let n = Math.max(0, Math.min(list.length - 1, at || 0)), token = 0;
-    const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); };
+    const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); list.forEach((c) => { if (c.blob && c.href) URL.revokeObjectURL(c.href); }); };
     const onKey = (e) => {
       if (!back.isConnected) return document.removeEventListener("keydown", onKey, true);
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); }
@@ -156,16 +161,33 @@
     }
     async function show(i) {
       n = Math.max(0, Math.min(list.length - 1, i));
-      const c = list[n], f = fileOf(c.href), my = ++token;
+      const c = list[n], my = ++token;
+      if (c.blob && !c.href) c.href = URL.createObjectURL(c.blob); // freed when the viewer closes
+      const f = c.blob ? { kind: "b-" + blobKind(c), label: "a new tab" } : fileOf(c.href);
       const href = String(c.href).replace(MD_ESC, "$1"); MD_ESC.lastIndex = 0;
       const title = !c.t || /^https?:\/\//.test(c.t) ? (f.kind === "image" || f.kind === "shot" ? "Image" : f.label) : c.t;
+      const isImg = isPic(f) || f.kind === "b-image";
       back.querySelector(".tt").innerHTML = esc(title) + (many ? "<small>" + (n + 1) + " of " + list.length + "</small>" : "");
-      const op = back.querySelector("[data-open]"); op.href = href; op.textContent = isPic(f) ? "Open ↗" : "Open in " + f.label + " ↗";
+      const op = back.querySelector("[data-open]"); op.href = href; op.textContent = isImg || f.kind === "html" || c.blob ? "Open in a new tab ↗" : "Open in " + f.label + " ↗";
       back.querySelector("[data-prev]").disabled = n === 0;
       back.querySelector("[data-next]").disabled = n === list.length - 1;
       sel.hidden = true; sel.onchange = null; mode.hidden = true; mode.onclick = null;
       const fail = (e) => msg(esc(e) + '<br><br><a href="' + esc(href) + '" data-noview target="_blank" rel="noopener">Open it in a new tab ↗</a>');
       if (f.kind === "frame") return put(frame(f.src, title));
+      if (f.kind === "b-image") return picture(href, title, () => my === token && fail("The image couldn't be shown here."));
+      if (f.kind === "b-pdf") return put(frame(href, title));
+      if (f.kind === "b-html" || f.kind === "b-text") { const tx = await c.blob.text(); if (my !== token || !back.isConnected) return; return put(safe(f.kind === "b-html" ? tx : '<pre style="white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;margin:16px">' + esc(tx) + "</pre>", title)); }
+      if (f.kind === "html") {
+        // read with this page (the extension may read any site), shown without its scripts; links and pictures resolve against the file
+        let html = cache.get("html|" + href);
+        if (!html) {
+          msg("Loading…");
+          try { const r = await fetch(href, { credentials: "include" }); if (!r.ok) throw new Error("The file answered " + r.status + "."); html = keep("html|" + href, await r.text()); }
+          catch (e) { if (my === token && back.isConnected) fail(String((e && e.message) || e)); return; }
+          if (my !== token || !back.isConnected) return;
+        }
+        return put(safe('<base href="' + esc(href) + '" target="_blank">' + html, title));
+      }
       if (f.kind === "image") return picture(f.src, title, () => my === token && fail("The image couldn't be shown here."));
       if (f.kind === "shot") {
         let src = cache.get("shot|" + f.page);
@@ -257,5 +279,7 @@
     } catch (e) {}
     return wopen.call(window, url, ...rest);
   };
-  window.PcmViewer = { open, fileOf };
+  // A file kept in the extension or read from a folder: shown here when it's a picture, HTML, PDF or text.
+  const openBlob = (blob, name) => !!blob && open([{ blob, t: name || "" }], 0);
+  window.PcmViewer = { open, openBlob, fileOf };
 })();

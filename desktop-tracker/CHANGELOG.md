@@ -1,5 +1,11 @@
 # ClickUp Tracker changelog
 
+## 0.5.5
+- Click Ranky to chat with it (answers come from the extension in Chrome); the chat opens in its own little window beside Ranky so Ranky never moves or flickers, fades in and out smoothly, closes when you click anywhere else, and shows the task you're tracking with its live time at the top. It waves every so often, does tricks on double-click and after a drag, and right-click › Play picks one. Show Ranky on the desktop is also in the tracker's right-click menu.
+- Show Ranky on the desktop in the tray menu, and Hide Ranky in its right-click menu: both stay in step with the extension, as does its look.
+- Ranky stays above the taskbar (it can't be dragged under it), its right-click menu has Look to pick its costume, and it plays a different animation for reminders, Slack messages, meetings, a task going over its estimate and a running task.
+- Ranky on the desktop: with General › Show Ranky on the desktop ticked in the extension, Ranky floats on the screen, always on top. Drag it anywhere (it remembers the place), click it for today's tracked time, right-click to open the dashboard, reset its place or hide it.
+
 ## 0.5.4
 - Drag the strip on the taskbar directly to move it (press and move); a plain click still opens the small card.
 - New task writes the description in the team's format (Pre Description, Pre File, Description, File), the same as the extension: what you type goes into Pre Description and links on the last line into File, so it fits What's Next and Insights › Descriptions.

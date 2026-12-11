@@ -5,6 +5,8 @@
 "use strict";
 
 const { app, BrowserWindow, Tray, Menu, ipcMain, screen, safeStorage, nativeImage, shell, nativeTheme, dialog } = require("electron");
+// Linux: see-through windows (the desktop Ranky) need this before the app starts, or they paint a black box.
+if (process.platform === "linux") app.commandLine.appendSwitch("enable-transparent-visuals");
 const path = require("path");
 const http = require("http");
 const fs = require("fs");
@@ -483,6 +485,8 @@ function showStripMenu() {
     { label: "＋ New task…", click: () => send("newtask", true) },
     { label: "Refresh now", click: () => refresh() },
     { label: "Move off the taskbar (floating window)", click: () => setDock(false) },
+    { type: "separator" },
+    { label: "Show Ranky on the desktop", type: "checkbox", checked: petOn(), click: (mi) => petSetShown(mi.checked) },
   ]);
   menu.popup({ window: win });
 }
@@ -505,6 +509,7 @@ function buildTray() {
     isMac
       ? { label: "Also show the floating strip", type: "checkbox", checked: !!(win && win.isVisible()), toolTip: "The timer is in the menu bar; this adds the small floating window too", click: toggleWindow }
       : { label: win && win.isVisible() ? "Hide tracker" : "Show tracker", click: toggleWindow },
+    { label: "Show Ranky on the desktop", type: "checkbox", checked: petOn(), click: (mi) => petSetShown(mi.checked) },
     ...(cu && !docked() ? [{ label: "Bring it back to the main screen's corner", click: () => { settings.bounds = null; settings.hiddenByExt = false; if (isMac) settings.macStrip = true; saveSettings(); expanded = false; beforeBig = null; recreate(); if (win) win.once("ready-to-show", () => win.showInactive()); } }] : []),
     ...(process.platform === "win32" ? [{ label: "See-through hover card (untick if a black box shows)", type: "checkbox", checked: settings.cardRoom !== false, click: (m) => { settings.cardRoom = m.checked; saveSettings(); expanded = false; beforeBig = null; recreate(); } }] : []),
     ...(process.platform === "win32" ? [{ label: "On the taskbar", type: "checkbox", checked: settings.dock !== false, enabled: canDock(), toolTip: canDock() ? "" : "Needs the taskbar at the top or bottom of the screen, not auto-hidden", click: (m) => setDock(m.checked) }] : []),
@@ -705,15 +710,21 @@ function startLink() {
     }
     if (req.method !== "POST" || req.url !== "/pcm" || !fromExt) { res.writeHead(404); res.end(); return; }
     let body = "";
-    req.on("data", (c) => { body += c; if (body.length > 20000) req.destroy(); });
+    req.on("data", (c) => { body += c; if (body.length > 250000) req.destroy(); }); // room for the desktop Ranky's pictures (all its looks)
     req.on("end", async () => {
       let m = {};
       try { m = JSON.parse(body); } catch (e) {}
       try { await fromExtension(m); } catch (e) {}
+      const mainExt = /^[a-p]{32}$/.test(String(m.ext || ""));
+      if (mainExt && Array.isArray(m.chatAnswers)) for (const a of m.chatAnswers.slice(0, 5)) if (a && a.id) petAnswer(Number(a.id), a.text);
+      // Ranky's chat: the extension's waiting request is held (up to 20 s) until a question comes or the chat closes
+      if (mainExt && m.chatPoll && petChatOpen && !petAsks.length) await new Promise((ok) => { const t = setTimeout(() => { if (petChatWait === wake) petChatWait = null; ok(); }, 20000); const wake = () => { clearTimeout(t); ok(); }; petChatWake(); petChatWait = wake; });
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ app: "clickup-tracker", version: app.getVersion(), signedIn: !!cu,
         // The timer this app sees running (so the extension shows it at once, even when it was started here or in ClickUp).
         cmds: m.auto ? extCmds.splice(0, 20) : [], // only to the main extension (it reports what is marked)
+        petCmds: /^[a-p]{32}$/.test(String(m.ext || "")) ? petCmds.splice(0, 10) : [],
+        chat: petChatOpen || petAsks.length > 0, asks: mainExt && m.chatPoll ? petAsks.splice(0, 3) : [], // Ranky's chat questions, answered by the extension // Ranky's look / show-hide picked here
         timer: state && state.running && state.running.taskId ? { taskId: String(state.running.taskId), taskName: String(state.running.taskName || "").slice(0, 200), startMs: Number(state.running.startMs) || 0 } : null, user: (cu && cu.username) || "", shown: isMac ? !settings.hiddenByExt : !!(win && !win.isDestroyed() && win.isVisible()), platform: process.platform, folders: true, folderFiles: true, extUpdate: true }));
     });
   });
@@ -931,7 +942,184 @@ function chromeExe() {
 }
 
 let linking = false;
+// ---------- the desktop Ranky (the extension's General › Show Ranky on the desktop) ----------
+// A small see-through window, always on top, that can be dragged anywhere and remembers where.
+// The extension sends the picture (its own drawing, with the day's hair) with every link post.
+let petWin = null, petData = null, petExt = "", petHidden = false, petDrag = null, petPick = null;
+// Ranky changes made here, for the extension (it asks every 30 s and saves them in its settings).
+const petCmds = [];
+let petWant = null; // { on, at }: Show / Hide Ranky picked here, until the extension agrees
+const petOn = () => (petWant && Date.now() - petWant.at < 120000 ? petWant.on : !!petData);
+function petSetShown(on) {
+  petWant = { on, at: Date.now() };
+  petCmds.push({ type: "petDesktop", on });
+  petHidden = !on;
+  if (!on) petClose(); else if (petData) { petShow(); }
+  buildTray();
+}
+const PET = [180, 200];
+// Keep Ranky on the usable part of its screen (never under the taskbar / dock).
+function petClamp(x, y) {
+  const wa = screen.getDisplayMatching({ x, y, width: PET[0], height: PET[1] }).workArea;
+  return { x: Math.max(wa.x, Math.min(x, wa.x + wa.width - PET[0])), y: Math.max(wa.y, Math.min(y, wa.y + wa.height - PET[1])) };
+}
+function petPlace() {
+  const b = settings.petBounds;
+  if (b && onSomeScreen({ ...b, width: PET[0], height: PET[1] })) return petClamp(b.x, b.y);
+  const wa = screen.getPrimaryDisplay().workArea;
+  return { x: wa.x + wa.width - PET[0] - 24, y: wa.y + wa.height - PET[1] - 90 };
+}
+function petShow() {
+  if (petWin && !petWin.isDestroyed()) return;
+  const at = petPlace();
+  petWin = new BrowserWindow({ x: at.x, y: at.y, width: PET[0], height: PET[1], frame: false, transparent: true, resizable: false, maximizable: false, fullscreenable: false,
+    alwaysOnTop: true, skipTaskbar: true, show: false, hasShadow: false, title: "Ranky", backgroundColor: "#00000000",
+    webPreferences: { preload: path.join(__dirname, "pet-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  petWin.setAlwaysOnTop(true, "floating");
+  petWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); // Mac: keep the app out of the Dock
+  petWin.loadFile(path.join(__dirname, "pet.html"));
+  // Linux compositors need a moment after load before a transparent window is shown
+  petWin.once("ready-to-show", () => setTimeout(() => { if (petWin && !petWin.isDestroyed()) petWin.showInactive(); }, process.platform === "linux" ? 300 : 0));
+  petWin.on("closed", () => { petWin = null; });
+}
+// ---- Ranky's chat (click Ranky): its own small window next to Ranky, so Ranky's window never resizes or moves
+// (resizing a see-through window flickers on Windows, macOS and Linux alike). The questions go to the extension
+// (it holds a waiting request while the chat is open) and are answered there with Chrome's built-in AI.
+const CHAT = [340, 450], CHAT_FADE = 170;
+let chatWin = null, chatReady = false, chatHideT = 0, chatBlurAt = 0;
+let petChatOpen = false, petAsks = [], petAskId = 0, petChatWait = null;
+function petChatWake() { if (petChatWait) { const w = petChatWait; petChatWait = null; w(); } }
+function chatMake() {
+  if (chatWin && !chatWin.isDestroyed()) return;
+  chatReady = false;
+  chatWin = new BrowserWindow({ width: CHAT[0], height: CHAT[1], frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+    alwaysOnTop: true, skipTaskbar: true, show: false, hasShadow: false, title: "Ask Ranky", backgroundColor: "#00000000",
+    webPreferences: { preload: path.join(__dirname, "pet-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+  chatWin.setAlwaysOnTop(true, "floating");
+  chatWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); // Mac: keep the app out of the Dock
+  chatWin.loadFile(path.join(__dirname, "chat.html"));
+  // Linux compositors need a moment after load before a transparent window is shown
+  chatWin.once("ready-to-show", () => setTimeout(() => { chatReady = true; if (petChatOpen) chatShow(); }, process.platform === "linux" ? 300 : 0));
+  // a click anywhere outside the chat closes it (a click on Ranky then doesn't reopen it: see pet-chat)
+  chatWin.on("blur", () => { if (!petChatOpen) return; chatBlurAt = Date.now(); petChatOpen = false; chatHide(); petAsks = []; petChatWake(); });
+  chatWin.on("closed", () => { chatWin = null; chatReady = false; if (petChatOpen) { petChatOpen = false; petAsks = []; petChatWake(); } });
+}
+// Above Ranky (its head sits about 84 px into its window); no room above: below it. Kept on Ranky's screen.
+function chatPlace() {
+  const b = petWin.getBounds(), wa = screen.getDisplayMatching(b).workArea;
+  const x = Math.round(Math.max(wa.x, Math.min(wa.x + wa.width - CHAT[0], b.x + PET[0] / 2 - CHAT[0] / 2)));
+  let y = b.y + 84 - CHAT[1] + 6, below = false;
+  if (y < wa.y) { below = true; y = Math.min(b.y + PET[1] - 6, wa.y + wa.height - CHAT[1]); }
+  chatWin.setBounds({ x, y: Math.round(y), width: CHAT[0], height: CHAT[1] });
+  return below;
+}
+function chatShow() {
+  if (!chatWin || chatWin.isDestroyed() || !chatReady || !petWin || petWin.isDestroyed()) return;
+  clearTimeout(chatHideT);
+  const below = chatPlace();
+  chatWin.webContents.send("chat-show", { open: true, below }); // the panel starts see-through and fades in
+  if (!chatWin.isVisible()) chatWin.show();
+  chatWin.focus();
+}
+function chatHide() {
+  if (!chatWin || chatWin.isDestroyed()) return;
+  chatWin.webContents.send("chat-show", { open: false }); // fades out first; hidden once it is fully see-through
+  clearTimeout(chatHideT);
+  chatHideT = setTimeout(() => { if (chatWin && !chatWin.isDestroyed() && !petChatOpen) chatWin.hide(); }, CHAT_FADE);
+}
+ipcMain.handle("pet-chat", (e, open) => {
+  if (!petWin || petWin.isDestroyed()) return null;
+  if (open === "toggle" && !petChatOpen && Date.now() - chatBlurAt < 800) return null; // that click on Ranky already closed it
+  open = open === "toggle" ? !petChatOpen : !!open;
+  if (open === petChatOpen) return null;
+  petChatOpen = open;
+  if (open) { chatMake(); chatShow(); } // not loaded yet: ready-to-show shows it
+  else { chatHide(); petAsks = []; petChatWake(); }
+  return null;
+});
+ipcMain.handle("pet-ask", (e, q, past) => {
+  const id = ++petAskId;
+  q = String(q || "").trim().slice(0, 400);
+  if (!q) return id;
+  if (!petExt) { setTimeout(() => petAnswer(id, "I can't reach the extension right now. Open Chrome with Personal ClickUp Manager in it and ask me again."), 300); return id; }
+  petAsks.push({ id, q, past: String(past || "").slice(0, 1500), at: Date.now() });
+  petChatWake();
+  setTimeout(() => { if (petAsks.some((a) => a.id === id)) { petAsks = petAsks.filter((a) => a.id !== id); petAnswer(id, "The extension didn't pick that up. Is Chrome open? Try again in a moment."); } }, 45000);
+  return id;
+});
+// The task being tracked, for the top of Ranky's chat (baseMs = its time before this timer, like the strip counts it).
+ipcMain.handle("pet-run", () => {
+  const r = state && state.running, t = state && state.task;
+  if (!r) return null;
+  return { name: String(r.taskName || "").slice(0, 200), startMs: Number(r.startMs) || Date.now(), estimateMs: (t && Number(t.estimateMs)) || 0, client: (t && t.client) || "", url: (t && t.url) || "",
+    baseMs: t ? (t.totalClosedMs != null ? t.totalClosedMs : t.closedMs) + (Number(t.othersMs) || 0) + (Number(t.subtasksMs) || 0) : 0 };
+});
+ipcMain.handle("pet-open", (e, url) => { if (/^https:\/\/app\.clickup\.com\//.test(String(url))) shell.openExternal(String(url)); });
+// The answer goes to the chat; if the chat was closed meanwhile, Ranky says it in its bubble.
+function petAnswer(id, text) {
+  const a = { id, text: String(text || "").slice(0, 2000) };
+  if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send("pet-answer", a);
+  if (!petChatOpen && petWin && !petWin.isDestroyed()) petWin.webContents.send("pet-answer", a);
+}
+function petClose() {
+  petChatOpen = false; petAsks = []; petChatWake();
+  if (chatWin && !chatWin.isDestroyed()) chatWin.close(); chatWin = null;
+  if (petWin && !petWin.isDestroyed()) petWin.close(); petWin = null;
+}
+function petFromExt(p, ext) {
+  if (/^[a-p]{32}$/.test(String(ext || ""))) petExt = String(ext);
+  if (petWant && (Date.now() - petWant.at >= 120000 || petWant.on === !!(p && p.on))) petWant = null; // the extension caught up (or gave up)
+  const wasOn = !!petData;
+  if (!p || !p.on) { petData = null; if (!(petWant && petWant.on)) petClose(); if (wasOn) buildTray(); return; }
+  if (!wasOn) setTimeout(buildTray, 0);
+  if (petWant && !petWant.on) { petClose(); return; } // hidden here: wait for the extension to agree
+  petHidden = false;
+  const s = (v, n) => String(v || "").slice(0, n);
+  petData = { svg: s(p.svg, 60000), css: s(p.css, 4000), line: s(p.line, 300), state: s(p.state, 20), act: s(p.act, 20), actAt: Number(p.actAt) || 0, actText: s(p.actText, 120), look: petPick && Date.now() - petPick.at < 120000 ? petPick.look : s(p.look, 30),
+    looks: Array.isArray(p.looks) ? p.looks.slice(0, 12).map((l) => ({ id: s(l && l.id, 30), name: s(l && l.name, 40), svg: s(l && l.svg, 20000) })) : [] };
+  // a look picked here a moment ago and the extension hasn't caught up yet: keep showing it
+  if (petPick && Date.now() - petPick.at < 120000 && petPick.look !== s(p.look, 30)) { const l = petData.looks.find((x) => x.id === petPick.look); if (l) petData.svg = l.svg; } else petPick = null;
+  if (petHidden) return;
+  petShow();
+  if (petWin && !petWin.webContents.isLoading()) petWin.webContents.send("pet", petData);
+}
+ipcMain.handle("pet-get", () => petData);
+ipcMain.handle("pet-drag", (e, phase, x, y) => {
+  if (!petWin || petWin.isDestroyed()) return;
+  x = Math.round(Number(x)); y = Math.round(Number(y));
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  if (phase === "start") { const b = petWin.getBounds(); petDrag = { x, y, bx: b.x, by: b.y }; return; }
+  if (!petDrag) return;
+  const at = petClamp(petDrag.bx + x - petDrag.x, petDrag.by + y - petDrag.y);
+  petWin.setBounds({ x: at.x, y: at.y, width: PET[0], height: PET[1] });
+  if (phase === "end") { petDrag = null; const b = petWin.getBounds(); settings.petBounds = { x: b.x, y: b.y }; saveSettings(); }
+});
+// Opens the extension's dashboard in Chrome (a chrome-extension:// page can't go through the default browser).
+function openDashboard() {
+  if (!petExt) return;
+  const url = "chrome-extension://" + petExt + "/options.html#dashboard", cp = require("child_process");
+  // Chrome found on this computer (Windows / Mac / Linux); else Windows' own "start chrome"
+  const c = chromeExe(), run = c ? [c.cmd, c.pre.concat(url)] : process.platform === "win32" ? ["cmd", ["/c", "start", "", "chrome", url]] : ["xdg-open", [url]];
+  try { cp.spawn(run[0], run[1], { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {}).unref(); } catch (e) {}
+}
+ipcMain.handle("pet-menu", () => {
+  if (!petWin || petWin.isDestroyed()) return;
+  Menu.buildFromTemplate([
+    { label: "Open dashboard", enabled: !!petExt, click: openDashboard },
+    { label: "Look", enabled: !!(petData && petData.looks && petData.looks.length), submenu: ((petData && petData.looks) || []).map((l) => ({ label: l.name, type: "radio", checked: petData.look === l.id, click: () => {
+      petPick = { look: l.id, at: Date.now() }; petData = { ...petData, look: l.id, svg: l.svg };
+      petCmds.push({ type: "petLook", look: l.id }); // the extension picks it up within 30 s (its Ranky changes too)
+      if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petData);
+    } })) },
+    { label: "Play", submenu: [["jump", "Jump"], ["wave", "Wave hi"], ["dance", "Dance"], ["", "Surprise me"]].map(([k, label]) => ({ label, click: () => { if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet-trick", k); } })) },
+    { label: "Reset position", click: () => { settings.petBounds = null; saveSettings(); const at = petPlace(); if (petWin) petWin.setPosition(at.x, at.y); if (petChatOpen) { petChatOpen = false; chatHide(); } } },
+    { type: "separator" },
+    { label: "Hide Ranky", click: () => petSetShown(false) },
+  ]).popup({ window: petWin });
+});
+
 async function fromExtension(m) {
+  if (m.pet && typeof m.pet === "object") petFromExt(m.pet, m.ext);
   if (Array.isArray(m.notices)) extNotices = m.notices.slice(0, 30);
   if (m.auto && Array.isArray(m.auto.ids)) {
     extAuto = { ids: m.auto.ids.map(String).slice(0, 200), lead: m.auto.lead || null, setup: m.auto.setup && typeof m.auto.setup === "object" ? m.auto.setup : {}, v: Number(m.auto.v) || 0 }; // v 2+: the extension understands "Stop timer at"

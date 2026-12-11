@@ -9,8 +9,8 @@
   const nav = document.getElementById("sideNav");
   const main = document.querySelector("main.panels");
   if (!nav || !main || !document.body.classList.contains("tabbed")) return;
-  const GROUPS = [["Work", ["dashboard", "insights", "teams", "slack", "files", "reminders", "bulk"]], ["Monitor", ["sites", "agent"]], ["Settings", ["clickup", "general", "admin", "automation"]], ["Help", ["guide", "hub"]]];
-  const LABEL = { dashboard: "Dashboard", insights: "Insights", teams: "Teams", files: "Clients", reminders: "Reminders", bulk: "Bulk edit", sites: "Site monitor", agent: "Agent Router", clickup: "ClickUp setup", general: "General", admin: "Admin", hub: "Help & issues", automation: "Automation", slack: "Slack", guide: "Guide" };
+  const GROUPS = [["Work", ["dashboard", "whatsnext", "builtin", "insights", "teams", "slack", "files", "reminders", "bulk"]], ["Monitor", ["sites", "agent"]], ["Settings", ["clickup", "general", "admin", "automation"]], ["Help", ["guide", "hub"]]];
+  const LABEL = { dashboard: "Dashboard", whatsnext: "What's Next", builtin: "Built-in tracking", insights: "Insights", teams: "Teams", files: "Clients", reminders: "Reminders", bulk: "Bulk edit", sites: "Site monitor", agent: "Agent Router", clickup: "ClickUp setup", general: "General", admin: "Admin", hub: "Help & issues", automation: "Automation", slack: "Slack", guide: "Guide" };
   const mac = /Mac/i.test(navigator.platform);
   let added = [], moved = [], ordered = [], obs = [], offFns = [], on = false;
 

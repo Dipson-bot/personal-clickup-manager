@@ -124,6 +124,7 @@
   function openFile(rec) {
     const b = fileBlob(rec);
     if (!b) throw new Error("Nothing is kept for this file.");
+    if (window.PcmViewer && window.PcmViewer.openBlob && window.PcmViewer.openBlob(b.blob, b.name)) return b.original;
     const url = URL.createObjectURL(b.blob);
     const a = document.createElement("a");
     a.href = url;

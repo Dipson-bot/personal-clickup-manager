@@ -1,5 +1,26 @@
 # Changelog
 
+## v4.6.9
+
+- Ranky is now a little robot: white helmet with a dark visor and glowing eyes that show its mood, a gold antenna, ear pods and the bar-chart badge. The old Cat, Dog, Dragon and Bunny looks are gone, and the robot skips the sunny-weather sunglasses (its visor is already dark).
+- Slack tab: pictures in a message now show as previews under it (click one to see it big, Esc or a click closes it); other files show their name and open in Slack.
+- New in General: Show Ranky on the desktop (off by default, needs ClickUp Tracker 0.5.5). Ranky floats on your screen outside the browser, always on top: drag it anywhere and it stays there, click it for today's tracked time, right-click to open the dashboard or hide it. Its hair keeps up with your day even when the dashboard is closed.
+- Ranky looks rounder and more solid: light from the top, a soft shadow on the far side and a shine on the head.
+- Click Ranky to pick its look: plain Ranky or a costume (Shinobi, Blaze Cloak, Spirit Mask, Blade, Ranger, Volt), kept all day. The robot also got closer to its design: warm yellow glowing eyes, a gold band on the helmet, gold ear rings and black boots.
+- Ranky wears the RankMeTop logo on its chest in every look.
+- Ranky's hair and ears no longer sit under its speech bubble or its red count, Ranky keeps the same size whichever look you pick, and the look picker fits when you make Ranky's chat narrower.
+- What's Next and Built-in tracking are now in the sidebar's Work group.
+- Delete Ranky's chats: 🗑 at the top of the chat deletes the chat you're in (and its saved copy), and Saved chats has Delete all next to each chat's ×.
+- The desktop Ranky reacts to what happens: it rings with a bell for a reminder, hops with a speech bubble for Slack, hops with a calendar for a meeting, shakes with an alarm when a running task goes over its estimate (then keeps a red glow and a sweat drop until you stop or switch it), bobs while a task is running, and shows what happened in its bubble. Its eyes stay open like the sidebar Ranky, and its look can be changed from its right-click menu.
+- Ranky's look and Show / Hide stay in step between the extension and the ClickUp Tracker, both ways, within about 30 seconds.
+- HTML files and pictures open inside the extension's viewer: HTML report links, files saved with a client, files in a client's folder and files sent in Slack messages.
+- What's Next › Create tasks from audits also reads a strategy / roadmap HTML that mixes Local, On-page, Off-page and Technical items, and turns only the Technical items into tasks (the summary says how many it left out).
+- What's Next review is roomier: each task's Client Description and Task Description sit on a line under it (no more sideways scrolling), and the tasks already in the sheet fold into each week's heading (show them / hide).
+- Ranky can be dragged again (it stopped after the last looks change), and it does tricks: double-click it, or drop it after a drag, for a jump, wave or dance (it never spins or rolls), and it waves hello every so often (the desktop Ranky too).
+- Ranky's chat looks cleaner, small and full screen: a header with Ranky's face, message bubbles, one row of quick questions, a round send button. The look picker is folded away behind 🎨 at the top.
+- The desktop Ranky chats: click it (the task you're tracking shows at the top with its live time) and ask about your day or how to do something; Chrome answers with its built-in AI, the same way the sidebar Ranky does.
+- Dragging Ranky: it stretches into the run with speed lines behind it, then glides back home and lands with a bounce (no more smoke).
+
 ## v4.6.8
 
 - The task weather line ("The sun's out…") is gone from the sidebar, the popup and the side panel. The weather background stays.

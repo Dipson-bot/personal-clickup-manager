@@ -1,0 +1,124 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src data:">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; font: 12px/1.35 "Segoe UI", system-ui, sans-serif; }
+  :root { --pet-body: #fac724; --pet-edge: #b8890a; --pet-belly: #fff6d6; }
+  #me { position: absolute; left: 50%; bottom: 6px; width: 110px; height: 110px; margin-left: -55px; cursor: grab; transform-origin: 50% 90%;
+    animation: bob 2.6s ease-in-out infinite; filter: drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+  #me svg { width: 100%; height: 100%; overflow: visible; }
+  #me .pet-drop { display: none; }
+  #me .eye { transform-origin: center; transform-box: fill-box; animation: blink 4.5s infinite; }
+  body.run #me { cursor: grabbing; animation: dash .22s ease-in-out infinite; transform: scale(1.1, .92); }
+  body.land #me { animation: land .5s cubic-bezier(.3,1.6,.5,1); }
+  #lines { position: absolute; bottom: 40px; left: 50%; width: 46px; height: 34px; display: none; flex-direction: column; justify-content: space-around; transform: translateX(var(--lx, -100px)); }
+  #lines i { height: 3px; border-radius: 3px; background: linear-gradient(90deg, transparent, #b8890a); }
+  .run.fast #lines { display: flex; }
+  #bub { position: absolute; left: 6px; right: 6px; top: 4px; padding: 6px 8px; border-radius: 10px; background: #fff; color: #18181b; border: 1px solid #e4e4e7; box-shadow: 0 4px 12px rgba(0,0,0,.18); white-space: pre-line; display: none; }
+  #bub.on { display: block; }
+  /* what Ranky keeps doing: working (a task is running) / over (past its estimate) */
+  .s-working #me { animation: work 1.1s ease-in-out infinite; }
+  .s-over #me { animation: work .8s ease-in-out infinite; filter: drop-shadow(0 0 10px rgba(239,68,68,.85)) drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+  #sweat { position: absolute; left: calc(50% + 34px); bottom: 92px; font-size: 16px; display: none; animation: sweat 1.6s ease-in infinite; }
+  .s-over #sweat { display: block; }
+  /* one-off reactions (about 3 s), each with its own prop over Ranky's head */
+  #prop { position: absolute; left: calc(50% + 58px); bottom: 70px; font-size: 26px; z-index: 2; transform: translateX(-50%); opacity: 0; pointer-events: none; }
+  .a-reminder #me { animation: ring .12s linear 20; }
+  .a-reminder #prop { animation: propRing 2.6s ease-out; }
+  .a-slack #me { animation: hop .45s ease-out 5; }
+  .a-slack #prop { animation: propPop 2.6s ease-out; }
+  .a-meeting #me { animation: hop .5s ease-out 4; }
+  .a-meeting #prop { animation: propPop 2.6s ease-out; }
+  .a-over #me { animation: shake .09s linear 26; filter: drop-shadow(0 0 14px rgba(239,68,68,.95)); }
+  .a-over #prop { animation: propRing 2.6s ease-out; }
+  .a-note #me { animation: hop .5s ease-out 2; }
+  .a-note #prop { animation: propPop 2s ease-out; }
+  @keyframes work { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+  @keyframes ring { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+  @keyframes hop { 0%, 100% { transform: translateY(0) scale(1); } 20% { transform: translateY(0) scale(1.12, .88); } 55% { transform: translateY(-22px) scale(.94, 1.08); } }
+  @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+  @keyframes propPop { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.4); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.2); } 25% { transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -18px); } }
+  @keyframes propRing { 0% { opacity: 0; transform: translate(-50%, 10px) rotate(0); } 12% { opacity: 1; transform: translate(-50%, 0) rotate(-20deg); } 24% { transform: translate(-50%, 0) rotate(20deg); } 36% { transform: translate(-50%, 0) rotate(-15deg); } 48% { transform: translate(-50%, 0) rotate(10deg); } 85% { opacity: 1; transform: translate(-50%, 0) rotate(0); } 100% { opacity: 0; } }
+  @keyframes sweat { 0% { opacity: 0; transform: translateY(-4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(14px); } }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+  @keyframes dash { 0%, 100% { margin-bottom: 0; } 50% { margin-bottom: 6px; } }
+  @keyframes land { 0% { transform: scale(1.18, .78); } 55% { transform: scale(.94, 1.08); } 100% { transform: none; } }
+  @keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+</style></head>
+<body><div id="bub"></div><span id="prop"></span><span id="sweat">💦</span><span id="lines"><i></i><i></i><i></i></span><div id="me" title="Ranky - click to chat, drag me anywhere, double-click for a trick, right-click for more"></div>
+<script>
+  const me = document.getElementById("me"), bub = document.getElementById("bub");
+  let pet = {}, css = null, bubT = 0;
+  function paint(p) {
+    if (!p || !p.svg) return;
+    if (p.css && !css) { css = document.createElement("style"); css.textContent = p.css; document.head.appendChild(css); }
+    if (p.svg !== pet.svg) me.innerHTML = p.svg;
+    if (!hello) { hello = true; setTimeout(() => trick("wave", true), 600); } // a hello wave when Ranky appears
+    const actNew = p.actAt && p.actAt !== lastAct;
+    pet = p;
+    document.body.classList.remove("s-idle", "s-working", "s-over"); document.body.classList.add("s-" + (p.state || "idle"));
+    if (actNew) react(p.act, p.actText);
+    else if (bub.classList.contains("on")) bub.textContent = p.line || "";
+  }
+  // One reaction per event: its own animation, a prop over the head and what happened in the bubble.
+  const PROP = { reminder: "🔔", slack: "💬", meeting: "📅", over: "⏰", note: "❗" };
+  let lastAct = 0, actT = 0;
+  function react(kind, text) {
+    lastAct = pet.actAt;
+    if (!PROP[kind]) return;
+    const b = document.body;
+    b.classList.remove("a-reminder", "a-slack", "a-meeting", "a-over", "a-note"); void me.offsetWidth;
+    document.getElementById("prop").textContent = PROP[kind];
+    b.classList.add("a-" + kind);
+    clearTimeout(actT); actT = setTimeout(() => b.classList.remove("a-" + kind), 3200);
+    if (text) { bub.textContent = text; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 6000); }
+  }
+  // Tricks (the moves come with Ranky's drawing css): double-click, after a drag, right-click › Play, now and then on its own.
+  const TRICK = { jump: [750, "Boing! 🦘"], wave: [1900, "Hi there! 👋"], dance: [1700, "Dance break! 🕺"] };
+  let trickT = 0, hello = false;
+  function trick(name, talk) {
+    const k = TRICK[name] ? name : Object.keys(TRICK)[Math.floor(Math.random() * Object.keys(TRICK).length)];
+    for (const t of Object.keys(TRICK)) me.classList.remove("rk-" + t);
+    void me.offsetWidth; me.classList.add("rk-" + k);
+    clearTimeout(trickT); trickT = setTimeout(() => me.classList.remove("rk-" + k), TRICK[k][0]);
+    if (talk) { bub.textContent = TRICK[k][1]; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 3000); }
+  }
+  me.addEventListener("dblclick", () => trick("", true));
+  if (window.ranky.onTrick) window.ranky.onTrick((k) => trick(k, true));
+  // a wave every 20 to 35 s (now and then another trick), the same as the sidebar Ranky
+  (function idle() { setTimeout(() => { if (!document.body.className.includes("a-") && !down && !document.body.classList.contains("run")) trick(Math.random() < 0.75 ? "wave" : ""); idle(); }, 20000 + Math.random() * 15000); })();
+  window.ranky.on(paint);
+  window.ranky.get().then((p) => { if (p && p.actAt && Date.now() - p.actAt > 20000) lastAct = p.actAt; paint(p); });
+  // Drag: the window follows the pointer (screen coordinates); Ranky leans into the run.
+  let down = null, moved = false, lx = 0, vx = 0;
+  me.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    me.setPointerCapture(e.pointerId);
+    down = { x: e.screenX, y: e.screenY }; moved = false; lx = e.screenX; vx = 0;
+    window.ranky.drag("start", e.screenX, e.screenY);
+  });
+  me.addEventListener("pointermove", (e) => {
+    if (!down) return;
+    if (!moved && Math.hypot(e.screenX - down.x, e.screenY - down.y) < 5) return;
+    if (!moved) { clearTimeout(clickT); window.ranky.chat(false); } // dragging Ranky closes its chat
+    moved = true; document.body.classList.add("run");
+    vx = vx * 0.6 + (e.screenX - lx) * 0.4; lx = e.screenX;
+    document.body.style.setProperty("--lx", vx < 0 ? "30px" : "-80px");
+    document.body.classList.toggle("fast", Math.abs(vx) > 3);
+    window.ranky.drag("move", e.screenX, e.screenY);
+  });
+  me.addEventListener("pointerup", (e) => {
+    if (!down) return;
+    window.ranky.drag("end", e.screenX, e.screenY);
+    down = null;
+    document.body.classList.remove("run", "fast");
+    if (moved) { document.body.classList.remove("land"); void me.offsetWidth; document.body.classList.add("land"); setTimeout(() => trick(), 500); return; }
+    // a click: the chat opens (or closes)
+    clearTimeout(clickT); clickT = setTimeout(() => window.ranky.chat("toggle"), 220);
+  });
+  // a click opens / closes the chat (its own window, so Ranky never moves); waits a moment so a double-click stays a trick
+  let clickT = 0;
+  me.addEventListener("dblclick", () => clearTimeout(clickT));
+  window.ranky.onAnswer((a) => { if (a && a.text) { bub.textContent = a.text; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 8000); } }); // answered after the chat was closed
+  me.addEventListener("contextmenu", (e) => { e.preventDefault(); window.ranky.menu(); });
+</script></body></html>

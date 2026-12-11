@@ -1045,6 +1045,9 @@
     const ff = e.target.closest(".tf-ffile");
     if (ff && e.target.closest(".tf-fopen, .tf-fshow")) {
       const show = !!e.target.closest(".tf-fshow");
+      if (!show && window.PcmViewer && /\.(html?|png|jpe?g|gif|webp|svg|bmp|pdf|txt|csv|md|json)$/i.test(ff.dataset.rel)) {
+        try { const file = await F.folderFile(name, ff.dataset.rel); if (window.PcmViewer.openBlob(file, file.name)) return; } catch (err) { say("Couldn't read it: " + String((err && err.message) || err), "var(--red)"); return; }
+      }
       const r = await F.desk({ op: show ? "showFile" : "openFile", client: name, rel: ff.dataset.rel });
       if (!r || !r.ok) say("Couldn't " + (show ? "show" : "open") + " it: " + ((r && r.error) || "the ClickUp Tracker app didn't answer"), "var(--red)");
       return;

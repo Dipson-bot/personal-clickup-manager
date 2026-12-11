@@ -18,6 +18,7 @@
   }
   // ---- Audit HTML: <div class="finding …"> cards (finding-id, finding-title, fld-label / fld-val pairs) ----
   function fromHtml(html) {
+    if (!/<div class="finding (?:high|med|low|crit|info)"/.test(String(html))) return fromRoadmap(html);
     const out = [];
     for (const blk of String(html).split(/<div class="finding (?:high|med|low|crit|info)"/).slice(1)) {
       const id = (blk.match(/finding-id">([^<]+)</) || [])[1];
@@ -26,6 +27,27 @@
       const fld = (p) => (blk.match(new RegExp('fld-label">' + p + '[^<]*</div><div class="fld-val[^"]*">([\\s\\S]*?)</div></div>')) || [])[1] || "";
       const eff = clean(fld("Effort")).split("|")[0].trim() || clean((blk.match(/&middot; est ([^&<]+?) &middot;/) || [])[1] || "");
       out.push({ id: id.trim(), title: clean(title), ev: clean(fld("Evidence")), why: clean(fld("Why it matters")), fix: clean(fld("Fix")), est: eff });
+    }
+    return out;
+  }
+  // ---- A strategy / roadmap HTML (<div class="brief"> cards, each tagged with its areas: Local, On-page,
+  // Off-page, Technical): only the Technical cards become tasks; the list's .skipped counts the others.
+  const AREA = { loc: "Local", onp: "On-page", off: "Off-page", tec: "Technical" };
+  function fromRoadmap(html) {
+    const out = []; out.skipped = 0; out.skippedAreas = {};
+    const text = (h) => clean(String(h).replace(/<li[^>]*>/gi, "\n- ").replace(/<\/(p|li|ul|ol|tr)>/gi, "\n")).replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").replace(/^\n+|\n+$/g, "");
+    for (const blk of String(html).split(/<div class="brief">/).slice(1)) {
+      const body = blk.split(/<\/div>\s*(?:<div class="brief">|<h4 class="window"|<h2)/)[0];
+      const h = body.match(/<h4[^>]*>([\s\S]*?)<\/h4>/);
+      if (!h) continue;
+      const areas = [...h[1].matchAll(/class="area ([a-z]+)"/g)].map((m) => m[1]);
+      if (!areas.includes("tec")) { out.skipped++; areas.forEach((a) => { out.skippedAreas[AREA[a] || a] = 1; }); continue; }
+      const head = clean(h[1].replace(/<span class="area[\s\S]*?<\/span>/g, ""));
+      const n = (head.match(/^(\d+)\./) || [])[1] || String(out.length + 1);
+      const rest = body.slice(h.index + h[0].length);
+      const part = (label) => { const m = rest.match(new RegExp("<strong>" + label + "\\.?</strong>([\\s\\S]*?)(?=<p><strong>(?:Why|What we do|Measure)\\.?</strong>|$)")); return m ? text(m[1]) : ""; };
+      const why = part("Why"), fix = part("What we do") || (!why ? text(rest) : ""), measure = part("Measure");
+      out.push({ id: "R-" + n, title: head.replace(/^\d+\.\s*/, "").trim(), ev: why, why: measure ? "Measure: " + measure : "", fix, est: "" });
     }
     return out;
   }
@@ -371,10 +393,11 @@
       else throw new Error((r.name || "a Drive file") + " isn't an HTML or XLSX audit");
     }
     if (table === null && html === null) throw new Error("no audit file (HTML and/or XLSX)");
-    if (table === null && html !== null && !fromHtml(html).length) throw new Error("no findings found in the HTML");
+    if (table === null && html !== null && !fromHtml(html).length) throw new Error(fromHtml(html).skipped ? "no Technical items in this strategy file (only Local, On-page or Off-page ones)" : "no findings found in the HTML");
     const fromX = table ? fromTable(table) : [], notes = [];
     if (table && !fromX.length) throw new Error("the XLSX has no 'Findings' sheet with an ID column");
     let list = html ? fromHtml(html) : fromX;
+    if (list.skipped) notes.push("Strategy file: took the " + list.length + " Technical item" + (list.length === 1 ? "" : "s") + ", left out " + list.skipped + " other item" + (list.skipped === 1 ? "" : "s") + " (" + Object.keys(list.skippedAreas).join(", ") + ").");
     if (html && table) {
       const a = list.map((f) => f.id).join(","), b = fromX.map((f) => f.id).join(",");
       if (a !== b) notes.push("The HTML and XLSX finding IDs differ (HTML: " + a + " / XLSX: " + b + ") - the HTML was used.");
@@ -918,15 +941,16 @@
   const ownRange = (j) => { const st = j.tasks.map((t) => t.week.start).sort(); return st.length ? [st[0], st[st.length - 1]] : [ymd(monday(first)), ymd(monday(first))]; };
   const inRange = (j, start) => { const [a, b] = ownRange(j); return start >= a && start <= b; };
   // Every week from the first to the last (gaps too, so tasks can be dropped there), plus one spare week.
+  const origOpen = {}; // per client: the sheet's own rows shown in the review (folded at first)
   function weekRows(j, k, rowHtml) {
     const [a, b] = ownRange(j), wks = [];
     for (let d = addDays(a, 0); ymd(d) <= ymd(addDays(b, 7)); d = addDays(ymd(d), 7)) wks.push(weekOf(d));
     return wks.map((wk, wi) => {
       const orig = (j.orig || []).filter((o) => o.week.start === wk.start), own = j.tasks.map((t, i) => [t, i]).filter(([t]) => t.week.start === wk.start), live = own.filter(([t]) => !t.skip).length, spare = wi === wks.length - 1;
-      if (spare && !orig.length && !own.length) return '<tr class="wn-wkh wn-spare" data-wk="' + esc(wk.start) + '"><td colspan="12"><span class="wn-wkhs">+ ' + esc(wk.label) + " - drop a task here to start a new week</span></td></tr>";
-      const head = '<tr class="wn-wkh' + (!orig.length && !own.length ? " wn-empty" : "") + '" data-wk="' + esc(wk.start) + '"><td colspan="12"><span class="wn-wkhs"><b>' + esc(wk.label) + "</b> <small>" + esc(wk.start) + " → " + esc(wk.due) + "</small> · "
-        + (!orig.length && !own.length ? "empty - drag tasks here" : (orig.length ? orig.length + " already in the sheet + " : "") + live + " new" + (orig.length ? " = <b>" + (orig.length + live) + "</b>" : "")) + "</span></td></tr>";
-      return head + orig.map((o) => '<tr class="wn-orow" data-wk="' + esc(wk.start) + '"><td></td><td><span class="wn-otag">in the sheet</span></td><td>' + esc(o.task) + "</td><td>" + esc(o.category) + "</td><td>" + esc(o.priority) + "</td><td>" + esc(o.status) + "</td><td>" + esc(o.asg) + '</td><td colspan="2"></td><td>' + esc(o.est) + '</td><td colspan="2"></td></tr>').join("")
+      if (spare && !orig.length && !own.length) return '<tr class="wn-wkh wn-spare" data-wk="' + esc(wk.start) + '"><td colspan="10"><span class="wn-wkhs">+ ' + esc(wk.label) + " - drop a task here to start a new week</span></td></tr>";
+      const head = '<tr class="wn-wkh' + (!orig.length && !own.length ? " wn-empty" : "") + '" data-wk="' + esc(wk.start) + '"><td colspan="10"><span class="wn-wkhs"><b>' + esc(wk.label) + "</b> <small>" + esc(wk.start) + " → " + esc(wk.due) + "</small> · "
+        + (!orig.length && !own.length ? "empty - drag tasks here" : (orig.length ? orig.length + " already in the sheet + " : "") + live + " new" + (orig.length ? " = <b>" + (orig.length + live) + "</b>" : "")) + (orig.length ? ' <button type="button" class="wn-link wn-otog">' + (origOpen[k] ? "hide the sheet's tasks" : "show them") + "</button>" : "") + "</span></td></tr>";
+      return head + (origOpen[k] ? orig : []).map((o) => '<tr class="wn-orow" data-wk="' + esc(wk.start) + '"><td></td><td><span class="wn-otag">in the sheet</span></td><td>' + esc(o.task) + "</td><td>" + esc(o.category) + "</td><td>" + esc(o.priority) + "</td><td>" + esc(o.status) + "</td><td>" + esc(o.asg) + '</td><td></td><td>' + esc(o.est) + '</td><td></td></tr>').join("")
         + own.map(([t, i]) => rowHtml(t, i)).join("");
     }).join("");
   }
@@ -961,11 +985,13 @@
         + '<td><select class="wn-e" data-f="priority">' + PRIORITIES.map((p) => "<option" + (p === (t.priority || "Normal") ? " selected" : "") + ">" + p + "</option>").join("") + "</select></td>"
         + '<td><input class="wn-e wn-st" data-f="status" list="wnStatusDl" value="' + esc(t.status || "To Do") + '" /></td>'
         + '<td class="' + (t.asg ? "" : "wn-soft") + '"><select class="wn-e" data-f="asg">' + optsAsg(t.asg) + "</select></td>"
-        + '<td class="' + (t.client ? "" : "wn-miss") + '"><textarea class="wn-e" data-f="client" rows="3" placeholder="empty - write it or leave it">' + esc(t.client) + "</textarea></td>"
         + '<td><label class="wn-tt"><input type="checkbox" class="wn-e" data-f="dev"' + (t.dev ? " checked" : "") + " /> Technical To Dev</label></td>"
         + '<td class="' + (t.est ? "" : "wn-miss") + '"><input class="wn-e wn-est" data-f="est" value="' + esc(t.est) + '" placeholder="e.g. 1h 30m" /></td>'
-        + '<td>' + (t.id ? '<small class="wn-tid">' + esc(t.id) + "</small>" : "") + '<textarea class="wn-e wn-desc" data-f="desc" rows="4">' + esc(t.desc) + "</textarea></td>"
-        + '<td class="wn-ract"><button type="button" class="wn-rdup" title="Duplicate this task">⧉</button><button type="button" class="wn-rdel" title="Delete this task">🗑</button></td></tr>';
+        + '<td class="wn-ract"><button type="button" class="wn-rdup" title="Duplicate this task">⧉</button><button type="button" class="wn-rdel" title="Delete this task">🗑</button></td></tr>'
+        // the long texts get the whole width on a line of their own under the task
+        + '<tr class="wn-sub' + (t.skip ? " wn-skip" : "") + '" data-i="' + i + '" data-wk="' + esc(t.week.start) + '"><td></td><td colspan="9"><div class="wn-subg">'
+        + '<label class="wn-subf' + (t.client ? "" : " wn-miss") + '"><span>Client Description</span><textarea class="wn-e" data-f="client" rows="3" placeholder="empty - write it or leave it">' + esc(t.client) + "</textarea></label>"
+        + '<label class="wn-subf"><span>Task Description' + (t.id ? ' <small class="wn-tid">' + esc(t.id) + "</small>" : "") + '</span><textarea class="wn-e wn-desc" data-f="desc" rows="3">' + esc(t.desc) + "</textarea></label></div></td></tr>";
     const out = j.tasks.filter((t) => t.skip).length, gaps = hasGaps(j.tasks), allDev = j.tasks.length && j.tasks.every((t) => t.dev);
     const open = jobOpen[k] !== false, tabName = ((j.tabs || []).find((t) => String(t.gid) === String(j.gid)) || {}).name;
     const state = j.filled ? '<span class="wn-jstate ok">✓ Filled ' + new Date(j.filled.at).toLocaleDateString() + "</span>" : '<span class="wn-jstate">Not filled yet</span>';
@@ -987,7 +1013,7 @@
       + '<div class="wn-brow wn-brow2"><button type="button" class="wn-bai" title="Chrome\'s built-in AI writes the Client Description again from the finding">✨ Rewrite Client Description</button>'
       + '<details class="wn-fr"><summary>Find &amp; replace</summary><span class="wn-bgrp"><input class="wn-bfind" placeholder="find" /> → <input class="wn-brepl" placeholder="replace with" /><select class="wn-bin"><option value="task,client,desc">in all text</option><option value="task">in Task</option><option value="client">in Client Description</option><option value="desc">in Task Description</option></select><button type="button" class="wn-breplgo">Replace</button></span></details></div></div>'
       + '<div class="wn-origline">' + origLine(j) + (gaps ? ' <button type="button" class="wn-gaps" title="Move the later weeks up so the weeks follow each other">Close week gaps</button>' : "") + "</div>"
-      + '<div class="wn-tw"><table class="wn-tbl wn-rt"><thead><tr><th><input type="checkbox" class="wn-selall" title="Tick all"' + (s.size && s.size === j.tasks.length ? " checked" : "") + ' /></th><th>Week</th><th>Task</th><th>Category</th><th>Priority</th><th>Status</th><th>Assignee</th><th>Client Description</th><th><label class="wn-ttall" title="Tick or untick Task Type on every task (untick = the column stays empty, e.g. for non-technical departments)"><input type="checkbox" class="wn-devall"' + (allDev ? " checked" : "") + ' /> Task Type</label></th><th>Est.</th><th>Task Description</th><th></th></tr></thead><tbody>'
+      + '<div class="wn-tw"><table class="wn-tbl wn-rt"><thead><tr><th><input type="checkbox" class="wn-selall" title="Tick all"' + (s.size && s.size === j.tasks.length ? " checked" : "") + ' /></th><th>Week</th><th>Task</th><th>Category</th><th>Priority</th><th>Status</th><th>Assignee</th><th><label class="wn-ttall" title="Tick or untick Task Type on every task (untick = the column stays empty, e.g. for non-technical departments)"><input type="checkbox" class="wn-devall"' + (allDev ? " checked" : "") + ' /> Task Type</label></th><th>Est.</th><th></th></tr></thead><tbody>'
       + weekRows(j, k, rowHtml)
       + "</tbody></table></div>"
       + '<button type="button" class="wn-add">+ Add a task</button>'
@@ -1062,7 +1088,7 @@
       inp.addEventListener(ev, () => {
         const t = j().tasks[inp.closest("tr").dataset.i], f = inp.dataset.f;
         t[f] = inp.type === "checkbox" ? inp.checked : inp.value;
-        if (f !== "dev" && f !== "desc") inp.closest("td").classList.toggle(f === "asg" ? "wn-soft" : "wn-miss", !String(t[f]).trim());
+        if (f !== "dev" && f !== "desc") (inp.closest(".wn-subf") || inp.closest("td")).classList.toggle(f === "asg" ? "wn-soft" : "wn-miss", !String(t[f]).trim());
         el.dataset.ok = ""; saveJobs();
       });
     });
@@ -1107,10 +1133,11 @@
     q(".wn-devall").onchange = () => { const on = q(".wn-devall").checked; snap("task type"); j().tasks.forEach((t) => { t.dev = on; }); done(on ? "Task Type set to Technical To Dev on every task." : "Task Type emptied on every task."); };
     q(".wn-gaps") && (q(".wn-gaps").onclick = () => { snap("close gaps"); const c = closeGaps(j().tasks); byWeek(); s.clear(); done(c + " task" + (c === 1 ? "" : "s") + " moved up - the weeks now follow each other."); });
     el.querySelectorAll(".wn-oref").forEach((b) => { b.onclick = () => loadOrig(k, true); });
+    el.querySelectorAll(".wn-otog").forEach((b) => { b.onclick = () => { origOpen[k] = !origOpen[k]; redraw(k); }; });
     q(".wn-force").onchange = async () => { force = q(".wn-force").checked; const p = await store.get("wnPrefs", {}); p.force = force; await store.set("wnPrefs", p); };
     // Drag a task (by ⠿) onto a task (goes before it) or a week heading / shaded row (goes to that week).
     el.querySelectorAll(".wn-drag").forEach((h) => { h.onmousedown = () => { h.closest("tr").draggable = true; }; });
-    el.querySelectorAll("tr[data-i]").forEach((tr) => {
+    el.querySelectorAll("tr[data-i]:not(.wn-sub)").forEach((tr) => {
       tr.ondragstart = (e) => { e.dataTransfer.setData("text/plain", tr.dataset.i); e.dataTransfer.effectAllowed = "move"; tr.classList.add("wn-dragging"); };
       tr.ondragend = () => { tr.draggable = false; tr.classList.remove("wn-dragging"); };
     });

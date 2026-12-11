@@ -6,6 +6,7 @@
 
 import "./lib-meetings.js"; // globalThis.PcmMeetings (team meetings from Slack)
 import "./lib-slackwatch.js"; // globalThis.PcmSlackWatch (Ranky watching Slack)
+import "./ranky-art.js"; // globalThis.PcmRankyArt (Ranky's drawing, for the desktop Ranky in ClickUp Tracker)
 import { encryptJSON, decryptJSON, encryptWithPassphrase, decryptWithPassphrase, generateTOTP, totpSecondsRemaining } from "./lib-crypto.js";
 import {
   getFileToken,
@@ -712,6 +713,7 @@ async function showReminder(r, missed) {
       buttons: [{ title: "Snooze 10 min" }, { title: "Done" }],
     });
   } catch (e) {}
+  petReact("reminder", r.text || "Reminder");
   // The reminder's own sound: Normal chime (default), Alarm, Celebration or Silent.
   const snd = r.sound === "danger" ? "danger" : r.sound === "winner" ? "winner" : null;
   if (s.notifySound !== false && r.sound !== "none") await playNotificationSound(true, snd).catch(() => {});
@@ -4226,20 +4228,99 @@ async function toggleFloat() {
 // it isn't signed in yet, hands it the ClickUp connection - so installing it needs
 // no typing. The app only answers what it is; it never sends the token back.
 const DESK_URL = "http://127.0.0.1:47615/pcm";
-async function deskPost(body) {
+async function deskPost(body, waitMs) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 2500);
+  const t = setTimeout(() => ctl.abort(), waitMs || 2500);
   try {
     const res = await fetch(DESK_URL, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body), signal: ctl.signal, cache: "no-store" });
     return res.ok ? await res.json() : null;
   } finally { clearTimeout(t); }
+}
+// The desktop Ranky (General › Show Ranky on the desktop, ClickUp Tracker 0.5.5+): the same drawing as the
+// sidebar, sent with each minute's link post, so its hair keeps up with the day even when no page is open.
+// Ranky's reactions (the desktop Ranky): what just happened, kept a short while in storage rankyAct.
+// kind: reminder | slack | meeting | over | note. "over" also stays while that task keeps running.
+async function petReact(kind, text) {
+  try {
+    const st = (await chrome.storage.local.get("clickupState")).clickupState || {};
+    await chrome.storage.local.set({ rankyAct: { kind, text: String(text || "").slice(0, 120), at: Date.now(), taskId: st.running && st.running.taskId ? String(st.running.taskId) : "" } });
+    const s = await getSettings();
+    if (s.petDesktop && !s.petOff) deskLink().catch(() => {});
+  } catch (e) {}
+}
+const petKindOf = (id) => /^rem-|^reminder/.test(id) ? "reminder" : /^slack-/.test(id) ? "slack" : /^(meet|gcal)-/.test(id) ? "meeting" : /^clickup-running-met-/.test(id) ? "over" : "note";
+async function deskPet(s) {
+  if (!s.petDesktop || s.petOff) return { on: false };
+  const A = globalThis.PcmRankyArt;
+  const g0 = await chrome.storage.local.get(["clickupState", "rankyAct"]);
+  const st = g0.clickupState || {}, ra = g0.rankyAct || {};
+  const av = A.costumeFor(s);
+  const hm = (ms) => { const m = Math.round((Number(ms) || 0) / 60000); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
+  const tg = Number(st.targetMs) || Number(st.estimateMs) || 0;
+  const run = st.running && st.running.taskId ? String(st.running.taskName || "a task").slice(0, 80) : "";
+  const line = "Today: " + hm(st.spentMs) + (tg ? " of " + hm(tg) : "") + (av !== "ranky" ? " · " + A.COSTUMES[av].name : "") + (run ? "\nTracking: " + run : "\nNo timer running");
+  // state: what Ranky keeps doing (over its estimate / working / idle); act: a one-off reaction (played once per "actAt").
+  const over = ra.kind === "over" && run && ra.taskId && String(st.running.taskId) === ra.taskId;
+  const fresh = ra.at && Date.now() - ra.at < 90000;
+  const looks = [{ id: "plain", name: "Ranky", svg: A.svg("happy", "", "ranky", 0) }].concat(Object.keys(A.COSTUMES).map((k) => ({ id: "c:" + k, name: A.COSTUMES[k].name, svg: A.svg("happy", "", k, 0) })));
+  return { on: true, svg: A.svg(over ? "alert" : "happy", "", av, 0), css: A.css, line, state: over ? "over" : run ? "working" : "idle",
+    act: fresh ? ra.kind : "", actAt: fresh ? ra.at : 0, actText: fresh ? ra.text : "", look: av === "ranky" ? "plain" : "c:" + av, looks };
+}
+// Ranky changes made in the tracker (right-click Look, its Show/Hide Ranky): into this extension's settings.
+async function deskPetCmds(r) {
+  const cs = r && Array.isArray(r.petCmds) ? r.petCmds : [];
+  const patch = {};
+  for (const c of cs.slice(0, 10)) {
+    if (c && c.type === "petLook" && (c.look === "plain" || /^c:[a-z]{2,20}$/.test(String(c.look)))) patch.petLook = String(c.look);
+    if (c && c.type === "petDesktop" && typeof c.on === "boolean") patch.petDesktop = c.on;
+  }
+  if (Object.keys(patch).length) { await setSettings(patch).catch(() => {}); return true; }
+  return false;
+}
+// Every 30 s while the desktop Ranky is on: a tiny ask for what changed there (no pictures sent).
+// The desktop Ranky's chat: while it is open the tracker says chat:true, and a waiting request is kept
+// open to it (it answers as soon as a question is typed), so answers don't wait for the 30 s poll.
+let deskChatOn = false;
+async function deskChatLoop() {
+  if (deskChatOn) return;
+  deskChatOn = true;
+  try {
+    for (let n = 0; n < 200; n++) { // about an hour at most; the next poll starts it again
+      chrome.runtime.getPlatformInfo(() => void chrome.runtime.lastError); // keeps the background awake between waits
+      let r = null; try { r = await deskPost({ ext: chrome.runtime.id, chatPoll: true }, 25000); } catch (e) {}
+      const asks = (r && Array.isArray(r.asks) ? r.asks : []).slice(0, 3);
+      for (const a of asks) await deskPost({ ext: chrome.runtime.id, chatAnswers: [{ id: a.id, text: await deskAnswer(a.q, a.past) }] }).catch(() => {});
+      if (!r || (!r.chat && !asks.length)) break;
+    }
+  } finally { deskChatOn = false; }
+}
+async function deskAnswer(q, past) {
+  try {
+    await ensureOffscreenDocument();
+    const G = await chrome.storage.local.get(["settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "meetMine", "rankyFeed", "rankySeen"]);
+    for (let i = 0; i < 4; i++) { // right after the page is made its listener can be a beat behind
+      const r = await new Promise((ok) => chrome.runtime.sendMessage({ target: "offscreen", type: "RANKY_DESK_ASK", q: String(q || "").slice(0, 400), past: String(past || "").slice(0, 1500), G }, (x) => { void chrome.runtime.lastError; ok(x); }));
+      if (r && r.text) return r.text;
+      await new Promise((ok) => setTimeout(ok, 400));
+    }
+  } catch (e) {}
+  return "Sorry, I couldn't come up with an answer just now. Try again in a moment.";
+}
+async function deskPetPoll() {
+  const s = await getSettings();
+  const da = (await chrome.storage.local.get("deskApp")).deskApp || {};
+  if (!da.seenAt) return;
+  let r = null; try { r = await deskPost({ ext: chrome.runtime.id, petPoll: true }); } catch (e) {}
+  if (r && r.chat) deskChatLoop();
+  if (await deskPetCmds(r)) await deskLink().catch(() => {}); // send the new picture back at once
+  void s;
 }
 async function deskLink(force) {
   const s = await getSettings();
   const place = s.timerPlace || "float";
   const da = (await chrome.storage.local.get("deskApp")).deskApp || {};
   // Nobody asked for it and it was never seen: don't knock on the port at all.
-  if (!force && place !== "taskbar" && place !== "both" && !da.seenAt && !da.wanted) return null;
+  if (!force && place !== "taskbar" && place !== "both" && !da.seenAt && !da.wanted && !s.petDesktop) return null;
   const show = place === "taskbar" || place === "both";
   let r = null;
   const style = ["B", "L", "F", "H", "J"].includes(s.stripStyle) ? s.stripStyle : "B", anim = s.stripAnim !== false, warnEmpty = s.clickupWarnEmptyComplete !== false;
@@ -4264,7 +4345,10 @@ async function deskLink(force) {
   }
   const auto = (await isHelperOnly()) ? undefined : { ids: Object.keys(setup).slice(0, 200), lead: ag.autoCompleteLead || null, setup, v: 2 }; // v 2: "stop" rules are understood
   const notices = (await isHelperOnly()) ? undefined : (await cnoteLive().catch(() => [])).slice(0, 30);
-  try { r = await deskPost({ show, style, anim, warnEmpty, auto, notices, ext: chrome.runtime.id }); } catch (e) { r = null; }
+  const pet = await deskPet(s);
+  try { r = await deskPost({ show, style, anim, warnEmpty, auto, notices, pet, ext: chrome.runtime.id }); } catch (e) { r = null; }
+  if (r && r.chat) deskChatLoop();
+  if (r && r.app === "clickup-tracker" && (await deskPetCmds(r))) { try { r = (await deskPost({ show, style, anim, warnEmpty, pet: await deskPet(await getSettings()), ext: chrome.runtime.id })) || r; } catch (e) {} }
   if (!r || r.app !== "clickup-tracker") {
     const out = { ...da, running: false, checkedAt: Date.now() };
     await chrome.storage.local.set({ deskApp: out });
@@ -8969,6 +9053,7 @@ async function notify(id, title, message, sound, targetUrl, opts) {
   try {
     if (notificationsMuted(await getSettings())) return;
   } catch (e) {}
+  petReact(petKindOf(String(id)), title);
   if (targetUrl) {
     notifTargetUrls.set(id, targetUrl);
   } else if (id.startsWith("clickup-") || id.startsWith("cu-")) {
@@ -13409,6 +13494,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       await maybeNotifyRunningTask(cfg).catch(() => {});
     }
   } else if (alarm.name === SLACK_FAST_ALARM) {
+    deskPetPoll().catch(() => {});
     await slackQuickCheck().catch(() => {});
   } else if (alarm.name === OTP_ALARM) {
     otpBurst().catch(() => {});
@@ -14760,6 +14846,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "SET_SETTINGS": {
         const prevSettings = await getSettings();
         const next = await setSettings(msg.patch || {});
+        if (msg.patch && ("petLook" in msg.patch || "petDesktop" in msg.patch || "petOff" in msg.patch)) deskLink(true).catch(() => {}); // the desktop Ranky follows at once
         if (msg.patch && "syncEverything" in msg.patch && !prevSettings.syncEverything && next.syncEverything) {
           // Everything now: push the history at once, then the files (Google may ask once).
           autoSyncIfSignedIn().catch(() => {});
@@ -15859,7 +15946,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const it = (((g.slackMentions || {}).items) || []).find((x) => x.k === String(msg.k || ""));
         const f = it && (it.files || [])[Number(msg.i) || 0];
         if (!f || !g.slackSession) { sendResponse({ ok: false }); break; }
-        const url = f.thumb || (f.size && f.size < 8 * 1048576 ? f.url : "");
+        // full: the whole file (the viewer: a full-size picture, an HTML / PDF / text file), else a small preview
+        const url = msg.full ? (f.url && (!f.size || f.size < 15 * 1048576) ? f.url : "") : f.thumb || (f.size && f.size < 8 * 1048576 ? f.url : "");
         if (!url) { sendResponse({ ok: false, error: "too big to preview" }); break; }
         try { const blob = await slackFetchFile(url, g.slackSession); sendResponse({ ok: true, type: blob.type || f.type, b64: abToB64(await blob.arrayBuffer()) }); }
         catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
