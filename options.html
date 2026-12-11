@@ -735,7 +735,7 @@
      "Due today only" toggle; mirrors the popup). All colours come from theme
      vars (incl. --bg2, defined in both themes) so the panel is never
      light-on-light in dark mode - the mistake the old .chips chip made. */
-  .cu-filter { position: relative; display: inline-flex; }
+  .cu-filter { position: relative; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; } /* Plan with AI / Export / Filter: separate buttons, never glued together */
   .cu-filter-btn { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; text-transform: none; letter-spacing: 0; background: none; border: 1px solid var(--border); border-radius: 7px; padding: 3px 9px; line-height: 1.4; }
   .cu-filter-btn:hover { color: var(--text); background: var(--bg2); }
   .cu-filter-btn.active { color: var(--indigo); border-color: var(--indigo); }
@@ -1378,6 +1378,34 @@
   .sk-reply textarea { width: 100%; box-sizing: border-box; }
   .sk-reply button.primary { padding: 6px 14px; font-size: 13px; }
   .sk-empty { padding: 18px 4px; color: var(--muted); }
+  /* Slack tab: views + clients / channels on the left, search + messages on the right; stacks when narrow */
+  .sk-wrap { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .sk-side { position: sticky; top: 72px; display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 96px); overflow-y: auto; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--muted) 4%, var(--card)); }
+  .sk-view, .sk-place { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 13px; font-weight: 550; text-align: left; cursor: pointer; }
+  .sk-view:hover, .sk-place:hover { background: color-mix(in srgb, var(--muted) 10%, transparent); }
+  .sk-view.on, .sk-place.on { background: color-mix(in srgb, var(--st-brand, #f59e0b) 18%, var(--card)); font-weight: 700; }
+  .sk-view > span:nth-child(2), .sk-place > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sk-view .sk-vi { width: 18px; text-align: center; flex: none; color: var(--muted); }
+  .sk-view b, .sk-place b { flex: none; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 14%, transparent); font-size: 11px; text-align: center; }
+  .sk-view.on b, .sk-place.on b { background: var(--st-brand, #f59e0b); color: var(--st-on-brand, #fff); }
+  .sk-place .sk-hash { font-style: normal; color: var(--muted); margin-right: 2px; }
+  .sk-stabs { display: flex; gap: 14px; margin: 12px 4px 6px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .sk-stabs button { padding: 0 0 4px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+  .sk-stabs button.on { color: var(--text); border-bottom-color: var(--st-brand, #f59e0b); }
+  .sk-side .sk-sq { margin: 2px 0 6px; padding: 7px 10px; width: 100%; box-sizing: border-box; border-radius: 8px; font-size: 12.5px; }
+  .sk-none { padding: 6px 10px; color: var(--muted); font-size: 12px; }
+  .sk-main { min-width: 0; }
+  .sk-where { flex: none; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+  @media (max-width: 860px) {
+    .sk-wrap { grid-template-columns: 1fr; gap: 10px; }
+    .sk-side { position: static; max-height: none; flex-direction: row; flex-wrap: wrap; gap: 4px; }
+    .sk-views { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+    .sk-view, .sk-place { width: auto; flex: none; white-space: nowrap; padding: 5px 9px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; }
+    .sk-view .sk-vi { display: none; }
+    .sk-stabs { width: 100%; margin: 6px 0 2px; padding-top: 6px; }
+    .sk-places { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; width: 100%; padding-bottom: 2px; }
+    .sk-place > span { max-width: 160px; }
+  }
   #slackWait .badge { flex: none; }
   /* Insights › health score ring (in the banner) */
   #insView .banner .ins-score { position: relative; flex: none; width: 52px; height: 52px; display: grid; place-items: center; }
@@ -1698,6 +1726,8 @@
   .sd-aside .sd-cols { grid-template-columns: 1fr; margin-top: 0; }
   .sd-aside .sd-todo, .sd-aside .sd-facts { background: var(--card); }
   .sd-flash { animation: sdFlash 2.2s ease-out; border-radius: 12px; }
+  /* A full-window view (site page, viewer, New task box) on top: the page behind keeps no scroll bar of its own */
+  html:has(.sd-back, .rp-view-back, .lt-modal), html:has(.sd-back, .rp-view-back, .lt-modal) body { overflow: hidden !important; }
   .ins-bulkho { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0 8px; }
   .ins-hopick { display: inline-flex; flex-wrap: wrap; gap: 8px; }
   .sd-kpitodo-h { margin: 10px 0 4px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -1952,6 +1982,29 @@
   .sk-reply { margin-left: 44px; }
   @media (max-width: 640px) { .sk-text, .sk-more, .sk-mine, .sk-acts, .sk-reply { margin-left: 0; } }
   .sk-more { margin: 6px 0 0; padding: 0; border: 0; background: none; color: var(--indigo); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+  /* Slack tab, tidied: one even filter bar, everything under the message lined up with its text,
+     actions as small buttons that are always readable (they used to sit faded until hover). */
+  .sk-bar { padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--muted) 5%, var(--card)); }
+  .sk-bar .sk-q, .sk-bar .sk-client { height: 34px; box-sizing: border-box; border-radius: 9px; }
+  .sk-chip { height: 30px; display: inline-flex; align-items: center; gap: 4px; }
+  .sk-more { margin: 4px 0 0 44px; }
+  /* Ranky follows a message: its notes on replies and related updates, under the message */
+  .sk-a.on { border-color: var(--amber, #d97706); color: var(--amber, #b45309); background: color-mix(in srgb, var(--amber, #d97706) 10%, var(--card)); }
+  .sk-follow { margin: 10px 0 0 44px; padding: 8px 10px; border: 1px dashed color-mix(in srgb, var(--amber, #d97706) 55%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--amber, #d97706) 5%, var(--card)); font-size: 12.5px; display: grid; gap: 6px; }
+  .sk-follow-h { font-weight: 700; font-size: 12px; }
+  .sk-note { line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .sk-note-w { display: block; font-size: 11px; color: var(--muted); font-weight: 600; white-space: normal; }
+  .sk-note a { color: var(--indigo); font-weight: 600; }
+  .sk-note-none, .sk-note-more { color: var(--muted); font-size: 12px; }
+  .sk-row { padding: 14px 16px 12px; }
+  .sk-text { margin-top: 6px; }
+  .sk-acts { opacity: 1; gap: 6px; margin-top: 10px; padding-top: 0; }
+  .sk-acts .sk-a { padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font-weight: 600; }
+  .sk-acts .sk-a:hover { border-color: var(--indigo); color: var(--indigo); text-decoration: none; }
+  .sk-acts a.sk-a:first-child { border-color: color-mix(in srgb, var(--indigo) 40%, var(--border)); color: var(--indigo); }
+  .sk-head .sk-time { margin-left: auto; white-space: nowrap; padding-left: 8px; }
+  .sk-pill { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 640px) { .sk-more { margin-left: 0; } }
   .sk-more:hover { text-decoration: underline; background: none; }
   .sk-cbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
   .sk-cb { width: 30px; height: 28px; padding: 0; border-radius: 7px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
@@ -2109,7 +2162,7 @@
   .cu-rate .warn { color: var(--amber, #d97706); font-weight: 600; }
   /* Dashboard layout: cards keep their own height (no empty gap), Extra task in its own panel,
      one toolbar style, and every client in the Tasks list as its own clearly marked block. */
-  .dash-top { align-items: start; }
+  .dash-top { align-items: stretch; } /* the two top cards end on the same line */
   .dash-top > #cuTodayWrap > #cuAutoExtra { margin-top: 16px; padding: 12px 14px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--st-brand, var(--indigo, #6366f1)) 9%, var(--card, #fff)); }
   .dash-top > #dashWeekCard > .pcm-foldrow { margin-top: 14px; }
   #dashTasksCard > .dash-h { gap: 8px; align-items: center; }
@@ -2160,6 +2213,7 @@
   <nav class="sidenav" id="sideNav" aria-label="Sections">
     <button type="button" data-tab="dashboard"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Dashboard</span></button>
     <button type="button" data-tab="insights"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 14l3-4 3 3 5-7"/></svg><span>Insights</span></button>
+    <button type="button" data-tab="teams"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg><span>Teams</span></button>
     <button type="button" data-tab="slack"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="10" width="4" height="9" rx="2"/><rect x="10" y="3" width="4" height="9" rx="2"/><rect x="17" y="12" width="4" height="9" rx="2"/><path d="M3 10h4M10 12h4M17 12h4"/></svg><span>Slack</span></button>
     <button type="button" data-tab="clickup"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3l8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg><span>ClickUp setup</span></button>
     <button type="button" data-tab="builtin"><svg class="nv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2"/><path d="M10 2h4"/></svg><span>Built-in tracking</span></button>
@@ -3743,6 +3797,17 @@
       </div>
       <div class="hint" id="admPauseMsg" style="margin-top:6px;"></div>
     </div>
+    <div class="card" id="admMeetCard">
+      <h2>Team meetings</h2>
+      <p class="hint" style="line-height:1.55;">The meetings everyone sees in the calendar (each person their own team's, a reminder 5 minutes before). Edit the times here and save: it reaches everyone through the team hub. A newer schedule posted in Slack (@channel) replaces it, and a newer save here replaces Slack's. Keep the format: a heading line, then the teams and times.</p>
+      <div class="hint" id="admMeetFrom" style="margin:8px 0;"></div>
+      <textarea id="admMeetText" rows="10" spellcheck="false" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.5;"></textarea>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+        <button type="button" class="btn primary" id="admMeetSave">Save for everyone</button>
+        <button type="button" class="btn" id="admMeetReset" title="Drop the saved text: the newest Slack schedule (else the built-in one) is used again">Use Slack's schedule</button>
+        <span class="hint" id="admMeetMsg" role="status"></span>
+      </div>
+    </div>
     <div class="card" id="admCalCard">
       <h2>Company calendar &amp; events</h2>
       <p class="hint" style="margin:0 0 10px;line-height:1.55;">Holidays, work-from-home days and events (a program, a meeting, a notice) for <b>everyone</b>: they show in each person's calendar, and an event reminds everyone at the times you tick. Saved to the shared settings file, so every copy has it within a few minutes - no new version needed. Needs the GitHub token below.</p>
@@ -3880,6 +3945,10 @@
       <input type="checkbox" id="showPet" />
       <label for="showPet" style="margin:0;font-weight:400;">Show <b>Ranky, the RankMeTop pet</b> <span class="hint">- the little mascot in the bottom corner: it nudges you about meetings, Slack replies, overdue tasks and the timer, and answers "how do I…" when you click it.</span></label>
       <select id="petAvatar" aria-label="Pet look" style="margin-left:8px;"><option value="ranky">Ranky</option><option value="cat">Cat</option><option value="dog">Dog</option><option value="dragon">Dragon</option><option value="bunny">Bunny</option></select>
+    </div>
+    <div class="checkbox">
+      <input type="checkbox" id="rankySlack" />
+      <label for="rankySlack" style="margin:0;font-weight:400;"><b>Ranky watches Slack</b> <span class="hint">- reads your DMs, your team's channels and your client channels (with your own Slack sign-in, on this computer only), warns you when something comes in about the client you're working on, and answers "What did I miss on Slack?"</span></label>
     </div>
     <div class="checkbox">
       <input type="checkbox" id="showAdmin" />
@@ -4234,6 +4303,7 @@
 <script src="celebrate.js"></script>
 <script src="pcm-help.js"></script>
 <script src="pcm-search.js"></script>
+<script src="lib-slackwatch.js"></script>
 <script src="pet.js"></script>
 <script src="find-many.js"></script>
 <script src="task-sort.js"></script>

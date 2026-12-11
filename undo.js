@@ -157,6 +157,8 @@
     if (r.empty) { show("Nothing to undo", { ms: 2500 }); return; }
     if (!r.ok) { show("Couldn't undo: " + (r.error || "something went wrong") + (r.kept ? " - it's still in the list, Ctrl+Z tries again." : ""), { err: true, ms: 9000 }); return; }
     show("Undone: " + (r.label || "the last change"), { ms: 4000 });
+    // Pages redraw what the undo put back, so it shows without a reload.
+    try { window.dispatchEvent(new CustomEvent("pcm-undone")); } catch (e) {}
   }
   window.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || String(e.key).toLowerCase() !== "z") return;

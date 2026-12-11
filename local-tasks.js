@@ -126,11 +126,13 @@
   .lt-dlg label.f { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
   .lt-dlg input[type=text], .lt-dlg input[type=date], .lt-dlg select { font: inherit; font-size: 12.5px; text-transform: none; letter-spacing: 0; font-weight: 400; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--text); min-width: 0; }
   .lt-dlg input:focus, .lt-dlg select:focus { outline: none; border-color: var(--indigo, #6366f1); }
-  .lt-dlg .row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .lt-dlg .row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; } /* fields line up even when one label has a second line */
   @media (max-width: 520px) { .lt-dlg .row3 { grid-template-columns: 1fr; } }
   .lt-dlg .chk { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-  .lt-dlg .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .lt-dlg .bar .sp { flex: 1; }
+  .lt-dlg .bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .lt-dlg .bar .sp { display: none; }
+  .lt-dlg .bar [data-cancel] { margin-right: auto; } /* Cancel left; the actions sit right, and a wrapped line stays right too */
+  .lt-dlg .bar .lt-btn { padding: 5px 11px; }
   .lt-dlg .err { color: var(--red, #dc2626); font-size: 11.5px; min-height: 14px; }
   .lt-dlg .bad { border-color: var(--red, #dc2626) !important; }
   .lt-dlg .opt { font-weight: 400; text-transform: none; letter-spacing: 0; }

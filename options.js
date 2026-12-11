@@ -8514,6 +8514,9 @@ try {
   chrome.storage.local.get("slackMentions").then(function (g) { insSlackTags = (g && g.slackMentions && g.slackMentions.items) || []; try { renderSlackTab(); } catch (e) {} }).catch(function () {});
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.slackMentions) setTimeout(function () { try { renderSlackTab(); } catch (e) {} }, 0); });
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.slackMentions) insSlackTags = (ch.slackMentions.newValue && ch.slackMentions.newValue.items) || []; });
+  // Messages Ranky follows (🐾 Follow on a card) and its notes on them
+  chrome.storage.local.get("rankyFollow").then(function (g) { rankyFollowList = (g && g.rankyFollow && g.rankyFollow.list) || []; try { renderSlackTab(); } catch (e) {} }).catch(function () {});
+  chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.rankyFollow) { rankyFollowList = (ch.rankyFollow.newValue && ch.rankyFollow.newValue.list) || []; setTimeout(function () { try { renderSlackTab(); } catch (e) {} }, 0); } });
 } catch (e) {}
 function insArchivedLoad() {
   try {
@@ -8867,7 +8870,8 @@ function insPaintSubNav() {
   if (!nav) return;
   var labels = { health: "Health", plan: "Plan", performance: "Performance", teams: "Teams", descriptions: "Description check" };
   // Rebuilt only when the tab changed (every redraw rebuilt it - part of the page's jumping).
-  var navHtml = INS_SUBS.map(function (s) {
+  nav.style.display = insSub === "teams" ? "none" : ""; // Teams is its own page in the sidebar
+  var navHtml = INS_SUBS.filter(function (s) { return s !== "teams"; }).map(function (s) {
     return '<button type="button" role="tab" data-sub="' + s + '" class="' + (s === insSub ? "on" : "") + '" aria-selected="' + (s === insSub) + '">' + labels[s] + "</button>";
   }).join("");
   if (nav._html !== navHtml) { nav.innerHTML = navHtml; nav._html = navHtml; }
@@ -9489,35 +9493,60 @@ function repOpenFile(fileId) {
 // (or @channel / @here, settings.slackTagChannel) with no reply from you yet. Search,
 // filter by kind / client, and per message: Open in Slack, Reply (posted in its
 // thread with your own Slack sign-in), Pin to the top, Done (and Undo).
-var slackF = { q: "", kind: "open", client: "" };
+var slackF = { q: "", kind: "open", client: "", chan: "", side: (function () { try { return localStorage.getItem("skSide") === "chan" ? "chan" : "client"; } catch (e) { return "client"; } })(), sq: "" };
+var rankyFollowList = [];
 function renderSlackTab() {
   var box = document.getElementById("slackWait");
   if (!box) return;
   var all = (insSlackTags || []).filter(function (x) { return x && (insSlackChannelOn || x.kind !== "channel"); });
   var isOpen = function (x) { return !x.answeredAt && !x.doneAt; };
-  var clients = Array.from(new Set(all.map(function (x) { return x.client || ""; }).filter(Boolean))).sort();
   var n = { open: all.filter(isOpen).length, you: all.filter(function (x) { return isOpen(x) && x.kind === "you"; }).length, chan: all.filter(function (x) { return isOpen(x) && x.kind === "channel"; }).length, dm: all.filter(function (x) { return isOpen(x) && x.kind === "dm"; }).length, pinned: all.filter(function (x) { return x.pinnedAt && isOpen(x); }).length, done: all.filter(function (x) { return !isOpen(x); }).length };
-  if (!box.querySelector(".sk-bar")) {
-    box.innerHTML = '<div class="sk-bar"><input type="search" class="sk-q" placeholder="Search messages, people, channels…" aria-label="Search Slack messages" />' +
-      '<div class="sk-chips" role="tablist"></div><select class="sk-client" aria-label="Client"></select></div><div class="sk-list"></div>';
+  // Two columns: the views and the clients / channels on the left, the search and the messages on the right.
+  if (!box.querySelector(".sk-wrap")) {
+    box.innerHTML = '<div class="sk-wrap"><aside class="sk-side" aria-label="Slack views">' +
+      '<div class="sk-views" role="tablist"></div>' +
+      '<div class="sk-stabs" role="tablist"><button type="button" data-st="client">Clients</button><button type="button" data-st="chan">Channels</button></div>' +
+      '<input type="search" class="sk-sq" placeholder="Find…" aria-label="Find a client or channel" /><div class="sk-places"></div></aside>' +
+      '<div class="sk-main"><div class="sk-bar"><input type="search" class="sk-q" placeholder="Search messages, people, channels…" aria-label="Search Slack messages" /><span class="sk-where"></span></div><div class="sk-list"></div></div></div>';
     var q = box.querySelector(".sk-q");
     q.oninput = function () { slackF.q = q.value; renderSlackTab(); };
-    box.querySelector(".sk-client").onchange = function (e) { slackF.client = e.target.value; renderSlackTab(); };
+    var sq = box.querySelector(".sk-sq");
+    sq.oninput = function () { slackF.sq = sq.value; renderSlackTab(); };
+    box.querySelectorAll("[data-st]").forEach(function (b) { b.onclick = function () { slackF.side = b.getAttribute("data-st"); slackF.client = ""; slackF.chan = ""; try { localStorage.setItem("skSide", slackF.side); } catch (e) {} renderSlackTab(); }; });
   }
-  var chips = [["open", "All open", n.open], ["you", "Tagged you", n.you], ["dm", "DMs", n.dm], ["chan", "@channel / @here", n.chan], ["pinned", "📌 Pinned", n.pinned], ["done", "Done / answered", n.done]];
-  box.querySelector(".sk-chips").innerHTML = chips.map(function (c) { return '<button type="button" class="sk-chip' + (slackF.kind === c[0] ? " on" : "") + '" data-k="' + c[0] + '">' + c[1] + ' <b>' + c[2] + "</b></button>"; }).join("");
-  box.querySelectorAll(".sk-chip").forEach(function (b) { b.onclick = function () { slackF.kind = b.getAttribute("data-k"); renderSlackTab(); }; });
-  var sel = box.querySelector(".sk-client");
-  sel.innerHTML = '<option value="">All clients</option>' + clients.map(function (c) { return '<option value="' + escapeHtml(c) + '"' + (c === slackF.client ? " selected" : "") + ">" + escapeHtml(c) + "</option>"; }).join("");
+  var following = function (x) { return rankyFollowList.some(function (y) { return y.k === x.k; }); };
+  n.follow = all.filter(following).length;
+  var VIEWS = [["open", "📥", "All open", n.open], ["you", "@", "Tagged you", n.you], ["dm", "✉", "DMs", n.dm], ["chan", "📣", "@channel / @here", n.chan], ["pinned", "📌", "Pinned", n.pinned], ["follow", "🐾", "Following", n.follow], ["done", "✓", "Done / answered", n.done]];
+  box.querySelector(".sk-views").innerHTML = VIEWS.map(function (c) { return '<button type="button" role="tab" class="sk-view' + (slackF.kind === c[0] ? " on" : "") + '" data-k="' + c[0] + '" aria-selected="' + (slackF.kind === c[0]) + '"><span class="sk-vi" aria-hidden="true">' + c[1] + "</span><span>" + c[2] + "</span>" + (c[3] ? "<b>" + c[3] + "</b>" : "") + "</button>"; }).join("");
+  box.querySelectorAll(".sk-view").forEach(function (b) { b.onclick = function () { slackF.kind = b.getAttribute("data-k"); renderSlackTab(); }; });
+  box.querySelectorAll("[data-st]").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-st") === slackF.side); });
   var qq = slackF.q.trim().toLowerCase();
-  var rows = all.filter(function (x) {
-    if (slackF.kind === "done" ? isOpen(x) : !isOpen(x)) return false;
+  var inView = function (x) {
+    if (slackF.kind === "done" ? isOpen(x) : slackF.kind === "follow" || slackF.kind === "pinned" ? false : !isOpen(x)) return false;
     if (slackF.kind === "you" && x.kind !== "you") return false;
     if (slackF.kind === "chan" && x.kind !== "channel") return false;
     if (slackF.kind === "dm" && x.kind !== "dm") return false;
     if (slackF.kind === "pinned" && !x.pinnedAt) return false;
-    if (slackF.client && x.client !== slackF.client) return false;
+    if (slackF.kind === "follow" && !following(x)) return false;
     if (qq && ((x.text || "") + " " + (x.whoName || "") + " " + (x.channel || "") + " " + (x.client || "")).toLowerCase().indexOf(qq) < 0) return false;
+    return true;
+  };
+  // The left list: each client (or channel) with how many messages it has in this view.
+  var placeOf = function (x) { return slackF.side === "chan" ? (x.kind === "dm" ? "" : x.channel || "") : x.client || ""; };
+  var counts = {};
+  all.forEach(function (x) { var p = placeOf(x); if (p && inView(x)) counts[p] = (counts[p] || 0) + 1; });
+  var places = Array.from(new Set(all.map(placeOf).filter(Boolean))).sort(function (a, b) { return (counts[b] || 0) - (counts[a] || 0) || a.localeCompare(b); });
+  var sqq = slackF.sq.trim().toLowerCase(), cur = slackF.side === "chan" ? slackF.chan : slackF.client;
+  var shown = places.filter(function (p) { return !sqq || p.toLowerCase().indexOf(sqq) >= 0; });
+  box.querySelector(".sk-places").innerHTML = '<button type="button" class="sk-place' + (cur ? "" : " on") + '" data-p="">' + (slackF.side === "chan" ? "All channels" : "All clients") + "</button>" +
+    shown.map(function (p) { return '<button type="button" class="sk-place' + (p === cur ? " on" : "") + '" data-p="' + escapeHtml(p) + '" title="' + escapeHtml(p) + '"><span>' + (slackF.side === "chan" ? '<i class="sk-hash">#</i>' : "") + escapeHtml(p) + "</span>" + (counts[p] ? "<b>" + counts[p] + "</b>" : "") + "</button>"; }).join("") +
+    (shown.length ? "" : '<div class="sk-none">' + (places.length ? "None match." : "None yet.") + "</div>");
+  box.querySelectorAll(".sk-place").forEach(function (b) { b.onclick = function () { var p = b.getAttribute("data-p"); if (slackF.side === "chan") slackF.chan = p; else slackF.client = p; renderSlackTab(); }; });
+  var wh = VIEWS.filter(function (c) { return c[0] === slackF.kind; })[0];
+  box.querySelector(".sk-where").textContent = (wh ? wh[2] : "") + (cur ? " · " + (slackF.side === "chan" ? "#" : "") + cur : "");
+  var rows = all.filter(function (x) {
+    if (!inView(x)) return false;
+    if (cur && placeOf(x) !== cur) return false;
     return true;
   }).sort(function (p, q2) { return ((q2.pinnedAt ? 1 : 0) - (p.pinnedAt ? 1 : 0)) || ((q2.at || 0) - (p.at || 0)); });
   var list = box.querySelector(".sk-list");
@@ -9542,14 +9571,23 @@ function renderSlackTab() {
     return sep + '<div class="sk-row k-' + escapeHtml(x.kind || "channel") + (x.pinnedAt ? " pinned" : "") + (open ? "" : " done") + '" data-k="' + escapeHtml(x.k) + '">' +
       '<div class="sk-head"><span class="sk-av" style="--h:' + hue(who) + '">' + escapeHtml(who.trim().charAt(0).toUpperCase() || "?") + "</span>" +
       '<div class="sk-who"><div><b>' + escapeHtml(who) + '</b><span class="badge ' + (x.kind === "you" ? "red" : x.kind === "dm" ? "blue" : "amber") + '">' + (x.kind === "you" ? "@ you" : x.kind === "dm" ? "DM" : "@channel") + "</span></div>" +
-      '<div class="sk-ch"><span class="sk-pill">' + (x.kind === "dm" ? (x.channel && x.channel !== "DM" ? escapeHtml(x.channel) : "direct message") : "#" + escapeHtml(x.channel || "channel")) + "</span>" + (x.client ? '<span class="sk-pill sk-cl">' + escapeHtml(x.client) + "</span>" : "") + "</div></div>" +
+      '<div class="sk-ch"><span class="sk-pill">' + (x.kind === "dm" ? (x.channel && x.channel !== "DM" ? (x.channel.split(",").length > 2 ? '<span title="' + escapeHtml(x.channel) + '">Group DM · ' + x.channel.split(",").length + " people</span>" : escapeHtml(x.channel)) : "direct message") : "#" + escapeHtml(x.channel || "channel")) + "</span>" + (x.client ? '<span class="sk-pill sk-cl">' + escapeHtml(x.client) + "</span>" : "") + "</div></div>" +
       '<span class="sk-time" title="' + escapeHtml(new Date(x.at).toLocaleString()) + '">' + ago(x.at) + "</span>" + (x.pinnedAt ? '<span class="sk-pin">📌</span>' : "") + "</div>" +
       '<div class="sk-text">' + (window.PcmSlackUi && x.raw ? window.PcmSlackUi.render(x.raw, x.names) : escapeHtml(x.text || "")) + '</div><button type="button" class="sk-more" hidden>View more</button>' +
       (x.repliedText ? '<div class="sk-mine">↳ You: ' + escapeHtml(x.repliedText) + "</div>" : "") +
       '<div class="sk-acts">' + (x.link ? '<a class="sk-a" href="' + escapeHtml(x.link) + '" target="_blank" rel="noopener">Open in Slack ↗</a>' : "") +
       (open ? '<button type="button" class="sk-a" data-do="reply">Reply</button>' : "") +
       '<button type="button" class="sk-a" data-do="pin">' + (x.pinnedAt ? "Unpin" : "Pin") + "</button>" +
+      (function () { var f = rankyFollowList.find(function (y) { return y.k === x.k; }); return '<button type="button" class="sk-a' + (f ? " on" : "") + '" data-do="follow" title="' + (f ? "Ranky is keeping notes on replies and updates about this message - click to stop" : "Ranky keeps notes on replies and updates about this message and tells you when one comes in") + '">' + (f ? "🐾 Following" : "🐾 Follow") + "</button>"; })() +
       '<button type="button" class="sk-a" data-do="' + (open ? "done" : "undo") + '">' + (open ? "Mark done" : "Back to open") + "</button></div>" +
+      (function () { // Ranky's notes on a followed message: newest first, a few, the rest folded
+        var f = rankyFollowList.find(function (y) { return y.k === x.k; });
+        if (!f) return "";
+        var ns = (f.notes || []).slice().reverse();
+        return '<div class="sk-follow"><div class="sk-follow-h">🐾 Ranky\u2019s notes' + (ns.length ? " · " + ns.length + " update" + (ns.length > 1 ? "s" : "") : "") + "</div>" +
+          (ns.length ? ns.slice(0, 6).map(function (n) { return '<div class="sk-note"><span class="sk-note-w">' + escapeHtml((n.whoName || "Someone") + " · " + ago(n.at) + (n.reply ? " · in the thread" : " · in the channel")) + "</span>" + escapeHtml(n.text) + (n.link ? ' <a href="' + escapeHtml(n.link) + '" target="_blank" rel="noopener">Open ↗</a>' : "") + "</div>"; }).join("") + (ns.length > 6 ? '<div class="sk-note-more">' + (ns.length - 6) + " older - ask Ranky \u201cWhat\u2019s new on what I follow?\u201d</div>" : "")
+            : '<div class="sk-note-none">No updates yet. Ranky checks the thread and this channel every 10 minutes.</div>') + "</div>";
+      })() +
       '<div class="sk-reply" hidden><textarea rows="2" placeholder="Reply in the thread…"></textarea><div><button type="button" class="primary sk-send">Send reply</button> <button type="button" class="sk-a" data-do="cancel">Cancel</button> <span class="hint sk-msg"></span></div></div></div>';
   }).join("");
   list.querySelectorAll(".sk-row").forEach(function (row) {
@@ -9570,8 +9608,9 @@ function renderSlackTab() {
         if (d === "reply") { rep.hidden = false; if (!row._comp && window.PcmSlackUi) row._comp = window.PcmSlackUi.composer(rep.querySelector("textarea")); rep.querySelector("textarea").focus(); return; }
         if (d === "cancel") { rep.hidden = true; return; }
         b.disabled = true;
-        var m = d === "pin" ? { type: "SLACK_MENTION_PIN", k: k, on: !row.classList.contains("pinned") } : { type: "SLACK_MENTION_DONE", k: k, undo: d === "undo" };
-        send(m).catch(function () {});
+        var m = d === "pin" ? { type: "SLACK_MENTION_PIN", k: k, on: !row.classList.contains("pinned") } : d === "follow" ? { type: "SLACK_FOLLOW", k: k, on: !b.classList.contains("on") } : { type: "SLACK_MENTION_DONE", k: k, undo: d === "undo" };
+        if (d === "follow") b.textContent = b.classList.contains("on") ? "Stopping…" : "Following…";
+        send(m).then(function (r) { if (r && r.ok === false) { b.disabled = false; b.textContent = "🐾 Follow"; b.title = r.error || ""; alert(r.error || "Couldn't follow it."); } }).catch(function () { b.disabled = false; });
       };
     });
     var sendBtn = row.querySelector(".sk-send");
@@ -11611,14 +11650,20 @@ function showOptTab(name) {
   name = String(name || "");
   if (name === "insights/reports") name = "files/reports"; // Reports moved from Insights to Clients
   // "insights/plan" = the Insights tab on its Plan sub-tab (links, notifications).
-  const subM = /^insights\/(health|plan|performance|teams|descriptions)$/.exec(name);
-  if (subM) { insSetSub(subM[1]); name = "insights"; }
+  // Teams has its own sidebar item; it is drawn in the Insights panel (old links #insights/teams still work).
+  if (name === "insights/teams") name = "teams";
+  let navName = name;
+  if (name === "teams") { insSetSub("teams"); name = "insights"; }
+  const subM = /^insights\/(health|plan|performance|descriptions)$/.exec(name);
+  if (subM) { insSetSub(subM[1]); name = navName = "insights"; }
+  else if (navName === "insights" && insSub === "teams") insSetSub("health");
   const clM = /^files\/(files|reports)$/.exec(name);
   if (clM) { clSub = clM[1]; name = "files"; }
   if (!OPT_TABS.includes(name)) name = "dashboard";
   // The Automation tab exists only once /automation has shown it (automation.js).
   if (name === "automation" && !document.querySelector('#sideNav [data-tab="automation"]')) name = "dashboard";
-  document.querySelectorAll("#sideNav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  if (name !== "insights") navName = name;
+  document.querySelectorAll("#sideNav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === navName));
   document.querySelectorAll(".panel[data-panel]").forEach((p) => p.classList.toggle("on", p.dataset.panel === name));
   try { renderDashStrip(); } catch (e) {}
   if (name === "insights") { try { renderInsights(); } catch (e) {} }
@@ -11626,15 +11671,22 @@ function showOptTab(name) {
   if (name === "builtin") { try { window.PcmBuiltin && window.PcmBuiltin.render(); } catch (e) {} }
   if (name === "whatsnext") { try { window.PcmWhatsNext && window.PcmWhatsNext.render(); } catch (e) {} }
   if (name === "files") clSetSub(clSub);
-  try { localStorage.setItem("optTab", name); } catch (e) {}
-  const want = "#" + name + (name === "insights" && insSub !== "health" ? "/" + insSub : name === "files" && clSub === "reports" ? "/reports" : "");
+  try { localStorage.setItem("optTab", navName); } catch (e) {}
+  const want = "#" + (navName === "teams" ? "teams" : name + (name === "insights" && insSub !== "health" ? "/" + insSub : name === "files" && clSub === "reports" ? "/reports" : ""));
   if (location.hash !== want) history.replaceState(null, "", want);
 }
+// After Ctrl+Z: redraw the page from the data the undo put back (settings boxes, lists, the open tab).
+window.addEventListener("pcm-undone", () => setTimeout(async () => {
+  try { await load(); } catch (e) {}
+  try { if (optClickup) renderOptionsWeekly(optClickup); } catch (e) {}
+  try { repaintCuTaskRows(); } catch (e) {}
+  try { showOptTab((location.hash || "").replace("#", "")); } catch (e) {}
+}, 300));
 if (document.body.classList.contains("tabbed")) {
   document.querySelectorAll("#sideNav [data-tab]").forEach((b) => { b.onclick = () => { showOptTab(b.dataset.tab); window.scrollTo({ top: 0 }); }; });
   document.querySelectorAll("[data-goto]").forEach((b) => { b.onclick = () => showOptTab(b.dataset.goto); });
   let first = (location.hash || "").replace("#", "");
-  if (!OPT_TABS.includes(first) && !/^(insights\/(health|plan|performance|teams|descriptions|reports)|files\/(files|reports))$/.test(first)) { try { first = localStorage.getItem("optTab") || ""; } catch (e) { first = ""; } }
+  if (!OPT_TABS.includes(first) && !/^(teams|insights\/(health|plan|performance|teams|descriptions|reports)|files\/(files|reports))$/.test(first)) { try { first = localStorage.getItem("optTab") || ""; } catch (e) { first = ""; } }
   showOptTab(first || "dashboard");
   window.addEventListener("hashchange", () => showOptTab((location.hash || "").replace("#", "")));
 }
@@ -12078,7 +12130,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "pet.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -12466,6 +12518,11 @@ if ($("hubRoleColRow")) {
   if ($("hubPerfCol")) $("hubPerfCol").onchange = () => { send({ type: "SET_SETTINGS", patch: { hubPerfCol: $("hubPerfCol").checked } }).catch(() => {}); };
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && ch.settings.newValue && $("hubRoleCol")) { $("hubRoleCol").checked = ch.settings.newValue.hubRoleCol !== false; if ($("hubPerfCol")) $("hubPerfCol").checked = ch.settings.newValue.hubPerfCol === true; } }); } catch (e) {}
 }
+// Ranky watching Slack (background rankyFeedAdd): settings.rankySlackOff turns it off.
+if ($("rankySlack")) {
+  chrome.storage.local.get("settings").then((g) => { $("rankySlack").checked = !(g && g.settings && g.settings.rankySlackOff); }).catch(() => {});
+  $("rankySlack").onchange = () => { send({ type: "SET_SETTINGS", patch: { rankySlackOff: !$("rankySlack").checked } }).catch(() => {}); };
+}
 // Ranky the pet (pet.js): settings.petOff hides it.
 if ($("showPet")) {
   chrome.storage.local.get("settings").then((g) => { $("showPet").checked = !(g && g.settings && g.settings.petOff); if ($("petAvatar")) $("petAvatar").value = (g && g.settings && g.settings.petAvatar) || "ranky"; }).catch(() => {});
@@ -12737,6 +12794,27 @@ async function admCalPublish(list, what) {
   admCalRender();
   $("admCalMsg").textContent = what + " ✓ Everyone has it within a few minutes.";
   return true;
+}
+// Admin › Team meetings: the schedule text in use, edited and saved for everyone (team hub).
+if ($("admMeetCard")) {
+  const msgEl = $("admMeetMsg"), ta = $("admMeetText");
+  const load = async () => {
+    const r = await send({ type: "MEET_EDIT" }).catch(() => null);
+    if (!r || !r.ok) { $("admMeetFrom").textContent = "Couldn't read the schedule."; return; }
+    ta.value = r.text || "";
+    const when = r.at ? new Date(r.at).toLocaleString() : "";
+    $("admMeetFrom").textContent = r.from === "admin" ? "In use: saved here by " + (r.by || "an admin") + (when ? ", " + when : "") + "." : r.from === "slack" ? "In use: the schedule posted in Slack" + (when ? " on " + when : "") + "." : "In use: the built-in schedule (10 Dec) - nothing newer from Slack or here yet.";
+  };
+  const save = async (text, btn) => {
+    btn.disabled = true; msgEl.textContent = "Saving…";
+    const r = await send({ type: "MEET_EDIT", put: true, text }).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+    btn.disabled = false;
+    msgEl.textContent = r && r.ok ? (text ? "Saved ✓ Everyone's calendar updates within a few hours (at once on yours)." : "Done ✓ The Slack schedule is used again.") : (r && r.error) || "Couldn't save.";
+    if (r && r.ok) load();
+  };
+  $("admMeetSave").onclick = () => { const t = ta.value.trim(); if (!t) { msgEl.textContent = "Write the schedule first."; return; } save(t, $("admMeetSave")); };
+  $("admMeetReset").onclick = () => save("", $("admMeetReset"));
+  load();
 }
 if ($("admCalCard")) {
   admCalPaintForm();
@@ -13287,7 +13365,7 @@ chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local" || !(c
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)) load(); }); } catch (e) {}
   load();
 })();
-
+
 // ClickUp setup: how the rate limit went (lib-clickup.js writes cuRateStats).
 async function paintCuRate() {
   const el = $("cuRateLine");

@@ -367,12 +367,7 @@
   }
   function placeChips() {
     if (document.querySelector(".pcm-wx-chip")) return;
-    const nav = document.getElementById("sideNav");
-    const chip = document.createElement("div");
-    chip.className = "pcm-wx-chip";
-    if (nav) nav.appendChild(chip); // options: under the sidebar menu
-    else { chip.classList.add("pcm-wx-foot"); document.body.appendChild(chip); } // popup / side panel: at the bottom
-    chipText = "";
+    // The weather line ("The sun's out…") was removed (owner: not needed); the sky background stays.
   }
   const css = document.createElement("style");
   css.textContent = `

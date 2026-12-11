@@ -383,7 +383,7 @@
         tile("Tracked", seePeople && t.trackedKnown ? hrs(t.tracked) : "—", !seePeople ? "admins only" : t.trackedKnown && t.target ? "of " + hrs(t.target) + " · " + tp + "%" : "needs Admin token", "", "people") +
         tile("Work done", hrs(t.estDone), "of " + hrs(t.est) + " estimated", "", "proj") +
       "</div>" + bar(p, t.color) +
-      '<div class="td-tips"><h4>What to work on</h4><ul>' + tips.map((x) => '<li class="' + (/late on average/.test(x) ? "k-dl" : /past due/.test(x) ? "k-late" : /due later/.test(x) ? "k-todo" : /Tracked/.test(x) ? "k-tr" : "k-ok") + '">' + esc(x) + "</li>").join("") + "</ul></div>" +
+      '<div class="td-tips' + foldCls("tips") + '" data-fold="tips"><h4>' + foldBtn("tips", "What to work on") + '</h4><ul>' + tips.map((x) => '<li class="' + (/late on average/.test(x) ? "k-dl" : /past due/.test(x) ? "k-late" : /due later/.test(x) ? "k-todo" : /Tracked/.test(x) ? "k-tr" : "k-ok") + '">' + esc(x) + "</li>").join("") + "</ul></div>" +
       sec("ontime", "Done late", "why on time is " + (t.done ? on + "%" : "—") + ": finished after the due week (Friday)", doneLate, "None - every finished task was on time.") +
       sec("late", "Late, still open", "past the due week and not done", lateOpen, "Nothing overdue.") +
       sec("todo", "Still to do", "due later in this period", toDo, "Nothing else due.", true) +
@@ -394,11 +394,25 @@
 
   // A table you can sort (click a heading) and copy as rows for a sheet.
   // cols: [[key, label]]; rows: [{ cls, cells: { key: { v: sort value, t: text, h: html } } }]
+  // What to work on / By project / By person fold away from their title (remembered).
+  let folds = [];
+  try { folds = JSON.parse(localStorage.getItem("tmFold") || "[]") || []; } catch (e) {}
+  const foldCls = (id) => (folds.includes(id) ? " td-folded" : "");
+  const foldBtn = (id, title) => '<button type="button" class="td-fold" data-foldbtn="' + id + '" aria-expanded="' + !folds.includes(id) + '" title="Show or hide"><span class="td-car" aria-hidden="true">▾</span>' + esc(title) + "</button>";
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-foldbtn]");
+    if (!b) return;
+    const id = b.getAttribute("data-foldbtn"), box = b.closest("[data-fold]");
+    folds = folds.includes(id) ? folds.filter((x) => x !== id) : folds.concat(id);
+    try { localStorage.setItem("tmFold", JSON.stringify(folds)); } catch (e2) {}
+    if (box) box.classList.toggle("td-folded", folds.includes(id));
+    b.setAttribute("aria-expanded", String(!folds.includes(id)));
+  });
   function tableHtml(id, title, sub, cols, rows) {
     const s = sortBy[id];
     if (s) rows = rows.slice().sort((a, b) => { const x = a.cells[s.k].v, y = b.cells[s.k].v; return (typeof x === "string" ? String(x).localeCompare(y) : x - y) * s.dir; });
     tables[id] = [cols.map((c) => c[1])].concat(rows.map((r) => cols.map((c) => r.cells[c[0]].t)));
-    return '<section class="td-sec" id="td-' + id + '"><div class="td-sh"><h4>' + esc(title) + "</h4>" + (sub ? '<span class="ip-meta">' + esc(sub) + "</span>" : "") + '<span class="sp"></span><button type="button" class="ip-btn sm" data-copytab="' + id + '" title="Copy this table (pastes into a sheet)">⧉ Copy</button></div>' +
+    return '<section class="td-sec' + foldCls(id) + '" id="td-' + id + '" data-fold="' + id + '"><div class="td-sh"><h4>' + foldBtn(id, title) + "</h4>" + (sub ? '<span class="ip-meta">' + esc(sub) + "</span>" : "") + '<span class="sp"></span><button type="button" class="ip-btn sm" data-copytab="' + id + '" title="Copy this table (pastes into a sheet)">⧉ Copy</button></div>' +
       '<div class="td-tw"><table class="td-tab"><thead><tr>' + cols.map((c) => '<th><button type="button" data-sort="' + id + ":" + c[0] + '" aria-sort="' + (s && s.k === c[0] ? (s.dir > 0 ? "ascending" : "descending") : "none") + '">' + esc(c[1]) + (s && s.k === c[0] ? (s.dir > 0 ? " ▲" : " ▼") : "") + "</button></th>").join("") + "</tr></thead><tbody>" +
       rows.map((r) => '<tr class="' + (r.cls || "") + '">' + cols.map((c) => "<td>" + r.cells[c[0]].h + "</td>").join("") + "</tr>").join("") + "</tbody></table></div></section>";
   }
@@ -1053,6 +1067,11 @@
   #insTeamView .td-tile span { font-size: 12px; color: var(--muted); }
   #insTeamView .td-tile b { font-size: 24px; font-weight: 700; line-height: 1.2; }
   #insTeamView .td-tile em { font-style: normal; font-size: 12px; color: var(--muted); }
+  #insTeamView .td-fold { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  #insTeamView .td-fold:hover { color: var(--indigo, #4f46e5); }
+  #insTeamView .td-car { display: inline-block; font-size: 11px; color: var(--muted); transition: transform .15s; }
+  #insTeamView .td-folded .td-car { transform: rotate(-90deg); }
+  #insTeamView .td-folded > ul, #insTeamView .td-folded > .td-tw { display: none; }
   #insTeamView .td-tips { border: 1px solid var(--border); border-left: 4px solid var(--tc); border-radius: 10px; padding: 10px 14px; }
   #insTeamView .td-tips h4, #insTeamView .td-sec h4 { margin: 0; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
   #insTeamView .td-tips ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.45; }

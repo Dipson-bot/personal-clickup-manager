@@ -121,5 +121,5 @@
     "KPI check (every 2 weeks on Wednesday from 23 Dec, 45 min)", "• Team A 10:30, Team B 11:15, Team C 14:00, Global 14:45",
     "Team feedback (every 2 weeks on Monday from 21 Dec, 30 min)", "• Team A lead 11:00, Team B lead 11:30, Team C lead 14:00, Global team 14:30"].join("\n") };
   const builtIn = () => { const p = parse(BUILT_IN.text, BUILT_IN.at); return { ts: "0", at: BUILT_IN.at, link: "", meetings: p.meetings }; };
-  globalThis.PcmMeetings = { parse, dates, mine, occurrences, teamOf, builtIn };
+  globalThis.PcmMeetings = { parse, dates, mine, occurrences, teamOf, builtIn, builtInText: () => BUILT_IN.text };
 })();

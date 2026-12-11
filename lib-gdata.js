@@ -174,6 +174,9 @@ export async function gdataReport(siteUrl, force) {
   if (pick.gsc) { try { out.gsc = await gscReport(await tokFor((props.gscAcct || {})[pick.gsc] || ((await gdataAccounts())[0] || {}).email), pick.gsc); } catch (e) { out.errs.push("Search Console: " + e.message); } }
   if (pick.ga) { try { out.ga = await gaReport(await tokFor(((props.ga || []).find((x) => x.id === pick.ga) || {}).acct || ((await gdataAccounts())[0] || {}).email), pick.ga); } catch (e) { out.errs.push("Analytics: " + e.message); } }
   const c2 = { ...((await chrome.storage.local.get("gdataCache")).gdataCache || {}) };
+  // A part that failed this time keeps the last numbers (marked older) instead of emptying the charts.
+  const old = cache[siteUrl];
+  if (old) for (const p of ["gsc", "ga"]) if (!out[p] && old[p]) { out[p] = old[p]; out.stale = out.stale || old.stale || old.at || Date.now(); out.at = Date.now() - CACHE_MS + 10 * 60000; }
   c2[siteUrl] = out;
   for (const k of Object.keys(c2)) if (Date.now() - (c2[k].at || 0) > 7 * 86400000) delete c2[k];
   await chrome.storage.local.set({ gdataCache: c2 });

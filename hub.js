@@ -45,6 +45,7 @@
     .hb-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
     .hb-head h3 { margin: 0; font-size: 15px; flex: 1; min-width: 200px; overflow-wrap: anywhere; }
     .hb-acts { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+    .hb-mini + .hb-mini { margin-left: 4px; } /* a row of small buttons never glued together */
     .hb-acts button, .hb-mini { font: inherit; font-size: 11.5px; padding: 3px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg2); color: var(--text); cursor: pointer; }
     .hb-role { font-size: 11.5px; color: var(--muted); }
     .hb-users.hb-norole .c-role, .hb-users.hb-noperf .c-perf { display: none; }

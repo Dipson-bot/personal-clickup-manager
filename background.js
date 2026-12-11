@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import "./lib-meetings.js"; // globalThis.PcmMeetings (team meetings from Slack)
+import "./lib-slackwatch.js"; // globalThis.PcmSlackWatch (Ranky watching Slack)
 import { encryptJSON, decryptJSON, encryptWithPassphrase, decryptWithPassphrase, generateTOTP, totpSecondsRemaining } from "./lib-crypto.js";
 import {
   getFileToken,
@@ -6289,7 +6290,7 @@ async function annotateClients(token, result, level) {
       const [{ teamsShared, pcmTeams }, cfg] = await Promise.all([chrome.storage.local.get(["teamsShared", "pcmTeams"]), getClickupConfig()]);
       if ((!teamsShared || Date.now() - (teamsShared.at || 0) > 6 * 3600000) && Date.now() - teamsLastTry > 30 * 60000) {
         teamsLastTry = Date.now(); // the next refresh picks it up; never blocks this one
-        hubCall("teams", {}).then((r) => { if (r && r.ok) chrome.storage.local.set({ teamsShared: { at: Date.now(), teams: r.teams || [], by: r.by || "", setAt: r.at || 0 } }); }).catch(() => {});
+        hubCall("teams", {}).then((r) => { if (r && r.ok) chrome.storage.local.set({ teamsShared: { at: Date.now(), teams: r.teams || [], by: r.by || "", setAt: r.at || 0, meet: r.meet || null } }); }).catch(() => {});
       }
       const hub = teamsShared && Array.isArray(teamsShared.teams) && teamsShared.teams.length ? teamsShared.teams : null;
       const teams = hub || (pcmTeams && Array.isArray(pcmTeams.teams) ? pcmTeams.teams : []);
@@ -7075,7 +7076,9 @@ async function refreshClickupImpl({ includeTasks = false, viaAlarm = false, forc
       tomorrow, // tomorrow's one-day bundle (see buildDay) - popup AND badge read this
       custom, // the saved filter's custom range / chart day (buildRangeBundle) - every page + badge
       // auto-detected "Extra(s) Task(s)"; datesFix = the Mon-Fri it should have when its dates are off
-      extraTask: extraTask ? { ...extraTask, datesFix: (extraWeekDates(extraTask) || {}).label || "" } : null,
+      // The Extra Task is remembered for up to an hour; its estimate comes from this refresh's own read of it,
+      // so changing it in ClickUp shows at once ("7h 30m of 7h used" after it was set to 12h).
+      extraTask: extraTask ? { ...extraTask, ...extraFresh(extraTask, data.deadlineTasks), datesFix: (extraWeekDates(extraTask) || {}).label || "" } : null,
       extraLookup, // "failed" = couldn't check this time (the dashboard says so instead of "not found")
       running: running || null, // live timer (taskId/taskName/startMs) or null
       at: data.at,
@@ -8221,6 +8224,10 @@ async function maybeCloseExtraTask() {
 // A recurring Extra Task whose repeat rule is off comes out e.g. "Fri -> Mon".
 // Its week is the one it's due in (a weekend due date: the week after); the fix
 // keeps both times of day. null = the dates are fine (or nothing to check).
+function extraFresh(ex, rows) {
+  const r = (rows || []).find((x) => x && String(x.id) === String(ex && ex.id));
+  return r && Number(r.totalEstimateMs) > 0 ? { estimateMs: Number(r.totalEstimateMs) } : {};
+}
 function extraWeekDates(ex) {
   if (!ex || ex.done || !Number(ex.dueDateMs)) return null;
   const due = new Date(Number(ex.dueDateMs));
@@ -8906,7 +8913,7 @@ async function meetTick(now = Date.now(), force) {
       const p = PM.parse(x.raw, tsOf(x) * 1000);
       if (!p) continue;
       const had = !!sched; // the first one read is quiet; a later change is announced
-      sched = { ts: String(x.ts), at: now, link: x.link || "", channel: x.channel || "", meetings: p.meetings };
+      sched = { ts: String(x.ts), at: now, link: x.link || "", channel: x.channel || "", meetings: p.meetings, text: String(x.raw).slice(0, 6000) };
       await chrome.storage.local.set({ meetSched: sched });
       if (had) await notify("meet-sched-" + x.ts, "Meeting times updated from Slack", "Your calendar now has the new times" + (x.channel ? " (#" + x.channel + ")" : "") + ".", undefined, x.link || undefined);
       break;
@@ -8914,7 +8921,12 @@ async function meetTick(now = Date.now(), force) {
     checked = Math.max(checked, ...fresh.map(tsOf));
     await chrome.storage.local.set({ meetChecked: checked });
   }
-  const use = sched || PM.builtIn(); // until a schedule is read from Slack
+  // An admin's schedule (Admin › Team meetings, kept on the team hub) or the Slack one, whichever is newer;
+  // the built-in one until either exists.
+  const am = g.teamsShared && g.teamsShared.meet, ap = am && am.text ? PM.parse(am.text, am.at) : null;
+  const admin = ap ? { ts: "0", at: Number(am.at) || 0, link: "", by: am.by || "", meetings: ap.meetings } : null;
+  const slackFirst = sched && (!admin || parseFloat(sched.ts) * 1000 > admin.at);
+  const use = slackFirst ? sched : admin || sched || PM.builtIn();
   // My teams: Insights › Teams (the hub's list, else this browser's), by my ClickUp id (kept an hour).
   let uid = g.meetMine && g.meetMine.uid, uidAt = (g.meetMine && g.meetMine.uidAt) || 0;
   if (!uid || now - uidAt > 3600000) { const cfg = await getClickupConfig().catch(() => null); if (cfg && cfg.userId != null) { uid = String(cfg.userId); uidAt = now; } }
@@ -8923,7 +8935,7 @@ async function meetTick(now = Date.now(), force) {
   const lead = !!(g.settings && g.settings.teamLead);
   const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
   const items = PM.occurrences(PM.mine(use, teams, lead), d0.getTime() - 86400000, now + 60 * 86400000);
-  const next = { uid: uid || "", uidAt, teams, lead, schedAt: use.at, fromSlack: !!sched, link: use.link, items };
+  const next = { uid: uid || "", uidAt, teams, lead, schedAt: use.at, fromSlack: use === sched, byAdmin: use === admin ? admin.by || "admin" : "", link: use.link, items };
   const was = g.meetMine ? JSON.stringify({ ...g.meetMine, at: 0 }) : "";
   if (force || was !== JSON.stringify({ ...next, at: 0 })) await chrome.storage.local.set({ meetMine: { ...next, at: now } });
   // 5 minutes before (team rule), once per meeting.
@@ -9683,6 +9695,9 @@ async function gdataReportViaHub(url, force, props) {
     // Stale numbers are asked for again in 10 minutes (the 12-hour copy rule would keep them all day).
     if (out.stale) out.at = Date.now() - 12 * 3600000 + 10 * 60000;
   }
+  // Nothing back for a part this copy already had (an empty or refused answer): keep the old numbers, marked older,
+  // and ask again in 10 minutes - the Site monitor chart used to vanish until the next good read.
+  if (hit) for (const p of ["gsc", "ga"]) if (!out[p] && hit[p]) { out[p] = hit[p]; out.stale = out.stale || hit.stale || hit.at || Date.now(); out.at = Date.now() - 12 * 3600000 + 10 * 60000; }
   const c2 = { ...((await chrome.storage.local.get("gdataCache")).gdataCache || {}), [url]: out };
   for (const k of Object.keys(c2)) if (Date.now() - (c2[k].at || 0) > 7 * 86400000) delete c2[k];
   await chrome.storage.local.set({ gdataCache: c2 });
@@ -11597,7 +11612,7 @@ function cnoteScore(raw, postedMs) {
 // on this client" - not "the form will stop working after the update".
 const CNOTE_STOP_CMD_RE = /^(?:(?:please|pls|plz|kindly|team|all|everyone|guys|hi|hello|hey|ok|okay|so|now|we\s+(?:need|have)\s+to|let'?s|we\s+(?:will|must|should))[\s,:!-]+)*(?:(?:stop|pause|halt|suspend|freeze|hold)\s+(?:all\s+|the\s+|any\s+|our\s+|every\s+)*(?:work|works|tasks?|everything|activit(?:y|ies)|services?|seo)\b|(?:stop|pause)\s+working\s+on\s+(?:this|the|their)\s+(?:client|account|site|website|project)\b|(?:put|keep)\s+(?:all\s+|the\s+|our\s+)*(?:work|tasks?|everything)\s+on\s+hold\b)/i;
 // Plain enough anywhere in the message.
-const CNOTE_STOP_ANY_RE = /\b(?:discontinu\w*|terminat\w*|cancel\w*)\s+(?:the\s+|our\s+|their\s+|this\s+)*(?:contract|engagement|services?|work|retainer)\b|\bcancel\w*\s+our\s+subscription\b|\b(?:has|have|had)\s+discontinued\b|\bno\s+(?:more|further)\s+work\b/i;
+const CNOTE_STOP_ANY_RE = /\b(?:discontinu\w*|terminat\w*|cancel\w*)\s+(?:the\s+|our\s+|their\s+|this\s+)*(?:contract|engagement|services?|work|retainer)\b|\bcancel\w*\s+our\s+subscription\b|\b(?:has|have|had)\s+discontinued\b|\bno\s+(?:more|further)\s+work\b|\bhold\s+off\s+(?:on\s+)?(?:the\s+|all\s+|any\s+|our\s+)*(?:seo\s+)?(?:work|tasks?|everything)\b|\b(?:asked|wants?|requested|told\s+us)\s+(?:us\s+)?to\s+(?:halt|stop|pause|hold|freeze)\s+(?:the\s+|all\s+|any\s+|our\s+)*(?:seo\s+)?(?:work|tasks?|everything)\b|\bput\s+(?:this|the|their|our)\s+(?:client|account|project|website)\s+on\s+hold\b|\b(?:client|account|project)\s+is\s+(?:now\s+)?on\s+hold\b|\bno\s+work\s+(?:on|for)\s+(?:this|the|their)\s+(?:client|account|project|website)\b/i;
 function cnoteClearStop(text) {
   const plain = cnotePlain(String(text || ""));
   const t = plain.replace(/\s+/g, " ").trim();
@@ -11933,11 +11948,145 @@ async function slackMentionsUpdate(byChannel, ids, map, s) {
   const latest = (((await chrome.storage.local.get("slackMentions")).slackMentions || {}).items) || [];
   for (const x of latest) if (x && x.doneAt) { const it = list.find((y) => y.k === x.k); if (it && !it.doneAt) it.doneAt = x.doneAt; }
   await chrome.storage.local.set({ slackMentions: { at: now, items: list }, slackMentionsBack: back });
+  await rankyFeedAdd(byChannel, map, dmIds, firstLook, s, me).catch((e) => diagLog("ranky slack", String(e && e.message ? e.message : e)));
+  await rankyFollowCheck(s, me).catch((e) => diagLog("ranky follow", String(e && e.message ? e.message : e)));
   for (const k of fresh.slice(0, 3)) {
     const it = items.get(k);
     if (quick.on) { if (it.at >= (quick.since || Date.now())) await slackQuickNotify(it).catch(() => {}); continue; } // 👀 / On it buttons; click = the card
     await notify("slack-tag-" + k, "\uD83D\uDCAC " + (it.whoName || "Someone") + " tagged you" + (it.client ? " · " + it.client : ""), it.text || "", undefined, it.link).catch(() => {});
   }
+}
+// ---------- Ranky watching Slack (lib-slackwatch.js) ----------
+// Every message the Slack checks above already read (client channels, DMs) plus my team's own
+// channels (team-a...) goes into a 3-day feed with an importance score, for Ranky's "What did I
+// miss?" and its heads-up. A new important message about the client of the task my timer is on
+// pops up as a Ranky notification. Only on this computer; settings.rankySlackOff turns it off.
+// storage rankyFeed { at, items: [{ k, cid, kind, channel, client, who, whoName, text, at, link, score, why }], alert }
+const RANKY_KEEP_MS = 3 * 86400000, RANKY_TEAM_EVERY = 10 * 60000;
+async function rankyTeamRead(s, me, byChannel, map) {
+  const g = await chrome.storage.local.get(["rankyTeam", "meetMine"]);
+  const st = { ...(g.rankyTeam || {}) }, teams = (g.meetMine && g.meetMine.teams) || [];
+  if (!teams.length || Date.now() - (Number(st.at) || 0) < RANKY_TEAM_EVERY) return;
+  st.at = Date.now();
+  // Which channels are my team's: from the channel list, looked up again every 12 hours.
+  if (!st.chans || Date.now() - (Number(st.listAt) || 0) > 12 * 3600000 || String(st.teams) !== String(teams)) {
+    const l = await slackChannelList().catch(() => null);
+    if (l && l.ok) { st.chans = {}; for (const c of l.channels || []) if (c.member && teams.some((t) => PcmSlackWatch.teamChannel(c.name, t))) st.chans[c.id] = c.name; st.listAt = Date.now(); st.teams = String(teams); }
+  }
+  const since = { ...(st.since || {}) }, floor = String(Math.floor((Date.now() - 86400000) / 1000));
+  for (const [cid, name] of Object.entries(st.chans || {}).slice(0, 4)) {
+    const h = await slackApi("conversations.history", { channel: cid, oldest: since[cid] || floor, limit: "50" }, s).catch(() => null);
+    await new Promise((x) => setTimeout(x, 300));
+    if (!h || !h.ok) continue;
+    const msgs = h.messages || [];
+    for (const m of msgs) if (Number(m.ts) > Number(since[cid] || 0)) since[cid] = String(m.ts);
+    byChannel[cid] = (byChannel[cid] || []).concat(msgs);
+    map[cid] = { name, client: "", team: true };
+  }
+  st.since = since;
+  await chrome.storage.local.set({ rankyTeam: st });
+}
+// Starting a task: a message from the last 3 days about its client that says to hold, stop, wait or not do
+// something (not strong enough to pause the client on its own) comes up as a Ranky heads-up.
+async function rankyStartCheck(st, taskId) {
+  const W = globalThis.PcmSlackWatch, set = await getSettings().catch(() => ({}));
+  if (!W || set.rankySlackOff) return;
+  const task = [].concat(st.tasks || [], st.deadlineTasks || [], st.trackedTasks || []).find((t) => t && String(t.id) === String(taskId));
+  if (!task || !task.client) return;
+  const { rankyFeed: f } = await chrome.storage.local.get("rankyFeed");
+  const now = Date.now(), work = { client: task.client, name: task.name };
+  const hit = ((f && f.items) || []).filter((x) => now - x.at < 3 * 86400000 && (x.why || []).includes("stop or hold") && W.relatedTo(x, work)).sort((a, b) => b.at - a.at)[0];
+  if (!hit) return;
+  await chrome.storage.local.set({ rankyFeed: { ...f, alert: { k: hit.k, at: now, client: task.client, task: task.name || "" } } });
+  await notify("ranky-start-" + hit.k + "-" + taskId, "🐾 Before you start on " + task.client, (hit.whoName ? hit.whoName + " in Slack " : "Slack ") + new Date(hit.at).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + ": " + String(hit.text || "").slice(0, 200), undefined, hit.link).catch(() => {});
+}
+// ---- Ranky follows a Slack message (Slack tab › 🐾 Follow) ----
+// Every 10 minutes: the message's thread replies, and new messages in the same channel about the same thing
+// (PcmSlackWatch.sameTopic), become Ranky's notes on it, with a notification. Kept until unfollowed.
+// storage rankyFollow { at, list: [{ k, cid, ts, channel, client, title, text, by, link, at, last, unseen,
+//   notes: [{ k, at, whoName, text, link, reply }] }] }
+const RANKY_FOLLOW_MAX = 15, RANKY_FOLLOW_EVERY = 10 * 60000;
+async function rankyFollowCheck(s, me, force) {
+  const g = await chrome.storage.local.get("rankyFollow");
+  const rf = g.rankyFollow || { list: [] }, W = globalThis.PcmSlackWatch;
+  if (!(rf.list || []).length || (!force && Date.now() - (Number(rf.at) || 0) < RANKY_FOLLOW_EVERY)) return;
+  const got = new Map(); // follow k -> [{ m, reply }]
+  for (const f of rf.list) {
+    const last = String(f.last || f.ts), add = [], have = new Set((f.notes || []).map((n) => n.k));
+    let top = last; // the newest message seen in the thread or channel: read from there next time
+    const ok = (m) => m && m.ts && m.ts !== f.ts && Number(m.ts) > Number(last) && m.user && m.user !== me && !m.bot_id && (!m.subtype || m.subtype === "thread_broadcast") && !have.has(f.cid + ":" + m.ts);
+    const rep = await slackApi("conversations.replies", { channel: f.cid, ts: f.ts, oldest: last, limit: "50" }, s).catch(() => null);
+    for (const m of (rep && rep.ok && rep.messages) || []) { if (Number(m.ts) > Number(top)) top = String(m.ts); if (ok(m)) add.push({ m, reply: true }); }
+    await new Promise((x) => setTimeout(x, 300));
+    const h = await slackApi("conversations.history", { channel: f.cid, oldest: last, limit: "50" }, s).catch(() => null);
+    for (const m of (h && h.ok && h.messages) || []) {
+      if (Number(m.ts) > Number(top)) top = String(m.ts);
+      if (ok(m) && m.thread_ts !== f.ts && W && W.sameTopic(cnotePlain(String(m.text || ""), {}), f.text)) add.push({ m, reply: false });
+    }
+    await new Promise((x) => setTimeout(x, 300));
+    f.last = top;
+    if (add.length) got.set(f.k, add);
+  }
+  if (got.size) {
+    const ids = [...new Set([...got.values()].flat().flatMap(({ m }) => [m.user].concat((String(m.text || "").match(/<@([UW][A-Z0-9]+)/g) || []).map((x) => x.slice(2)))))];
+    const names = await cnoteNames(ids, s).catch(() => ({}));
+    for (const f of rf.list) {
+      const add = got.get(f.k);
+      if (!add) continue;
+      const notes = add.sort((a, b) => Number(a.m.ts) - Number(b.m.ts)).map(({ m, reply }) => ({ k: f.cid + ":" + m.ts, at: Math.round(Number(m.ts) * 1000), whoName: names[m.user] || "", text: cnotePlain(String(m.text || ""), names).slice(0, 800), link: slackTagLink(s, f.cid, m.ts), reply }));
+      f.notes = (f.notes || []).concat(notes).slice(-30);
+      const n = notes[notes.length - 1];
+      await notify("ranky-follow-" + n.k, "🐾 Update on: " + f.title, (notes.length > 1 ? notes.length + " new · " : "") + (n.whoName ? n.whoName + ": " : "") + n.text.slice(0, 220), undefined, n.link).catch(() => {});
+    }
+  }
+  // Saved over the latest list: one unfollowed while this ran stays gone, one followed meanwhile stays, and
+  // "seen" pressed meanwhile counts (only the notes found now are new).
+  const latest = ((await chrome.storage.local.get("rankyFollow")).rankyFollow || { list: [] }).list || [];
+  const mine = new Map(rf.list.map((x) => [x.k, x]));
+  const list = latest.map((x) => { const m = mine.get(x.k); return m ? { ...m, unseen: (Number(x.unseen) || 0) + ((got.get(x.k) || []).length) } : x; });
+  await chrome.storage.local.set({ rankyFollow: { at: Date.now(), list } });
+}
+async function rankyFeedAdd(byChannel, map0, dmIds, firstLook, s, me) {
+  const W = globalThis.PcmSlackWatch;
+  const set = await getSettings().catch(() => ({}));
+  if (!W || set.rankySlackOff) return;
+  const map = { ...(map0 || {}) };
+  await rankyTeamRead(s, me, byChannel, map).catch(() => {});
+  const g = await chrome.storage.local.get(["rankyFeed", "clickupState"]);
+  const feed = g.rankyFeed || { items: [] }, have = new Map((feed.items || []).map((x) => [x.k, x])), now = Date.now(), added = [];
+  for (const [cid, msgs] of Object.entries(byChannel || {})) {
+    const info = map[cid] || {}, kind = dmIds.has(cid) ? "dm" : info.team ? "team" : info.client ? "client" : "";
+    if (!kind) continue;
+    for (const m of msgs || []) {
+      if (!m || !m.ts || !m.user || m.user === me || m.bot_id || (m.subtype && m.subtype !== "thread_broadcast")) continue;
+      const k = cid + ":" + m.ts, at = Math.round(Number(m.ts) * 1000);
+      if (have.has(k) || now - at > RANKY_KEEP_MS) continue;
+      const raw = String(m.text || "").slice(0, 3000), tagged = slackTagOf(m, me);
+      const sc = W.score(cnotePlain(raw, {}), { kind, tagged });
+      // Docs, sheets, slides and files shared in it (reports, audits...): Ranky lists them on request.
+      const docs = [];
+      for (const d of raw.matchAll(/<(https:\/\/(?:docs|drive)\.google\.com\/[^|>\s]+)(?:\|([^>]{1,120}))?>/g)) docs.push({ t: String(d[2] || (/spreadsheets/.test(d[1]) ? "Google Sheet" : /presentation/.test(d[1]) ? "Google Slides" : /document/.test(d[1]) ? "Google Doc" : "Drive file")).slice(0, 120), href: d[1] });
+      for (const f of (m.files || []).slice(0, 4)) if (f && f.permalink) docs.push({ t: String(f.name || f.title || "file").slice(0, 120), href: String(f.permalink) });
+      const it = { k, cid, kind, channel: String(info.name || (kind === "dm" ? "DM" : "")), client: String(info.client || ""), who: String(m.user), raw, at, link: slackTagLink(s, cid, m.ts), score: sc.score, why: sc.why, old: firstLook.has(cid), ...(docs.length ? { docs: docs.slice(0, 6) } : {}) };
+      have.set(k, it); added.push(it);
+    }
+  }
+  if (!added.length) return;
+  const ids = [...new Set(added.flatMap((it) => [it.who].concat((it.raw.match(/<@([UW][A-Z0-9]+)/g) || []).map((x) => x.slice(2)))))];
+  const names = await cnoteNames(ids, s).catch(() => ({}));
+  for (const it of added) { it.text = cnotePlain(it.raw, names).slice(0, 1500); it.whoName = names[it.who] || ""; delete it.raw; }
+  // What I'm working on: the task my timer is on, and its client.
+  const st = g.clickupState || {}, run = st.running;
+  const task = run && [].concat(st.tasks || [], st.deadlineTasks || [], st.trackedTasks || []).find((t) => t && String(t.id) === String(run.taskId));
+  const work = task && task.client ? { client: task.client, name: task.name } : null;
+  let alert = feed.alert || null;
+  const warn = work ? added.filter((it) => !it.old && now - it.at < 3600000 && it.score >= 2 && W.relatedTo(it, work)).sort((a, b) => b.score - a.score)[0] : null;
+  if (warn) {
+    alert = { k: warn.k, at: now, client: work.client, task: work.name || "" };
+    await notify("ranky-" + warn.k, "🐾 Heads-up on " + work.client + " (you're working on it)", (warn.whoName ? warn.whoName + ": " : "") + warn.text.slice(0, 220), undefined, warn.link).catch(() => {});
+  }
+  const items = [...have.values()].filter((x) => now - x.at < RANKY_KEEP_MS).sort((a, b) => b.at - a.at).slice(0, 400);
+  await chrome.storage.local.set({ rankyFeed: { at: now, items, alert } });
 }
 async function hubPollClientNotes() {
   const r = await hubCall("cnotes", {}).catch(() => null);
@@ -13877,13 +14026,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         try {
           if (msg.put) {
             const r = await hubCall("teamsPut", { teams: JSON.stringify(msg.teams || []) }, true);
-            if (r && r.ok) await chrome.storage.local.set({ teamsShared: { at: Date.now(), teams: r.teams || [], by: r.by || "", setAt: r.at || 0 } });
+            if (r && r.ok) await chrome.storage.local.set({ teamsShared: { at: Date.now(), teams: r.teams || [], by: r.by || "", setAt: r.at || 0, meet: r.meet || null } });
             sendResponse(r || { ok: false, error: "no answer" }); break;
           }
           const { teamsShared: c } = await chrome.storage.local.get("teamsShared");
           if (!msg.force && c && Date.now() - (c.at || 0) < 30 * 60000) { sendResponse({ ok: true, ...c, cached: true }); break; }
           const r = await hubCall("teams", {});
-          if (r && r.ok) { const v = { at: Date.now(), teams: r.teams || [], by: r.by || "", setAt: r.at || 0 }; await chrome.storage.local.set({ teamsShared: v }); sendResponse({ ok: true, ...v }); }
+          if (r && r.ok) { const v = { at: Date.now(), teams: r.teams || [], by: r.by || "", setAt: r.at || 0, meet: r.meet || null }; await chrome.storage.local.set({ teamsShared: v }); sendResponse({ ok: true, ...v }); }
           else sendResponse({ ok: false, error: (r && r.error) || "no answer", reason: r && r.reason, ...(c || {}) });
         } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); }
         break;
@@ -14926,6 +15075,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             // Bust the filter cache so the today/filter views recompute with the
             // new status instead of serving the pre-change snapshot.
             clearFilterCache();
+            rankyStartCheck(st2, taskId).catch(() => {}); // a recent "hold / don't" message about this client: Ranky warns
             sendResponse({ ok: true, running, data: null });
           } finally { await cuPendingSet(taskId, null); }
           await refreshClickup({ includeTasks: true }).catch(() => {});
@@ -15668,6 +15818,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true });
         break;
       }
+      case "SLACK_FOLLOW": { // Slack tab › 🐾 Follow / Following: Ranky keeps notes on this message's updates
+        const g = await chrome.storage.local.get(["slackMentions", "rankyFollow", "rankyFeed"]);
+        const rf = g.rankyFollow || { list: [] }, k = String(msg.k || "");
+        let list = (rf.list || []).filter((x) => x.k !== k);
+        if (msg.on) {
+          // from the Slack tab's list, or a message Ranky read in a DM / team / client channel (asked for in its chat)
+          const fe = (((g.rankyFeed || {}).items) || []).find((x) => x.k === k);
+          const it = (((g.slackMentions || {}).items) || []).find((x) => x.k === k) || (fe && { ...fe, ts: fe.ts || k.split(":")[1] });
+          if (!it || !it.cid || !it.ts) { sendResponse({ ok: false, error: "That message isn't on the list any more." }); break; }
+          if (list.length >= RANKY_FOLLOW_MAX) { sendResponse({ ok: false, error: "Ranky already follows " + RANKY_FOLLOW_MAX + " messages - unfollow one first." }); break; }
+          const text = String(it.text || "");
+          const title = (text.replace(/^@(channel|here|everyone)\s*/i, "").split(/\n/).find((l) => l.trim()) || "Slack message").trim().slice(0, 90);
+          list = [{ k, cid: it.cid, ts: it.ts, channel: it.channel || "", client: it.client || "", title, text: text.slice(0, 1500), by: it.whoName || "", link: it.link || "", at: Date.now(), last: it.ts, unseen: 0, notes: [] }].concat(list);
+        }
+        await chrome.storage.local.set({ rankyFollow: { ...rf, at: 0, list } }); // at 0: the next Slack check reads the new one at once
+        sendResponse({ ok: true });
+        break;
+      }
+      case "SLACK_FOLLOW_SEEN": { // Ranky showed the notes: nothing new left to tell
+        const { rankyFollow: rf } = await chrome.storage.local.get("rankyFollow");
+        if (rf && rf.list) await chrome.storage.local.set({ rankyFollow: { ...rf, list: rf.list.map((x) => ({ ...x, unseen: 0 })) } });
+        sendResponse({ ok: true });
+        break;
+      }
       case "SLACK_ITEM_REFRESH": { // the Slack card: a message noted without its files (older) - read it again from Slack
         const g = await chrome.storage.local.get(["slackMentions", "slackSession"]);
         const sm = g.slackMentions || { items: [] }, it = (sm.items || []).find((x) => x.k === String(msg.k || ""));
@@ -15760,6 +15934,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       // ---- Site monitor › Google data (Search Console + GA4), lib-gdata.js ----
       case "GCAL_CONNECT": { const e = await gcalConnect().catch(() => null); sendResponse(e ? { ok: true, email: e } : { ok: false, error: "Google sign-in was cancelled or refused." }); break; }
       case "GCAL_DISCONNECT": { await gcalDisconnect().catch(() => {}); sendResponse({ ok: true }); break; }
+      case "MEET_EDIT": {
+        // Admin › Team meetings: the schedule text in use (to edit), or save a new one for everyone.
+        const PM = globalThis.PcmMeetings;
+        if (!PM) { sendResponse({ ok: false, error: "Meetings aren't loaded." }); break; }
+        if (msg.put) {
+          const text = String(msg.text || "").trim();
+          if (text && !PM.parse(text, Date.now())) { sendResponse({ ok: false, error: "No meeting could be read from that text. Keep the format: a heading like \"Weekly delivery (every Thursday from 17 Dec, 30 min)\" and a line \"• Team A 11:00, Team B 11:30\"." }); break; }
+          const r = await hubCall("meetPut", { text }, true).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+          if (!r || !r.ok) { sendResponse({ ok: false, error: /unknown action/i.test((r && r.error) || "") ? "The team hub needs the new script for meetings (paste team-hub.gs, Save, Manage deployments › Edit › New version)." : (r && r.error) || "The team hub didn't answer." }); break; }
+          const { teamsShared: c } = await chrome.storage.local.get("teamsShared");
+          await chrome.storage.local.set({ teamsShared: { ...(c || { teams: [] }), meet: r.meet || null } });
+          await meetTick(Date.now(), true).catch(() => {});
+          sendResponse({ ok: true, meet: r.meet || null }); break;
+        }
+        const g = await chrome.storage.local.get(["teamsShared", "meetSched"]);
+        const am = g.teamsShared && g.teamsShared.meet, sc = g.meetSched;
+        const slackNewer = sc && sc.text && (!am || parseFloat(sc.ts) * 1000 > Number(am.at));
+        sendResponse({ ok: true, text: slackNewer ? sc.text : am && am.text ? am.text : PM.builtInText(), from: slackNewer ? "slack" : am && am.text ? "admin" : "builtin", by: (am && am.by) || "", at: slackNewer ? parseFloat(sc.ts) * 1000 : (am && am.at) || 0, link: (slackNewer && sc.link) || "" });
+        break;
+      }
       case "MEET_REFRESH": { await meetTick(Date.now(), true).catch(() => {}); sendResponse({ ok: true }); break; }
       case "GCAL_REFRESH": { sendResponse(await gcalRefresh(true).catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; }
       case "GDATA_CONNECT": {

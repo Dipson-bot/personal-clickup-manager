@@ -4139,6 +4139,7 @@ function render() {
 }
 
 
+window.addEventListener("pcm-undone", () => setTimeout(() => { try { load(true); } catch (e) {} }, 300)); // Ctrl+Z: show what came back
 async function load(auto) {
   const s = await send({ type: "GET_STATE" }, 20000); // a cold start can take a while
   if (s) state = s;

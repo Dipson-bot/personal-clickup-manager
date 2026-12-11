@@ -1,5 +1,32 @@
 # Changelog
 
+## v4.6.8
+
+- The task weather line ("The sun's out…") is gone from the sidebar, the popup and the side panel. The weather background stays.
+- Teams: What to work on, By project and By person fold away with a click on their title (▾), and stay folded next time.
+- Teams has its own place in the sidebar (no longer a sub-tab of Insights). The sidebar headings (Work, Monitor, Settings, Help) fold their pages away with a click, and the page you're on always stays in sight.
+- Slack tab: a left column with the views (All open, Tagged you, DMs, @channel, Pinned, Following, Done) and your clients or channels with their message counts; search and the messages sit on the right.
+- Ranky's full-screen chat is laid out like a chat app: wider, the messages fill the middle and the box to type in sits at the bottom.
+- Ctrl+Z shows what it put back straight away (no reload needed).
+- Ranky's chat stays after a reload. ☆ saves a chat to Saved chats (🗂) to open again later, ＋ starts a new one, ⤢ opens the chat full screen, and Esc steps back (saved list, full screen, then closes).
+- Ranky does things when asked in plain words: "stop the timer", "keep notes of the message from Sam" (follows it like 🐾 Follow). Ask about a task (the one open, the one running, or by name): "what is this task about?", "how do I finish it?", "what comment can I leave?", "what does it depend on?". Answers come from the task's description, subtasks and comments; the about / steps / comment answers use Chrome's built-in AI on this computer.
+- Ranky's "tasks are overdue" bubble opens Insights › Health with the Overdue tasks list unfolded and scrolled to (it used to open whichever Insights tab was last used).
+- Slack: 🐾 Follow on any message. Ranky keeps notes on its thread replies and on new messages in the same channel about the same thing, shows them under the message, sends a notification for each update and tells you in its bubble.
+- Ask Ranky "what's the KPI of <site>": it answers from the site's KPI targets doc (main target, each measure now vs this month's target, on track or behind).
+- Wide Google Sheets in the reader keep readable columns and scroll sideways instead of squeezing every column.
+- Ranky's smoke trail is clearly visible now.
+- Tidier layout: the New task box buttons line up on the right and its fields line up, Plan with AI / Export / Filter are no longer glued together, the Admin row buttons have gaps, the top bar wraps neatly in the side panel and narrow windows instead of squeezing the search box, and the site page, reader and New task box no longer show an extra unused scroll bar.
+- Pick Ranky up: drag it anywhere on the page and it laughs and leaves a puff of smoke behind, then flies back home when you let go. Ranky's chat can be made bigger by dragging its top-right corner (double-click it for the normal size).
+- Google Sheets open much faster and no longer stay a blank white page: the tab is drawn as a plain table, the linked tab loads first while the tab list fills in, and the seconds count while it loads (with Open in Google Sheets after a few).
+- A task's description opens in full straight away (Show less folds a long one).
+- Ranky watches Slack: your DMs, your team's channels and your client channels. A new important message about the client you're working on comes up as a Ranky heads-up, starting a task whose client was told to hold or wait in the last 3 days warns you first, "What did I miss on Slack?" lists the important messages since you last asked (with a short summary when Chrome's built-in AI is on), and "Docs shared on Slack" lists the reports, docs and files shared there. On this computer only; General › Features › Ranky watches Slack turns it off.
+- More ways of saying "hold the work" in a client channel now pause that client (hold off on the work, client asked to halt work, put this client on hold, no work on this account until...).
+- Admins can edit the team meetings: Admin › Team meetings (or Edit in the calendar's meeting line) shows the schedule in use, and a save reaches everyone. A newer Slack schedule post still replaces it, and a newer save replaces Slack's.
+- The Extra Task's weekly budget shows its new estimate as soon as it is changed in ClickUp (it showed the old 7h for up to an hour), and the week's Extra Task row no longer adds up to more than its estimate (12h 21m for a 12h task).
+- Site monitor: a site's Search Console chart stays (marked as older numbers) when Google or the team hub sends nothing back for a while, instead of disappearing until the next good read.
+- Dashboard: This week and Week progress end on the same line.
+- Slack tab tidied: one even filter bar, actions as small buttons that are always readable, View more lined up with the message, and a group DM shows as "Group DM · 9 people" (names on hover) instead of every name.
+
 ## v4.6.7
 
 - Ranky can chat now: click Ranky and use How's my day?, What should I do next? (overdue work first) or Next meeting? for an instant answer from your tasks, timer and meetings. Ask anything else and Chrome's built-in AI answers in a sentence or two from your day and the How-to list, with an Open button that takes you there. It runs on this computer only, so your tasks never leave it; without the built-in AI it shows the closest how-tos. Search on the card opens the full search.

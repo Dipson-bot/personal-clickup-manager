@@ -9,8 +9,8 @@
   const nav = document.getElementById("sideNav");
   const main = document.querySelector("main.panels");
   if (!nav || !main || !document.body.classList.contains("tabbed")) return;
-  const GROUPS = [["Work", ["dashboard", "insights", "slack", "files", "reminders", "bulk"]], ["Monitor", ["sites", "agent"]], ["Settings", ["clickup", "general", "admin", "automation"]], ["Help", ["guide", "hub"]]];
-  const LABEL = { dashboard: "Dashboard", insights: "Insights", files: "Clients", reminders: "Reminders", bulk: "Bulk edit", sites: "Site monitor", agent: "Agent Router", clickup: "ClickUp setup", general: "General", admin: "Admin", hub: "Help & issues", automation: "Automation", slack: "Slack", guide: "Guide" };
+  const GROUPS = [["Work", ["dashboard", "insights", "teams", "slack", "files", "reminders", "bulk"]], ["Monitor", ["sites", "agent"]], ["Settings", ["clickup", "general", "admin", "automation"]], ["Help", ["guide", "hub"]]];
+  const LABEL = { dashboard: "Dashboard", insights: "Insights", teams: "Teams", files: "Clients", reminders: "Reminders", bulk: "Bulk edit", sites: "Site monitor", agent: "Agent Router", clickup: "ClickUp setup", general: "General", admin: "Admin", hub: "Help & issues", automation: "Automation", slack: "Slack", guide: "Guide" };
   const mac = /Mac/i.test(navigator.platform);
   let added = [], moved = [], ordered = [], obs = [], offFns = [], on = false;
 
@@ -19,6 +19,15 @@
   const move = (node, into, before) => { if (!node) return; moved.push({ node, parent: node.parentNode, next: node.nextSibling }); into.insertBefore(node, before || null); };
   const order = (node, n) => { if (!node) return; ordered.push(node); node.style.order = String(n); };
 
+  let folded = [];
+  try { folded = JSON.parse(localStorage.getItem("pcmStFold") || "[]") || []; } catch (e) {}
+  function paintFold() {
+    GROUPS.forEach(([name, tabs]) => {
+      const f = on && folded.includes(name), g = nav.querySelector('.st-grp[data-g="' + name + '"]');
+      if (g) { g.classList.toggle("folded", f); g.setAttribute("aria-expanded", String(!f)); }
+      tabs.forEach((t) => { const b = nav.querySelector('[data-tab="' + t + '"]'); if (b) b.classList.toggle("st-folded", f && !b.classList.contains("on")); });
+    });
+  }
   function placeMarker() {
     const ind = nav.querySelector(".st-ind"), b = nav.querySelector("[data-tab].on");
     if (!ind) return;
@@ -48,10 +57,17 @@
     const ver = (() => { try { return "v" + chrome.runtime.getManifest().version; } catch (e) { return ""; } })();
     order(add(el("div", "st-brand", '<div class="st-logo">PC</div><div class="st-txt"><span class="st-name">ClickUp Manager</span><span class="st-ver">' + ver + "</span></div>"), "prepend", nav), 0);
     order(nav.querySelector(".pcs-btn"), 1);
+    // Each group heading folds its pages away (remembered); the open page always stays in sight.
     GROUPS.forEach(([name, tabs], gi) => {
-      order(add(el("div", "st-grp", name), "append", nav), (gi + 1) * 10);
+      const g = add(el("div", "st-grp", '<span>' + name + '</span><svg class="st-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'), "append", nav);
+      g.dataset.g = name; g.tabIndex = 0; g.setAttribute("role", "button"); g.title = "Show or hide the " + name + " pages";
+      const flip = () => { folded = folded.includes(name) ? folded.filter((x) => x !== name) : folded.concat(name); try { localStorage.setItem("pcmStFold", JSON.stringify(folded)); } catch (e) {} paintFold(); setTimeout(placeMarker, 30); };
+      g.onclick = flip;
+      g.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+      order(g, (gi + 1) * 10);
       tabs.forEach((t, i) => order(nav.querySelector('[data-tab="' + t + '"]'), (gi + 1) * 10 + 1 + i));
     });
+    paintFold();
     // One button: Collapse when open, Expand when folded - its label always says what
     // it will do. "Open on hover" is a separate, named option in the ◐ menu (Studio).
     const CHEV = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
@@ -124,7 +140,7 @@
     window.addEventListener("resize", placeMarker);
     offFns.push(() => window.removeEventListener("resize", placeMarker));
     // ---- keep them current ----
-    const tabObs = new MutationObserver(() => { const wx = nav.querySelector(".pcm-wx-chip"); if (wx && !wx.style.order) order(wx, 89); placeMarker(); paintTitle(); });
+    const tabObs = new MutationObserver(() => { paintFold(); const wx = nav.querySelector(".pcm-wx-chip"); if (wx && !wx.style.order) order(wx, 89); placeMarker(); paintTitle(); });
     tabObs.observe(nav, { subtree: true, attributes: true, attributeFilter: ["class"], childList: true });
     obs.push(tabObs);
     const strip = document.getElementById("statusStrip");
@@ -142,6 +158,7 @@
     for (const m of moved.reverse()) { if (m.parent) m.parent.insertBefore(m.node, m.next && m.next.parentNode === m.parent ? m.next : null); }
     added.forEach((n) => n.remove());
     ordered.forEach((n) => { n.style.order = ""; });
+    nav.querySelectorAll(".st-folded").forEach((b) => b.classList.remove("st-folded"));
     root.classList.remove("st-rail", "st-hoverx", "st-hovering");
     added = []; moved = []; ordered = []; obs = []; offFns = [];
   }

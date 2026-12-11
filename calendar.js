@@ -803,7 +803,10 @@
       if (gcal.on) pop.appendChild(gw);
       const tw = el("div", "pcal-gcal");
       const names = (team && team.teams || []).map((t) => (t === "Global" ? "Global" : "Team " + t)).join(" + ");
-      tw.append(el("span", "", "\uD83D\uDC65 " + (!team || !team.has ? "Team meetings: loading\u2026" : !names ? "Team meetings: join a team (Insights \u203A Teams) to see yours" : names + " meetings" + (team.fromSlack ? " (from Slack)" : "") + " \u00b7 reminder 5 min before")));
+      tw.append(el("span", "", "\uD83D\uDC65 " + (!team || !team.has ? "Team meetings: loading\u2026" : !names ? "Team meetings: join a team (Insights \u203A Teams) to see yours" : names + " meetings" + (team.fromSlack ? " (from Slack)" : team.byAdmin ? " (set by " + team.byAdmin + ")" : "") + " \u00b7 reminder 5 min before")));
+      // Admins: Edit opens Admin › Team meetings (the options page only; the card is there for admins).
+      const amc = document.getElementById("admMeetCard");
+      if (amc && !document.body.classList.contains("no-admin") && typeof window.showOptTab === "function") tw.append(btn("Edit", () => { close(); window.showOptTab("admin"); setTimeout(() => amc.scrollIntoView({ block: "start", behavior: "smooth" }), 60); }));
       if (team && team.has && names) {
         const lb = el("label", "pcal-lead"), cb = document.createElement("input");
         cb.type = "checkbox"; cb.checked = !!team.lead;

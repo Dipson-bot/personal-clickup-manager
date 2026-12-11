@@ -4124,6 +4124,9 @@ export async function fetchDateRangeEstimate({ token, teamId, userId, fromTs, to
           dayEst += add;
         }
       }
+      // The Extra Task is one weekly budget: past days' use + today's share of what's left can't add up to more than
+      // its estimate (it showed "est 12h 21m" for a 12h task), unless more than that was already tracked.
+      if (EXTRA_TASK_NAME_RE.test(task.name || "") && Number(task.estimateMs) > 0) dayEst = Math.min(dayEst, Math.max(Number(task.estimateMs), rangeByTask.get(task.id) || 0));
       if (dayEst > 0) {
         estimateMs += dayEst;
         const dSpent = rangeByTask.get(task.id) || 0; // range-scoped, not cumulative

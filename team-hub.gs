@@ -117,7 +117,7 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
 const DATA_HUB_BASE = "2026-12-09c";
-const HUB_VERSION = "2026-12-11a";
+const HUB_VERSION = "2026-12-11b";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -205,6 +205,7 @@ function doPost(e) {
         case "recipesSave": return out(recipesSave(q));
         case "techCfgSave": return out(techCfgSave(q));
         case "teamsPut": return out(teamsPut(q, meRow, owner));
+        case "meetPut": return out(meetPut(q, meRow, owner));
       }
       return out({ ok: false, error: "unknown action" });
     } finally { lock.releaseLock(); }
@@ -1527,14 +1528,22 @@ function schemaSrcPut(q, meRow, owner) {
 }
 // Insights > Teams, the same for everyone: TEAMS { teams: [{ id, name, color, members: [ClickUp user id], pending: [names], projects: [names] }], by, at }.
 // Anyone on the team reads it; only a hub admin saves it.
-function teamsGet() { const d = js(bigPropGet("TEAMS"), {}); return { ok: true, teams: d.teams || [], by: d.by || "", at: d.at || 0 }; }
+function teamsGet() { const d = js(bigPropGet("TEAMS"), {}); return { ok: true, teams: d.teams || [], by: d.by || "", at: d.at || 0, meet: d.meet || null }; }
+// Team meetings set by an admin (the same text as the Slack schedule message); empty text = back to Slack's.
+function meetPut(q, meRow, owner) {
+  const text = String(q.text == null ? "" : q.text).slice(0, 6000).trim();
+  const d = js(bigPropGet("TEAMS"), {});
+  d.meet = text ? { text: text, by: String((meRow && meRow.name) || (owner ? "admin" : "")).slice(0, 80), at: now() } : null;
+  bigPropSet("TEAMS", JSON.stringify(d));
+  return { ok: true, meet: d.meet };
+}
 function teamsPut(q, meRow, owner) {
   const list = js(q.teams, null);
   if (!Array.isArray(list) || list.length > 30) return { ok: false, error: "not a team list" };
   const str = (x, n) => String(x == null ? "" : x).slice(0, n);
   const arr = (a, n) => (Array.isArray(a) ? a : []).slice(0, 200).map(function (x) { return str(x, n); }).filter(function (x) { return x; });
   const teams = list.map(function (t) { return { id: str(t.id, 40), name: str(t.name, 40) || "Team", color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#6366f1", members: arr(t.members, 20), pending: arr(t.pending, 60), projects: arr(t.projects, 80) }; });
-  const d = { teams: teams, by: str((meRow && meRow.name) || (owner ? "admin" : ""), 80), at: now() };
+  const d = { teams: teams, by: str((meRow && meRow.name) || (owner ? "admin" : ""), 80), at: now(), meet: js(bigPropGet("TEAMS"), {}).meet || null };
   bigPropSet("TEAMS", JSON.stringify(d));
   return { ok: true, teams: d.teams, by: d.by, at: d.at };
 }

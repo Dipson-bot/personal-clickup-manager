@@ -3057,7 +3057,7 @@
     if (!h) return;
     desc.dataset.fold = "1";
     if (h < 170) return;
-    desc.classList.add("pcm-clamp");
+    desc.classList.add("pcm-open"); // shown in full at once (owner 2026-12-11); the bar folds it
     const bar = el("div", "pcm-descgrip");
     bar.tabIndex = 0;
     bar.setAttribute("role", "button");

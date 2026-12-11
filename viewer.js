@@ -54,6 +54,23 @@
   }
   const isPic = (f) => f && (f.kind === "image" || f.kind === "shot");
   const page = (html) => (P().docPage ? P().docPage(html) : String(html || "").replace(/<script\b[\s\S]*?<\/script>/gi, ""));
+  // A sheet tab drawn as a plain table from its cells: Google's own page needs its scripts to lay
+  // itself out, so shown as-is (scripts removed) it stayed a blank white page.
+  const SHEET_ROWS = 3000;
+  function sheetPage(html) {
+    const rows = P().parseSheet ? P().parseSheet(html) : [];
+    const used = rows.filter((r) => r.some((c) => !c.carried && (c.t || c.href || c.chk != null)));
+    if (!used.length) return page(html);
+    let w = 0;
+    for (const r of used) for (let i = r.length - 1; i >= 0; i--) if (r[i].t || r[i].href || r[i].chk != null) { w = Math.max(w, i + 1); break; }
+    // each cell's text in a div with a minimum width: a wide sheet scrolls sideways instead of squeezing every column
+    const cell = (c, tag) => "<" + tag + "><div>" + (c.carried ? "" : c.chk != null ? (c.chk ? "☑" : "☐") : c.href ? '<a href="' + esc(c.href) + '" target="_blank" rel="noopener">' + esc(c.t || c.href) + "</a>" : esc(c.t).replace(/\n/g, "<br>")) + "</div></" + tag + ">";
+    const body = used.slice(0, SHEET_ROWS).map((r, i) => "<tr>" + r.slice(0, w).map((c) => cell(c, i ? "td" : "th")).join("") + "</tr>").join("");
+    return "<!doctype html><meta charset=utf-8><style>body{margin:0;font:13px/1.45 system-ui,sans-serif;color:#18181b;background:#fff}table{border-collapse:collapse;min-width:100%;width:max-content}" +
+      "th,td{border:1px solid #e4e4e7;padding:5px 8px;vertical-align:top;text-align:left}th>div,td>div{min-width:110px;max-width:340px;overflow-wrap:anywhere}th{position:sticky;top:0;background:#f4f4f5;font-weight:700;z-index:1}" +
+      "tr:nth-child(even) td{background:#fafafa}a{color:#4f46e5}.more{padding:10px;color:#71717a}</style><table>" + body + "</table>" +
+      (used.length > SHEET_ROWS ? '<div class="more">Showing the first ' + SHEET_ROWS + " of " + used.length + " rows - open it in Google Sheets for the rest.</div>" : "");
+  }
   const cache = new Map(); // what was read, this page only (reports can be large)
   const keep = (k, v) => { if (cache.size > 12) cache.delete(cache.keys().next().value); cache.set(k, v); return v; };
   const SLOW_MS = 4000; // a Doc still exporting after this shows Google's preview instead
@@ -114,15 +131,26 @@
       img.onerror = fail;
       box.appendChild(img); put(box);
     };
-    async function sheetTab(f, gid, my, title) {
+    // Loading with the seconds counting, and after a while a way out (a big sheet can take a minute).
+    const waiting = (my, href) => {
+      const t0 = Date.now(), d = msg("Loading…");
+      const iv = setInterval(() => {
+        if (my !== token || !back.isConnected || !d.isConnected) return clearInterval(iv);
+        const sec = Math.round((Date.now() - t0) / 1000);
+        d.innerHTML = "Loading… " + sec + " s" + (sec >= 8 ? '<br><br>A big sheet takes a while to come from Google.<br><a href="' + esc(href) + '" data-noview target="_blank" rel="noopener">Open it in Google Sheets instead ↗</a>' : "");
+      }, 1000);
+      return () => clearInterval(iv);
+    };
+    async function sheetTab(f, gid, my, title, href) {
       const k = f.id + "|" + gid;
       let html = cache.get(k);
       if (!html) {
-        msg("Loading…");
-        const r = await send({ type: "REPORTS_FETCH", what: "sheet", id: f.id, gid, au: f.au });
+        const stop = waiting(my, href);
+        const r = await send({ type: "REPORTS_FETCH", what: "sheet", id: f.id, gid, au: f.au }, 180000);
+        stop();
         if (my !== token || !back.isConnected) return;
         if (!r.ok) return msg(esc(r.error));
-        html = keep(k, page(r.text));
+        html = keep(k, sheetPage(r.text));
       }
       put(safe(html, title));
     }
@@ -168,23 +196,34 @@
         if (slow) { mode.hidden = false; return; } // already showing Google's view: the clean copy is one click away
         return showClean(cache.get(k));
       }
-      // a sheet: its tabs in the picker, the linked one (else the first) shown
-      let tabs = cache.get(f.id + "|tabs");
-      if (!tabs) {
-        msg("Loading…");
-        const r = await send({ type: "REPORTS_FETCH", what: "tabs", id: f.id, au: f.au });
-        if (my !== token || !back.isConnected) return;
-        if (!r.ok) return fail(r.error);
-        tabs = keep(f.id + "|tabs", (P().parseTabs ? P().parseTabs(r.text) : []));
-      }
-      if (!tabs.length) return fail("Couldn't find the sheet's tabs.");
-      const gid = tabs.some((t) => t.gid === f.gid) ? f.gid : tabs[0].gid;
-      if (tabs.length > 1) {
+      // a sheet: the linked tab (#gid=) loads at once; the tab list fills the picker when it comes.
+      const fillTabs = (tabs, gid) => {
+        if (tabs.length < 2 || my !== token) return;
         sel.innerHTML = tabs.map((t) => '<option value="' + esc(t.gid) + '"' + (t.gid === gid ? " selected" : "") + ">" + esc(t.name) + "</option>").join("");
         sel.hidden = false;
-        sel.onchange = () => sheetTab(f, sel.value, ++token, title);
+        sel.onchange = () => sheetTab(f, sel.value, ++token, title, href);
+      };
+      const getTabs = async () => {
+        let tabs = cache.get(f.id + "|tabs");
+        if (tabs) return { tabs };
+        const r = await send({ type: "REPORTS_FETCH", what: "tabs", id: f.id, au: f.au }, 180000);
+        if (!r.ok) return { err: r.error };
+        return { tabs: keep(f.id + "|tabs", (P().parseTabs ? P().parseTabs(r.text) : [])) };
+      };
+      if (f.gid) {
+        sheetTab(f, f.gid, my, title, href);
+        getTabs().then((t) => { if (back.isConnected && t.tabs) fillTabs(t.tabs, f.gid); });
+        return;
       }
-      sheetTab(f, gid, my, title);
+      const stop = waiting(my, href);
+      const t = await getTabs();
+      stop();
+      if (my !== token || !back.isConnected) return;
+      if (t.err) return fail(t.err);
+      if (!t.tabs.length) return fail("Couldn't find the sheet's tabs.");
+      const gid = t.tabs[0].gid;
+      fillTabs(t.tabs, gid);
+      sheetTab(f, gid, my, title, href);
     }
     show(n);
     return true;
