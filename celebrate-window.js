@@ -18,5 +18,5 @@
   const bye = () => { try { window.close(); } catch (e) {} };
   setTimeout(bye, secs * 1000 + 250);
   document.addEventListener("click", bye);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") bye(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) bye(); });
 })();

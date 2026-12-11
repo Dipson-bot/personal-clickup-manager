@@ -2104,6 +2104,9 @@
 <link rel="stylesheet" href="theme-studio.css" />
 <script src="ui-theme.js"></script>
 <style id="dashLayout">
+  .cu-rate { margin-top: 10px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+  .cu-rate b { color: var(--text); }
+  .cu-rate .warn { color: var(--amber, #d97706); font-weight: 600; }
   /* Dashboard layout: cards keep their own height (no empty gap), Extra task in its own panel,
      one toolbar style, and every client in the Tasks list as its own clearly marked block. */
   .dash-top { align-items: start; }
@@ -2488,6 +2491,7 @@
       </div>
     </div>
 
+    <div class="cu-rate" id="cuRateLine" title="ClickUp allows about 100 requests a minute for your token (shared with the ClickUp Tracker app and your other computer). The extension paces itself below that; this shows how it went."></div>
     <div class="cu-subhead rw" style="margin-top:4px;">
       <span>Connection settings <span class="hint" style="font-weight:400;">- API token &amp; workspace</span></span>
       <span class="spacer"></span>
@@ -3013,7 +3017,9 @@
   </section>
 
   <section class="panel" data-panel="files">
-  <div class="card" id="tfCard">
+  <div id="clSubNav" class="ins-subnav" role="tablist"><button type="button" role="tab" data-clsub="files">Files &amp; notes</button><button type="button" role="tab" data-clsub="reports">Reports</button></div>
+  <div class="card" id="clReportCard" data-clsub-of="reports" hidden><div id="clReportView"></div></div>
+  <div class="card" id="tfCard" data-clsub-of="files">
     <h2>Clients - files &amp; notes</h2>
     <p class="hint" style="margin:0 0 12px;line-height:1.55;">Add each client's audit and reference files once. <b>Explain this task</b> then uses the parts of that client's files that are about the task (and says which file they came from), and the client report can use the client's HTML audit. Works with HTML, Word, Excel, PowerPoint, PDF, CSV, Markdown, text and screenshots. Old .doc / .xls files: save them as .docx / .xlsx first. Google Docs / Sheets: download them (File &gt; Download) and add the file.</p>
     <div class="tf-bar">
@@ -3028,7 +3034,7 @@
     <div class="tf-list" id="tfList"><div class="hint" style="padding:14px;">Loading…</div></div>
     <input type="file" id="tfPicker" multiple hidden accept=".html,.htm,.md,.markdown,.txt,.csv,.tsv,.json,.xml,.docx,.xlsx,.pptx,.pdf,.doc,.xls,image/*" />
   </div>
-  <div class="card" id="repCard">
+  <div class="card" id="repCard" data-clsub-of="reports" hidden>
     <h2>Monthly reports <span class="hint" style="font-weight:400;">from your clients' Slack channels</span></h2>
     <p class="hint" style="margin:0 0 10px;line-height:1.5;">Every report posted in a client's Slack channel (a file whose name says report, or a month and year) is saved once to that client's files, so each client keeps its own history for tracking and growth analysis. New ones are picked up after each Slack check.</p>
     <div class="rp-own">
@@ -4176,6 +4182,7 @@
     <h2>Keyboard shortcuts</h2>
     <p class="hint" style="margin:0 0 10px;line-height:1.5;">Work with the extension without opening it. Change any of these on your browser's shortcuts page.</p>
     <div id="shortcutList" class="hint" style="line-height:1.9;"></div>
+    <p class="hint" style="margin:6px 0 0;line-height:1.5;"><b>Esc</b> closes the pop-up or menu on top (newest first), or goes back from a detail page.</p>
     <div class="btns" style="margin-top:10px;">
       <button type="button" id="shortcutsChange">Change shortcuts</button>
     </div>
@@ -4233,6 +4240,7 @@
 <script src="breakdown.js"></script>
 <script src="lib-meetings.js"></script>
 <script src="calendar.js"></script>
+<script src="esc-back.js"></script>
 <script src="notices.js"></script>
 <script src="plan-apply.js"></script>
 <script src="chart-explain.js"></script>
@@ -4245,6 +4253,8 @@
 <script src="lib-descfmt.js"></script>
 <script src="desc-check.js"></script>
 <script src="teams.js"></script>
+<script src="reports.js"></script>
+<script src="viewer.js"></script>
 <script src="phone-timer.js"></script>
 <script src="bulk-edit.js"></script>
 <script src="task-files.js"></script>

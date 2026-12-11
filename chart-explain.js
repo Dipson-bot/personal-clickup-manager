@@ -251,7 +251,7 @@
     document.querySelectorAll(".cx-sel").forEach((x) => x.remove());
     show(cx, { x: e.clientX, y: e.clientY }, cx.s && cx.s[0] ? { svg, cx, lo: 0, hi: Math.max(0, (cx.s[0].v || []).length - 1) } : null);
   }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && card) { closeCard(); e.stopPropagation(); } }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && card) { closeCard(); e.stopPropagation(); } }, true);
   document.addEventListener("scroll", () => { hideTip(); }, true);
   // An attribute value for data-cx (already escaped for a double-quoted HTML attribute).
   const attr = (o) => ' data-cx="' + esc(JSON.stringify(o)) + '"';

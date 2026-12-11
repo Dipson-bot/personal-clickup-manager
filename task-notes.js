@@ -542,7 +542,7 @@
     const f = pop.querySelector(colorLabels.length ? ".tn-cpnote" : ".tn-pre"); if (f) f.focus();
   }
   document.addEventListener("mousedown", () => closeColorPop());
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeColorPop(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) closeColorPop(); });
 
   // ---------- task rows: 📌 + 📝 ----------
   let focusNotesFor = "";
@@ -680,7 +680,7 @@
     if (e.target.closest("[data-tab]") && lightBlob) { const u = URL.createObjectURL(lightBlob); window.open(u, "_blank"); setTimeout(() => URL.revokeObjectURL(u), 60000); return; }
     if (e.target.closest("[data-x]") || e.target === light) closeLight();
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !light.hidden) { e.preventDefault(); e.stopPropagation(); closeLight(); } }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !light.hidden) { e.preventDefault(); e.stopPropagation(); closeLight(); } }, true);
   const ensureLight = () => { if (!light.isConnected) document.body.appendChild(light); };
   async function blobOf(f, pendingList) {
     const p = (pendingList || []).find((x) => x.id === f.id && x.blob);
@@ -739,7 +739,7 @@
   let sendPop = null;
   const closeSendPop = () => { if (sendPop) { sendPop.remove(); sendPop = null; } };
   document.addEventListener("click", (e) => { if (sendPop && !sendPop.contains(e.target)) closeSendPop(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sendPop) closeSendPop(); }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && sendPop) { e.preventDefault(); closeSendPop(); } }, true);
   window.addEventListener("scroll", () => { if (sendPop) closeSendPop(); }, true);
   window.addEventListener("resize", () => { if (sendPop) closeSendPop(); });
 

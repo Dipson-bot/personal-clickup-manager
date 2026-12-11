@@ -532,7 +532,7 @@
     try { chrome.tabs.create({ url }); } catch (e) { window.open(url, "_blank"); }
   }
   document.addEventListener("click", closePop);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pop) closePop(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && pop) { e.preventDefault(); closePop(); } });
 
   // ---------- the ⏰ header button (next to the bell) ----------
   async function paintCount(btn) {

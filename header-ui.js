@@ -318,7 +318,7 @@
     btn.addEventListener("click", (e) => { e.preventDefault(); e.stopImmediatePropagation(); if (menu) closeMenu(); else openMenu(btn); }, true);
   }
   document.addEventListener("click", (e) => { if (menu && !menu.contains(e.target) && e.target.id !== "themeToggle") closeMenu(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) closeMenu(); });
 
   // ---------- wallpaper ----------
   // themeWall { fit: "cover" | "contain", dim 0-85, blur 0-20, glass, popup }

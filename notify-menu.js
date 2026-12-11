@@ -184,7 +184,7 @@
       place(bell);
     };
     document.addEventListener("click", () => { if (menu) { menu.remove(); menu = null; } });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && menu) { menu.remove(); menu = null; } });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && menu) { menu.remove(); menu = null; } });
 
     const load = (s) => { settings = s && typeof s === "object" ? s : {}; paintBell(bell); renderMenu(); };
     chrome.storage.local.get("settings").then(({ settings: s }) => load(s)).catch(() => load({}));

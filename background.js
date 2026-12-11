@@ -949,6 +949,12 @@ async function buildDiagReport(pageInfo) {
   L.push("  last refresh: " + when(cst && cst.at));
   if (cst && cst.error) L.push("  last error: " + cst.error + " at " + when(cst.errorAt));
   if (cst && cst.rateLimitedUntil > Date.now()) L.push("  rate-limited for " + Math.round((cst.rateLimitedUntil - Date.now()) / 1000) + " s");
+  try {
+    const rs = (await chrome.storage.local.get("cuRateStats")).cuRateStats;
+    const days = Object.keys((rs && rs.days) || {}).sort().slice(-7);
+    if (days.length) L.push("  rate limit, last 7 days (hit / slowed / busiest minute): " + days.map((d) => d.slice(5) + " " + rs.days[d].hit + "/" + rs.days[d].slowed + "/" + rs.days[d].peak).join(", ") +
+      (rs.last429 ? " · last 429 " + when(rs.last429.at) + (rs.last429.top ? " after " + rs.last429.top : "") : ""));
+  } catch (e) {}
   const tasks = cst && Array.isArray(cst.tasks) ? cst.tasks.length : 0;
   L.push("  tasks due today: " + tasks + " · timer running: " + (cst && cst.running ? "yes" : "no"));
 
@@ -1518,6 +1524,11 @@ function sitePlatform(res, html) {
   if (/squarespace/i.test(h("server")) || /static1\.squarespace\.com|<!-- This is Squarespace/i.test(p)) return "Squarespace";
   if (/content="Webflow"|website-files\.com|data-wf-site=/i.test(p)) return "Webflow";
   if (/\/wp-content\/|\/wp-includes\/|content="WordPress/i.test(p)) return "WordPress";
+  // Site builders and frameworks a WordPress site can move to (a moved site then shows "not WordPress").
+  if (/\/_astro\/|content="Astro/i.test(p)) return "Astro";
+  if (/\/_next\/static\/|__NEXT_DATA__/i.test(p)) return "Next.js";
+  if (/framerusercontent\.com|content="Framer/i.test(p)) return "Framer";
+  if (/content="Duda|irp\.cdn-website\.com/i.test(p)) return "Duda";
   return "";
 }
 // The readable version of the check (one GET, same as the plain one). Returns
@@ -15512,6 +15523,66 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (!res.ok || /text\/html/i.test(res.headers.get("content-type") || "") || /^\s*<!doctype html/i.test(text)) { sendResponse({ ok: false, error: "Google didn't hand over the sheet. Sign in to Chrome's Google account that can open it (in this profile), or share it as \"Anyone with the link can view\"." }); break; }
           sendResponse({ ok: true, text: text.slice(0, 2000000) });
         } catch (e) { sendResponse({ ok: false, error: "Couldn't reach Google Sheets (" + String((e && e.message) || e) + ")." }); }
+        break;
+      }
+      case "IMAGE_RESOLVE": {
+        // A screenshot page (Lightshot, Imgur - where Greenshot uploads - Gyazo, ImgBB...) -> its picture,
+        // for the viewer. Only these sites; read without cookies; the picture's address must be https.
+        let u; try { u = new URL(String(msg.url || "")); } catch (e) { u = null; }
+        if (!u || !/^https?:$/.test(u.protocol) || !/^(?:www\.)?(?:prnt\.sc|prntscr\.com|imgur\.com|gyazo\.com|ibb\.co|snipboard\.io|monosnap\.com|snag\.gy|pasteboard\.co|share\.zight\.com|cl\.ly|tinypic\.com)$/i.test(u.hostname)) { sendResponse({ ok: false, error: "Not a screenshot link." }); break; }
+        try {
+          const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+          const res = await fetch(u.href, { credentials: "omit", cache: "no-store", signal: ctl.signal, headers: { Accept: "text/html,*/*;q=0.8" } }).finally(() => clearTimeout(tm));
+          const ct = String(res.headers.get("content-type") || "");
+          if (res.ok && /^image\//i.test(ct)) { sendResponse({ ok: true, src: res.url }); break; }
+          const html = (await res.text()).slice(0, 400000);
+          const dec = (x) => String(x || "").replace(/&amp;/g, "&").replace(/&#x2F;/gi, "/").replace(/&quot;/g, '"');
+          const pick = [/<img[^>]+id="screenshot-image"[^>]+src="([^"]+)"/i, /<img[^>]+class="[^"]*screenshot-image[^"]*"[^>]+src="([^"]+)"/i, /<meta[^>]+property="og:image(?::secure_url)?"[^>]+content="([^"]+)"/i, /<meta[^>]+content="([^"]+)"[^>]+property="og:image"/i, /<meta[^>]+name="twitter:image(?::src)?"[^>]+content="([^"]+)"/i, /<link[^>]+rel="image_src"[^>]+href="([^"]+)"/i]
+            .map((re) => (re.exec(html) || [])[1]).filter(Boolean).map(dec).map((x) => (x.startsWith("//") ? "https:" + x : x));
+          // Lightshot's "image removed" placeholder and site logos are not the screenshot.
+          const src = pick.find((x) => /^https:\/\//.test(x) && !/st\.prntscr\.com\/.*(?:logo|og_image|placeholder)|\/static\/|\/logo/i.test(x));
+          if (!res.ok || !src) { sendResponse({ ok: false, error: res.status === 404 ? "That screenshot was deleted." : "Couldn't find the picture on that page." }); break; }
+          sendResponse({ ok: true, src });
+        } catch (e2) { sendResponse({ ok: false, error: "Couldn't reach the site (" + String((e2 && e2.message) || e2) + ")." }); }
+        break;
+      }
+      case "REPORTS_HUB": {
+        // Clients › Reports through the team hub: the shared sheet link + client notes (+ the change
+        // log), saving them, and writing a tick / text into the sheet (the hub checks and logs it).
+        const act = { get: "reports", put: "reportsPut", edit: "reportsEdit" }[msg.op];
+        if (!act) { sendResponse({ ok: false, error: "bad request" }); break; }
+        const { op, type, ...payload } = msg;
+        try {
+          let r = await hubCall(act, payload, false, 90000);
+          // Changing the sheet link needs an admin: try again as one when this copy holds the admin key.
+          if (r && !r.ok && msg.op === "put" && msg.sheet != null && /admin/i.test(r.error || "")) r = await hubCall(act, payload, true, 90000);
+          if (r && !r.ok && (/unknown action/i.test(r.error || "") || (msg.op !== "put" && /^admin only$/i.test(r.error || "")))) r.error = "The team hub needs the new script for Reports (Admin › Team hub › update the hub script, then Manage deployments › Edit › New version).";
+          sendResponse(r || { ok: false, error: "no answer" });
+        } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); }
+        break;
+      }
+      case "REPORTS_FETCH": {
+        // Clients › Reports: the report sheet (its tab list, one tab as HTML) or one
+        // report Doc tab as HTML, read with this Chrome's own Google sign-in. Only these
+        // Google addresses, built here from checked ids - never a link from the page.
+        const okId = (x) => /^[A-Za-z0-9_-]{20,80}$/.test(String(x || ""));
+        const au = /^\d{1,2}$/.test(String(msg.au || "")) ? "authuser=" + msg.au : "";
+        let url = "";
+        if (msg.what === "tabs" && okId(msg.id)) url = "https://docs.google.com/spreadsheets/d/" + msg.id + "/htmlview" + (au ? "?" + au : "");
+        else if (msg.what === "sheet" && okId(msg.id) && /^\d{1,12}$/.test(String(msg.gid))) url = "https://docs.google.com/spreadsheets/d/" + msg.id + "/htmlview/sheet?headers=false&gid=" + msg.gid + (au ? "&" + au : "");
+        else if (msg.what === "doc" && okId(msg.id)) url = "https://docs.google.com/document/d/" + msg.id + "/export?format=html" + (/^t\.[A-Za-z0-9_-]{1,40}$/.test(String(msg.tab || "")) ? "&tab=" + msg.tab : "") + (au ? "&" + au : "");
+        if (!url) { sendResponse({ ok: false, error: "That isn't a Google Sheets or Docs link." }); break; }
+        try {
+          const res = await fetch(url, { credentials: "include", cache: "no-store" });
+          const text = await res.text();
+          const login = /accounts\.google\.com/.test(res.url || "") || (msg.what !== "doc" && !/waffle|items\.push\(\{name:/.test(text));
+          if (!res.ok || login) {
+            sendResponse({ ok: false, error: res.status === 404 ? "Google couldn't find it (deleted, or not shared with you)."
+              : "Google didn't hand it over. Open the link once in this Chrome, signed in with the Google account that can see it, then try again." });
+            break;
+          }
+          sendResponse({ ok: true, text: text.slice(0, 20000000) });
+        } catch (e) { sendResponse({ ok: false, error: "Couldn't reach Google (" + String((e && e.message) || e) + ")." }); }
         break;
       }
       case "WP_PHP_START": { sendResponse(await wpPhpStart(msg.urls, !!msg.local).catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; }

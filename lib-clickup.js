@@ -45,6 +45,38 @@ function reportRateLimit() {
   for (const [, p] of reqLog) by[p] = (by[p] || 0) + 1;
   const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([p, n]) => n + " x " + p).join(", ");
   console.warn("[ClickUp] 429 after " + reqLog.length + " requests in the last minute: " + top);
+  return top;
+}
+
+// Rate record (ClickUp setup shows it): per day, how often ClickUp itself said 429
+// ("hit"), how often the guard below had to hold requests back ("slowed"), how
+// long, and the busiest minute. Kept 14 days in storage cuRateStats.
+export const RATE_DAYS = 14;
+export function rateBump(stats, kind, now, extra) {
+  const d = new Date(now), day = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const out = { days: { ...((stats && stats.days) || {}) }, last429: (stats && stats.last429) || null };
+  const t = { hit: 0, slowed: 0, waitMs: 0, peak: 0, ...(out.days[day] || {}) };
+  if (kind === "hit") { t.hit++; out.last429 = { at: now, top: (extra && extra.top) || "" }; }
+  else if (kind === "slowed") { t.slowed++; t.waitMs += Math.round((extra && extra.ms) || 0); }
+  else if (kind === "peak") t.peak = Math.max(t.peak, (extra && extra.n) || 0);
+  out.days[day] = t;
+  for (const k of Object.keys(out.days).sort().slice(0, -RATE_DAYS)) delete out.days[k];
+  return out;
+}
+let rateQ = [], rateT = 0;
+function rateNote(kind, extra) {
+  rateQ.push([kind, Date.now(), extra]);
+  if (rateT || typeof chrome === "undefined" || !chrome.storage) return;
+  rateT = setTimeout(async () => {
+    rateT = 0;
+    const q = rateQ; rateQ = [];
+    try {
+      const g = await chrome.storage.local.get("cuRateStats");
+      let st = g.cuRateStats || null;
+      for (const [k, at, x] of q) st = rateBump(st, k, at, x);
+      await chrome.storage.local.set({ cuRateStats: st });
+    } catch (e) {}
+  }, 3000);
 }
 
 // ---------- low-level fetch ----------
@@ -131,6 +163,7 @@ async function guardedFetch(token, url, init) {
   const st = rlOf(token);
   const bg = isBg(token);
   const t0 = Date.now();
+  let slowNoted = false;
   if (!bg) st.fgWaiting++;
   try {
     for (;;) {
@@ -144,6 +177,7 @@ async function guardedFetch(token, url, init) {
         else if (bg && (st.fgWaiting > 0 || st.inFlight >= RL_CONCURRENT - 1)) wait = 250; // someone is waiting: after them
       }
       if (wait > 0) {
+        if (wait >= 2000 && !slowNoted) { slowNoted = true; rateNote("slowed", { ms: wait }); }
         if (now + wait - t0 > (bg || isPatient(token) ? RL_BG_MAX_WAIT_MS : RL_MAX_WAIT_MS)) throw rlPausedError(wait);
         await rlSleep(wait);
         continue;
@@ -154,6 +188,7 @@ async function guardedFetch(token, url, init) {
   } finally { if (!bg) st.fgWaiting--; }
   st.inFlight++;
   st.sent.push(Date.now());
+  if (st.sent.length >= 40 && st.sent.length % 10 === 0) rateNote("peak", { n: st.sent.length }); // a busy minute
   try {
     const res = await fetch(url, init);
     try {
@@ -165,7 +200,12 @@ async function guardedFetch(token, url, init) {
         if (Number.isFinite(until) && until > Date.now()) st.pausedUntil = Math.max(st.pausedUntil, Math.min(until, Date.now() + 65000));
       }
     } catch (e) {}
-    if (res && res.status === 429) st.pausedUntil = Math.max(st.pausedUntil, Date.now() + rateLimitError(res).retryAfterMs);
+    if (res && res.status === 429) {
+      st.pausedUntil = Math.max(st.pausedUntil, Date.now() + rateLimitError(res).retryAfterMs);
+      const by = {};
+      for (const [, p] of reqLog) by[p] = (by[p] || 0) + 1;
+      rateNote("hit", { top: Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([p, n]) => n + "× " + p).join(", ") });
+    }
     return res;
   } finally {
     st.inFlight--;

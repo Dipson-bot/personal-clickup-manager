@@ -33,7 +33,7 @@
   let pop = null, popFor = null;
   const closePop = () => { if (pop) { pop.remove(); pop = null; } if (popFor) { popFor.classList.remove("on"); popFor = null; } };
   document.addEventListener("mousedown", (e) => { if (pop && !pop.contains(e.target) && !(popFor && popFor.contains(e.target))) closePop(); }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pop) closePop(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && pop) { e.preventDefault(); closePop(); } });
   window.addEventListener("scroll", closePop, true);
 
   function open(btn, t) {

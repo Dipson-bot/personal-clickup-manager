@@ -36,6 +36,8 @@ const SHEETS = {
   // Client instructions found in the clients' Slack channels by someone's extension
   // ("hold off changes from Wednesday"...), so the whole team sees them.
   ClientNotes: ["id", "client", "channel", "at", "text", "permalink", "fromMs", "untilMs", "kind", "summary", "important", "onsite", "ai", "byInstall", "byName", "addedAt"],
+  // Every change made to the client reports sheet from the extension (Insights › Reports): who, what, before and after.
+  ReportLog: ["id", "at", "byInstall", "byName", "what", "tab", "gid", "client", "column", "row", "col", "before", "after"],
 };
 const CNOTES_KEEP_MS = 45 * 86400000;
 const NUDGES_PER_HOUR = 20; // per install
@@ -115,7 +117,7 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
 const DATA_HUB_BASE = "2026-12-09c";
-const HUB_VERSION = "2026-12-09d";
+const HUB_VERSION = "2026-12-11a";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -166,6 +168,7 @@ function doPost(e) {
       case "schemaSrc": return out(schemaSrcGet(q, meRow, owner));
       case "psiGet": return out(psiGet(q, meRow, owner));
       case "teams": return out(teamsGet());
+      case "reports": return out(reportsGet(q, meRow, owner));
       case "cnotes": return out(cnotes(q));
       case "users": if (admin) { const r = users(); r.youOwner = !!q._owner; return out(r); } break;
       case "nudges": if (!nudgesWaiting(q)) return out({ ok: true, nudges: [] }); break; // most checks: nothing new, no lock
@@ -189,6 +192,8 @@ function doPost(e) {
         case "schemaSrcPut": return out(schemaSrcPut(q, meRow, owner));
         case "psiPut": return out(psiPut(q, meRow, owner));
         case "nudge": return out(nudge(q));
+        case "reportsPut": return out(reportsPut(q, meRow, owner, admin));
+        case "reportsEdit": return out(reportsEdit(q, meRow, owner));
         case "nudges": return out(nudges(q));
       }
       if (!admin) return out({ ok: false, error: "admin only" });
@@ -2240,4 +2245,105 @@ function saveSettings(q) {
     props().setProperty("PSI_KEY", ks.slice(0, 10).join(","));
   }
   return { ok: true, settings: Object.assign(pub(), { psiKey: setting("PSI_KEY", "") }) };
+}
+
+// ---------- Client reports sheet (Clients › Reports) ----------
+// REPORTS_CFG { sheet, by, at, notes: { [client key]: { name, kind: "internal" | "paused" | "note", text, by, at } } }.
+// The sheet link is set by an admin and seen by everyone (each person reads the sheet with their own
+// Google sign-in). Ticks and text edited in the extension are written HERE, as this hub's owner, after
+// checking the cell still holds what the person saw; every change goes to the ReportLog tab of this
+// hub's own book (who, when, before, after), so nothing changed or cleared from the extension is lost.
+const REP_SHEET = /^https:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,})/;
+function repKey(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+function repNorm(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim(); }
+function repCfg() { return js(bigPropGet("REPORTS_CFG"), {}) || {}; }
+function repWho(meRow, owner) { return String((meRow && meRow.name) || (owner ? "admin" : "someone")).slice(0, 80); }
+function repLog(q, meRow, owner, e) {
+  const sh = table("ReportLog");
+  sh.appendRow([Utilities.getUuid().slice(0, 8), now(), String(q.install || "").slice(0, 60), repWho(meRow, owner), e.what, e.tab || "", e.gid || "", e.client || "", e.column || "", e.row == null ? "" : e.row, e.col == null ? "" : e.col, String(e.before == null ? "" : e.before).slice(0, 2000), String(e.after == null ? "" : e.after).slice(0, 2000)]);
+}
+function repLogRead(n) {
+  const sh = table("ReportLog"), last = sh.getLastRow();
+  if (last < 2) return [];
+  const k = Math.min(n, last - 1), head = SHEETS.ReportLog;
+  return sh.getRange(last - k + 1, 1, k, head.length).getValues().reverse().map(function (r) { const o = {}; head.forEach(function (h, i) { o[h] = r[i]; }); delete o.byInstall; return o; });
+}
+function reportsGet(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const c = repCfg();
+  return { ok: true, sheet: c.sheet || "", by: c.by || "", at: c.at || 0, notes: c.notes || {}, log: q.log ? repLogRead(Math.min(200, Number(q.log) || 60)) : undefined };
+}
+function reportsPut(q, meRow, owner, admin) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const c = repCfg(); c.notes = c.notes || {};
+  if (q.sheet != null) {
+    if (!admin) return { ok: false, error: "Only an admin can change the team's report sheet." };
+    const v = String(q.sheet).trim();
+    if (v && !REP_SHEET.test(v)) return { ok: false, error: "not a Google Sheets link" };
+    repLog(q, meRow, owner, { what: "sheet", before: c.sheet || "", after: v });
+    c.sheet = v.slice(0, 500); c.by = repWho(meRow, owner); c.at = now();
+  }
+  if (q.note) {
+    const n = q.note, k = repKey(n.name);
+    if (k.length < 2) return { ok: false, error: "no client name" };
+    const old = c.notes[k], show = function (x) { return x ? x.kind + (x.text ? ": " + x.text : "") : ""; };
+    if (n.remove) delete c.notes[k];
+    else {
+      const kind = ["internal", "paused", "note"].indexOf(n.kind) >= 0 ? n.kind : "note";
+      c.notes[k] = { name: String(n.name).trim().slice(0, 80), kind: kind, text: String(n.text || "").trim().slice(0, 300), by: repWho(meRow, owner), at: now() };
+    }
+    repLog(q, meRow, owner, { what: "note", client: String(n.name).slice(0, 80), before: show(old), after: show(c.notes[k]) });
+  }
+  const str = JSON.stringify(c);
+  if (str.length > 200000) return { ok: false, error: "Too many notes (over 200 KB)." };
+  bigPropSet("REPORTS_CFG", str);
+  return { ok: true, sheet: c.sheet || "", by: c.by || "", at: c.at || 0, notes: c.notes };
+}
+// q: { gid, row, col, head, crow?, ccol, chead, client, before: { t } | { chk }, after: { t } | { chk } }
+// row / col are where the extension saw the cell (0-based); the column is checked by its heading and the
+// row by its client name, and both are looked up again if the sheet moved, so a change never lands elsewhere.
+function reportsEdit(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const c = repCfg(), m = REP_SHEET.exec(c.sheet || "");
+  if (!m) return { ok: false, error: "No report sheet is set on the team hub." };
+  let ss; try { ss = SpreadsheetApp.openById(m[1]); } catch (e) { return { ok: false, error: Session.getEffectiveUser().getEmail() + " (the hub) can't open the report sheet - share it with that account as an editor." }; }
+  const sh = ss.getSheets().filter(function (x) { return String(x.getSheetId()) === String(q.gid); })[0];
+  if (!sh) return { ok: false, error: "That tab isn't in the sheet any more - refresh." };
+  const lastRow = Math.max(sh.getLastRow(), 1), lastCol = Math.max(sh.getLastColumn(), 1);
+  const vals = sh.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+  // headings: the first row with text, plus the row under it (merged cells carried across)
+  let hr = 0; while (hr < Math.min(6, vals.length - 1) && !vals[hr].some(function (v) { return repNorm(v); })) hr++;
+  const carry = function (row) { const o = []; for (let i = 0; i < lastCol; i++) o.push(repNorm((vals[row] || [])[i])); return o; }; // merged headings are filled in just below
+  try { sh.getRange(hr + 1, 1, 2, lastCol).getMergedRanges().forEach(function (mr) { const v = repNorm(mr.getDisplayValue()); for (let r = mr.getRow(); r <= mr.getLastRow(); r++) for (let k = mr.getColumn(); k <= mr.getLastColumn(); k++) if (vals[r - 1]) vals[r - 1][k - 1] = v; }); } catch (e) {}
+  // a second heading row ("16 October" under "What's next Status") only when it looks like one, as the extension reads it
+  const r2 = carry(hr + 1), twoRows = !r2[0] && !r2[1] && r2.some(function (v) { return v; }) && !r2.some(function (v) { return /^(TRUE|FALSE)$/.test(v); });
+  const h1 = carry(hr), h2 = r2.map(function (v, i) { return twoRows && v !== h1[i] ? v : ""; });
+  const headOf = function (i) { return [h1[i], h2[i]].filter(function (x) { return x; }).join(" · ") || "Notes"; };
+  const findCol = function (col, head) {
+    const want = repNorm(head);
+    if (col >= 0 && col < lastCol && (headOf(col) === want || h1[col] === want)) return col;
+    const hits = []; for (let i = 0; i < lastCol; i++) if (headOf(i) === want || h1[i] === want) hits.push(i);
+    return hits.length === 1 ? hits[0] : -1;
+  };
+  const col = findCol(Number(q.col), q.head), ccol = findCol(Number(q.ccol), q.chead);
+  if (col < 0) return { ok: false, changed: true, error: "Couldn't find the \"" + q.head + "\" column - the sheet changed, refresh." };
+  let row = Number(q.row);
+  const who = repNorm(q.client);
+  if (ccol >= 0 && who) {
+    if (!(row > hr && row < vals.length && repNorm(vals[row][ccol]) === who)) {
+      const hits = []; for (let r = hr + 1; r < vals.length; r++) if (repNorm(vals[r][ccol]) === who) hits.push(r);
+      if (!hits.length) return { ok: false, changed: true, error: "\"" + who + "\" isn't in that tab any more - refresh." };
+      hits.sort(function (a, b) { return Math.abs(a - row) - Math.abs(b - row); }); row = hits[0];
+    }
+  } else if (!(row > hr && row < vals.length)) return { ok: false, changed: true, error: "That row isn't there any more - refresh." };
+  const cell = sh.getRange(row + 1, col + 1);
+  if (cell.getFormula()) return { ok: false, error: "That cell has a formula - change it in the sheet." };
+  const b = q.before || {}, a = q.after || {};
+  const isChk = a.chk != null;
+  const nowV = isChk ? cell.getValue() === true : repNorm(cell.getDisplayValue());
+  const was = isChk ? !!b.chk : repNorm(b.t);
+  if (nowV !== was) return { ok: false, changed: true, now: isChk ? { chk: nowV } : { t: nowV }, error: "Someone changed this cell in the sheet since you loaded it - it now says " + (isChk ? (nowV ? "ticked" : "not ticked") : "\"" + nowV + "\"") + "." };
+  cell.setValue(isChk ? !!a.chk : String(a.t == null ? "" : a.t).slice(0, 5000));
+  repLog(q, meRow, owner, { what: q.undo ? "undo" : "edit", tab: sh.getName(), gid: String(q.gid), client: who, column: headOf(col), row: row, col: col, before: isChk ? (was ? "ticked" : "not ticked") : was, after: isChk ? (a.chk ? "ticked" : "not ticked") : repNorm(a.t) });
+  return { ok: true, row: row, col: col };
 }

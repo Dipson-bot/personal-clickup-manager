@@ -4348,7 +4348,7 @@ function wireCuClientMenu() {
     renderClickup();
   });
   document.addEventListener("click", () => { if (!menu.hidden) open(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) open(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu.hidden) { e.preventDefault(); open(false); } });
   cuClientBtnLabel();
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wireCuClientMenu); else setTimeout(wireCuClientMenu, 0);
@@ -4736,7 +4736,7 @@ function openCuFilterMenu(open) {
   document.addEventListener("click", (e) => {
     if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) openCuFilterMenu(false);
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) openCuFilterMenu(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu.hidden) { e.preventDefault(); openCuFilterMenu(false); } });
 })();
 
 chrome.runtime.onMessage.addListener((msg) => {

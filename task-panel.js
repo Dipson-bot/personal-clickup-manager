@@ -1826,7 +1826,7 @@
     // A click outside closes it (the calendar it opens for the day counts as inside).
     if (tePop && !tePop.contains(e.target) && !(e.target.closest && e.target.closest(".pcal, .pcm-cal, [class*='pcal']"))) closeTimePopover();
   }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && tePop) closeTimePopover(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && tePop) { e.preventDefault(); closeTimePopover(); } });
   function buildTimeEntries(sec, d) {
     sec.textContent = "";
     const h = el("div", "pcm-sec-h");
@@ -2393,7 +2393,7 @@
   let stMenu = null;
   const closeStMenu = () => { if (stMenu) { stMenu.remove(); stMenu = null; } };
   document.addEventListener("mousedown", (e) => { if (stMenu && !stMenu.contains(e.target)) closeStMenu(); }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeStMenu(); }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) closeStMenu(); }, true);
   // The statuses seen on your tasks, plus the usual ones (the status menu, and a
   // scheduled comment's "and set status to").
   async function knownStatuses() {
@@ -3480,7 +3480,7 @@
     back.focus();
     return b;
   }
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheet) { e.preventDefault(); close(); } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && sheet) { e.preventDefault(); close(); } });
 
   // Inline (side panel / options): make the list tall enough to show the open
   // panel and scroll it into view; restored when the panel closes.

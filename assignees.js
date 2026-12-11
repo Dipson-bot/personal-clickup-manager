@@ -366,7 +366,7 @@
     open(slot, row, t);
     pop._slot = slot;
   }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pop && !document.querySelector(".pcal-pop")) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && pop && !document.querySelector(".pcal-pop")) { e.preventDefault(); close(); } });
   window.addEventListener("scroll", (e) => { if (pop && e.target && e.target.nodeType === 1 && pop.contains(e.target)) return; close(); }, true);
   window.addEventListener("resize", close);
 })();

@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.6.7
+
+- Ranky can chat now: click Ranky and use How's my day?, What should I do next? (overdue work first) or Next meeting? for an instant answer from your tasks, timer and meetings. Ask anything else and Chrome's built-in AI answers in a sentence or two from your day and the How-to list, with an Open button that takes you there. It runs on this computer only, so your tasks never leave it; without the built-in AI it shows the closest how-tos. Search on the card opens the full search.
+- Esc works everywhere: it closes the pop-up, menu or dialog on top, one at a time and newest first (a menu over the calendar closes the menu, not both). With nothing open it leaves the box you are typing in, or goes back from a detail page like its ← Back button.
+- ClickUp setup shows how the ClickUp rate limit went: today's times it was hit, the times the extension slowed itself down to stay under it, the busiest minute, and the last 7 days. Copy diagnostics includes the same numbers.
+- Clients › Reports: the team's monthly report sheet inside the extension, the same for everyone once an admin shares the sheet link. Every month and Weekly Reporting is a tab, with the report links, who handles each client and the On-page / Off-page / Technical / Reviewed / Forwarded ticks. Tick, untick or change a status right in the table: it is written to the sheet, and History shows every change made from the extension (who, when, before and after) with Undo. Mark a client Internal or Paused, or add a note, and it stops counting as a missing report. Chips count what isn't reviewed, forwarded or linked yet (click to filter), search and sort any column, and View reads a report right here. Weekly Reporting warns when no new week has been filled in.
+- Google Docs, Sheets, Slides and Drive links anywhere in the extension now open in a reader inside it (Open in Google ↗ is still one click away). A big Doc that loads slowly switches to Google's own preview after a few seconds. Images and screenshot links (Lightshot, Imgur from Greenshot, Gyazo, ImgBB, attached pictures) open as a picture too, with ‹ › between the images next to each other.
+- Links copied from task descriptions with \_ in them (ClickUp's Markdown) open the right page again.
+- Teams: a task only people on no team are on (such as the marketing team) no longer counts toward a team's numbers or Done late; it is listed as not counted.
+- Site monitor recognises sites built with Astro, Next.js, Framer or Duda, so a site that left WordPress shows "not WordPress".
+- Ranky no longer starts big and then shrinks after a reload.
+
 ## v4.6.6
 
 - Google Calendar: connect it from the calendar (click the date at the top) and your meetings show on their days, in the list under the month and next to the date, with a reminder 10 minutes before each (click it to join). Read-only; meetings you declined are left out.

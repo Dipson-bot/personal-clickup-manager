@@ -130,6 +130,11 @@
       s.target = days * perDay;
       return s;
     };
+    // A task only people on no team have (the marketing team doing a client's posts) isn't the
+    // teams' work: it isn't counted (shown as "not counted" instead). Shared with a team member, or
+    // assigned to nobody, it counts.
+    const onTeam = new Set(teams.flatMap((x) => (x.members || []).map(String)));
+    const counted = (t) => !onTeam.size || !t.who.length || t.who.some((u) => onTeam.has(String(u)));
     const out = teams.map((tm) => {
       const people = tm.members.map((uid) => ({ uid, ...person(uid) }));
       const projects = (tm.projects || []).map((raw) => {
@@ -144,14 +149,16 @@
         const viaNames = !!(stem && lids && !lids.length); // no list of its own: look through the other project lists' tasks
         if (viaNames) src = projTasks;
         if (stem && (viaNames || !key(target).includes(stem))) src = src.filter((t) => key(t.name).includes(stem));
+        const skipped = src.filter((t) => !counted(t));
+        src = src.filter(counted);
         for (const t of src) addTask(ps, t, now);
-        return { ...ps, name, target, raw, lids: lids || [], found: viaNames || !lids || lids.length > 0, tasks: src };
+        return { ...ps, name, target, raw, lids: lids || [], found: viaNames || !lids || lids.length > 0, tasks: src, skipped };
       });
       // The team's work: its people's tasks and every task of its clients' lists, whoever it's assigned to (each once).
       const s = blank(), seen = new Set(), mine = [];
-      const take = (t) => { if (!seen.has(t.id)) { seen.add(t.id); addTask(s, t, now); mine.push(t); } };
+      const skipped = [], take = (t) => { if (seen.has(t.id)) return; seen.add(t.id); if (!counted(t)) { skipped.push(t); return; } addTask(s, t, now); mine.push(t); };
       for (const t of tasks) if (t.who.some((u) => tm.members.includes(u))) take(t);
-      for (const pj of projects) for (const t of pj.tasks) take(t);
+      for (const pj of projects) for (const t of pj.tasks.concat(pj.skipped)) take(t);
       s.trackedKnown = !!tracked;
       s.tracked = people.reduce((a, p) => a + p.tracked, 0);
       s.target = people.reduce((a, p) => a + p.target, 0);
@@ -163,7 +170,7 @@
         const home = teams.find((o) => o.id !== tm.id && (o.members || []).includes(uid));
         return { uid, name, ext: true, home: home ? home.name : "", ...ps, trackedKnown: false };
       }).sort((a, b) => (a.uid === NONE) - (b.uid === NONE) || b.due - a.due);
-      return { ...tm, ...s, people, extPeople, projects, tasks: mine };
+      return { ...tm, ...s, people, extPeople, projects, tasks: mine, skipped };
     });
     const totalEst = out.reduce((a, t) => a + t.est, 0);
     out.forEach((t) => { t.share = totalEst ? t.est / totalEst : 0; });
@@ -328,7 +335,8 @@
     if (lateOpen.length) tips.push(lateOpen.length + (lateOpen.length === 1 ? " task is" : " tasks are") + " past due and still open" + ((a) => (a.length ? ", mostly " + a.map((b) => b[0] + " (" + b[1] + ")").join(", ") : ""))(top(lateOpen, projOf)) + ". Finish or re-date these first.");
     if (toDo.length) tips.push(toDo.length + " more " + (toDo.length === 1 ? "is" : "are") + " due later in this period (" + hrs(toDo.reduce((a, x) => a + (x.est || 0), 0)) + " estimated).");
     if (seePeople && t.trackedKnown && t.target && tp < 80) tips.push("Tracked time is " + tp + "% of the daily target so far (" + hrs(t.tracked) + " of " + hrs(t.target) + ").");
-    if (!tips.length) tips.push(t.due ? "Everything due is done on time. Nothing to fix." : "Nothing is due for this team in this period.");
+    if (t.skipped && t.skipped.length) { const who = top(t.skipped, (x) => x.people || []); tips.push(t.skipped.length + (t.skipped.length === 1 ? " task" : " tasks") + " in this team's clients' lists " + (t.skipped.length === 1 ? "is" : "are") + " not counted: only people on no team (such as the marketing team) are on " + (t.skipped.length === 1 ? "it" : "them") + (seePeople && who.length ? " (" + who.map((a) => a[0]).join(", ") + ")" : "") + ". Add a person to a team (Edit teams) to count their work."); }
+    if (!tips.length || (tips.length === 1 && t.skipped && t.skipped.length)) tips.push(t.due ? "Everything due is done on time. Nothing to fix." : "Nothing is due for this team in this period.");
     const tile = (label, big, sub, cls, jump) => '<button type="button" class="td-tile" data-jump="' + jump + '" title="Show the details"><span>' + label + '</span><b class="' + (cls || "") + '">' + big + "</b>" + (sub ? "<em>" + sub + "</em>" : "") + "</button>";
     const doneCell = (d, n) => ({ v: n ? d / n : -1, t: d + " / " + n, h: '<span class="td-mini"><i style="width:' + pct(d, n) + '%"></i></span>' + d + " / " + n });
     const onCell = (o, d) => ({ v: d ? o / d : -1, t: d ? pct(o, d) + "%" : "", h: d ? '<span class="td-badge ' + tone(pct(o, d)) + '">' + pct(o, d) + "%</span>" : '<span class="ip-meta">—</span>' });

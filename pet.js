@@ -37,7 +37,57 @@
     return "happy";
   }
   const doneCount = (st) => ((st && st.tasks) || []).filter((t) => t && t.done).length;
-  window.PcmPetRules = { nudgesFrom, moodFrom, doneCount };
+  // ---- Ranky's chat: facts about my day, and the three quick answers (no AI needed) ----
+  const isDone = (t) => !!(t && (t.done || /^(complete|completed|closed|done)$/i.test(String(t.status || ""))));
+  const PRIO = { urgent: 0, high: 1, normal: 2, low: 3 };
+  const hmOf = (ms) => { const m = Math.max(0, Math.round((Number(ms) || 0) / 60000)); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + (m % 60) + "m"; };
+  function dayFacts(g, now) {
+    const st = g.clickupState || {}, t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+    const today = (Array.isArray(st.tasks) ? st.tasks : []).filter(Boolean);
+    const left = today.filter((t) => !isDone(t)).sort((a, b) => (PRIO[a.priority] ?? 2) - (PRIO[b.priority] ?? 2) || (Number(a.dueDateMs) || 9e15) - (Number(b.dueDateMs) || 9e15));
+    const overdue = (((g.insOpenCache && g.insOpenCache.tasks) || []).filter((t) => t && !isDone(t) && Number(t.dueDateMs) > 0 && Number(t.dueDateMs) < t0.getTime()))
+      .sort((a, b) => a.dueDateMs - b.dueDateMs);
+    const meet = ((g.meetMine && g.meetMine.items) || []).concat(g.gcalAuth ? ((g.gcalEvents && g.gcalEvents.items) || []).filter((x) => x && !x.allDay) : [])
+      .filter((x) => x && Number(x.end || x.start) > now).sort((a, b) => a.start - b.start)[0] || null;
+    const slack = (((g.slackMentions && g.slackMentions.items) || []).filter((x) => x && !x.answeredAt && !x.doneAt && (x.kind === "you" || x.kind === "dm"))).length;
+    return { spent: Number(st.spentMs) || 0, est: Number(st.estimateMs) || 0, target: Number(st.targetMs) || 0, done: today.length - left.length, total: today.length,
+      left, overdue, running: st.running ? { ...st.running, name: st.running.taskName || st.running.name || (today.concat((g.insOpenCache && g.insOpenCache.tasks) || []).find((t) => t && t.id === st.running.taskId) || {}).name || "" } : null, meet, slack };
+  }
+  const nm = (t) => { const s = String((t && (t.name || t.taskName)) || "a task").replace(/\s+/g, " ").trim(); return s.length <= 70 ? s : s.slice(0, 70).replace(/\s+\S*$/, "") + "…"; };
+  const when = (ms, now) => {
+    const d = new Date(ms), t = new Date(now), same = d.toDateString() === t.toDateString(), tm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (same) { const m = Math.round((ms - now) / 60000); return m <= 0 ? "now (" + tm + ")" : m < 60 ? "in " + m + " min (" + tm + ")" : "today at " + tm; }
+    const tm1 = new Date(now + 86400000);
+    return (d.toDateString() === tm1.toDateString() ? "tomorrow" : d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" })) + " at " + tm;
+  };
+  const dot = (x) => (/[.!?…]$/.test(x) ? x : x + "."); // "…" from a cut name already ends the sentence
+  function intentOf(q) {
+    const s = String(q || "").toLowerCase();
+    if (/\b(meeting|meet|call|standup|stand-up)s?\b/.test(s) && !/\bhow (do|can|to)\b/.test(s)) return "meet";
+    if (/what (should|do|can) i (do|work|start|pick)|what('?s| is)? next|next task|what to (do|work)|where (do|should) i start|priorit/.test(s)) return "next";
+    if (/how('?s| is| am i)( my)? (day|doing|going)|my (day|progress)|how much (time|have i)|tracked today|on track|summary of (my|today)/.test(s)) return "day";
+    return "";
+  }
+  function quickAnswer(kind, f, now) {
+    if (kind === "day") {
+      if (!f.total && !f.spent) return "I don't see any tasks due today yet. Refresh ClickUp on the dashboard if that looks wrong.";
+      const goal = f.target || f.est;
+      let a = "Today: " + hmOf(f.spent) + " tracked" + (goal ? " of " + hmOf(goal) + (f.target ? " target" : " planned") : "") + ", " + f.done + " of " + f.total + " tasks done.";
+      if (f.running) a += " Your timer is on " + dot(nm(f.running));
+      if (f.overdue.length) a += " " + f.overdue.length + " overdue task" + (f.overdue.length === 1 ? "" : "s") + " still open.";
+      if (f.slack) a += " " + f.slack + " Slack message" + (f.slack === 1 ? "" : "s") + " waiting for you.";
+      if (goal && f.spent >= goal) a += " Target met, nice work! 🎉";
+      return a;
+    }
+    if (kind === "next") {
+      if (f.overdue.length) { const t = f.overdue[0]; return "Start with the oldest overdue one: " + nm(t) + (t.client ? " (" + t.client + ")" : "") + ", due " + new Date(t.dueDateMs).toLocaleDateString([], { day: "numeric", month: "short" }) + "." + (f.left[0] ? " Then " + dot(nm(f.left[0])) : ""); }
+      if (f.left.length) { const t = f.left[0], rest = Math.max(0, (Number(t.estimateMs) || 0) - (Number(t.spentMs) || 0)); return "Next: " + nm(t) + (t.client ? " (" + t.client + ")" : "") + (rest ? ", about " + hmOf(rest) + " left on it" : "") + "." + (f.left.length > 1 ? " " + (f.left.length - 1) + " more due today after that." : ""); }
+      return "Everything due today is done. 🎉 Look at What's Next or this week's tasks for what comes after.";
+    }
+    if (kind === "meet") return f.meet ? "Next meeting: " + String(f.meet.title || "a meeting") + ", " + when(f.meet.start, now) + "." : "No meetings coming up that I know of.";
+    return "";
+  }
+  window.PcmPetRules = { nudgesFrom, moodFrom, doneCount, dayFacts, intentOf, quickAnswer };
   if (!document.getElementById("sideNav")) return; // the main page only (it has the sidebar)
 
   const LINES = {
@@ -104,12 +154,22 @@
   .pet-row .pet-conf { position: absolute; inset: -10px; pointer-events: none; }
   .pet-row .pet-conf i { position: absolute; left: 50%; top: 40%; font-style: normal; font-size: 12px; opacity: 0; }
   .pet-row.party .pet-conf i { animation: petConf 1.2s ease-out 2; }
-  .pet-card { width: 236px; margin: 0 0 8px; padding: 10px; border: 1px solid var(--border, #e4e4e7); border-radius: 12px; background: var(--card, #fff); color: var(--text, #18181b); box-shadow: 0 10px 28px rgba(0,0,0,.18); }
+  .pet-card { width: 272px; margin: 0 0 8px; padding: 10px; border: 1px solid var(--border, #e4e4e7); border-radius: 12px; background: var(--card, #fff); color: var(--text, #18181b); box-shadow: 0 10px 28px rgba(0,0,0,.18); }
   .pet-card[hidden] { display: none; }
   .pet-card h4 { margin: 0 0 6px; font-size: 13px; }
   .pet-card form { display: flex; gap: 6px; margin-bottom: 8px; }
   .pet-card input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--border, #d4d4d8); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
   .pet-card .go { padding: 4px 9px; border: 0; border-radius: 8px; background: var(--st-brand, #f59e0b); color: var(--st-on-brand, #fff); font: inherit; font-weight: 700; cursor: pointer; }
+  .pet-card .chat { display: flex; flex-direction: column; gap: 5px; max-height: 230px; overflow-y: auto; margin: 0 0 8px; padding: 2px; }
+  .pet-card .chat[hidden] { display: none; }
+  .pet-card .msg { max-width: 88%; padding: 6px 8px; border-radius: 10px; font-size: 12px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pet-card .msg.me { align-self: flex-end; background: var(--st-brand, #f59e0b); color: var(--st-on-brand, #fff); border-bottom-right-radius: 3px; }
+  .pet-card .msg.rk { align-self: flex-start; background: rgba(127,127,127,.12); border-bottom-left-radius: 3px; }
+  .pet-card .msg.wait { opacity: .7; font-style: italic; }
+  .pet-card .msg .og { display: block; margin-top: 5px; padding: 3px 8px; border: 1px solid var(--border, #d4d4d8); border-radius: 7px; background: var(--card, #fff); color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+  .pet-card .qk { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .pet-card .qk button { padding: 3px 8px; border: 1px solid var(--border, #e4e4e7); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 11.5px; cursor: pointer; }
+  .pet-card .qk button:hover, .pet-card .msg .og:hover { background: rgba(245,158,11,.12); }
   .pet-card .nl { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
   .pet-card .nl button { text-align: left; padding: 5px 7px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .pet-card .nl button:hover { background: rgba(245,158,11,.1); }
@@ -232,8 +292,19 @@
     }
     row.classList.toggle("big", !!size);
     if (size) row.style.setProperty("--pet-size", size); else row.style.removeProperty("--pet-size");
+    try { localStorage.setItem("pcmPetSize", size); } catch (e) {}
     if (!!size !== was) place();
   }
+  // Start at the size it settled on last time (no big-then-small jump while the sidebar
+  // fills in after a reload), and measure again whenever anything in the sidebar changes.
+  try { const s0 = localStorage.getItem("pcmPetSize"); if (s0) { row.classList.add("big"); row.style.setProperty("--pet-size", s0); } } catch (e) {}
+  let sizeQ = 0;
+  const sizeSoon = () => { if (!sizeQ) sizeQ = requestAnimationFrame(() => { sizeQ = 0; sizeUp(); }); };
+  try {
+    new MutationObserver((ms) => { if (ms.some((m) => !row.contains(m.target) && m.target !== row)) sizeSoon(); })
+      .observe(nav, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class", "style"] });
+    new ResizeObserver(sizeSoon).observe(nav);
+  } catch (e) {}
   function place() {
     const r = me.getBoundingClientRect(), row1 = getComputedStyle(nav).flexDirection === "row"; // narrow window: the sidebar is a top bar
     const seen = !row.hidden && !row1 && !card.hidden && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; // the root only holds the open card
@@ -273,7 +344,7 @@
       bub.hidden = false; bub.dataset.key = "";
       bub.innerHTML = esc(idleLine) + (sp || es ? '<span class="sub">Today: ' + esc(hm(sp)) + " tracked" + (es ? " of " + esc(hm(es)) + " planned" : "") + "</span>" : "");
     }
-    if (!card.hidden) paintCard();
+    if (!card.hidden) paintNudges();
   }
   function say(t, ms) { line = t; lineUntil = Date.now() + (ms || 5000); paint(); setTimeout(paint, (ms || 5000) + 50); }
   // A big Ranky beside the search box while it looks (any search), gone when the search closes.
@@ -313,36 +384,118 @@
     G.settings = { ...(G.settings || {}), petAvatar: k }; mood = ""; paint();
     try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { petAvatar: k } }, () => void chrome.runtime.lastError); } catch (e) {}
   }
+  // ---- the card: chat with Ranky ----
+  const chat = []; // { who: "me" | "rk", text, guide }; kept while the page is open
+  let busy = null; // AbortController of the answer being written
+  const QUICK = [["day", "How's my day?"], ["next", "What should I do next?"], ["meet", "Next meeting?"]];
+  function paintChat() {
+    const box = card.querySelector(".chat");
+    if (!box) return;
+    box.hidden = !chat.length && !busy;
+    box.innerHTML = chat.map((m, i) => '<div class="msg ' + m.who + '">' + esc(m.text) +
+      (m.guides || []).map((g, j) => '<button type="button" class="og" data-g="' + i + "." + j + '">Open: ' + esc(g.title) + " ›</button>").join("") + "</div>").join("") +
+      (busy ? '<div class="msg rk wait">Thinking…</div>' : "");
+    box.querySelectorAll("[data-g]").forEach((b) => { b.onclick = () => { const [i, j] = b.dataset.g.split(".").map(Number), g = chat[i].guides[j]; card.hidden = true; if (window.PcmSearch && window.PcmSearch.goGuide) window.PcmSearch.goGuide(g.id); }; });
+    box.scrollTop = box.scrollHeight;
+  }
+  function paintNudges() {
+    const nl = card.querySelector(".nl");
+    if (!nl) return;
+    nl.innerHTML = nudges.length ? nudges.map((n, i) => '<button type="button" data-n="' + i + '">' + esc(n.ico + " " + n.text) + "</button>").join("") : '<span class="ok">Nothing needs you right now. 🌟</span>';
+    nl.querySelectorAll("[data-n]").forEach((b) => { b.onclick = () => { card.hidden = true; goto(nudges[Number(b.dataset.n)].act); }; });
+  }
+  function openSearch(q) {
+    card.hidden = true;
+    if (!window.PcmSearch) return;
+    Promise.resolve(window.PcmSearch.open()).catch(() => {});
+    // open() keeps loading tasks after the box shows: fill it in as soon as the box is there.
+    let tries = 0;
+    const fill = () => {
+      const box = document.querySelector(".pcs-back .pcs-box input");
+      if (!box) { if (++tries < 40) setTimeout(fill, 50); return; }
+      bigPet(q);
+      if (q) { box.value = q; box.dispatchEvent(new Event("input", { bubbles: true })); }
+    };
+    fill();
+  }
+  // A question: my day / next / meeting are answered from what the extension already
+  // knows (instant). Anything else goes to Chrome's built-in AI, on this computer only,
+  // with today's facts and the closest How-to entries; it may only point at those entries.
+  async function ask(q, kind) {
+    const now = Date.now(), f = dayFacts(G, now);
+    chat.push({ who: "me", text: q });
+    const k = kind || intentOf(q);
+    if (k) { chat.push({ who: "rk", text: quickAnswer(k, f, now) }); paintChat(); return; }
+    const ranked = window.PcmSearch && window.PcmSearch.rankGuides ? window.PcmSearch.rankGuides(q).filter((x) => x.s > 0).slice(0, 6).map((x) => x.g) : [];
+    const fallback = () => ranked[0]
+      ? { who: "rk", text: ranked[1] ? "These look closest:" : "This looks like the closest how-to:", guides: ranked.slice(0, 2) }
+      : { who: "rk", text: "I'm not sure about that one. Try other words, or press Search to look through everything." };
+    let engine = "online";
+    try { engine = window.PcmAI ? await window.PcmAI.engine() : "online"; } catch (e) {}
+    if (engine !== "builtin") { chat.push(fallback()); paintChat(); return; } // your day stays on this computer: no online AI here
+    if (busy) busy.abort();
+    const ac = busy = new AbortController();
+    paintChat();
+    const stopT = setTimeout(() => ac.abort(), 30000);
+    const facts = [
+      "Time tracked today: " + hmOf(f.spent) + (f.target ? ", daily target " + hmOf(f.target) : "") + (f.est ? ", planned " + hmOf(f.est) : ""),
+      "Tasks due today: " + f.total + " (" + f.done + " done)" + (f.left.length ? ". Not done: " + f.left.slice(0, 5).map((t) => nm(t) + (t.estimateMs ? " [" + hmOf(t.estimateMs) + "]" : "")).join("; ") : ""),
+      "Overdue: " + f.overdue.length + (f.overdue.length ? " (oldest: " + nm(f.overdue[0]) + ")" : ""),
+      "Timer: " + (f.running ? "running on " + nm(f.running) : "not running"),
+      "Next meeting: " + (f.meet ? String(f.meet.title) + ", " + when(f.meet.start, now) : "none known"),
+      "Slack messages waiting for a reply: " + f.slack,
+    ].join("\n");
+    const past = chat.slice(-7, -1).map((m) => (m.who === "me" ? "User: " : "Ranky: ") + m.text).join("\n");
+    const ids = ranked.map((g) => g.id);
+    const system = "You are Ranky, the small friendly helper inside a Chrome extension that manages ClickUp tasks and time for an SEO team member. " +
+      "Answer in 1 to 3 short, plain sentences. Use ONLY the facts and how-to entries given; never invent features, buttons, tasks, numbers or names. " +
+      "If the question is how to do something in the extension, answer from the closest how-to entry and put its id in guide. " +
+      "If nothing given answers it, say you don't know and set guide to \"none\". Reply ONLY with JSON {\"reply\": \"...\", \"guide\": \"id or none\"}.";
+    const prompt = "Facts about my day:\n" + facts + "\n\nHow-to entries (id: title - answer):\n" +
+      (ranked.length ? ranked.map((g) => g.id + ": " + g.title + " - " + String(g.a || "").slice(0, 260)).join("\n") : "(none)") +
+      (past ? "\n\nEarlier in this chat:\n" + past : "") + "\n\nQuestion: " + q.slice(0, 400);
+    let out;
+    try {
+      const text = await window.PcmAI.generate(system, prompt, { signal: ac.signal, engine: "builtin",
+        schema: { type: "object", properties: { reply: { type: "string" }, guide: { type: "string", enum: ids.concat("none") } }, required: ["reply", "guide"] } });
+      let j = {};
+      try { j = JSON.parse((String(text).match(/\{[\s\S]*\}/) || ["{}"])[0]); } catch (e) {}
+      const reply = String(j.reply || "").trim().slice(0, 600);
+      const g = ranked.find((x) => x.id === j.guide) || null;
+      out = reply ? { who: "rk", text: reply, guides: g ? [g] : [] } : fallback();
+    } catch (e) {
+      if (ac.signal.aborted && busy !== ac) return; // a newer question replaced this one
+      out = fallback();
+    } finally { clearTimeout(stopT); if (busy === ac) busy = null; }
+    chat.push(out);
+    paintChat();
+  }
   function paintCard() {
     card.innerHTML = "<h4>Hi! I'm Ranky 👋</h4>" +
-      '<form><input type="text" placeholder="Ask me how to…" aria-label="Ask how to do something" /><button type="submit" class="go">Ask</button></form>' +
-      '<div class="nl">' + (nudges.length ? nudges.map((n, i) => '<button type="button" data-n="' + i + '">' + esc(n.ico + " " + n.text) + "</button>").join("") : '<span class="ok">Nothing needs you right now. 🌟</span>') + "</div>" +
+      '<div class="chat" aria-live="polite" hidden></div>' +
+      '<div class="qk">' + QUICK.map(([k, t]) => '<button type="button" data-q="' + k + '">' + esc(t) + "</button>").join("") + "</div>" +
+      '<form><input type="text" placeholder="Ask me anything…" aria-label="Ask Ranky about your day or how to do something" /><button type="submit" class="go">Ask</button></form>' +
+      '<div class="nl"></div>' +
       '<div class="pick" role="group" aria-label="Pick a look">' + Object.keys(AV).map((k) => '<button type="button" data-av="' + k + '" title="' + AV[k].name + '" aria-pressed="' + (k === avOf(G)) + '">' + svg("happy", "", k) + "</button>").join("") + "</div>" +
-      '<div class="ft"><button type="button" data-hide>Hide the pet</button><button type="button" data-close>Close</button></div>';
+      '<div class="ft"><button type="button" data-srch title="Search tasks, settings and how-tos (Ctrl K)">Search</button><button type="button" data-hide>Hide the pet</button><button type="button" data-close>Close</button></div>';
     const inp = card.querySelector("input");
     card.querySelector("form").onsubmit = (e) => {
       e.preventDefault();
       const q = inp.value.trim();
-      card.hidden = true;
-      if (!window.PcmSearch) return;
-      Promise.resolve(window.PcmSearch.open()).catch(() => {});
-      // open() keeps loading tasks after the box shows: fill it in as soon as the box is there.
-      let tries = 0;
-      const fill = () => {
-        const box = document.querySelector(".pcs-back .pcs-box input");
-        if (!box) { if (++tries < 40) setTimeout(fill, 50); return; }
-        bigPet(q);
-        if (q) { box.value = q; box.dispatchEvent(new Event("input", { bubbles: true })); }
-      };
-      fill();
+      if (!q) return;
+      inp.value = "";
+      ask(q);
     };
-    card.querySelectorAll("[data-n]").forEach((b) => { b.onclick = () => { card.hidden = true; goto(nudges[Number(b.dataset.n)].act); }; });
+    card.querySelectorAll("[data-q]").forEach((b) => { b.onclick = () => ask(b.textContent, b.dataset.q); });
+    card.querySelector("[data-srch]").onclick = () => openSearch(inp.value.trim());
     card.querySelector("[data-close]").onclick = () => { card.hidden = true; };
-    card.querySelectorAll("[data-av]").forEach((b) => { b.onclick = () => setAvatar(b.dataset.av); });
+    card.querySelectorAll("[data-av]").forEach((b) => { b.onclick = () => { setAvatar(b.dataset.av); card.querySelectorAll("[data-av]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.av === avOf(G)))); }; });
     card.querySelector("[data-hide]").onclick = async () => {
       const r = await new Promise((ok) => { try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { petOff: true } }, (x) => { void chrome.runtime.lastError; ok(x); }); } catch (e) { ok(null); } });
       void r; row.hidden = true; place(); // back from General › Show the RankMeTop pet
     };
+    paintNudges();
+    paintChat();
     setTimeout(() => inp.focus(), 0);
   }
   me.onclick = () => {
@@ -362,9 +515,9 @@
     }
     const n = nudges.find((x) => x.key === k); if (n) goto(n.act);
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !card.hidden) card.hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !card.hidden) { e.preventDefault(); card.hidden = true; } });
 
-  const KEYS = ["settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "petSnooze"];
+  const KEYS = ["settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "petSnooze", "meetMine"];
   async function load() {
     G = await chrome.storage.local.get(KEYS).catch(() => ({}));
     const dc = doneCount(G.clickupState);

@@ -3672,7 +3672,7 @@ function cuWireListToWeek(container) {
     if (cuListSel.has(id)) cuListSel.delete(id); else cuListSel.add(id);
     container.querySelectorAll(".cu-task").forEach((r) => { if (r._cuTask && cuWeekId(r._cuTask) === id) r.classList.toggle("tl-sel", cuListSel.has(id)); });
   }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && cuListSel.size) { cuListSel.clear(); container.querySelectorAll(".tl-sel").forEach((x) => x.classList.remove("tl-sel")); } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && cuListSel.size) { cuListSel.clear(); container.querySelectorAll(".tl-sel").forEach((x) => x.classList.remove("tl-sel")); } });
   container.addEventListener("dragstart", (e) => {
     const row = rowOf(e);
     if (!pickable(row)) return;
@@ -3734,7 +3734,7 @@ function cuWireWeekDrag(box, cu) {
   if (box._wkDrag) return;
   box._wkDrag = true;
   // Esc unpicks; so does a plain click on an empty part of the card.
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && optWeekSel.size) cuWeekClearSel(box); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && optWeekSel.size) { e.preventDefault(); cuWeekClearSel(box); } });
   box.addEventListener("click", (e) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || !optWeekSel.size) return;
     if (!(e.target.closest && e.target.closest(".cu-task, button, a, input, select, .flt-tot"))) cuWeekClearSel(box);
@@ -4851,7 +4851,7 @@ async function loadWorkspaceClients() {
     if (optFltLast) { optFltReuse = true; optFltArmed = true; renderOptionsFilter(); }
   });
   document.addEventListener("click", () => { if (!menu.hidden) open(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) open(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu.hidden) { e.preventDefault(); open(false); } });
   setTimeout(exClientBtnLabel, 0);
 })();
 
@@ -5530,7 +5530,7 @@ function initOptionsFilterControls() {
   btn.onclick = (e) => { e.stopPropagation(); open(menu.hidden); };
   menu.addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", () => { if (!menu.hidden) open(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) open(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu.hidden) { e.preventDefault(); open(false); } });
   menu.addEventListener("change", (e) => {
     const el = e.target;
     if (!el) return;
@@ -8223,7 +8223,7 @@ function cuClientPaintSearch() {
     optRepaintCuPreview();
   });
   document.addEventListener("click", () => { if (!menu.hidden) open(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) open(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu.hidden) { e.preventDefault(); open(false); } });
   cuClientBtnLabel();
 })();
 function cuPrettyName(s) { s = String(s || ""); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
@@ -10123,7 +10123,7 @@ function insOpenDrill(drill, client) {
   document.addEventListener("click", (e) => {
     if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) optOpenCuFilterMenu(false);
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) optOpenCuFilterMenu(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu.hidden) { e.preventDefault(); optOpenCuFilterMenu(false); } });
 })();
 
 // -----------------------------------------------------------------------------
@@ -11596,10 +11596,25 @@ setInterval(() => { if (!document.hidden) syncClickupRunning(); }, 60000);
 // One section visible at a time; the choice is remembered (per browser) and can
 // be deep-linked with #dashboard / #clickup / #agent / #sites / #general.
 const OPT_TABS = ["dashboard", "insights", "slack", "clickup", "builtin", "agent", "sites", "whatsnext", "hub", "guide", "reminders", "files", "bulk", "admin", "general", "automation"];
+// Clients has two sub-tabs: Files & notes, and Reports (the team's report sheet + Slack reports). "files/reports" opens Reports.
+let clSub = (() => { try { return localStorage.getItem("clSub") === "reports" ? "reports" : "files"; } catch (e) { return "files"; } })();
+function clSetSub(s) {
+  clSub = s === "reports" ? "reports" : "files";
+  try { localStorage.setItem("clSub", clSub); } catch (e) {}
+  document.querySelectorAll("#clSubNav [data-clsub]").forEach((b) => { const on = b.dataset.clsub === clSub; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+  document.querySelectorAll('.panel[data-panel="files"] [data-clsub-of]').forEach((el) => { el.hidden = el.dataset.clsubOf !== clSub; });
+  const v = document.getElementById("clReportView");
+  if (clSub === "reports" && v && window.PcmReports && document.querySelector('.panel[data-panel="files"].on')) { try { window.PcmReports.render(v); } catch (e) { v.textContent = "Couldn't show this: " + e.message; } }
+}
+document.querySelectorAll("#clSubNav [data-clsub]").forEach((b) => { b.onclick = () => { clSetSub(b.dataset.clsub); history.replaceState(null, "", "#files" + (clSub === "reports" ? "/reports" : "")); }; });
 function showOptTab(name) {
+  name = String(name || "");
+  if (name === "insights/reports") name = "files/reports"; // Reports moved from Insights to Clients
   // "insights/plan" = the Insights tab on its Plan sub-tab (links, notifications).
-  const subM = /^insights\/(health|plan|performance|teams|descriptions)$/.exec(String(name || ""));
+  const subM = /^insights\/(health|plan|performance|teams|descriptions)$/.exec(name);
   if (subM) { insSetSub(subM[1]); name = "insights"; }
+  const clM = /^files\/(files|reports)$/.exec(name);
+  if (clM) { clSub = clM[1]; name = "files"; }
   if (!OPT_TABS.includes(name)) name = "dashboard";
   // The Automation tab exists only once /automation has shown it (automation.js).
   if (name === "automation" && !document.querySelector('#sideNav [data-tab="automation"]')) name = "dashboard";
@@ -11610,15 +11625,16 @@ function showOptTab(name) {
   if (name === "slack") { try { renderSlackTab(); } catch (e) {} }
   if (name === "builtin") { try { window.PcmBuiltin && window.PcmBuiltin.render(); } catch (e) {} }
   if (name === "whatsnext") { try { window.PcmWhatsNext && window.PcmWhatsNext.render(); } catch (e) {} }
+  if (name === "files") clSetSub(clSub);
   try { localStorage.setItem("optTab", name); } catch (e) {}
-  const want = "#" + name + (name === "insights" && insSub !== "health" ? "/" + insSub : "");
+  const want = "#" + name + (name === "insights" && insSub !== "health" ? "/" + insSub : name === "files" && clSub === "reports" ? "/reports" : "");
   if (location.hash !== want) history.replaceState(null, "", want);
 }
 if (document.body.classList.contains("tabbed")) {
   document.querySelectorAll("#sideNav [data-tab]").forEach((b) => { b.onclick = () => { showOptTab(b.dataset.tab); window.scrollTo({ top: 0 }); }; });
   document.querySelectorAll("[data-goto]").forEach((b) => { b.onclick = () => showOptTab(b.dataset.goto); });
   let first = (location.hash || "").replace("#", "");
-  if (!OPT_TABS.includes(first) && !/^insights\/(health|plan|performance|teams|descriptions)$/.test(first)) { try { first = localStorage.getItem("optTab") || ""; } catch (e) { first = ""; } }
+  if (!OPT_TABS.includes(first) && !/^(insights\/(health|plan|performance|teams|descriptions|reports)|files\/(files|reports))$/.test(first)) { try { first = localStorage.getItem("optTab") || ""; } catch (e) { first = ""; } }
   showOptTab(first || "dashboard");
   window.addEventListener("hashchange", () => showOptTab((location.hash || "").replace("#", "")));
 }
@@ -12062,7 +12078,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "pet.js", "lib-meetings.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "pet.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -13271,3 +13287,23 @@ chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local" || !(c
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)) load(); }); } catch (e) {}
   load();
 })();
+
+// ClickUp setup: how the rate limit went (lib-clickup.js writes cuRateStats).
+async function paintCuRate() {
+  const el = $("cuRateLine");
+  if (!el) return;
+  const g = await chrome.storage.local.get("cuRateStats").catch(() => ({}));
+  const days = (g.cuRateStats && g.cuRateStats.days) || {};
+  const d = new Date(), today = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const t = days[today] || { hit: 0, slowed: 0, waitMs: 0, peak: 0 };
+  const keys = Object.keys(days).sort().slice(-7);
+  const wkHit = keys.reduce((a, k) => a + (days[k].hit || 0), 0), wkSlow = keys.reduce((a, k) => a + (days[k].slowed || 0), 0);
+  const many = t.hit >= 3 || wkHit >= 10;
+  el.innerHTML = "<b>ClickUp rate limit</b> (about 100 requests a minute): today " +
+    (t.hit ? '<span class="' + (many ? "warn" : "") + '">hit ' + t.hit + " time" + (t.hit === 1 ? "" : "s") + "</span>" : "not hit") +
+    ", slowed down " + t.slowed + " time" + (t.slowed === 1 ? "" : "s") + (t.waitMs ? " (" + Math.round(t.waitMs / 1000) + " s in all)" : "") +
+    (t.peak ? ", busiest minute " + t.peak + " requests" : "") + ". Last " + keys.length + " day" + (keys.length === 1 ? "" : "s") + ": hit " + wkHit + ", slowed " + wkSlow + "." +
+    (many ? ' <span class="warn">That is often: tell the developer (the ClickUp Tracker app or another computer may be using the same token).</span>' : "");
+}
+paintCuRate();
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.cuRateStats) paintCuRate(); });

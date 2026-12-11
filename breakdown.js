@@ -38,7 +38,7 @@
   let box = null;
   const close = () => { if (box) { box.remove(); box = null; } };
   document.addEventListener("click", (e) => { if (box && !box.contains(e.target) && !(e.target.closest && e.target.closest(".pbd-link"))) close(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); });
   const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   const num = (v) => Number(v) || 0;
 

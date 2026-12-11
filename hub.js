@@ -869,7 +869,7 @@
   const durS = (ms) => { const m = Math.round((Number(ms) || 0) / 60000); const h = Math.floor(m / 60); return h ? h + "h" + (m % 60 ? " " + (m % 60) + "m" : "") : m + "m"; };
   let dayPop = null;
   function closeDayPop() { if (dayPop) { if (dayPop._back) dayPop._back.remove(); dayPop.remove(); dayPop = null; } }
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && dayPop) closeDayPop(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && dayPop) { e.preventDefault(); closeDayPop(); } });
   // Their open tasks due this week (and overdue), from ClickUp: the workspace Admin
   // token reads other people's (the same lookup as Bulk edit › Whose tasks).
   async function loadWeekTasks(u, host, btn) {
@@ -925,7 +925,7 @@
     paint("week");
   }
   document.addEventListener("mousedown", (e) => { if (dayPop && !dayPop.contains(e.target) && !(e.target.closest && e.target.closest(".hb-click"))) closeDayPop(); }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDayPop(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) closeDayPop(); });
   // The page scrolls: it follows its row, and closes once the row is off screen.
   window.addEventListener("scroll", (e) => { if (dayPop && dayPop._place && !(e.target && e.target.nodeType === 1 && dayPop.contains(e.target))) dayPop._place(); }, true);
   function bars(box, title, est, trk, tgt, sub) {

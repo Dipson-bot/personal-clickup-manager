@@ -484,9 +484,21 @@
     { id: "handovertask", title: "Hand a task over to someone else (one owner per task)", tab: "insights", card: "Health",
       keys: "hand over handover handed over one owner per task remove myself take me off shared with others old client previous assignee transfer reassign watcher",
       a: "Two ways. On any task: click its people (the avatars) and press ⇄ next to the person who keeps it, then ⇄ again - they stay on, a comment tags them (\u201CHanded over to @Name\u201D, so the history is in ClickUp) and you come off. For many at once: Insights › Health › Shared with others lists every open task someone else is on with you; press Hand over on a row, or narrow the list with the client filter or search and press Hand over all shown (tasks with several other people are skipped - pick who keeps each one on its row)." },
-    { id: "pet", title: "Ranky, the RankMeTop pet (nudges, ask how to, hide it)", tab: "general", card: "Features",
-      keys: "pet ranky mascot bot animated character reminder nudge chat ask hide pet turn off pet show pet bottom corner sidebar avatar change pet look cat dog dragon bunny",
-      a: "Ranky sits at the bottom of the sidebar. Its bubble shows the most urgent nudge: a meeting in the next 15 minutes (Google Calendar connected), Slack messages waiting for your reply, overdue tasks, no timer running in work hours, or a timer still running after 5 PM; the red number counts them. Click the bubble to go there, or × to quiet that nudge for 2 hours. Click Ranky to see every nudge and type a question (\"how do I change due dates?\"): it opens the search with your question. Its face follows your day (worried with overdue work, sleepy after 5 PM) and it celebrates when you finish a task. Whenever you search (Ctrl K, the search bar or asking Ranky), a big Ranky looks it up beside the search box. Change its look (Ranky, Cat, Dog, Dragon or Bunny) with the little pictures on its card or the list in General › Features. Its colours follow your palette and dark mode, and with Task weather on it dresses for the weather. Hide it with Hide the pet on its card, or General › Features › Show Ranky." },
+    { id: "pet", title: "Ranky, the RankMeTop pet (nudges, chat, ask how to, hide it)", tab: "general", card: "Features",
+      keys: "pet ranky mascot bot chatbot chat assistant ai built-in ai how is my day what next next meeting animated character reminder nudge chat ask hide pet turn off pet show pet bottom corner sidebar avatar change pet look cat dog dragon bunny",
+      a: "Ranky sits at the bottom of the sidebar. Its bubble shows the most urgent nudge: a meeting in the next 15 minutes (Google Calendar connected), Slack messages waiting for your reply, overdue tasks, no timer running in work hours, or a timer still running after 5 PM; the red number counts them. Click the bubble to go there, or × to quiet that nudge for 2 hours. Click Ranky to chat: the buttons How's my day?, What should I do next? and Next meeting? answer at once from your tasks, timer and meetings (overdue work comes first). Type any other question (\"how do I change due dates?\") and Chrome's built-in AI answers in a sentence or two from your day and the How-to list, with an Open button that takes you there; it runs on this computer only, so your tasks never leave it. Without the built-in AI it shows the closest how-tos instead, and Search opens the full search. Its face follows your day (worried with overdue work, sleepy after 5 PM) and it celebrates when you finish a task. Whenever you search (Ctrl K, the search bar or asking Ranky), a big Ranky looks it up beside the search box. Change its look (Ranky, Cat, Dog, Dragon or Bunny) with the little pictures on its card or the list in General › Features. Its colours follow your palette and dark mode, and with Task weather on it dresses for the weather. Hide it with Hide the pet on its card, or General › Features › Show Ranky." },
+    { id: "clientreports", title: "See the monthly client reports and weekly reporting, tick them off and read a report", tab: "files/reports", to: "#clReportCard",
+      keys: "report reports monthly report client report weekly reporting sheet forwarded reviewed tick untick edit status on-page off-page technical report docs view read open google doc history undo who changed note internal paused no report needed share sheet link august september october november",
+      a: "Clients › Reports shows the team's report sheet; an admin pastes its link once (Share it with the team) and everyone sees it. Each tab of the sheet (every month and Weekly Reporting) is a tab here. Click a tick to tick or untick it, or click a status or text cell to change it: it is written to the sheet with your name, and History lists every change made from the extension (who, when, before and after) with Undo. '+ note' next to a client marks it Internal or Paused (no report needed, left out of the counts) or adds a note the whole team sees. The chips count the reports, the ones with no report link, not reviewed and not forwarded; click one to show only those. View reads a report right here (‹ › or the arrow keys move between reports, Esc closes); ↗ opens it in Google Docs." },
+    { id: "viewfiles", title: "Read a Google Doc, Sheet or Slides link, or look at a screenshot or image, inside the extension", tab: "general",
+      keys: "view open read google doc docs sheet sheets slides drive file pdf image picture screenshot lightshot prnt.sc greenshot imgur gyazo attachment png jpg inside extension new tab preview viewer link slow big",
+      a: "Click any Google Docs, Sheets, Slides or Drive link in the extension (a task, the dashboard, Site monitor, Clients, the side panel) and it opens in a reader inside the extension. A big Doc that takes long to load switches to Google's own preview after a few seconds (the Clean view button shows the plain copy once it's ready). A sheet with several tabs has a tab picker at the top. Images and screenshot links (Lightshot / prnt.sc, Imgur where Greenshot uploads, Gyazo, ImgBB, attached .png / .jpg files) open as a picture: click it for real size, and ‹ › moves between the images next to it. 'Open … ↗' (or Ctrl / middle click on the link) opens it in a new tab as before. Esc closes the reader." },
+    { id: "esckey", title: "Close pop-ups and go back with the Esc key", tab: "general", card: "Keyboard shortcuts",
+      keys: "esc escape key keyboard close popup pop-up menu dialog back go back cancel dismiss shortcut",
+      a: "Press Esc to close the pop-up, menu or dialog on top (one at a time, newest first: a menu over the calendar closes the menu first). With nothing open, Esc leaves the box you are typing in, or goes back from a detail page (a site's page, a team, a person) the same as its ← Back button." },
+    { id: "ratelimitline", title: "See how often the ClickUp rate limit was hit", tab: "clickup", to: "#cuRateLine",
+      keys: "clickup rate limit 429 too many requests slow slowed down limit hit api requests per minute busy throttled",
+      a: "ClickUp setup, under Workspace: the ClickUp rate limit line shows today's count of times ClickUp said too many requests (hit), the times the extension waited on its own to stay under about 100 requests a minute (slowed down), the busiest minute, and the last 7 days. A few slow-downs are normal; if it is hit often, the ClickUp Tracker app or another computer may be using the same token at the same time." },
     { id: "teammeetings", title: "See my team's meetings in the calendar and get a reminder 5 minutes before", tab: "dashboard",
       keys: "team meetings strategy weekly delivery kpi check team feedback meeting times schedule slack reminder 5 minutes lead calendar meeting icon google calendar meetings meeting reminder",
       a: "Your team's regular meetings (Strategy, Weekly delivery, KPI check, Team feedback) show by themselves in the calendar: click the date at the top of any page. Meeting days have a 📅 and a blue line along the bottom; hover a day for the times. You get a reminder 5 minutes before each one. Only your team's meetings show (your team comes from Insights › Teams), plus Global if you're on it. Team feedback is for team leads: tick \"I lead my team\" under the month to get it. When new meeting times are posted in Slack with @channel, the calendar updates by itself and tells you." },
@@ -1770,6 +1782,15 @@
   // list of answer titles, and must reply with ids from that list.
   let aiAbort = null;
   let guideDf = null;
+  // How-to entries ranked by how well their words match a question (rare words count more:
+  // "archived" says more than "task"). [{ g, s }], best first.
+  function rankGuides(question) {
+    const qts = toks(question);
+    if (!guideDf) { guideDf = new Map(); for (const g of GUIDES) for (const t of guideMap(g).keys()) guideDf.set(t, (guideDf.get(t) || 0) + 1); }
+    const idf = (t) => Math.log((GUIDES.length + 1) / (1 + (guideDf.get(t) || 0)));
+    return GUIDES.map((g) => { const m = guideMap(g); return { g, s: qts.reduce((a, t) => a + tokHit(t, m) * idf(t), 0) * 10 + nlScore(qts, m) / 10 }; })
+      .sort((a, b) => b.s - a.s);
+  }
   async function askAI(question, autoGo) {
     const box = document.createElement("div");
     box.className = "pcs-ai";
@@ -1799,12 +1820,7 @@
     } catch (e) {}
     // Only the closest ~25 How-to entries go to the AI: all of them is more than
     // Chrome's built-in AI takes in one go ("The input is too large").
-    const qts = toks(question);
-    // Rare words count more ("archived" says more than "task").
-    if (!guideDf) { guideDf = new Map(); for (const g of GUIDES) for (const t of guideMap(g).keys()) guideDf.set(t, (guideDf.get(t) || 0) + 1); }
-    const idf = (t) => Math.log((GUIDES.length + 1) / (1 + (guideDf.get(t) || 0)));
-    const gRank = GUIDES.map((g) => { const m = guideMap(g); return { g, s: qts.reduce((a, t) => a + tokHit(t, m) * idf(t), 0) * 10 + nlScore(qts, m) / 10 }; })
-      .sort((a, b) => b.s - a.s);
+    const gRank = rankGuides(question);
     const gCands = gRank.slice(0, 25).map((x) => x.g);
     // If the AI can't answer: the closest match by its words.
     const closest = taskCands[0] && !(gRank[0] && gRank[0].s >= 120) ? taskCands[0] : gRank[0] && gRank[0].s > 0 ? gRank[0].g : null;
@@ -1844,5 +1860,6 @@
     // Enter on a question: straight to the best match after a moment to read it.
     if (autoGo) setTimeout(() => { if (back && picked[0]) pick(picked[0]); }, 900);
   }
-  window.PcmSearch = { open, flash, _parse: parseSmart, _label: smartLabel, _guides: GUIDES, _locate: locate };
+  window.PcmSearch = { open, flash, _parse: parseSmart, _label: smartLabel, _guides: GUIDES, _locate: locate,
+    rankGuides, goGuide: (id) => { const g = GUIDES.find((x) => x.id === id); if (g) goGuide(g); return !!g; } };
 })();

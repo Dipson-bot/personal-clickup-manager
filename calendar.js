@@ -482,7 +482,7 @@
     if (picker && picker.anchor && picker.anchor.contains(e.target)) return;
     close();
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && pop) { e.preventDefault(); close(); } });
 
   // The month to show starting from a day: its English month, or in Nepali mode
   // the Nepali month it's in.
