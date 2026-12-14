@@ -2,6 +2,7 @@
 
 ## v4.7.0
 
+- Notices that open Slack or the dashboard (client notices, Slack messages) stay as normal pop-ups even with Ranky bringing notifications, so a click still opens the whole message.
 - Reports shown in the viewer keep their own buttons, tabs and charts working. They run in a sealed-off page with no access to the extension or your accounts.
 - Clicking a link inside a report shown in the viewer no longer shows a broken page: jumps to a part of the report scroll there, and other links open in a new tab.
 - Ranky never says it did something it didn't (like "I have stopped the timer"): only the app starts, stops or changes things, and Ranky says so when it couldn't.

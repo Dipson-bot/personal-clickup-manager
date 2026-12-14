@@ -9354,7 +9354,9 @@ async function notify(id, title, message, sound, targetUrl, opts) {
   } catch (e) {}
   rankyFeel(feelOf(id, title)).catch(() => {});
   // The desktop Ranky shows it (and says it, if its voice is on) instead of a pop-up; pop-ups with buttons stay pop-ups.
-  if (!(opts && opts.buttons) && (await rankyDelivers(ns).catch(() => false))) {
+  // a link Ranky can't open (Slack, the dashboard): the pop-up, whose click opens it (Ranky's bubble would only show the start)
+  const rankyLink = !targetUrl || /^https:\/\/app\.clickup\.com\//.test(String(targetUrl));
+  if (!(opts && opts.buttons) && rankyLink && (await rankyDelivers(ns).catch(() => false))) {
     await petReact(petKindOf(String(id)), title + (message ? "\n" + message : ""), targetUrl);
     if (ns.rankyVoice && ns.rankyVoiceNotify !== false) rankySpeak(title + ". " + (message || ""), ns); else await playNotificationSound(false, sound);
     return;
