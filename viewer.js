@@ -82,7 +82,8 @@
 
   const css = document.createElement("style");
   css.textContent = `
-  .rp-view-back { position: fixed; inset: 0; z-index: 2000; background: rgba(15,15,20,.55); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; }
+  .rp-view-tip { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2147483601; background: #18181b; color: #fff; padding: 8px 16px; border-radius: 999px; font: 13px system-ui, sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+  .rp-view-back { position: fixed; inset: 0; z-index: 2147483600; background: rgba(15,15,20,.55); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; }
   .rp-view { width: min(1200px, 100%); height: 100%; display: flex; flex-direction: column; background: var(--card, #fff); color: var(--text, #18181b); border-radius: 12px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
   .rp-view-top { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border, #e4e4e7); }
   .rp-view-top .tt { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -128,7 +129,35 @@
     const put = (node) => { const o = view.querySelector("iframe, .msg, .pic"); if (o) o.remove(); view.appendChild(node); };
     const msg = (html) => { const d = document.createElement("div"); d.className = "msg"; d.innerHTML = html; put(d); return d; };
     const frame = (src, title) => { const fr = document.createElement("iframe"); fr.src = src; fr.title = title; return fr; };
-    const safe = (html, title) => { const fr = document.createElement("iframe"); fr.srcdoc = html; fr.title = title; fr.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox"); return fr; }; // no scripts; its links open a tab
+    // Links inside a shown page: "#part" jumps stay in the page (they resolved against this extension page, so the
+    // frame tried to load it and showed a broken page); every other link opens in a new tab.
+    const linkFix = (html, live) => {
+      try {
+        const d = new DOMParser().parseFromString(String(html || ""), "text/html"), b = d.querySelector("base[href]");
+        const root = b ? b.getAttribute("href") : "";
+        d.querySelectorAll("base").forEach((x) => x.remove());
+        d.querySelectorAll("a[href], area[href]").forEach((x) => {
+          const h = x.getAttribute("href").trim();
+          if (h.startsWith("#")) { x.removeAttribute("target"); return; }
+          let u = ""; try { u = new URL(h, root || undefined).href; } catch (e) {}
+          if (/^(https?:|mailto:|tel:)/i.test(u)) { x.setAttribute("href", u); x.setAttribute("target", "_blank"); x.setAttribute("rel", "noopener"); } else x.removeAttribute("href");
+        });
+        if (!live) { const base = d.createElement("base"); base.setAttribute("href", "about:srcdoc"); d.head.prepend(base); }
+        return "<!doctype html>" + d.documentElement.outerHTML;
+      } catch (e) { return html; }
+    };
+    // The report's own scripts (tabs, buttons, charts) run in the extension's sandbox page; without it: shown with scripts off.
+    const SANDBOX = (() => { try { return chrome.runtime.getManifest().sandbox ? chrome.runtime.getURL("report-frame.html") : ""; } catch (e) { return ""; } })();
+    const live = (html, title) => {
+      const fr = document.createElement("iframe"); fr.title = title;
+      fr.setAttribute("sandbox", "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals");
+      const doc = linkFix(html, true);
+      const got = (e) => { if (e.source === fr.contentWindow && e.data && e.data.reportFrame === "ready") { window.removeEventListener("message", got); fr.contentWindow.postMessage({ html: doc }, "*"); } };
+      window.addEventListener("message", got);
+      fr.src = SANDBOX;
+      return fr;
+    };
+    const safe = (html, title) => { if (SANDBOX && /<script\b/i.test(html)) return live(html, title); const fr = document.createElement("iframe"); fr.srcdoc = linkFix(html); fr.title = title; fr.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox"); return fr; }; // no scripts; its links open a tab
     const picture = (src, title, fail) => {
       const box = document.createElement("div"); box.className = "pic";
       const img = document.createElement("img"); img.alt = title; img.referrerPolicy = "no-referrer"; img.src = src;
@@ -251,6 +280,23 @@
     return true;
   }
 
+  // A Slack file page (…slack.com/files/U…/F…/report.html) shows HTML as code: the file itself is read with this
+  // Chrome's Slack sign-in and shown here. Anything else, or if it can't be read, opens in Slack as before.
+  const SLACK_FILE = /^https:\/\/[a-z0-9-]+\.slack\.com\/files\/[A-Z0-9]+\/(F[A-Z0-9]+)\/([^/?#]+)/i;
+  const SLACK_SHOWN = /\.(html?|pdf|png|jpe?g|gif|webp|txt|md|csv|json)$/i;
+  async function slackOpen(id, name, href) {
+    const tip = document.createElement("div");
+    tip.className = "rp-view-tip"; tip.setAttribute("role", "status"); tip.textContent = "Opening " + name + "…";
+    document.body.appendChild(tip);
+    const r = await send({ type: "SLACK_FILE_GET", id }, 60000);
+    tip.remove();
+    if (r && r.ok && r.b64) {
+      const bin = atob(r.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const type = r.type && !/octet-stream/.test(r.type) ? r.type : /\.html?$/i.test(name) ? "text/html" : "";
+      if (openBlob(new Blob([u8], { type }), r.name || name)) return;
+    }
+    wopen.call(window, href, "_blank", "noopener"); // not readable here: Slack's own page
+  }
   const textOf = (a) => (a.textContent || a.title || (a.querySelector("img") && a.querySelector("img").alt) || "").replace(/\s*↗\s*$/, "").trim().slice(0, 140);
   // Plain clicks on these links anywhere on this page open them here. Images next to each other
   // (a task's attachments, a comment's screenshots) open as one set: ‹ › moves between them.
@@ -258,6 +304,8 @@
     if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest && e.target.closest("a[href]");
     if (!a || a.closest("[data-noview], .rp-view") || a.hasAttribute("download")) return;
+    const sf = SLACK_FILE.exec(a.href);
+    if (sf && SLACK_SHOWN.test(decodeURIComponent(sf[2]))) { e.preventDefault(); slackOpen(sf[1], decodeURIComponent(sf[2]), a.href); return; }
     const f = fileOf(a.href);
     if (!f) return;
     e.preventDefault();

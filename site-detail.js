@@ -32,7 +32,7 @@
     const W = 300, H = 90, P = 4, N = 30, off = N - days.length, pts = days.map((d, i) => ({ i: i + off, v: d[key], d: d.d }));
     const vals = pts.filter((p) => p.v != null).map((p) => p.v);
     if (!vals.length) return '<div class="sd-empty">No data yet - it fills in day by day as the site is checked.</div>';
-    const max = opt.max != null ? opt.max : Math.max(...vals) * 1.15 || 1, min = opt.min != null ? opt.min : 0;
+    const max = opt.max != null ? opt.max : Math.max(Math.max(...vals) * 1.15, opt.goal != null ? opt.goal * 1.1 : 0) || 1, min = opt.min != null ? opt.min : 0; // the target line always in view
     const slot = (W - 2 * P) / N, x = (i) => P + slot * (i + 0.5), y = (v) => H - P - ((v - min) / (max - min || 1)) * (H - 2 * P);
     let body = "";
     if (opt.bars) {
@@ -44,10 +44,11 @@
       for (const p of live) body += '<circle cx="' + x(p.i).toFixed(1) + '" cy="' + y(p.v).toFixed(1) + '" r="3" class="sd-dot"><title>' + esc(p.d + ": " + opt.fmt(p.v)) + "</title></circle>";
     }
     if (opt.goal != null) body += '<line x1="0" x2="' + W + '" y1="' + y(opt.goal).toFixed(1) + '" y2="' + y(opt.goal).toFixed(1) + '" class="sd-goal"/>';
+    const leg = opt.goal != null ? '<div class="sd-chleg"><i></i>' + esc(opt.goalTxt || "target " + opt.fmt(opt.goal)) + "</div>" : ""; // what the dotted line is
     const note = days.length < 3 ? '<div class="sd-chnote">' + days.length + " day" + (days.length === 1 ? "" : "s") + " so far · fills in over 30 days</div>" : "";
     const full = new Array(N).fill(null), fd = new Array(N).fill(""); for (const p of pts) { full[p.i] = p.v; fd[p.i] = p.d; }
     const cx = window.PcmChartExplain ? window.PcmChartExplain.attr({ t: opt.label, d: fd, s: [{ n: opt.label, v: full, k: "avg", f: key === "up" ? "pct" : key === "ms" ? "ms" : key === "kb" ? "kb" : "n", lb: key === "ms" || key === "kb" }], goal: opt.goal, gl: key === "ms" ? 1 : 0, g: [P + slot * 0.5, P + slot * (N - 0.5), P, H - P, min, max, W] }) : "";
-    return '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" class="sd-svg" role="img"' + cx + ' aria-label="' + esc(opt.label) + '">' + body + "</svg>" + note;
+    return '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" class="sd-svg" role="img"' + cx + ' aria-label="' + esc(opt.label) + '">' + body + "</svg>" + leg + note;
   }
   // What to do next, most important first: [level 0 urgent / 1 soon / 2 nice, text, task title].
   function todo(c, days) {
@@ -796,7 +797,7 @@
     draw(); setTimeout(draw, 1500); setTimeout(draw, 5000);
   }
   function close() { gen++; cur = null; if (box) { box.remove(); box = null; } document.removeEventListener("keydown", onKey, true); }
-  function onKey(e) { if (e.key === "Escape" && !document.querySelector(".lt-modal")) close(); }
+  function onKey(e) { if (e.key === "Escape" && !document.querySelector(".lt-modal, .rp-view-back")) close(); } // Esc in the viewer closes only the viewer
   // New PageSpeed results (or a test starting / ending) redraw an open panel in place.
   try {
     chrome.storage.onChanged.addListener((ch, area) => {
@@ -819,6 +820,7 @@
     if (!m) return;
     box.innerHTML = m.html; box.hidden = false;
     if (kind === "kpi") wireKpi(box);
+    if (kind === "strat") wireStrat(box);
   };
   // What to do next › From the KPI targets: the measures behind / close to this month's target, per client.
   const kpiTodo = new Map();
@@ -839,11 +841,11 @@
     const name = c.site.name || "", parts = [];
     const TP = window.PcmTaskPanel, T = window.PcmTeamDocs;
     const pg = el.closest(".sd-panel") || el.parentNode;
-    const kBox = pg.querySelector(".sd-kpit:not(.sd-winsdoc)"), wBox = pg.querySelector(".sd-winsdoc");
-    if (T) { memoPaint(kBox, "kpi", name); memoPaint(wBox, "wins", name); } // before any wait
+    const kBox = pg.querySelector(".sd-kpit:not(.sd-winsdoc):not(.sd-strat)"), wBox = pg.querySelector(".sd-winsdoc"), sBox = pg.querySelector(".sd-strat");
+    if (T) { memoPaint(kBox, "kpi", name); memoPaint(wBox, "wins", name); memoPaint(sBox, "strat", name); } // before any wait
     const { teamDocs } = T ? await chrome.storage.local.get("teamDocs").catch(() => ({})) : {};
     const docs = T ? T.forClient((teamDocs && teamDocs.list) || [], [name]) : [];
-    if (T) { try { kpiInto(kBox, T, name, docs.find((x) => x.kind === "kpi")); } catch (e) {} paintKpiTodo(pg, name); try { winsDocInto(wBox, T, name, docs.find((x) => x.kind === "wins")); } catch (e) {} }
+    if (T) { try { kpiInto(kBox, T, name, docs.find((x) => x.kind === "kpi")); } catch (e) {} paintKpiTodo(pg, name); try { winsDocInto(wBox, T, name, docs.find((x) => x.kind === "wins")); } catch (e) {} try { stratInto(sBox, name, docs.find((x) => x.kind === "strategy")); } catch (e) {} }
     const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const w = TP && TP.wnLinkFor ? await TP.wnLinkFor(name, true).catch(() => null) : null;
     if (w && w.orig) parts.push('<a href="' + esc(w.orig) + '" target="_blank" rel="noopener" data-gprof="1" title="This client\'s original What\'s Next' + (w.tab ? " tab (" + esc(w.tab) + ")" : "") + '">📋 What\'s Next' + (w.tab ? " · " + esc(w.tab) : "") + " ↗</a>");
@@ -853,6 +855,165 @@
     if (!parts.length || !el.isConnected) return;
     el.innerHTML = parts.join("");
     el.hidden = false;
+  }
+
+  // ---- Strategy: the newest strategy sent in Slack, drawn from the report itself (nothing added or guessed): its
+  // "At a glance" figures, the roadmap briefs as cards with their areas (Local, On-page...) to filter by, and
+  // every other section folded, with section buttons and a search. ----
+  const ST_TAGS = new Set(["P", "UL", "OL", "LI", "TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TH", "TD", "H3", "H4", "H5", "STRONG", "B", "EM", "I", "BR", "A", "BLOCKQUOTE", "CODE", "SMALL", "SUP", "SUB", "DIV"]);
+  // a node -> plain HTML: known tags only, no attributes but a web link's address and a cell's span
+  function stClean(n) {
+    if (n.nodeType === 3) return esc(n.nodeValue);
+    if (n.nodeType !== 1) return "";
+    const t = n.tagName, inner = [...n.childNodes].map(stClean).join("");
+    if (!ST_TAGS.has(t)) return inner;
+    if (t === "BR") return "<br>";
+    if (t === "A") { const h = n.getAttribute("href") || ""; return /^https?:\/\//i.test(h) ? '<a href="' + esc(h) + '" target="_blank" rel="noopener">' + inner + "</a>" : inner; }
+    if (t === "TABLE") return '<div class="sd-st-tw"><table>' + inner + "</table></div>";
+    const span = (t === "TD" || t === "TH") && Number(n.getAttribute("colspan")) > 1 ? ' colspan="' + Number(n.getAttribute("colspan")) + '"' : "";
+    return "<" + t.toLowerCase() + span + ">" + inner + "</" + t.toLowerCase() + ">";
+  }
+  const stText = (n) => String((n && n.textContent) || "").replace(/\s+/g, " ").trim();
+  // the report's HTML -> { title, meta, stats: [{ n, l }], secs: [{ title, html, briefs: [{ title, areas, when, html }] }] } or null
+  function parseStrat(html) {
+    if (!/<h2\b/i.test(html || "")) return null;
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.querySelectorAll("nav, .toc, .stat-row, p.read, header").forEach((x) => { if (!x.closest("h2")) x.dataset.skip = "1"; });
+    const stats = [...doc.querySelectorAll(".stat-card")].map((c) => ({ n: stText(c.querySelector(".stat-number")), l: stText(c.querySelector(".stat-label")) })).filter((s) => s.n);
+    const h2s = [...doc.querySelectorAll("h2")];
+    const secs = h2s.map((h, i) => {
+      // everything after this heading up to the next one, in document order
+      const out = [], briefs = []; let when = "";
+      const stop = h2s[i + 1];
+      for (let n = h.nextSibling; n && n !== stop; n = n.nextSibling) {
+        if (n.nodeType === 1 && stop && n.contains(stop)) break;
+        if (n.nodeType !== 1) { if (n.nodeType === 3 && n.nodeValue.trim()) out.push(esc(n.nodeValue)); continue; }
+        if (n.dataset.skip) continue;
+        if (n.matches("h4.window, h3.window")) { when = stText(n); continue; } // heads its group of briefs below
+        if (n.matches(".brief")) {
+          const hd = n.querySelector("h3, h4"), areas = hd ? [...hd.querySelectorAll(".area")].map(stText).filter(Boolean) : [];
+          if (hd) hd.querySelectorAll(".area").forEach((a) => a.remove());
+          const title = stText(hd); if (hd) hd.remove();
+          briefs.push({ title, areas, when, html: [...n.childNodes].map(stClean).join("") });
+          continue;
+        }
+        out.push(stClean(n));
+      }
+      return { title: stText(h), html: out.join(""), briefs };
+    }).filter((s) => s.title && (s.html.replace(/<[^>]+>/g, "").trim() || s.briefs.length));
+    return { title: stText(doc.querySelector(".report-title")) || stText(doc.querySelector("title")), meta: stText(doc.querySelector(".report-meta")).replace(/\s*\|\s*/g, " · "), stats, secs };
+  }
+  function stratInto(box, name, d) {
+    if (!box) return;
+    if (!d) { if (!docMemo.has("strat|" + name)) box.hidden = true; return; }
+    const sig = docSig(d) + "|" + (d.err || ""), key = "strat|" + name;
+    if (docMemo.has(key) && docMemo.get(key).sig === sig) return;
+    const when = d.at ? new Date(d.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+    const head = '<div class="sd-perf-h"><span>STRATEGY</span><small>' + esc(d.title || "the newest strategy") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener"' + (/^(doc|sheet|slides|file):/.test(d.id) ? ' data-gprof="1"' : "") + ">open it ↗</a></small></div>";
+    const S = (() => { try { return parseStrat(d.text); } catch (e) { return null; } })();
+    let html;
+    if (S && S.secs.length) {
+      const areas = [...new Set(S.secs.flatMap((s) => s.briefs.flatMap((b) => b.areas)))];
+      const brief = (b) => '<article class="sd-st-brief" data-areas="' + esc(b.areas.join("|")) + '"><div class="sd-st-btop">' + b.areas.map((a) => '<span class="sd-st-area">' + esc(a) + "</span>").join("") + "</div><h4>" + esc(b.title) + '</h4><details><summary>Read the brief</summary><div class="sd-st-body">' + b.html + "</div></details></article>";
+      html = head + (S.title || S.meta ? '<div class="sd-st-title">' + (S.title ? "<b>" + esc(S.title) + "</b>" : "") + (S.meta ? "<small>" + esc(S.meta) + "</small>" : "") + "</div>" : "") +
+        (S.stats.length ? '<div class="sd-st-stats">' + S.stats.map((s) => '<div class="sd-st-stat"><b>' + esc(s.n) + "</b><span>" + esc(s.l) + "</span></div>").join("") + "</div>" : "") +
+        '<div class="sd-st-layout"><aside class="sd-st-side"><input type="search" class="sd-st-q" placeholder="🔍 Find in the strategy" aria-label="Find in the strategy">' +
+        '<div class="sd-st-found" hidden aria-live="polite"><span></span><button type="button" data-hit="-1" title="Previous match" aria-label="Previous match">‹</button><button type="button" data-hit="1" title="Next match (Enter)" aria-label="Next match">›</button></div>' +
+        '<nav class="sd-st-chips" aria-label="Sections">' + S.secs.map((s, i) => '<button type="button" data-st="' + i + '" title="' + esc(s.title) + '"><i>' + (i + 1) + "</i><span>" + esc(s.title.replace(/^\d+\.\s*/, "")) + "</span>" + (s.briefs.length ? "<small>" + s.briefs.length + "</small>" : "") + "</button>").join("") + "</nav>" +
+        '<button type="button" class="lnk sd-st-all">Open all</button></aside><div class="sd-st-main">' +
+        (areas.length > 1 ? '<div class="sd-kroles" role="group" aria-label="Area"><span>Briefs for:</span><button type="button" class="on" data-sta="">All</button>' + areas.map((a) => '<button type="button" data-sta="' + esc(a) + '">' + esc(a) + "</button>").join("") + "</div>" : "") +
+        S.secs.map((s, i) => '<details class="sd-st-sec" data-st="' + i + '"><summary><i>' + (i + 1) + "</i><span>" + esc(s.title.replace(/^\d+\.\s*/, "")) + "</span>" + (s.briefs.length ? "<small>" + s.briefs.length + " brief" + (s.briefs.length === 1 ? "" : "s") + "</small>" : "") + '</summary><div class="sd-st-body">' + s.html + "</div>" +
+          [...new Set(s.briefs.map((b) => b.when))].map((w) => '<div class="sd-st-win">' + (w ? "<h5>" + esc(w) + "</h5>" : "") + '<div class="sd-st-grid">' + s.briefs.filter((b) => b.when === w).map(brief).join("") + "</div></div>").join("") + "</details>").join("") +
+        '<p class="sd-st-none" hidden>Nothing in the strategy matches that.</p>' +
+        (d.slack && /\.html?$/i.test((d.slack && d.slack.name) || "") && d.clean !== 1 ? '<div class="sd-st-part">Only the start of this report has been read so far; all of it is read at the next Slack check.</div>' : "") + "</div></div>";
+    } else if (String(d.text || "").trim() && !/^\s*</.test(d.text)) {
+      // a Google Doc's text: its lines, the first ones shown
+      const lines = String(d.text).replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim()).filter(Boolean);
+      const li = (l) => (/^[*•-]\s+/.test(l) ? "<li>" + esc(l.replace(/^[*•-]\s+/, "")) + "</li>" : '<li class="h">' + esc(l) + "</li>");
+      html = head + '<ul class="sd-wl">' + lines.slice(0, 14).map(li).join("") + "</ul>" + (lines.length > 14 ? '<details class="sd-kpit-more"><summary>Show all (' + lines.length + ' lines)</summary><ul class="sd-wl">' + lines.slice(14).map(li).join("") + "</ul></details>" : "");
+    } else {
+      html = head + '<div class="hint">' + (d.err ? "Couldn't read it here (" + esc(d.err) + "). Open it with the link above."
+        : /loom\.com|youtube\.com|youtu\.be|vimeo\.com/i.test(d.url || "") ? "This strategy is a video, so there's nothing to show here. Open it with the link above."
+        : "This strategy has no text that can be shown here (a link or a file type that can't be read). Open it with the link above.") + "</div>";
+    }
+    docMemo.set(key, { sig, html });
+    if (!box.isConnected) return;
+    box.innerHTML = html; box.hidden = false;
+    wireStrat(box);
+  }
+  function wireStrat(box) {
+    const secs = [...box.querySelectorAll(".sd-st-sec")], q = box.querySelector(".sd-st-q"), none = box.querySelector(".sd-st-none");
+    if (!secs.length) return;
+    let area = "", hits = [], at = -1;
+    // the matches are highlighted; ‹ › (or Enter) go from one to the next
+    const unmark = () => box.querySelectorAll("mark.sd-st-hit").forEach((m) => { const p = m.parentNode; p.replaceChild(document.createTextNode(m.textContent), m); p.normalize(); });
+    const mark = (root, t) => {
+      const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = [];
+      while (w.nextNode()) nodes.push(w.currentNode);
+      for (const n of nodes) {
+        const s = n.nodeValue, low = s.toLowerCase(); let i = low.indexOf(t);
+        if (i < 0) continue;
+        const frag = document.createDocumentFragment(); let last = 0;
+        while (i >= 0) { frag.append(s.slice(last, i)); const m = document.createElement("mark"); m.className = "sd-st-hit"; m.textContent = s.slice(i, i + t.length); frag.append(m); last = i + t.length; i = low.indexOf(t, last); }
+        frag.append(s.slice(last)); n.parentNode.replaceChild(frag, n);
+      }
+    };
+    const found = box.querySelector(".sd-st-found");
+    const go = (step) => {
+      if (!hits.length) return;
+      if (hits[at]) hits[at].classList.remove("cur");
+      at = (at + step + hits.length) % hits.length;
+      const m = hits[at]; m.classList.add("cur");
+      const dd = m.closest(".sd-st-brief details"); if (dd) dd.open = true;
+      const panel = box.closest(".sd-panel"), top = panel && panel.querySelector(".sd-top");
+      if (panel) panel.scrollTo({ top: panel.scrollTop + m.getBoundingClientRect().top - panel.getBoundingClientRect().top - (top ? top.offsetHeight : 0) - 120, behavior: "smooth" });
+      else m.scrollIntoView({ block: "center", behavior: "smooth" });
+      found.querySelector("span").textContent = (at + 1) + " of " + hits.length;
+    };
+    const apply = () => {
+      const t = q ? q.value.trim().toLowerCase() : "";
+      let shown = 0;
+      for (const s of secs) {
+        let hit = !t || s.textContent.toLowerCase().includes(t);
+        let briefsShown = 0;
+        s.querySelectorAll(".sd-st-brief").forEach((b) => {
+          const ok = (!area || b.dataset.areas.split("|").includes(area)) && (!t || b.textContent.toLowerCase().includes(t));
+          b.hidden = !ok; if (ok) briefsShown++;
+          if (t && ok) { const dd = b.querySelector("details"); if (dd && dd.textContent.toLowerCase().includes(t)) dd.open = true; }
+        });
+        s.querySelectorAll(".sd-st-win").forEach((g) => { g.hidden = ![...g.querySelectorAll(".sd-st-brief")].some((b) => !b.hidden); });
+        if (area && s.querySelector(".sd-st-brief")) hit = hit && briefsShown > 0;
+        s.hidden = !hit; if (hit) shown++;
+        const tb = box.querySelector('.sd-st-chips [data-st="' + s.dataset.st + '"]'); if (tb) tb.hidden = !hit;
+        if (t) s.open = hit;
+      }
+      if (area && !t) secs.forEach((s) => { if (!s.hidden && s.querySelector(".sd-st-brief")) s.open = true; });
+      if (none) none.hidden = shown > 0;
+      unmark(); hits = []; at = -1;
+      if (t.length >= 2) {
+        secs.filter((s) => !s.hidden).forEach((s) => mark(s, t));
+        hits = [...box.querySelectorAll("mark.sd-st-hit")].filter((m) => !m.closest("[hidden]"));
+      }
+      if (found) { found.hidden = t.length < 2; found.querySelector("span").textContent = hits.length ? hits.length + (hits.length === 1 ? " match" : " matches") : "No matches"; }
+      if (hits.length) go(1);
+    };
+    let qT = 0;
+    if (q) { q.oninput = () => { clearTimeout(qT); qT = setTimeout(apply, 250); }; q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(e.shiftKey ? -1 : 1); } }; }
+    if (found) found.querySelectorAll("[data-hit]").forEach((b) => { b.onclick = () => go(Number(b.dataset.hit)); });
+    const all = box.querySelector(".sd-st-all");
+    if (all) all.onclick = () => { const open = !secs.every((s) => s.open || s.hidden); secs.forEach((s) => { if (!s.hidden) s.open = open; }); all.textContent = open ? "Close all" : "Open all"; };
+    box.querySelectorAll(".sd-st-chips [data-st]").forEach((b) => { b.onclick = () => {
+      const s = secs[Number(b.dataset.st)]; if (!s) return;
+      if (q && q.value) { q.value = ""; apply(); }
+      s.hidden = false; s.open = true;
+      s.classList.remove("sd-flash"); void s.offsetWidth; s.classList.add("sd-flash");
+      const panel = box.closest(".sd-panel"), top = panel && panel.querySelector(".sd-top");
+      if (panel) panel.scrollTo({ top: panel.scrollTop + s.getBoundingClientRect().top - panel.getBoundingClientRect().top - (top ? top.offsetHeight : 0) - 10, behavior: "smooth" });
+    }; });
+    // the open sections are lit in the contents list
+    const lit = () => secs.forEach((s) => { const tb = box.querySelector('.sd-st-chips [data-st="' + s.dataset.st + '"]'); if (tb) tb.classList.toggle("on", s.open); });
+    secs.forEach((s) => s.addEventListener("toggle", lit));
+    box.querySelectorAll("[data-sta]").forEach((b) => { b.onclick = () => { area = b.dataset.sta; box.querySelectorAll("[data-sta]").forEach((x) => x.classList.toggle("on", x === b)); apply(); }; });
   }
 
   // ---- SEO wins: one card per win, its headline figure big, "what it means" in one line, the proof folded ----
@@ -1009,6 +1170,7 @@
       '<div class="sd-layout"><div class="sd-main">' +
       '<div class="sd-kpit" data-sec="KPI targets" hidden></div>' +
       '<div class="sd-kpit sd-winsdoc" data-sec="SEO wins" hidden></div>' +
+      '<div class="sd-kpit sd-strat" data-sec="Strategy" hidden></div>' +
       perfCard(c.ps, !!sg.psiKey, running, runs) +
       '<div class="sd-gd" data-gd data-sec="Search & traffic"><div class="sd-perf-h"><span>SEARCH &amp; TRAFFIC</span><small>Google Search Console + Analytics 4</small><span class="sd-sp"></span><button type="button" class="sd-gdref" title="Read it again now">↻ Refresh</button></div><div class="sd-gd-b"></div></div>' +
       '<div class="sd-gd sd-winsbox" data-wins data-sec="Client wins"><div class="sd-perf-h"><span>CLIENT WINS</span><small>for the monthly report · complete months only</small><span class="sd-sp"></span><label class="sd-wins-allt" title="Every metric, every tier, up and down - for our own checks, never copied"><input type="checkbox" class="sd-wins-allc" /> All numbers (internal)</label><button type="button" class="sd-wins-copy" hidden title="Copies only the win sentences (plain text) for the client report">📋 Copy for report</button><button type="button" class="sd-winsref" title="Read the monthly numbers again">↻</button></div><div class="sd-wins-b"></div></div>' +
@@ -1022,8 +1184,8 @@
       "</div>" +
       '<div class="sd-charts">' +
         '<div class="sd-ch"><b>Uptime per day</b>' + chart(days, "up", { bars: true, min: 0, max: 100, fmt: (x) => x.toFixed(1) + "%", label: "Uptime per day" }) + "</div>" +
-        '<div class="sd-ch"><b>Reply time</b>' + chart(days, "ms", { min: 0, goal: 2000, fmt: msTxt, label: "Reply time per day" }) + "</div>" +
-        '<div class="sd-ch"><b>PageSpeed score (mobile)</b>' + chart(days, "score", { min: 0, max: 100, goal: 90, fmt: (x) => String(Math.round(x)), label: "PageSpeed score per day" }) + "</div>" +
+        '<div class="sd-ch"><b>Reply time</b>' + chart(days, "ms", { min: 0, goal: 2000, goalTxt: "target: under 2 s", fmt: msTxt, label: "Reply time per day" }) + "</div>" +
+        '<div class="sd-ch"><b>PageSpeed score (mobile)</b>' + chart(days, "score", { min: 0, max: 100, goal: 90, goalTxt: "target: 90 or more", fmt: (x) => String(Math.round(x)), label: "PageSpeed score per day" }) + "</div>" +
         '<div class="sd-ch"><b>Page size</b>' + chart(days, "kb", { min: 0, fmt: kbTxt, label: "Page size per day" }) + "</div>" +
       "</div></div>" +
       '<div class="sd-cols"><div class="sd-todo" data-sec="To do"><div class="sd-todo-h"><b>What to do next</b>' + (items.some((t) => t[2]) ? '<button type="button" class="lnk sd-addall" title="One ClickUp task with every site fix below: the New task box opens filled in - pick who does it under Assignees and press Save &amp; apply to ClickUp">👤 One task for all</button>' : "") + "</div>" +

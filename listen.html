@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ranky is listening</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: #17181c; color: #f3f4f6; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; box-sizing: border-box; text-align: center; }
+  .dot { width: 54px; height: 54px; border-radius: 50%; background: #fac724; display: grid; place-items: center; animation: pulse 1.2s ease-in-out infinite; }
+  .dot svg { width: 26px; height: 26px; }
+  .off .dot { animation: none; background: #6b7280; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(250, 199, 36, .55); } 50% { box-shadow: 0 0 0 14px rgba(250, 199, 36, 0); } }
+  #said { min-height: 1.4em; color: #fde68a; max-width: 320px; }
+  #hint { color: #9ca3af; font-size: 12.5px; }
+  button { font: inherit; font-size: 12.5px; padding: 4px 14px; border-radius: 999px; border: 1px solid #4b5563; background: transparent; color: #e5e7eb; cursor: pointer; }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+</style></head>
+<body>
+  <div class="dot" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+  <b id="title">Ranky is listening… speak now</b>
+  <div id="said" aria-live="polite"></div>
+  <div id="hint">Your words go to Ranky's chat on the desktop.</div>
+  <button type="button" id="cancel">Cancel</button>
+  <script src="listen.js"></script>
+</body></html>

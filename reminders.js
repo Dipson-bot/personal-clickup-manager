@@ -5,7 +5,7 @@
 // up to Google Drive with the other settings.
 (function () {
   "use strict";
-  const MAX_TEXT = 200;
+  const MAX_TEXT = 200, MAX_NOTE = 20000;
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   // Admin: reminders sent to everyone (see renderList / teamPanel).
@@ -101,6 +101,14 @@
     const gone = []; for (const r of removed) for (const f of (r && r.files) || []) if (!used.has(f.id)) gone.push(f.id);
     if (gone.length) await fileDel(gone).catch(() => {});
   }
+  // Pictures show as small previews (the image itself, from this computer); other files as a name.
+  const isImg = (m) => /^image\//.test(String((m && m.type) || "")) || /\.(png|jpe?g|gif|webp)$/i.test(String((m && m.name) || ""));
+  async function thumbInto(box, m) {
+    const img = el("img"); img.alt = m.name || "screenshot"; box.appendChild(img);
+    const asName = () => img.replaceWith(el("span", "", "\uD83D\uDCCE " + m.name));
+    try { const blob = m.blob || ((await fileGet(m.id)) || {}).blob; if (!blob) return asName(); img.src = URL.createObjectURL(blob); img.onload = () => URL.revokeObjectURL(img.src); }
+    catch (e) { asName(); }
+  }
   async function openFile(meta) {
     const rec = await fileGet(meta.id).catch(() => null);
     if (!rec || !rec.blob) { alert("That file isn't on this computer (attached files aren't backed up to Drive)."); return; }
@@ -145,7 +153,7 @@
   css.textContent = `
     .rm-btn { border: none; background: none; cursor: pointer; font-size: 14px; padding: 2px 4px; line-height: 1; color: var(--text); position: relative; }
     .rm-btn .rm-n { position: absolute; top: -4px; right: -5px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 99px; background: var(--indigo); color: #fff; font: 700 9px/14px sans-serif; text-align: center; }
-    .rm-pop { position: fixed; z-index: 1001; box-sizing: border-box; width: 300px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 28px rgba(0,0,0,.2); padding: 10px; font-size: 12.5px; }
+    .rm-pop { position: fixed; z-index: 1001; box-sizing: border-box; width: 340px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 28px rgba(0,0,0,.2); padding: 10px; font-size: 12.5px; }
     .rm-pop h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: flex; align-items: center; gap: 6px; }
     .rm-pop h4 a { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--indigo); cursor: pointer; font-size: 11.5px; }
     .rm-form { display: flex; flex-direction: column; gap: 7px; }
@@ -186,6 +194,59 @@
     .rm-empty { color: var(--muted); font-style: italic; padding: 6px 2px; }
     .rm-files { display: flex; flex-wrap: wrap; gap: 5px; }
     .rm-file { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-size: 11.5px; padding: 2px 4px 2px 8px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg2); color: var(--text); cursor: pointer; }
+    .rm-file.img { padding: 2px; border-radius: 7px; cursor: zoom-in; }
+    .rm-file.img img { display: block; width: 64px; height: 48px; object-fit: cover; border-radius: 5px; }
+    .rm-file.img button { align-self: flex-start; }
+    .rm-note { margin: 6px 0; } .rm-note .md-area { min-height: 46px; max-height: 220px; overflow-y: auto; font-size: 12.5px; }
+    .rm-note-ta { box-sizing: border-box; width: 100%; min-height: 60px; margin: 6px 0; font: inherit; font-size: 12.5px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--card); color: var(--text); resize: vertical; }
+    .rm-notetx { margin: 4px 0 2px; font-size: 12px; color: var(--text); max-height: 160px; overflow-y: auto; } .rm-notetx p { margin: 2px 0; }
+    /* ---- the Reminders tab: New reminder on the left, the lists on the right ---- */
+    .rm-page { display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); gap: 22px; align-items: start; margin-top: 4px; }
+    @media (max-width: 1050px) { .rm-page { grid-template-columns: minmax(0, 1fr); } .rm-new { position: static; } }
+    .rm-new { position: sticky; top: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: var(--bg2, transparent); }
+    .rm-new h3, .rm-page .rm-list h3 { margin: 0 0 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    .rm-page .rm-form { gap: 9px; }
+    .rm-page .rm-form input[type=text], .rm-page .rm-form input[type=datetime-local], .rm-page .rm-form select { min-height: 34px; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--card); }
+    .rm-page .rm-note { margin: 0; } .rm-page .rm-note .md-area { min-height: 70px; }
+    .rm-page .rm-chips { gap: 6px; } .rm-page .rm-chip { padding: 4px 11px; font-size: 12px; }
+    .rm-page .rm-row2 { gap: 8px; }
+    .rm-page .rm-for { gap: 6px; } .rm-page .rm-for input[type=text] { min-height: 30px; }
+    .rm-page .rm-foot { margin-top: 2px; } .rm-page .rm-save { padding: 7px 22px; font-size: 13px; border-radius: 8px; }
+    .rm-page .rm-list { margin-top: 0; gap: 0; }
+    .rm-page .rm-list h3 { display: flex; align-items: center; margin: 16px 0 8px; } .rm-page .rm-list h3:first-child { margin-top: 0; }
+    .rm-page .rm-list [data-long] { display: flex; flex-direction: column; gap: 8px; }
+    .rm-page .rm-item { border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; gap: 8px 14px; background: var(--card); transition: border-color .15s, box-shadow .15s; }
+    .rm-page .rm-item:first-of-type { border-top: 1px solid var(--border); }
+    .rm-page .rm-item:hover { border-color: var(--indigo); box-shadow: 0 2px 10px rgba(0,0,0,.05); }
+    .rm-page .rm-item .rm-t div:first-child { font-size: 13.5px; }
+    .rm-page .rm-item .rm-sub { margin-top: 3px; }
+    .rm-page .rm-item .rm-acts { gap: 4px; align-items: center; }
+    .rm-page .rm-item .rm-acts button { font-size: 11.5px; padding: 3px 9px; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--muted); }
+    .rm-page .rm-item .rm-acts button:hover { background: var(--bg2); color: var(--text); border-color: var(--border); }
+    .rm-page .rm-item .rm-acts button.main { border-color: var(--border); background: var(--bg2); color: var(--text); font-weight: 600; }
+    .rm-page .rm-item .rm-acts button.del:hover { color: var(--red, #dc2626); border-color: var(--red, #dc2626); background: none; }
+    .rm-notetx.fold { max-height: 5.4em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+    .rm-page .rm-notetx { max-height: none; margin-top: 7px; padding: 8px 10px; border-radius: 8px; background: var(--bg2); line-height: 1.5; }
+    .rm-page .rm-notetx.fold { max-height: 6.6em; }
+    .rm-page .rm-notetx ul { margin: 3px 0; padding-left: 18px; }
+    .rm-item .rm-more, .rm-more { border: 0; background: none; padding: 4px 0 0; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--indigo); cursor: pointer; }
+    .rm-form input[type=text], .rm-form input[type=datetime-local], .rm-form select { height: 32px; box-sizing: border-box; width: 100%; padding: 0 10px; font-size: 12.5px; border-radius: 8px; margin: 0; }
+    .rm-form .rm-for input[type=text] { width: auto; height: 30px; }
+    .rm-form .md-ed { border: 1px solid var(--border); border-radius: 8px; }
+    .rm-form .md-ed:focus-within { border-color: var(--indigo); }
+    .rm-form .md-tb { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 1px; padding: 3px 4px; }
+    .rm-form .md-tb::-webkit-scrollbar { display: none; }
+    .rm-form .md-tb button { flex: none; height: 24px; min-height: 0; padding: 0 4px; margin: 0; font-size: 11.5px; line-height: 1; border: 1px solid transparent; border-radius: 5px; background: none; box-shadow: none; color: var(--text); }
+    .rm-form .md-tb button:hover { border-color: var(--border); background: var(--card); }
+    .rm-form .md-area { min-height: 56px; padding: 7px 10px; font-size: 12.5px; }
+    .rm-form .rm-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .rm-form .rm-chip { flex: 1 1 auto; height: 28px; padding: 0 10px; margin: 0; text-align: center; white-space: nowrap; box-shadow: none; }
+    .rm-form .rm-row2 > * { min-width: 0; }
+    .rm-foot { flex-wrap: nowrap; }
+    .rm-foot .rm-files { flex: 1; min-width: 0; align-items: center; }
+    .rm-form .rm-attach { height: 30px; padding: 0 10px; margin: 0; box-shadow: none; }
+    .rm-form .rm-save { height: 32px; padding: 0 18px; margin: 0; flex: none; }
+    .rm-form > .rm-msg { font-size: 11.5px; color: var(--muted); } .rm-form > .rm-msg:empty { display: none; } .rm-form > .rm-msg.err { color: var(--red, #dc2626); }
     .rm-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
     .rm-file button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 3px; }
     .rm-attach { font: inherit; font-size: 11.5px; padding: 3px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg2); color: var(--text); cursor: pointer; }
@@ -223,6 +284,12 @@
     text.type = "text"; text.maxLength = MAX_TEXT; text.placeholder = "Remind me to…";
     if (opts && opts.text) text.value = String(opts.text).slice(0, MAX_TEXT); // e.g. from a client note
     f.appendChild(text);
+    // Notes: the same formatted box as task notes (lines, lists, links, checkboxes; a paste from an AI or a
+    // web page keeps its formatting). Saved as Markdown. A pasted screenshot goes to the pictures below.
+    const NOTE_PH = "Notes (optional): steps, links, a reply to send… Paste a screenshot with Ctrl+V";
+    const mkNote = (md) => { const e = window.PcmMd && window.PcmMd.editor ? window.PcmMd.editor(String(md || ""), { maxLength: MAX_NOTE, placeholder: NOTE_PH }) : (() => { const ta = el("textarea", "rm-note-ta"); ta.maxLength = MAX_NOTE; ta.placeholder = NOTE_PH; ta.value = String(md || ""); ta.getMarkdown = () => ta.value; return ta; })(); e.classList.add("rm-note"); const raw = e.querySelector(".md-tb [data-raw]"); if (raw) raw.textContent = "MD"; return e; }; // short, so the toolbar fits the narrow card
+    let noteEd = mkNote(opts && opts.note);
+    f.appendChild(noteEd);
 
     let task = opts && opts.task && opts.task.id ? { id: String(opts.task.id), name: String(opts.task.name || "Task"), url: opts.task.url || "https://app.clickup.com/t/" + opts.task.id } : null;
     const taskBox = el("div");
@@ -385,13 +452,13 @@
     const pending = (opts && Array.isArray(opts.files) ? opts.files : []).map((m) => ({ ...m, existing: true }));
     const filesBox = el("div", "rm-files");
     const fileIn = el("input"); fileIn.type = "file"; fileIn.multiple = true; fileIn.hidden = true;
-    const attach = el("button", "rm-attach", "\uD83D\uDCCE Attach"); attach.type = "button";
+    const attach = el("button", "rm-attach", "\uD83D\uDCCE Attach or paste a screenshot"); attach.type = "button";
     attach.title = "Attach screenshots or files (you can also paste a screenshot with Ctrl+V, or drop files here)";
     const paintFiles = () => {
       filesBox.textContent = "";
       pending.forEach((p, i) => {
-        const c = el("span", "rm-file"); c.title = p.name + " (" + fmtSize(p.size) + ")";
-        c.appendChild(el("span", "", p.name));
+        const c = el("span", "rm-file" + (isImg(p) ? " img" : "")); c.title = p.name + " (" + fmtSize(p.size) + ")";
+        if (isImg(p)) thumbInto(c, p); else c.appendChild(el("span", "", p.name));
         const x = el("button", "", "\u2715"); x.type = "button"; x.title = "Remove";
         x.onclick = () => { pending.splice(i, 1); paintFiles(); };
         c.appendChild(x); filesBox.appendChild(c);
@@ -414,19 +481,21 @@
     f.addEventListener("dragleave", () => f.classList.remove("over"));
     f.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); f.classList.remove("over"); addFiles((e.dataTransfer && e.dataTransfer.files) || []); });
     paintFiles();
-    f.append(filesBox, fileIn);
+    f.appendChild(fileIn);
 
     const foot = el("div", "rm-foot");
     const msg = el("span", "rm-msg");
     const save = el("button", "rm-save", "Save");
     save.type = "submit";
-    foot.append(msg, save);
-    f.appendChild(foot);
+    foot.append(filesBox, save);
+    f.append(foot, msg);
     const say = (t, bad) => { msg.textContent = t; msg.classList.toggle("err", !!bad); };
 
     f.onsubmit = async (e) => {
       e.preventDefault();
-      const words = text.value.trim() || (task ? task.name : "") || (pending.length ? pending[0].name : "");
+      const note = String(noteEd.getMarkdown() || "").trim().slice(0, MAX_NOTE);
+      const noteLine = (note.replace(/[#*_~`>]|\[[ x]\]/g, "").split("\n").find((l) => l.trim()) || "").trim();
+      const words = text.value.trim() || noteLine || (task ? task.name : "") || (pending.length ? pending[0].name : "");
       if (!words) { say("Write what to remind you about.", true); text.focus(); return; }
       const to = people.filter((p) => p.on).map((p) => ({ id: p.id, name: p.name }));
       if (!meCb.checked && !to.length) { say("Pick who gets it: you, someone else, or both.", true); return; }
@@ -458,7 +527,7 @@
         catch (err) { save.disabled = false; say("Couldn't save the files (is the disk full?).", true); return; }
         save.disabled = false;
       }
-      const rec = { text: words.slice(0, MAX_TEXT), at, repeat: rep.value, dates: rep.value === "dates" ? dates : [], days, sound: snd.value, taskId: task ? task.id : "", taskName: task ? task.name : "", taskUrl: task ? task.url : "", ...(opts && opts.noteId ? { noteId: String(opts.noteId) } : {}), files: pending.map((p) => ({ id: p.id, name: p.name, type: p.type, size: p.size })), active: true, forMe: meCb.checked, to };
+      const rec = { text: words.slice(0, MAX_TEXT), note, at, repeat: rep.value, dates: rep.value === "dates" ? dates : [], days, sound: snd.value, taskId: task ? task.id : "", taskName: task ? task.name : "", taskUrl: task ? task.url : "", ...(opts && opts.noteId ? { noteId: String(opts.noteId) } : {}), files: pending.map((p) => ({ id: p.id, name: p.name, type: p.type, size: p.size })), active: true, forMe: meCb.checked, to };
       if (editing) {
         // Edit: same reminder, new details (a paused one stays paused).
         const oldFiles = editing.files || [];
@@ -474,7 +543,8 @@
       try { await setAll(list); } catch (err) { say("Couldn't save it.", true); return; }
       say("Saved \u2713 " + whenLabel(at) + (to.length ? " - for " + (meCb.checked ? "you and " : "") + to.map((p) => p.name).join(", ") : ""));
       try { chrome.runtime.sendMessage({ type: "REMINDERS_CHECK" }, () => void chrome.runtime.lastError); } catch (e) {} // "Now" goes out at once
-      text.value = ""; pending.length = 0; paintFiles(); if (!(opts && opts.task)) { task = null; paintTask(); }
+      text.value = ""; pending.length = 0; paintFiles();
+      { const fresh = mkNote(""); noteEd.replaceWith(fresh); noteEd = fresh; } if (!(opts && opts.task)) { task = null; paintTask(); }
       if (onSaved) onSaved();
     };
     setTimeout(() => text.focus(), 30);
@@ -583,7 +653,7 @@
       const listEl = el("div");
       listEl.dataset.long = "rem-" + (isPast ? "past" : "up");
       box.appendChild(listEl);
-      if (!rows.length) { box.appendChild(el("div", "rm-empty", isPast ? "Nothing yet." : "No reminders yet. Save one above (or with ⏰ next to the bell) and it shows here with Duplicate and Delete buttons.")); return; }
+      if (!rows.length) { box.appendChild(el("div", "rm-empty", isPast ? "Nothing yet." : "No reminders yet. Save one under New reminder (or with ⏰ next to the bell) and it shows here.")); return; }
       for (const r of rows) {
         const it = el("div", "rm-item" + (isPast ? " past" : ""));
         const t = el("div", "rm-t");
@@ -600,11 +670,21 @@
           sub.appendChild(a);
         }
         t.appendChild(sub);
+        if (r.note) {
+          const nb = el("div", "rm-notetx md fold");
+          if (window.PcmMd && window.PcmMd.render) nb.innerHTML = window.PcmMd.render(r.note); else nb.textContent = r.note; // render() escapes everything first
+          t.appendChild(nb);
+          // Long notes fold to a few lines (no scroll box inside the row); Show more opens them.
+          const more = el("button", "rm-more", "Show more"); more.type = "button"; more.hidden = true;
+          more.onclick = () => { const open = nb.classList.toggle("fold"); more.textContent = open ? "Show more" : "Show less"; };
+          t.appendChild(more);
+          requestAnimationFrame(() => { more.hidden = nb.scrollHeight <= nb.clientHeight + 4; if (more.hidden) nb.classList.remove("fold"); });
+        }
         if (Array.isArray(r.files) && r.files.length) {
           const fb = el("div", "rm-files");
           for (const fm of r.files) {
-            const c = el("span", "rm-file"); c.title = "Open " + fm.name + " (" + fmtSize(fm.size || 0) + ")";
-            c.appendChild(el("span", "", "\uD83D\uDCCE " + fm.name));
+            const c = el("span", "rm-file" + (isImg(fm) ? " img" : "")); c.title = "Open " + fm.name + " (" + fmtSize(fm.size || 0) + ")";
+            if (isImg(fm)) thumbInto(c, fm); else c.appendChild(el("span", "", "\uD83D\uDCCE " + fm.name));
             c.onclick = () => openFile(fm);
             fb.appendChild(c);
           }
@@ -624,7 +704,7 @@
             if (d.getTime() < Date.now() + 60000) d.setDate(d.getDate() + 1);
             at = d.getTime();
           }
-          open({ title: "⏰ Copy of reminder", text: r.text, at, repeat: r.repeat, dates: r.dates, days: r.days, sound: r.sound,
+          open({ title: "⏰ Copy of reminder", text: r.text, note: r.note || "", at, repeat: r.repeat, dates: r.dates, days: r.days, sound: r.sound,
             task: r.taskId ? { id: r.taskId, name: r.taskName, url: r.taskUrl } : null,
             files: Array.isArray(r.files) ? r.files : [] }, dup);
         };
@@ -635,7 +715,7 @@
         edit.title = "Change the text, time, repeat, sound or files";
         edit.onclick = (e) => {
           e.stopPropagation();
-          open({ title: "\u270E Edit reminder", editId: r.id, text: r.text, at: r.at, repeat: r.repeat, dates: r.dates, days: r.days, sound: r.sound,
+          open({ title: "\u270E Edit reminder", editId: r.id, text: r.text, note: r.note || "", at: r.at, repeat: r.repeat, dates: r.dates, days: r.days, sound: r.sound,
             task: r.taskId ? { id: r.taskId, name: r.taskName, url: r.taskUrl } : null,
             files: Array.isArray(r.files) ? r.files : [], forMe: r.forMe !== false, to: Array.isArray(r.to) ? r.to : [] }, edit);
         };
@@ -652,6 +732,7 @@
           await setAll(all);
         };
         const acts = el("div", "rm-acts");
+        edit.className = pause.className = "main"; del.className = "del";
         if (!isPast) acts.append(edit, pause);
         acts.append(dup, del);
         // Admin only (Options with Admin on and the GitHub token saved): send this

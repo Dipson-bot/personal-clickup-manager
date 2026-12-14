@@ -2,11 +2,14 @@
 <html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src data:">
 <style>
-  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 12px/1.35 "Segoe UI", system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 12px/1.35 "Segoe UI", system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"; }
   #chat { display: flex; position: absolute; inset: 10px; flex-direction: column; opacity: 0; background: #fff; color: #18181b; border: 1px solid #e4e4e7; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.25); overflow: hidden; transform-origin: 50% 100%; }
   body.below #chat { transform-origin: 50% 0; }
   body.on #chat { opacity: 1; animation: chatIn .22s cubic-bezier(.2,.9,.3,1.1); }
   body.off #chat { animation: chatOut .16s ease-in forwards; }
+  .rtabs { display: flex; gap: 2px; padding: 6px 6px 0; background: #0f0f12; }
+  .rtabs button { flex: 0 0 auto; border: 0; border-radius: 8px 8px 0 0; padding: 6px 12px; font: inherit; font-size: 12px; background: none; color: #a1a1aa; cursor: pointer; }
+  .rtabs button:hover { color: #fff; } .rtabs button.on { background: #18181b; color: #fff; font-weight: 600; }
   .ch-h { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #18181b; color: #fff; }
   .ch-h b { font-size: 13px; } .ch-h span { flex: 1; font-size: 10.5px; color: #a1a1aa; } .ch-h button { border: 0; background: none; color: #fff; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
   #msgs { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
@@ -14,17 +17,50 @@
   .m.me { align-self: flex-end; background: #fac724; color: #111; border-bottom-right-radius: 4px; }
   .m.rk { align-self: flex-start; background: #f1f2f6; border-bottom-left-radius: 4px; }
   .m.dots i { display: inline-block; width: 6px; height: 6px; margin: 0 2px; border-radius: 50%; background: #9ca3af; animation: dot 1s infinite; } .m.dots i:nth-child(2) { animation-delay: .15s; } .m.dots i:nth-child(3) { animation-delay: .3s; }
+  #atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 0; border-top: 1px solid #e4e4e7; } #atts[hidden] { display: none; }
+  #atts span { display: inline-flex; align-items: center; gap: 4px; max-width: 140px; padding: 2px 4px 2px 6px; border: 1px solid #d4d4d8; border-radius: 8px; font-size: 11px; }
+  #atts img { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; } #atts em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #atts button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; padding: 0 2px; }
   #chf { display: flex; gap: 6px; padding: 8px; border-top: 1px solid #e4e4e7; }
   #chi { flex: 1; min-width: 0; border: 1px solid #d4d4d8; border-radius: 18px; padding: 8px 12px; font: inherit; outline: none; } #chi:focus { border-color: #b8890a; box-shadow: 0 0 0 2px rgba(250,199,36,.35); }
-  #chf button { border: 0; border-radius: 50%; width: 34px; height: 34px; background: #fac724; color: #111; font-size: 15px; cursor: pointer; } #chf button:disabled { opacity: .5; cursor: default; }
+  #chf .ic { flex: none; width: 34px; height: 34px; border: 1px solid #d4d4d8; background: transparent; color: inherit; } #chf .ic.on { border-color: #dc2626; background: rgba(220,38,38,.12); }
+  .ch-h .hb { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: #d4d4d8; } .ch-h .hb:hover { color: #fff; }
+  #chf #send, #chf .ic { display: inline-grid; place-items: center; } #chf .ic { color: #71717a; } #chf .ic:hover { color: inherit; border-color: #b8890a; } .ch-h .hb:hover, .ch-h .hb[aria-pressed="true"] { background: rgba(255,255,255,.14); } #chx { font-size: 19px; }
+  #msgs { gap: 8px; padding: 12px; } #chf { padding: 10px; gap: 7px; align-items: center; }
+  #chf #send, #chf button[type=submit] { border: 0; border-radius: 50%; width: 34px; height: 34px; background: #fac724; color: #111; font-size: 15px; cursor: pointer; } #chf button:disabled { opacity: .5; cursor: default; }
   @media (prefers-color-scheme: dark) { #chat { background: #1f1f23; color: #f4f4f5; border-color: #3f3f46; } .m.rk { background: #2e2e34; } #chf { border-color: #3f3f46; } #chi { background: #18181b; color: #f4f4f5; border-color: #3f3f46; } }
-  #run { position: relative; display: flex; align-items: center; gap: 9px; padding: 9px 12px 11px; background: #fff8dc; border-bottom: 1px solid #f1e3a6; }
+  #run { display: grid; gap: 6px; padding: 9px 12px 10px; background: #fff8dc; border-bottom: 1px solid #f1e3a6; font-size: 12px; }
   #run[hidden] { display: none; } #run.over { background: #fdecec; border-color: #f5c2c2; }
-  .rdot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 0 rgba(22,163,74,.5); animation: live 1.6s infinite; } #run.over .rdot { background: #dc2626; }
-  .rtx { flex: 1; min-width: 0; display: grid; line-height: 1.3; } .rtx small { font-size: 10.5px; color: #71717a; } #rtime { font-variant-numeric: tabular-nums; color: #3f3f46; }
-  #rname { padding: 0; border: 0; background: none; color: #18181b; font: 600 12.5px/1.3 inherit; font-family: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #rname:hover { text-decoration: underline; }
-  .rtrack { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(0,0,0,.06); } #rbar { display: block; height: 100%; width: 0; background: #16a34a; transition: width .6s; } #run.over #rbar { background: #dc2626; }
-  @media (prefers-color-scheme: dark) { #run { background: #2b2614; border-color: #4a4120; } #run.over { background: #3a1d1d; border-color: #5c2a2a; } #rname { color: #f4f4f5; } #rtime { color: #d4d4d8; } }
+  #run .r1, #run .rrow { display: flex; align-items: center; gap: 6px; min-width: 0; } #run .sp { flex: 1; }
+  .rdot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 0 rgba(22,163,74,.5); animation: live 1.6s infinite; } #run.over .rdot { background: #dc2626; } #run.idle .rdot { background: #a1a1aa; animation: none; }
+  #rname { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: #18181b; font-weight: 600; font-size: 12.5px; line-height: 1.3; font-family: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #rname:hover { text-decoration: underline; }
+  #run .chip { flex: none; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; padding: 2px 7px; border-radius: 999px; background: rgba(22,163,74,.12); color: #15803d; }
+  #run .rsub { font-size: 10.5px; color: #71717a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #run .lab { font-weight: 700; color: #b45309; }
+  #run button.b { flex: none; border: 1px solid #d4d4d8; border-radius: 7px; background: #fff; color: #18181b; font-weight: 600; font-size: 11.5px; line-height: 1; font-family: inherit; padding: 6px 8px; cursor: pointer; white-space: nowrap; }
+  #run button.b:hover { border-color: #b8890a; } #run button.b:disabled { opacity: .5; cursor: default; } #run button.done { background: #16a34a; border-color: #16a34a; color: #fff; } #run button.pri { background: #fac724; border-color: #fac724; color: #111; }
+  #run button.ic { min-width: 30px; padding: 6px 0; font-size: 13px; text-align: center; }
+  #run .rrow { flex-wrap: wrap; row-gap: 5px; } #run .rrow button.b:not(.ic) { padding: 6px 7px; } #run .rrow { gap: 4px; } #run .rrow .sp { min-width: 2px; }
+  #run button.next { display: block; width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+  #run input.rin { flex: 1; min-width: 0; border: 1px solid #d4d4d8; border-radius: 7px; padding: 5px 8px; font: inherit; font-size: 11.5px; background: #fff; color: inherit; outline: none; } #run input.rin:focus { border-color: #b8890a; }
+  #run .rmsg { font-size: 10.5px; color: #71717a; } #run .rmsg.err { color: #dc2626; }
+  #rcells { display: flex; gap: 6px; font-variant-numeric: tabular-nums; }
+  #rcells .cell { flex: 1; min-width: 0; position: relative; height: 24px; border: 1px solid #e0d7ca; border-radius: 6px; overflow: hidden; background: rgba(255,255,255,.55); }
+  #rcells .cell b { position: absolute; left: 0; top: 0; bottom: 0; width: 0; opacity: .42; overflow: hidden; transition: width .6s, background-color .6s; box-shadow: inset -2px 0 0 rgba(255,255,255,.5); }
+  #rcells .cell b::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.6), transparent) no-repeat; background-size: 36px 100%; animation: rFlow 2.6s linear infinite; }
+  #rcells .cell b::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(circle, rgba(255,255,255,.85) 0 1.2px, transparent 1.7px), radial-gradient(circle, rgba(255,255,255,.6) 0 .9px, transparent 1.4px); background-size: 17px 18px, 12px 14px; animation: rRise 3.4s linear infinite; }
+  #rcells .cell span { position: relative; display: block; text-align: center; font-size: 11px; line-height: 22px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+  #rcells .cell.day span { color: #15803d; } #rcells .ovt { color: #dc2626; font-weight: 800; }
+  #run.over #rtc { border-color: #dc2626; animation: rOver 1.8s ease-in-out infinite; }
+  .rcal { border: 1px solid #e0d7ca; border-radius: 8px; padding: 6px; background: #fff; } .rcal .cg { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 4px 0; text-align: center; }
+  .rcal .cg span { font-size: 10px; color: #71717a; } .rcal .cg button { border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; font-size: 11px; padding: 4px 0; cursor: pointer; } .rcal .cg button:hover { background: rgba(250,199,36,.3); }
+  .rcal .cg button.td { outline: 1px solid #b8890a; } .rcal .cg button.on { background: #fac724; color: #111; font-weight: 700; }
+  @keyframes rFlow { from { background-position: -36px 0; } to { background-position: calc(100% + 36px) 0; } }
+  @keyframes rRise { from { background-position: 0 36px, 6px 33px; } to { background-position: 0 0, 6px 5px; } }
+  @keyframes rOver { 0%, 100% { box-shadow: 0 0 0 0 rgba(220,38,38,0); } 50% { box-shadow: 0 0 0 3px rgba(220,38,38,.55); } }
+  @media (prefers-reduced-motion: reduce) { #rcells .cell b::after, #rcells .cell b::before, #run.over #rtc { animation: none; } }
+  @media (prefers-color-scheme: dark) { #run { background: #2b2614; border-color: #4a4120; } #run.over { background: #3a1d1d; border-color: #5c2a2a; } #rname { color: #f4f4f5; } #run .rsub, #run .rmsg { color: #a1a1aa; } #run .lab { color: #fbbf24; }
+    #run button.b, #run input.rin, .rcal { background: #2e2e34; color: #f4f4f5; border-color: #52525b; } #run .chip { background: rgba(74,222,128,.15); color: #4ade80; }
+    #rcells .cell { border-color: #4a4120; background: rgba(0,0,0,.25); } #rcells .cell.day span { color: #4ade80; } }
   @keyframes live { 0% { box-shadow: 0 0 0 0 rgba(22,163,74,.5); } 70% { box-shadow: 0 0 0 7px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
   @keyframes chatOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.95) translateY(10px); } }
   @keyframes chatIn { from { opacity: 0; transform: scale(.95) translateY(12px); } to { opacity: 1; transform: none; } }
@@ -33,7 +69,7 @@
   @keyframes chatOutB { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.95) translateY(-10px); } }
   @keyframes dot { 0%, 100% { opacity: .3; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
 </style></head>
-<body><div id="chat" role="dialog" aria-label="Ask Ranky"><div class="ch-h"><b>Ask Ranky</b><span>answered by Chrome's built-in AI</span><button type="button" id="chx" title="Close (Esc)">×</button></div><div id="run" hidden><span class="rdot" aria-hidden="true"></span><div class="rtx"><small>Tracking now</small><button type="button" id="rname"></button><small id="rtime"></small></div><i class="rtrack"><i id="rbar"></i></i></div><div id="msgs" aria-live="polite"></div><form id="chf"><input id="chi" placeholder="Ask about your day or how to do something…" autocomplete="off" maxlength="400" /><button type="submit" title="Send">➤</button></form></div>
+<body><div id="chat" role="dialog" aria-label="Ask Ranky"><div class="rtabs" role="tablist"><button type="button" class="on" role="tab" aria-selected="true">&#128172; Chat</button><button type="button" data-rt="task" role="tab">&#9201; Task</button><button type="button" data-rt="new" role="tab">&#65291; New task</button></div><div class="ch-h"><b>Ask Ranky</b><span>answered by the extension's AI</span><button type="button" id="vox" class="hb" title="Read answers aloud" aria-pressed="false"></button><button type="button" id="chx" class="hb" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div id="run" hidden></div><div id="msgs" aria-live="polite"></div><div id="atts" hidden></div><form id="chf"><button type="button" id="att" class="ic" title="Attach pictures or text files (or paste a screenshot with Ctrl+V, or drop files here)" aria-label="Attach files">&#128206;</button><input type="file" id="attf" hidden multiple accept="image/*,.txt,.md,.csv,.tsv,.json,.html,.htm,.css,.js,.xml,.log,.php,.py,.yml,.yaml" /><input id="chi" placeholder="Ask anything, or paste a screenshot…" autocomplete="off" maxlength="2000" /><button type="button" id="mic" class="ic" title="Speak your question" aria-label="Speak your question"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/></svg></button><button type="submit" id="send" title="Send" aria-label="Send"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></button></form></div>
 <script>
   // ---- Ranky's chat, in its own window next to Ranky (click Ranky to open / close it) ----
   const chat = [], msgs = document.getElementById("msgs"), chi = document.getElementById("chi"), chf = document.getElementById("chf");
@@ -56,32 +92,126 @@
     for (const c of chat) { const d = document.createElement("div"); d.className = "m " + c.who; d.textContent = c.text; msgs.appendChild(d); }
     if (waiting) { const d = document.createElement("div"); d.className = "m rk dots"; d.innerHTML = "<i></i><i></i><i></i>"; msgs.appendChild(d); }
     msgs.scrollTop = msgs.scrollHeight;
-    chf.querySelector("button").disabled = !!waiting;
+    document.getElementById("send").disabled = !!waiting;
   }
-  // The task being tracked, at the top of the chat (the tracker's own timer; the time counts up live).
-  let run = null, runAt = 0;
+  // The taskbar tracker's card, at the top of the chat (same buttons, minus the bigger / smaller view).
+  let run = null, runAt = 0, runKey = "", cal = null, rx = false;
   const hms = (ms) => { const t = Math.floor(Math.max(0, ms) / 1000), hh = Math.floor(t / 3600), mm = Math.floor(t / 60) % 60, ss = t % 60; return (hh ? hh + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0"); };
   const hm = (ms) => { const m = Math.round(ms / 60000), H = Math.floor(m / 60), M = m % 60; return [H ? H + "h" : "", M || !H ? M + "m" : ""].filter(Boolean).join(" "); };
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const dShort = (ms) => new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });
+  // The taskbar tracker's colours (app.js ssColor): cool blue at the start, green at the estimate, then amber to red past it.
+  function ssColor(p, noRed) {
+    if (p == null) return "#378ADD";
+    if (p <= 1) { const t = Math.max(0, p); return "hsl(" + (200 - 70 * t).toFixed(0) + " " + (78 - 18 * t).toFixed(0) + "% " + (66 - 20 * t).toFixed(0) + "%)"; }
+    if (noRed || p <= 1.07) return "hsl(130 60% 46%)";
+    const t = Math.min(1, (p - 1.07) / 0.35);
+    return "hsl(" + (130 - 130 * t).toFixed(0) + " " + (60 + 12 * t).toFixed(0) + "% " + (46 + 6 * t).toFixed(0) + "%)";
+  }
+  const $ = (id) => document.getElementById(id);
+  // The tracker's own calendar (never the browser's date picker): Mon first, Today / Clear / Close.
+  function calHtml() {
+    if (!cal) return "";
+    const first = new Date(cal.y, cal.m, 1), lead = (first.getDay() + 6) % 7, days = new Date(cal.y, cal.m + 1, 0).getDate();
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const cur = cal.cur ? new Date(cal.cur).setHours(0, 0, 0, 0) : 0;
+    let cells = "";
+    for (let i = 0; i < lead; i++) cells += "<span></span>";
+    for (let d = 1; d <= days; d++) { const t = new Date(cal.y, cal.m, d).getTime(); cells += '<button type="button" class="' + (t === today.getTime() ? "td" : "") + (t === cur ? " on" : "") + '" data-do="calpick" data-ms="' + t + '">' + d + "</button>"; }
+    return '<div class="rcal"><div class="rrow"><b>' + (cal.k === "start" ? "Start date" : "Due date") + " · " + first.toLocaleDateString([], { month: "long", year: "numeric" }) + '</b><span class="sp"></span><button type="button" class="b" data-do="calnav" data-d="-1">&#8249;</button><button type="button" class="b" data-do="calnav" data-d="1">&#8250;</button></div>' +
+      '<div class="cg">' + ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((w) => "<span>" + w + "</span>").join("") + cells + "</div>" +
+      '<div class="rrow"><button type="button" class="b" data-do="calpick" data-ms="' + today.getTime() + '">Today</button><button type="button" class="b" data-do="calclear">Clear</button><span class="sp"></span><button type="button" class="b" data-do="calclose">Close</button></div></div>';
+  }
+  const DAY = '<div id="rcells"><div class="cell" id="rtc"><b id="rtb"></b><span id="rtt"></span></div><div class="cell day" id="rdc"><b id="rdb"></b><span id="rdt"></span></div></div>';
+  function runHtml() {
+    const r = run, menu = '<button type="button" class="b" data-do="menu" title="More: Extra Task, open in ClickUp…">&#9662;</button>';
+    if (r.idle) {
+      return '<div class="r1"><span class="rdot" aria-hidden="true"></span><span class="lab">No timer running</span></div>' +
+        (r.nexts || []).map((n) => '<button type="button" class="b next" data-do="start" data-id="' + esc(n.id) + '" title="Start: ' + esc(n.name) + '">&#9654; ' + esc(n.name) + "</button>").join("") +
+        '<div class="rrow" style="flex-wrap:wrap"><button type="button" class="b" data-do="newtask">&#65291; New task</button>' + (r.extra ? '<button type="button" class="b" data-do="xopen" title="Start the Extra Task now">&#8644; Start Extra Task</button><button type="button" class="b" data-do="meeting" title="Track a meeting on the daily Extra Task">&#128101; Meet</button>' : "") +
+        (r.last ? '<button type="button" class="b" data-do="resume" title="' + esc(r.last.name) + '">&#8617; Resume last</button>' : "") + '<span class="sp"></span>' + menu + "</div>" + (rx ? xHtml() : "") + DAY;
+    }
+    const meta = [r.dueDateMs ? "Due " + dShort(r.dueDateMs) : "", r.startDateMs ? "Start " + dShort(r.startDateMs) : "", r.estimateMs ? "Est " + hm(r.estimateMs) : "", r.status || ""].filter(Boolean).join(" · ");
+    return '<div class="r1"><span class="rdot" aria-hidden="true"></span><button type="button" id="rname" title="' + esc(r.name) + (r.url ? "\nClick to open it in ClickUp" : "") + '">' + esc(r.name || "a task") + "</button>" +
+      (r.client ? '<span class="chip" title="' + esc(r.client) + '">' + esc(r.client) + "</span>" : "") +
+      (!r.isExtra && r.extra ? '<button type="button" class="b" data-do="xopen" title="Switch to the Extra Task (meeting or a quick note)">&#8644; Extra</button>' : "") +
+      (r.isExtra && r.last ? '<button type="button" class="b pri" data-do="resume" title="Back to: ' + esc(r.last.name) + '">&#8617; Back</button>' : "") + "</div>" +
+      '<div class="rsub" title="' + esc(meta) + '">' + esc(meta) + (r.autoMode ? " · \u23f1 " + esc(r.autoMode.replace(/^Auto-complete /, "auto ")) : "") + "</div>" + DAY + (rx ? xHtml() : "") +
+      '<div class="rmsg" id="rmsg"></div>' +
+      '<div class="rrow">' + (r.isExtra ? "" : '<button type="button" class="b" data-do="date" data-k="start" title="Change the start date' + (r.startDateMs ? " (now " + esc(dShort(r.startDateMs)) + ")" : "") + '">&#128197; Start</button><button type="button" class="b" data-do="date" data-k="due" title="Change the due date' + (r.dueDateMs ? " (now " + esc(dShort(r.dueDateMs)) + ")" : "") + '">&#128197; Due</button>' +
+        (r.extra ? '<button type="button" class="b" data-do="meeting" title="Stop this timer and track a meeting on the daily Extra Task">&#128101; Meet</button>' : "")) +
+      '<span class="sp"></span><button type="button" class="b ic" data-do="stop" title="Stop the timer" aria-label="Stop">&#9632;</button>' + (r.isExtra ? "" : '<button type="button" class="b ic done" data-do="doneToday" title="Done: stops the timer, sets the due date to today and completes the task" aria-label="Done">&#10003;</button>') + menu + "</div>" + calHtml();
+  }
+  const xHtml = () => '<div class="rrow"><input class="rin" id="rxn" maxlength="200" placeholder="Extra Task note (optional) + Enter" /><button type="button" class="b pri" data-do="xgo">&#9654; Start</button><button type="button" class="b ic" data-do="xclose" title="Close" aria-label="Close">&#10005;</button></div>';
+  const keyOf = (r) => r ? JSON.stringify([r.idle, r.name, r.client, r.isExtra, r.extra, r.last && r.last.name, r.dueDateMs, r.startDateMs, r.status, r.estimateMs, r.autoMode, (r.nexts || []).map((n) => n.id), !!(r.today && r.today.targetMs), cal, rx]) : "";
   async function paintRun(fetch) {
     if (fetch || Date.now() - runAt > 10000) { try { run = await window.ranky.run(); } catch (e) { run = null; } runAt = Date.now(); }
-    const box = document.getElementById("run");
+    const box = $("run");
     box.hidden = !run;
     if (!run) return;
-    const spent = (Number(run.baseMs) || 0) + Math.max(0, Date.now() - run.startMs), est = Number(run.estimateMs) || 0;
-    document.getElementById("rname").textContent = run.name || "a task";
-    document.getElementById("rname").title = run.url ? "Open it in ClickUp" : "";
-    document.getElementById("rtime").textContent = hms(spent) + (est ? " of " + hm(est) + (spent > est ? " · over by " + hm(spent - est) : "") : "") + (run.client ? " · " + run.client : "");
-    box.classList.toggle("over", !!est && spent > est);
-    document.getElementById("rbar").style.width = est ? Math.min(100, spent / est * 100) + "%" : "0";
+    const k = keyOf(run);
+    if (k !== runKey) { // rebuilt only when something on it changes, so a note being typed is kept
+      const typed = $("rxn") ? $("rxn").value : "", focus = document.activeElement && document.activeElement.id;
+      runKey = k; box.innerHTML = runHtml(); box.classList.toggle("idle", !!run.idle);
+      if ($("rxn")) { $("rxn").value = typed; if (focus === "rxn") $("rxn").focus(); }
+    }
+    const live = run.idle ? 0 : Math.max(0, Date.now() - run.startMs), tgt = run.today && run.today.targetMs;
+    $("rdc").hidden = !tgt;
+    if (tgt) { const d = run.today.closedMs + live, p = d / tgt; $("rdt").textContent = "Today " + hm(d) + " / " + hm(tgt); $("rdb").style.width = Math.min(100, p * 100) + "%"; $("rdb").style.backgroundColor = ssColor(p, true); }
+    $("rtc").hidden = !!run.idle; $("rcells").hidden = !!run.idle && !tgt;
+    if (run.idle) { box.classList.remove("over"); return; }
+    const spent = (Number(run.baseMs) || 0) + live, est = Number(run.estimateMs) || 0, over = est && spent - est >= 60000;
+    $("rtt").innerHTML = over ? '<span class="ovt">+' + hm(spent - est) + " over</span>" : "Task " + hms(spent) + (est ? " / " + hm(est) : "");
+    $("rtb").style.width = (over ? 100 : est ? Math.min(100, spent / est * 100) : 100) + "%";
+    $("rtb").style.backgroundColor = over ? "#dc2626" : ssColor(est ? spent / est : null);
+    box.classList.toggle("over", !!over);
   }
-  document.getElementById("rname").onclick = () => { if (run && run.url) window.ranky.open(run.url); };
+  const rmsg = (t, bad) => { const m = $("rmsg"); if (m) { m.textContent = t || ""; m.className = "rmsg" + (bad ? " err" : ""); } };
+  async function act(a) {
+    const name = (run && run.name) || "";
+    const r = await window.ranky.do(a).catch(() => null);
+    if (r && r.ok && !r.cancelled) { if (a.type === "doneToday") say("Done! \u201c" + name + "\u201d is complete: timer stopped and due date set to today."); else if (a.type === "stop") say("Stopped the timer on \u201c" + name + "\u201d."); }
+    else if (r && r.cancelled) say("\u201c" + name + "\u201d isn't completed yet: see the warning.");
+    else if (!r || !r.ok) say((r && r.error) || "That didn't work. Try again.");
+    rx = false; cal = null; paintRun(true);
+  }
+  $("run").addEventListener("click", async (e) => {
+    if (e.target.id === "rname") { if (run && run.url) window.ranky.open(run.url); return; }
+    const b = e.target.closest("[data-do]"); if (!b) return;
+    const d = b.getAttribute("data-do");
+    if (d === "menu") return window.ranky.trkMenu();
+    if (d === "newtask") return window.ranky.tab("new");
+    if (d === "xopen") { rx = !rx; cal = null; await paintRun(); if (rx && $("rxn")) $("rxn").focus(); return; }
+    if (d === "xclose") { rx = false; return paintRun(); }
+    if (d === "date") { const ms = b.getAttribute("data-k") === "start" ? run.startDateMs : run.dueDateMs, t = new Date(ms || Date.now()); cal = cal && cal.k === b.getAttribute("data-k") ? null : { k: b.getAttribute("data-k"), y: t.getFullYear(), m: t.getMonth(), cur: ms || 0 }; return paintRun(); }
+    if (d === "calnav") { const t = new Date(cal.y, cal.m + Number(b.getAttribute("data-d")), 1); cal = { ...cal, y: t.getFullYear(), m: t.getMonth() }; return paintRun(); }
+    if (d === "calclose") { cal = null; return paintRun(); }
+    if (d === "calpick" || d === "calclear") {
+      const k = cal.k, t = d === "calclear" ? null : new Date(Number(b.getAttribute("data-ms")));
+      if (t) t.setHours(k === "start" ? 8 : 17, 0, 0, 0); // the team's day: 8 AM in, 5 PM out
+      cal = null; rmsg("Saving…");
+      const r = await window.ranky.do({ type: "update", fields: { [k === "start" ? "startMs" : "dueMs"]: t ? t.getTime() : null } }).catch(() => null);
+      rmsg(r && r.ok ? "" : (r && r.error) || "Not saved", !(r && r.ok)); return paintRun(true);
+    }
+    b.disabled = true;
+    if (d === "meeting") await act({ type: "extra", note: "Meeting" });
+    else if (d === "xgo") await act({ type: "extra", note: ($("rxn") && $("rxn").value.trim()) || "" });
+    else if (d === "start") await act({ type: "start", taskId: b.getAttribute("data-id") });
+    else await act({ type: d });
+    b.disabled = false;
+  });
+  $("run").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    if (e.target.id === "rxn") { e.preventDefault(); act({ type: "extra", note: e.target.value.trim() }); }
+  });
   setInterval(() => { if (isOpen()) paintRun(); }, 1000);
   chf.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const q = chi.value.trim(); if (!q || waiting) return;
+    const q = chi.value.trim() || (atts.length ? "What's in this, and anything I should know?" : ""); if (!q || waiting) return;
     const past = chat.slice(-6).map((c) => (c.who === "me" ? "User: " : "Ranky: ") + c.text).join("\n");
-    chat.push({ who: "me", text: q }); chi.value = "";
-    waiting = await window.ranky.ask(q, past); paintChat();
+    const files = atts; atts = []; paintAtts();
+    chat.push({ who: "me", text: q + (files.length ? "\n\u{1F4CE} " + files.map((x) => x.name).join(", ") : "") }); chi.value = "";
+    waiting = await window.ranky.ask(q, past, files); paintChat();
   });
   window.ranky.onAnswer((a) => {
     if (!a || a.id !== waiting) return;
@@ -89,4 +219,83 @@
     chat.push({ who: "rk", text: a.text || "…" }); if (chat.length > 40) chat.splice(1, chat.length - 40);
     paintChat();
   });
+  // ---- voice: the extension reads the answers (the voice picked in its General › Features); this button turns Talk on / off ----
+  const VOL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>', MUTE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/></svg>';
+  let voiceOn = false;
+  const vox = document.getElementById("vox");
+  const paintVox = () => { vox.innerHTML = voiceOn ? VOL : MUTE; vox.setAttribute("aria-pressed", String(voiceOn)); vox.title = voiceOn ? "Ranky reads its answers aloud - click to stop" : "Read answers aloud"; };
+  vox.onclick = () => { voiceOn = !voiceOn; paintVox(); window.ranky.setVoice(voiceOn); };
+  window.ranky.on((p) => { if (p) { voiceOn = !!p.voice; paintVox(); } });
+  window.ranky.get().then((p) => { voiceOn = !!(p && p.voice); paintVox(); });
+  // Speech-to-text: tried first; the desktop app has no Google speech service, so when it fails the system's own dictation is offered.
+  const mic = document.getElementById("mic"), SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const DICTATE = /Mac/.test(navigator.platform) ? "press the Fn key twice (Mac dictation)" : /Win/.test(navigator.platform) ? "press Windows key + H (Windows voice typing)" : "use your system's dictation";
+  const say = (t) => { chat.push({ who: "rk", text: t }); paintChat(); };
+  let rec = null, hearing = 0;
+  const micIdle = () => { hearing = 0; mic.classList.remove("on"); chi.placeholder = "Ask about your day or how to do something…"; };
+  if (window.ranky.onHeard) window.ranky.onHeard((h) => {
+    if (!h || h.id !== hearing) return;
+    micIdle(); chi.focus();
+    if (h.text) { chi.value = h.text; chf.requestSubmit(); return; }
+    if (h.error === "no-speech") say("I didn't hear anything. Press the mic and speak.");
+    else if (h.error === "not-allowed" || h.error === "service-not-allowed") say("Chrome blocked the microphone. Allow it in the small Ranky window when Chrome asks, then press the mic again.");
+    else if (h.error === "timeout") say("Chrome didn't answer. Is it open? You can also click in the box below and " + DICTATE + ".");
+    else if (h.error && h.error !== "aborted") say("Voice input didn't work this time. Try again, or click in the box below and " + DICTATE + ".");
+  });
+  mic.onclick = async () => {
+    if (hearing) return;
+    if (rec) { try { rec.stop(); } catch (e) {} return; }
+    chi.focus();
+    // Chrome does the hearing: the extension opens a small "Ranky is listening" window (works on Windows, Mac and Linux)
+    const r = window.ranky.listen ? await window.ranky.listen().catch(() => null) : null;
+    if (r && r.ok) { hearing = r.id; mic.classList.add("on"); chi.placeholder = "Listening in Chrome… speak now"; return; }
+    if (!SR) { say("To speak your question, click in the box below and " + DICTATE + "."); return; }
+    try { rec = new SR(); } catch (e) { rec = null; say("To speak your question, click in the box below and " + DICTATE + "."); return; }
+    rec.lang = navigator.language || "en-US"; rec.interimResults = true;
+    let err = "";
+    mic.classList.add("on"); chi.placeholder = "Listening… speak now";
+    rec.onresult = (e) => { const t = Array.from(e.results).map((r) => r[0].transcript).join(""); chi.value = t; if (e.results[e.results.length - 1].isFinal && t.trim()) chf.requestSubmit(); };
+    rec.onerror = (e) => { err = e.error; };
+    rec.onend = () => { rec = null; mic.classList.remove("on"); chi.placeholder = "Ask about your day or how to do something…"; chi.focus();
+      if (err === "no-speech") say("I didn't hear anything. Press 🎤 and speak.");
+      else if (err && err !== "aborted") say("Voice input isn't available in the desktop app. Click in the box below and " + DICTATE + " instead."); };
+    try { rec.start(); } catch (e) { rec = null; mic.classList.remove("on"); say("Click in the box below and " + DICTATE + " to speak."); }
+  };
+  document.querySelectorAll(".rtabs [data-rt]").forEach((b) => b.addEventListener("click", () => window.ranky.tab(b.getAttribute("data-rt"))));
+  // ---- attachments: pictures (shrunk to 1600 px JPEG) and text files go with the question to the extension's AI ----
+  var atts = [];
+  const TEXTY = /\.(txt|md|csv|tsv|json|html?|css|js|ts|xml|log|php|py|yml|yaml|ini)$/i;
+  const escA = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  function paintAtts() {
+    const box = document.getElementById("atts");
+    box.hidden = !atts.length;
+    box.innerHTML = atts.map((a, i) => "<span>" + (a.kind === "image" ? '<img alt="" src="' + escA(a.url) + '">' : "\u{1F4C4}") + "<em>" + escA(a.name) + '</em><button type="button" data-rm="' + i + '" aria-label="Remove ' + escA(a.name) + '">\u00D7</button></span>').join("");
+    box.querySelectorAll("[data-rm]").forEach((b) => { b.onclick = () => { atts.splice(Number(b.dataset.rm), 1); paintAtts(); }; });
+  }
+  async function readFile(f) {
+    const name = String(f.name || "pasted picture").slice(0, 80);
+    if (/^image\//.test(f.type) && !/svg/.test(f.type)) {
+      try {
+        const bmp = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+        const cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
+        const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(bmp, 0, 0, cv.width, cv.height);
+        return { kind: "image", name, url: cv.toDataURL("image/jpeg", 0.85) };
+      } catch (e) { return null; }
+    }
+    if (/^text\//.test(f.type) || /json|xml|javascript/.test(f.type) || TEXTY.test(name)) { try { const t = await f.text(); return { kind: "text", name, text: t.slice(0, 30000) }; } catch (e) { return null; } }
+    return null;
+  }
+  async function addFiles(list) {
+    for (const f of [...(list || [])]) {
+      if (atts.length >= 4) break;
+      const a = await readFile(f);
+      if (a) atts.push(a); else { chat.push({ who: "rk", text: "I can read pictures and text files (txt, csv, md, json, html…), not " + (f.name || "that file") + ". For a PDF or Word file, paste its text." }); paintChat(); }
+    }
+    paintAtts(); chi.focus();
+  }
+  document.getElementById("att").onclick = () => { if (window.ranky.picking) window.ranky.picking(); document.getElementById("attf").click(); };
+  document.getElementById("attf").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
+  chi.addEventListener("paste", (e) => { const fl = e.clipboardData && e.clipboardData.files; if (fl && fl.length) { e.preventDefault(); addFiles(fl); } });
+  document.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+  document.addEventListener("drop", (e) => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
 </script></body></html>

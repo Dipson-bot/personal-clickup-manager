@@ -139,23 +139,22 @@
 
   // ---------- face (same as the extension's floating tracker) ----------
   const INK = "#2C2C2A", lerp = (a, b, t) => a + (b - a) * t, cl = (x) => Math.max(0, Math.min(1, x));
+  // Ranky's round face (the desktop Ranky's own colour): its eyes show how the task is going - the same moods as before.
+  // Click it to let Ranky out on the desktop (and click again to call it back).
+  let rkColor = "#fac724", rkOut = false;
   function face(p, size) {
-    const svg = (inner, fill) => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="' + fill + '" stroke="' + INK + '" stroke-opacity=".25"/>' + inner + "</svg>";
-    if (p === "sleep") return svg('<path d="M10.5 19 Q14 21.5 17.5 19 M22.5 19 Q26 21.5 29.5 19" fill="none" stroke="' + INK + '" stroke-width="2" stroke-linecap="round"/><ellipse cx="20" cy="28.5" rx="2.6" ry="1.8" fill="' + INK + '"/><text x="30" y="11" font-size="8" font-weight="700" fill="#7F77DD">z</text>', "hsl(250 25% 72%)");
-    if (p == null) return svg('<ellipse cx="14" cy="19" rx="2.2" ry="2.5" fill="' + INK + '"/><ellipse cx="26" cy="19" rx="2.2" ry="2.5" fill="' + INK + '"/><path d="M13 28 L27 28" stroke="' + INK + '" stroke-width="2.2" stroke-linecap="round"/>', "hsl(45 60% 66%)");
-    const s = p <= 1 ? -1 + 2 * p : 1 - 2 * cl((p - 1) / 0.4);
-    const anger = p > 1.07 ? cl((p - 1.07) / 0.45) : 0, sad = p < 1 ? cl(-s) : 0;
-    const fill = "hsl(" + (p <= 1 ? lerp(210, 130, p) : lerp(130, 0, cl((p - 1) / 0.4))).toFixed(0) + " " + (p <= 1 ? lerp(30, 55, p) : lerp(55, 70, anger)).toFixed(0) + "% 64%)";
-    const w = lerp(7.5, 5.5, anger), my = 29 + sad, happy = p >= 0.93 && p <= 1.07;
-    const bs = sad * 3.5, ba = anger * 4.5, oy = 13.5 + bs * 0.6 - ba * 0.7, iy = 13.5 - bs + ba, ey = 19 + sad * 0.8;
-    const brows = sad > 0.12 || anger > 0.05 ? '<path d="M9.5 ' + oy.toFixed(2) + " L16.5 " + iy.toFixed(2) + " M30.5 " + oy.toFixed(2) + " L23.5 " + iy.toFixed(2) + '" stroke="' + INK + '" stroke-width="2" stroke-linecap="round"/>' : "";
-    const eyes = happy ? '<path d="M11 19.5 Q14 15.5 17 19.5 M23 19.5 Q26 15.5 29 19.5" fill="none" stroke="' + INK + '" stroke-width="2" stroke-linecap="round"/>'
-      : '<ellipse cx="14" cy="' + ey + '" rx="2.2" ry="' + (2.5 - anger * 1.1).toFixed(2) + '" fill="' + INK + '"/><ellipse cx="26" cy="' + ey + '" rx="2.2" ry="' + (2.5 - anger * 1.1).toFixed(2) + '" fill="' + INK + '"/>';
-    const cheeks = happy ? '<circle cx="10" cy="25" r="2.4" fill="#F09595" opacity=".85"/><circle cx="30" cy="25" r="2.4" fill="#F09595" opacity=".85"/>' : "";
-    const tearOp = cl((sad - 0.45) / 0.35);
-    const tear = tearOp > 0 ? '<path d="M27.2 21.5 q2.4 3.6 0 5.2 q-2.4 -1.6 0 -5.2z" fill="#378ADD" opacity="' + tearOp.toFixed(2) + '"/>' : "";
-    const steam = anger > 0.75 ? '<path d="M5 7 q2 -2 0 -4 M35 7 q-2 -2 0 -4" stroke="#E24B4A" stroke-width="1.6" fill="none" stroke-linecap="round"/>' : "";
-    return svg(cheeks + eyes + brows + '<path d="M' + (20 - w).toFixed(2) + " " + my + " Q20 " + (my + 7 * s).toFixed(2) + " " + (20 + w).toFixed(2) + " " + my + '" fill="none" stroke="' + INK + '" stroke-width="2.2" stroke-linecap="round"/>' + tear + steam, fill);
+    const anger = p != null && p !== "sleep" && p > 1.07 ? cl((p - 1.07) / 0.45) : 0, happy = typeof p === "number" && p >= 0.93 && p <= 1.07;
+    const body = anger ? "color-mix(in srgb, " + rkColor + " " + Math.round(100 - anger * 70) + "%, #E24B4A)" : rkColor;
+    const E = "#FAEEDA", eyeCol = anger > 0.4 ? "#FF8A80" : E;
+    const eyes = p === "sleep" ? '<path d="M12.5 21 h4.5 M23 21 h4.5" stroke="' + E + '" stroke-width="2" stroke-linecap="round" opacity=".7"/>'
+      : happy ? '<path d="M12 22 Q14.8 18.5 17.6 22 M22.4 22 Q25.2 18.5 28 22" fill="none" stroke="' + E + '" stroke-width="2" stroke-linecap="round"/>'
+      : anger ? '<path d="M12 18.5 L17.5 21.5 M28 18.5 L22.5 21.5" stroke="' + eyeCol + '" stroke-width="2.4" stroke-linecap="round"/>'
+      : p == null ? '<path d="M12.5 21 h5 M22.5 21 h5" stroke="' + E + '" stroke-width="2.4" stroke-linecap="round"/>'
+      : '<rect x="12.5" y="19.3" width="5" height="3.4" rx="1.7" fill="' + E + '"/><rect x="22.5" y="19.3" width="5" height="3.4" rx="1.7" fill="' + E + '"/>';
+    const extra = p === "sleep" ? '<text x="30" y="10" font-size="8" font-weight="700" fill="' + INK + '" opacity=".6">z</text>'
+      : anger > 0.75 ? '<path d="M5 8 q2 -2 0 -4 M35 8 q-2 -2 0 -4" stroke="#E24B4A" stroke-width="1.6" fill="none" stroke-linecap="round"/>' : "";
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="4.5" r="2" fill="' + body + '" stroke="' + INK + '" stroke-opacity=".3"/><path d="M20 6.5v3.5" stroke="' + INK + '" stroke-opacity=".4" stroke-width="1.4"/>' +
+      '<circle cx="20" cy="22" r="16" fill="' + body + '" stroke="' + INK + '" stroke-opacity=".3"/><rect x="8.5" y="14.5" width="23" height="14" rx="7" fill="#1f2124"/>' + eyes + extra + "</svg>";
   }
   const mood = (p) => p == null ? "No estimate set" : p < 0.25 ? "Just started" : p < 0.5 ? "Warming up" : p < 0.8 ? "Halfway there" : p < 0.93 ? "Almost there" : p <= 1.07 ? "Right on estimate" : p < 1.25 ? "A little over" : p < 1.45 ? "Over estimate" : "Way over!";
 
@@ -193,9 +192,13 @@
 
   // ---------- views ----------
   let creating = null; // New task form: { f: fields, lists, q, open, msg }
+  // Ranky's Task / New task tabs (Ranky only, or opened from Ranky): the same views, next to Ranky, with tabs on top.
+  let rpanel = "";
+  const rtabs = () => '<div class="rtabs" role="tablist"><button data-rt="chat" role="tab">&#128172; Chat</button><button data-rt="task" role="tab" class="' + (rpanel === "task" ? "on" : "") + '">&#9201; Task</button><button data-rt="new" role="tab" class="' + (rpanel === "new" ? "on" : "") + '">&#65291; New task</button><button data-rt="close" class="rx" title="Close">&times;</button></div>';
   function view() {
     if (st === null) return "setup";
     if (creating) return "new";
+    if (rpanel && big && !st.running) return "idle-full"; // Ranky's Task tab with no timer: the next tasks, Start, New task
     if (stripMode()) return big && st.running ? "big" : "strip";
     if (big && st.running) return "big";
     if (!st.running) return full ? "idle-full" : "idle";
@@ -212,8 +215,8 @@
     if (c) draft.text = c.value;
     if (n) draft.note = n.value;
     key = k;
-    card.className = v === "big" || v === "new" ? "big" : v === "setup" ? "setup" : v === "strip" ? "stripwrap " + (peek.dir === "down" ? "down" : "up") + (peek.on ? " peek" : "") : "";
-    card.innerHTML = v === "setup" ? setupHtml() : v === "new" ? newHtml() : v === "big" ? bigHtml() : v === "strip" ? stripHtml() : v.startsWith("idle") ? idleHtml(v === "idle-full") : runHtml(v === "full");
+    card.className = v === "big" || v === "new" || (rpanel && v === "idle-full") ? "big" : v === "setup" ? "setup" : v === "strip" ? "stripwrap " + (peek.dir === "down" ? "down" : "up") + (peek.on ? " peek" : "") : "";
+    card.innerHTML = (rpanel && (v === "big" || v === "new" || v === "idle-full") ? rtabs() : "") + (v === "setup" ? setupHtml() : v === "new" ? newHtml() : v === "big" ? bigHtml() : v === "strip" ? stripHtml() : v.startsWith("idle") ? idleHtml(v === "idle-full") : runHtml(v === "full"));
     wire(v);
     patch();
     if (v === "strip") refitPeek();
@@ -278,7 +281,7 @@
       '<label>Estimate</label><input class="xin" id="dEst" value="' + esc(dr.est != null ? dr.est : t.estimateMs ? fmt(t.estimateMs) : "") + '" placeholder="e.g. 1h 30m" />' +
       '<label>Tracked</label><span class="row"><span class="sub">' + fmt(t.spentMs) + ' in all</span><input class="xin" id="dAdd" value="' + esc(dr.add || "") + '" placeholder="+ add time, e.g. 30m" style="flex:1" /></span>' +
       (t.assignees.length || t.tags.length ? '<label>People</label><span class="sub">' + esc(t.assignees.join(", ")) + (t.tags.length ? " · tags: " + esc(t.tags.join(", ")) : "") + "</span>" : "") +
-      '</div><div class="bh fh" style="margin-top:8px">Description' + (det.editDesc ? "" : ' <button class="x fold" data-act="descedit">&#9998; Edit</button>') + "</div>" +
+      '</div><div class="bh fh" style="margin-top:8px">Description' + (det.editDesc ? "" : ' <button class="x fold" data-act="descedit">&#9998; Edit</button>') + ' <button class="x fold" data-act="clientdesc" title="AI: write Client Description from the Description, in short plain words the business understands. Check it, then Save.">&#10024; Client Description</button></div>' +
       (det.editDesc ? '<textarea class="xin" id="dDesc" rows="7">' + esc(dr.desc != null ? dr.desc : plainDesc(t.description)) + '</textarea><div class="desclinks" id="dLinks">' + descLinks(dr.desc != null ? dr.desc : plainDesc(t.description)) + "</div>"
         : '<div class="desc" title="Double-click to edit">' + (t.description.trim() ? descHtml(t.description) : '<span class="sub">No description - double-click to write one.</span>') + "</div>") +
       '<div class="row"><span class="sub" id="dmsg">' + esc(det.msg || "") + '</span><span class="btns"><button class="x pri" data-act="detsave">Save</button></span></div></div>';
@@ -331,7 +334,7 @@
     return listsP;
   }
   async function closeNew() {
-    creating = null; cal = null; big = false;
+    creating = null; cal = null; big = false; rpanel = "";
     await T.expand(false); render(true); learnRoom();
   }
   function keepNew() {
@@ -431,11 +434,11 @@
     const menu = '<button class="x menu" data-act="menu" title="More: Extra Task, bigger view, open in ClickUp…">&#9662;</button>';
     if (!st.running) {
       const next = st.last ? { act: "resume", id: "", name: st.last.name } : (st.nexts && st.nexts[0]) ? { act: "start", id: st.nexts[0].id, name: st.nexts[0].name } : null;
-      return '<div class="face">' + face("sleep", 24) + '</div><span class="sub idle" id="today"></span>' +
+      return '<div class="face" title="Ranky - click to let it out on your desktop (click again to call it back)">' + face("sleep", 24) + '</div><span class="sub idle" id="today"></span>' +
         (next ? '<button class="x go" data-act="' + next.act + '" data-id="' + esc(next.id) + '" title="Start: ' + esc(next.name) + '">&#9654;</button>' : "") + menu;
     }
     const t = st.task || {};
-    return '<div class="face" id="face"></div><div class="ssbox" id="ssbox"></div>' +
+    return '<div class="face" title="Ranky - click to let it out on your desktop (click again to call it back)" id="face"></div><div class="ssbox" id="ssbox"></div>' +
       '<button class="x" data-act="stop" title="Stop the timer">&#9632;</button>' +
       (t.isExtra ? (st.last ? '<button class="x" data-act="resume" title="Back to: ' + esc(st.last.name) + '">&#8617;</button>' : "") : '<button class="x done" data-act="doneToday" title="Done: stops the timer, sets the due date to today and completes the task">&#10003;</button>');
   }
@@ -445,8 +448,8 @@
   }
   function runHtml(isFull) {
     const t = st.task || {}, run = st.running;
-    if (!isFull) return '<div class="face" id="face"></div><div class="col"><div class="row"><div class="trk"><b id="bar"></b></div><span class="tm" id="time"></span></div><div class="lab" id="mood"></div></div>';
-    return '<div class="face" id="face"></div><div class="col">' +
+    if (!isFull) return '<div class="face" title="Ranky - click to let it out on your desktop (click again to call it back)" id="face"></div><div class="col"><div class="row"><div class="trk"><b id="bar"></b></div><span class="tm" id="time"></span></div><div class="lab" id="mood"></div></div>';
+    return '<div class="face" title="Ranky - click to let it out on your desktop (click again to call it back)" id="face"></div><div class="col">' +
       '<div class="row"><a class="nm" data-url="' + esc(t.url || "") + '" title="' + esc(run.taskName) + '">' + esc(run.taskName) + "</a>" +
       (t.client && !compact() ? '<span class="chip" title="Client">' + esc(t.client) + "</span>" : "") +
       '<button class="x" data-act="big" title="Bigger view: note, comments, files">&#10529;</button>' +
@@ -459,7 +462,7 @@
   }
   function idleHtml(isFull) {
     const nexts = (st.nexts || []).slice(0, compact() ? 1 : 2);
-    return '<div class="face">' + face("sleep", compact() ? 38 : 46) + '</div><div class="col"><div class="lab" style="color:var(--amber)">No timer running</div>' +
+    return '<div class="face" title="Ranky - click to let it out on your desktop (click again to call it back)">' + face("sleep", compact() ? 38 : 46) + '</div><div class="col"><div class="lab" style="color:var(--amber)">No timer running</div>' +
       (isFull
         ? nexts.map((n) => '<div class="row"><button class="x" data-act="start" data-id="' + esc(n.id) + '" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left" title="Start: ' + esc(n.name) + '">&#9654; ' + esc(n.name) + "</button></div>").join("") +
           '<div class="row"><span class="btns" style="margin-left:0"><button data-act="newtask">&#65291; New task</button>' + (st.extra ? '<button data-act="xopen">Start Extra Task</button><button data-act="meeting" title="Track a meeting on the daily Extra Task">&#128101; Meeting</button>' : "") + (st.last ? '<button data-act="resume" title="' + esc(st.last.name) + '">Resume last</button>' : "") + "</span></div>"
@@ -638,6 +641,17 @@
     if (act === "npick") { keepNew(); if (b.dataset.k === "list") creating.f.listId = b.dataset.v; else creating.f.priority = Number(b.dataset.v); creating.open = ""; return render(true); }
     if (act === "dd") { keepDraft(); det.dd = det.dd === b.dataset.k ? null : b.dataset.k; return render(true); }
     if (act === "ddpick") { keepDraft(); det.sel = { ...(det.sel || {}), [b.dataset.k]: b.dataset.k === "priority" ? Number(b.dataset.v) : b.dataset.v }; det.dd = null; return render(true); }
+    if (act === "clientdesc") {
+      if (det && det.task && !det.editDesc) { keepDraft(); det.editDesc = true; render(true); }
+      const ta = $("dDesc"), bt = card.querySelector('[data-act="clientdesc"]'); if (!ta || !T.clientDesc) return;
+      if (bt) bt.disabled = true; msg("dmsg", "Writing the Client Description…");
+      const r = await T.clientDesc(ta.value).catch(() => null);
+      if (bt) bt.disabled = false;
+      const ta2 = $("dDesc") || ta;
+      if (r && r.ok && r.text) { ta2.value = r.text; keepDraft(); msg("dmsg", "Client Description filled in - check it, then Save."); }
+      else msg("dmsg", (r && r.error) || "The AI couldn't write it just now.", true);
+      return;
+    }
     if (act === "descedit") { keepDraft(); if (det) det.editDesc = true; render(true); const d = $("dDesc"); if (d) d.focus(); return; }
     if (act === "meeting") { busy = true; b.disabled = true; if (pending()) await postComment(); const r = await T.action({ type: "extra", note: "Meeting" }); busy = false; if (r && !r.ok) { const col = card.querySelector(".col") || card; const m = document.createElement("div"); m.className = "sub err"; m.textContent = r.error; col.appendChild(m); } return; }
     busy = true; b.disabled = true;
@@ -652,6 +666,7 @@
   // Press and move (more than a few pixels) drags the strip instead; a plain press opens/closes the card.
   let press = null;
   document.addEventListener("pointerdown", (e) => {
+    if (e.button === 0 && e.target.closest(".face")) { faceDown = { x: e.screenX, y: e.screenY }; return; }
     if (e.button !== 0 || !stripMode() || big || !e.target.closest(".srow") || e.target.closest("button")) return;
     press = { x: e.screenX, y: e.screenY, drag: false, id: e.pointerId };
     try { e.target.setPointerCapture(e.pointerId); } catch (x) {}
@@ -671,6 +686,14 @@
     if (open) peekOpenedAt = Date.now();
     wantPeek(open);
   };
+  let faceDown = null;
+  document.addEventListener("pointerup", (e) => {
+    const f = faceDown; faceDown = null;
+    const el = e.target.closest(".face");
+    if (!f || !el || Math.abs(e.screenX - f.x) + Math.abs(e.screenY - f.y) > 6) return;
+    const r = el.getBoundingClientRect();
+    if (T.ranky) T.ranky(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)); // window coordinates; the app adds the window's place
+  });
   document.addEventListener("pointerup", release);
   document.addEventListener("pointercancel", release);
   // Double-click the tracked time to add time you forgot to track, or the estimate to change it.
@@ -796,13 +819,13 @@
     await T.expand(on);
     if (on) { T.comments(true); if (st.running) T.seen(st.running.taskId); cal = null; if (fold("details", true)) loadDetails(); }
     render(true);
-    if (!on) learnRoom(); // back to the strip with its room
+    if (!on) { rpanel = ""; learnRoom(); } // back to the strip with its room
     if (on && fold("talk", false)) setTimeout(() => { const c = $("cmt"); if (c) c.focus(); }, 60);
   }
   function extraPanel() {
     key = "extra";
     card.className = "";
-    card.innerHTML = '<div class="face">' + face(0.5, 40) + '</div><div class="col"><div class="row"><span class="lab">Switch to the Extra Task</span><span class="btns"><button class="x" id="xc">&#10005;</button></span></div>' +
+    card.innerHTML = '<div class="face" title="Ranky - click to let it out on your desktop (click again to call it back)">' + face(0.5, 40) + '</div><div class="col"><div class="row"><span class="lab">Switch to the Extra Task</span><span class="btns"><button class="x" id="xc">&#10005;</button></span></div>' +
       '<div class="row"><button class="x" id="xm">Meeting</button><input class="xin" id="xn" maxlength="200" placeholder="or a note + Enter" /><button class="x pri" id="xg">Start</button></div><div class="sub" id="xmsg">Your current timer stops first.</div></div>';
     const go = async (note) => {
       $("xmsg").textContent = "Starting the Extra Task…";
@@ -822,8 +845,19 @@
   T.on("state", (s) => { st = s; if (key !== "extra") render(); });
   T.on("comments", (c) => { comments = c; patch(); if (big) paintComments(); });
   T.on("settings", (s) => { settings = s; render(true); learnRoom(); });
+  T.on("ranky", (r) => { if (!r) return; rkColor = /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(r.color || "")) ? r.color : "#fac724"; rkOut = !!r.out; document.documentElement.classList.toggle("rk-out", rkOut); render(true); });
+  if (T.rankyState) T.rankyState().then((r) => { if (r) { rkColor = r.color || rkColor; rkOut = !!r.out; document.documentElement.classList.toggle("rk-out", rkOut); render(true); } });
   T.on("big", (on) => { setBig(!!on); });
   T.on("newtask", () => { openNew(); });
+  T.on("rankypanel", async (tab) => {
+    rpanel = tab || "";
+    if (!tab) { creating = null; cal = null; big = false; await T.expand(false); render(true); return; }
+    if (tab === "new") { if (creating) render(true); else await openNew(); rpanel = "new"; render(true); return; }
+    if (creating) { creating = null; cal = null; }
+    if (st && st.running) { big = false; await setBig(true); rpanel = "task"; render(true); }
+    else { big = true; await T.expand(true); render(true); }
+  });
+  card.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-rt]"); if (b) { e.preventDefault(); T.rankyTab(b.getAttribute("data-rt")); } });
   setTimeout(() => { if (st && st !== null) loadLists(); }, 8000);
   (async () => {
     settings = (await T.settings()) || settings;

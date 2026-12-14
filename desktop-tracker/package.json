@@ -1,7 +1,7 @@
 {
   "name": "clickup-tracker",
   "productName": "ClickUp Tracker",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "Always-on-top ClickUp timer companion for Personal ClickUp Manager",
   "main": "src/main.js",
   "author": "Dipson-bot",
@@ -14,8 +14,10 @@
     "dist:linux": "electron-builder --linux AppImage deb rpm --x64"
   },
   "devDependencies": {
+    "@huggingface/transformers": "^3.8.1",
     "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "vosk-browser": "0.0.8"
   },
   "build": {
     "appId": "com.dipsonbot.clickuptracker",
@@ -54,7 +56,11 @@
       "icon": "build/icon.png",
       "category": "public.app-category.productivity",
       "artifactName": "ClickUp-Tracker-${arch}.${ext}",
-      "identity": null
+      "identity": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Ranky listens for \"Hi Ranky\" on this computer so you can ask it things out loud. Nothing you say is recorded or sent anywhere.",
+        "NSAppleEventsUsageDescription": "Ranky can lock, restart, shut down or close apps on this Mac when you ask it to (right-click Ranky › Allow PC commands)."
+      }
     },
     "linux": {
       "target": [

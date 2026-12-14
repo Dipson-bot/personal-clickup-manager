@@ -41,12 +41,22 @@
     else if (!run && work && Array.isArray(st.tasks) && st.tasks.length) out.push({ key: "no-timer|" + t0.getTime() + "|" + h, ico: "⏱", text: "No timer running - start one on what you're working on", act: { tab: "dashboard" }, kind: "" });
     return out;
   }
-  function moodFrom(nudges, now, partyUntil) {
+  // Ranky's face from the day: party (a task done), alert (something needs you now), sleepy (night / weekend),
+  // tired (after 5 PM), relax (today's target reached), anxious (3+ things to worry about), worried, sad (afternoon,
+  // under half the target), annoyed (work hours, no timer running), else happy.
+  function moodFrom(nudges, now, partyUntil, g) {
     if (partyUntil > now) return "party";
     if (nudges.some((n) => n.kind === "alert")) return "alert";
     const h = new Date(now).getHours(), d = new Date(now).getDay();
-    if (h >= 17 || h < 8 || d === 0 || d === 6) return "sleepy";
-    if (nudges.some((n) => n.kind === "worry")) return "worried";
+    if (h >= 19 || h < 8 || d === 0 || d === 6) return "sleepy";
+    const st = (g && g.clickupState) || {}, spent = Number(st.spentMs) || 0, target = Number(st.targetMs) || 0;
+    if (target && spent >= target) return "relax";
+    if (h >= 17) return "tired";
+    const worries = nudges.filter((n) => n.kind === "worry").length;
+    if (worries >= 3) return "anxious";
+    if (worries) return "worried";
+    if (target && h >= 15 && spent < target * 0.5) return "sad";
+    if (!st.running && h >= 9 && h < 17 && h !== 13) return "annoyed"; // no timer in work hours (not lunch)
     return "happy";
   }
   const doneCount = (st) => ((st && st.tasks) || []).filter((t) => t && t.done).length;
@@ -150,51 +160,7 @@
     return "";
   }
   // ---- Things Ranky can do when asked in plain words (pure, so the rules are testable) ----
-  // "1h 30m", "90 min", "half an hour", "an hour" -> ms (0 when none)
-  function durOf(s) {
-    s = String(s || "").toLowerCase();
-    if (/half an? hour/.test(s)) return 30 * 60000;
-    const h = s.match(/(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\b/), m = s.match(/(\d+)\s*(?:m|mins?|minutes?)\b/);
-    if (h || m) return Math.round(((h ? Number(h[1]) * 60 : 0) + (m ? Number(m[1]) : 0)) * 60000);
-    if (/\ban hour\b/.test(s)) return 3600000;
-    return 0;
-  }
-  // "at 5pm", "at 5:30 pm", "at 17:30" -> that time today (tomorrow when already past), else 0
-  function clockOf(s, now) {
-    const m = String(s || "").toLowerCase().match(/\b(?:at|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b(?:at|by)\s+(\d{1,2}):(\d{2})\b/);
-    if (!m) return 0;
-    let h = Number(m[1] || m[4]), min = Number(m[2] || m[5] || 0);
-    if (m[3] === "pm" && h < 12) h += 12;
-    if (m[3] === "am" && h === 12) h = 0;
-    if (h > 23 || min > 59) return 0;
-    const d = new Date(now); d.setHours(h, min, 0, 0);
-    if (d.getTime() <= now) d.setDate(d.getDate() + 1);
-    return d.getTime();
-  }
-  // A request -> { act, when?, who?, about? } or null.
-  //   act: stopnow | stop | complete | autoest | cancel | follow
-  //   when: { scope: "today", ms } (its time today reaches ms) | { scope: "clock", atMs } (a time of day / from now)
-  function parseCmd(q, now) {
-    const s = String(q || "").toLowerCase().replace(/[’']/g, "'");
-    if (/\bhow (do|can|to)\b/.test(s)) return null; // a how-to question, not a request
-    if (/\b(follow|keep (notes|track|an eye)|take notes|notes? (on|of|for)|track (the )?updates|follow ?-?up)\b/.test(s) && /\b(message|msg|post|announcement|thread|sent|said|from|by)\b/.test(s)) {
-      const w = s.match(/\b(?:sent by|posted by|from|by)\s+([a-z][a-z.-]+(?:\s+(?!about|on|in|regarding|today|yesterday)[a-z][a-z.-]+)?)/);
-      const about = s.replace(/\b(can you|could you|please|keep|notes?|track|follow(\s*-?up)?|of|on|for|the|this|that|a|an|message|msg|post|sent|by|from|about|regarding|ranky|me|updates?|an eye|take)\b/g, " ").replace(w ? w[1] : "\u0000", " ").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((x) => x.length >= 4);
-      return { act: "follow", who: w ? w[1].trim() : "", about };
-    }
-    const timer = /\b(timer|tracking|time tracking|clock)\b/.test(s), stopW = /\b(stop|pause|end|turn off)\b/.test(s);
-    const compW = /\b(auto ?-?complete|complete|finish|close|mark (it |this |the task )?(as )?(done|complete))\b/.test(s);
-    if (!stopW && !compW) return null;
-    if (/\b(cancel|don't|do not|never mind|remove|undo|forget)\b/.test(s)) return { act: "cancel" };
-    if (compW && /\b(its|the|at|when it reaches|on) (time )?estimate|\bestimate\b/.test(s)) return { act: "autoest" };
-    const atMs = clockOf(s, now), ms = durOf(s);
-    let when = null;
-    if (atMs) when = { scope: "clock", atMs };
-    else if (ms) when = /\b(after|in|from now|another|more)\b/.test(s) && !/\b(reaches|hits|at)\b/.test(s) ? { scope: "clock", atMs: now + ms } : { scope: "today", ms };
-    if (compW) return when ? { act: "complete", when } : null; // "complete this task" alone: the normal Complete button, not Ranky
-    if (!timer && !/\bstop (it|this|tracking|the task|my task)\b/.test(s)) return null;
-    return when ? { act: "stop", when } : { act: "stopnow" };
-  }
+  const { durOf, clockOf, parseCmd } = globalThis.PcmRankyCmd; // ranky-cmd.js (shared with the background for the desktop chat and Hi Ranky)
   const { svg, COSTUMES, costumeFor, tricks, TRICKS } = window.PcmRankyArt; // the drawing (ranky-art.js, shared with the background for the desktop Ranky)
   window.PcmPetRules = { nudgesFrom, moodFrom, doneCount, dayFacts, intentOf, quickAnswer, clientIn, kpiFacts, parseCmd, durOf, clockOf, costumes: Object.keys(COSTUMES) };
   if (!document.getElementById("sideNav")) return; // the main page only (it has the sidebar)
@@ -248,7 +214,7 @@
   .pet-big-bub { position: relative; max-width: 150px; padding: 8px 10px; border-radius: 12px; background: var(--card, #fff); color: var(--text, #18181b); border: 1px solid var(--border, #e4e4e7); box-shadow: 0 6px 18px rgba(0,0,0,.15); font-size: 12px; line-height: 1.35; text-align: center; }
   .pet-big-bub::after { content: ""; position: absolute; left: calc(50% - 5px); bottom: -6px; width: 10px; height: 10px; background: inherit; border-right: 1px solid var(--border, #e4e4e7); border-bottom: 1px solid var(--border, #e4e4e7); transform: rotate(45deg); }
   /* the chat card's resize grip (top-right corner: drag up / right for a bigger card, double-click = normal) */
-  .pet-card .pet-grip { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; cursor: nesw-resize; opacity: .45; touch-action: none; border: 0; padding: 0; color: inherit; background:
+  .pet-card .pet-grip { position: absolute; top: 2px; right: auto; left: 2px; width: 16px; height: 16px; cursor: nesw-resize; opacity: .45; touch-action: none; border: 0; padding: 0; color: inherit; background:
     linear-gradient(45deg, transparent 45%, currentColor 45% 52%, transparent 52% 64%, currentColor 64% 71%, transparent 71%); }
   .pet-card .pet-grip:hover { opacity: .9; }
   /* Ranky picked up: stretches into the dash, speed lines behind, then glides home */
@@ -286,6 +252,7 @@
   #sideNav .pet-me.bounce { animation: petJump .6s ease-out; }
   #sideNav .pet-row.party .pet-me { animation: petJump .7s ease-out 3; }
   .pet-row .pet-z { position: absolute; right: -4px; top: -6px; font-size: 12px; font-weight: 700; color: var(--muted, #71717a); opacity: 0; }
+  .pet-row.calm .pet-me:not([class*="rk-"]) *, .pet-row.calm .pet-me:not([class*="rk-"]) { animation-play-state: paused !important; } /* Calm Ranky: still until you play with it (Light Ranky) */
   .pet-row.sleepy .pet-z { animation: petZ 2.4s ease-in infinite; }
   .pet-row .pet-drop { opacity: 0; }
   .pet-row.worried .pet-drop { opacity: 1; animation: petDrop 2s ease-in infinite; }
@@ -296,7 +263,7 @@
   .pet-card[hidden] { display: none; }
   .pet-card h4 { margin: 0 0 6px; font-size: 13px; }
   /* the card's top: title, then New chat / Saved chats / Save / Full screen (the resize grip sits right of them) */
-  .pet-card .pc-hd { display: flex; align-items: center; gap: 8px; padding: 10px 22px 10px 12px; background: color-mix(in srgb, var(--st-brand, #fac724) 13%, var(--card, #fff)); border-bottom: 1px solid var(--border, #e4e4e7); }
+  .pet-card .pc-hd { display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 18px; background: color-mix(in srgb, var(--st-brand, #fac724) 13%, var(--card, #fff)); border-bottom: 1px solid var(--border, #e4e4e7); }
   .pet-card .pc-av { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--card, #fff); box-shadow: inset 0 0 0 1px var(--border, #e4e4e7); display: grid; place-items: center; overflow: hidden; }
   .pet-card .pc-av svg { width: 30px; height: 30px; margin-top: 4px; } .pet-card .pc-av .pet-drop { display: none; }
   .pet-card .pc-tt { flex: 1; min-width: 0; display: grid; line-height: 1.2; } .pet-card:not(.full) .pc-tt small { display: none; } .pet-card .pc-tt small { font-size: 10.5px; color: var(--muted, #71717a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -347,6 +314,9 @@
   .pet-card.full .pet-grip { display: none; } .pet-card.full .pick { padding: 12px 24px; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; } .pet-card.full .pick svg { width: 40px; height: 40px; }
   .pet-card.full .ft { padding: 6px 24px 14px; gap: 16px; } .pet-card.full .ft button { font-size: 12.5px; }
   .pet-card.full.sv .chat { padding-top: 16px; }
+  /* full screen: one readable column in the middle */
+  .pet-card.full .chat, .pet-card.full .qk, .pet-card.full form, .pet-card.full .nl, .pet-card.full .ft { padding-left: max(24px, calc((100% - 780px) / 2)) !important; padding-right: max(24px, calc((100% - 780px) / 2)) !important; }
+  .pet-card.full .qk { border-top: 0; padding-top: 14px !important; } .pet-card.full .ft { border-top: 1px solid var(--border, #e4e4e7); padding-top: 10px; }
   .pet-card.full .sv-row { max-width: 720px; }
   .pet-card.full .sv-open { padding: 10px 12px; font-size: 13.5px; }
   .pet-card form { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 12px 6px; }
@@ -368,7 +338,25 @@
   .pet-card .nl button { text-align: left; padding: 5px 7px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .pet-card .nl button:hover { background: rgba(245,158,11,.1); }
   .pet-card .ok { color: var(--muted, #71717a); }
-  .pet-card .ft { display: flex; align-items: center; gap: 12px; padding: 4px 12px 10px; } .pet-card .ft span { flex: 1; }
+  .pet-card .ft { display: flex; align-items: center; gap: 12px; padding: 6px 12px 10px; border-top: 1px solid var(--border, #e4e4e7); margin-top: 8px; } .pet-card .ft span { flex: 1; }
+  .pet-card .pc-hb button { display: inline-grid; place-items: center; color: var(--muted, #71717a); } .pet-card .pc-hb button:hover { color: var(--text, #18181b); }
+  .pet-card .pc-hb .pc-sep { width: 1px; height: 16px; margin: 0 3px; align-self: center; background: var(--border, #e4e4e7); }
+  .pet-card .pc-hb .pc-x:hover { color: var(--red, #dc2626); }
+  .pet-card .qk { flex-wrap: wrap !important; overflow: visible !important; mask-image: none !important; -webkit-mask-image: none !important; padding-top: 10px !important; }
+  .pet-card .mic { flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border, #d4d4d8); border-radius: 50%; background: transparent; color: var(--muted, #71717a); cursor: pointer; }
+  .pet-card .atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px 0; }
+  .pet-card .atts span { display: inline-flex; align-items: center; gap: 4px; max-width: 160px; padding: 2px 4px 2px 6px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; font-size: 11px; }
+  .pet-card .atts img { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; }
+  .pet-card .atts em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pet-card .atts button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+  .pet-card .mic:hover { color: var(--text, #18181b); border-color: var(--st-brand, #f59e0b); }
+  .pet-card .go { display: inline-grid; place-items: center; }
+  .pet-card.full .mic { width: 44px; height: 44px; }
+  .pet-card .mic.on { border-color: #dc2626; background: rgba(220,38,38,.12); animation: petMic 1.2s ease-in-out infinite; }
+  @keyframes petMic { 0%, 100% { box-shadow: 0 0 0 0 rgba(220,38,38,.35); } 50% { box-shadow: 0 0 0 6px rgba(220,38,38,0); } }
+  .pet-card .chat { gap: 8px; padding: 14px 14px 10px; } .pet-card .nl { padding: 8px 12px 0; gap: 6px; }
+  .pet-card .ft button { display: inline-flex; align-items: center; gap: 4px; } .pet-card .ft svg { width: 13px; height: 13px; }
+  .pet-card .ft button[aria-pressed="true"] { color: var(--text, #18181b); font-weight: 600; }
   .pet-card .ft button { padding: 0; border: 0; background: transparent; color: var(--muted, #71717a); font: inherit; font-size: 11px; cursor: pointer; } .pet-card .ft button:hover { color: var(--text, #18181b); text-decoration: underline; }
   .pet-me .tail { transform-origin: 45px 47px; transform-box: view-box; animation: petWag 1.8s ease-in-out infinite; }
   .pet-row.sleepy .pet-me .tail { animation: none; }
@@ -388,7 +376,30 @@
   @media (max-width: 820px) { .pet-row, .pet { display: none !important; } } /* the sidebar turns into a top bar there */
   @media (prefers-reduced-motion: reduce) { .pet *, .pet-row * { animation: none !important; } }`;
   document.head.appendChild(css);
-  const trickCss = document.createElement("style"); trickCss.textContent = tricks; document.head.appendChild(trickCss);
+  const Voice = (() => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let rec = null;
+    const clean = (t) => String(t || "").replace(/[*_#`>]|https?:\/\/\S+/g, " ").replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu, "").slice(0, 1200);
+    return {
+      canSpeak: true, canHear: !!SR,
+      on: () => !!(G.settings && G.settings.rankyVoice), // General › Features › Ranky's voice (the desktop Ranky follows it too)
+      set: (v) => { G.settings = { ...(G.settings || {}), rankyVoice: !!v }; try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { rankyVoice: !!v } }, () => void chrome.runtime.lastError); } catch (e) {} },
+      say(t) { try { chrome.runtime.sendMessage({ type: "RANKY_SPEAK", text: clean(t) }, () => void chrome.runtime.lastError); } catch (e) {} },
+      stop() { try { chrome.runtime.sendMessage({ type: "RANKY_SPEAK", stop: true }, () => void chrome.runtime.lastError); } catch (e) {} },
+      hear(onText, onEnd) {
+        if (!SR) return onEnd("Voice input needs Chrome's speech recognition, which this browser doesn't have.");
+        try { rec = new SR(); } catch (e) { return onEnd("Voice input couldn't start."); }
+        rec.lang = (G.settings && G.settings.rankyLang) || navigator.language || "en-US"; rec.interimResults = true; rec.maxAlternatives = 1;
+        let said = "", err = "";
+        rec.onresult = (e) => { said = Array.from(e.results).map((r) => r[0].transcript).join(""); onText(said, e.results[e.results.length - 1].isFinal); };
+        rec.onerror = (e) => { err = e.error === "not-allowed" || e.error === "service-not-allowed" ? "I can't hear you yet: allow the microphone for this page (the camera/mic icon in the address bar), then press 🎤 again." : e.error === "no-speech" ? "I didn't hear anything. Press 🎤 and speak." : e.error === "network" ? "Voice input needs an internet connection (Chrome sends the audio to Google to turn it into text)." : e.error === "aborted" ? "" : "Voice input stopped (" + e.error + ")."; };
+        rec.onend = () => { rec = null; onEnd(err); };
+        try { rec.start(); } catch (e) { rec = null; onEnd("Voice input couldn't start."); }
+      },
+      stopHear() { if (rec) try { rec.stop(); } catch (e) {} },
+    };
+  })();
+  const trickCss = document.createElement("style"); trickCss.textContent = window.PcmRankyArt.css; document.head.appendChild(trickCss); // tricks + glancing eyes + the no-logo switch
   // A trick (jump, wave, dance): a random one, or the one named.
   let trickT = 0;
   function trick(name) {
@@ -461,6 +472,7 @@
 
   const hm = (ms) => { const m = Math.round(ms / 60000); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + (m % 60) + "m"; };
   let idleLine = "", idleMood = "";
+  let sentMood = "", sentAt = 0;
   let G = {}, nudges = [], mood = "", partyUntil = 0, lastDone = null, shownKey = "", line = "", lineUntil = 0;
   const goto = (a) => {
     if (!a) return;
@@ -497,11 +509,16 @@
     if (off) return;
     nudges = nudgesFrom(G, now);
     const live = nudges.filter((n) => !snoozed(n.key));
-    const m = moodFrom(nudges, now, partyUntil);
+    const m0 = moodFrom(nudges, now, partyUntil, G), fl = G.rankyFeel || {};
+    const m = m0 === "party" || !(Number(fl.until) > now) || !fl.mood ? m0 : fl.mood; // a reaction to news (background rankyFeel), the same face as the desktop Ranky
+    document.documentElement.classList.toggle("rk-nologo", !!(G.settings && G.settings.petLogo === false)); // General › Features: no RankMeTop logo
     const wx = wxKind(), av = avOf(G), hs = 0, look = m + "|" + wx + "|" + av;
+    row.classList.toggle("calm", !!(G.settings && G.settings.petCalm)); // Calm Ranky (General › Features), at once
+    if (m0 !== sentMood || now - sentAt > 600000) { sentMood = m0; sentAt = now; chrome.storage.local.set({ rankyMood: { mood: m0, at: now } }).catch(() => {}); } // the desktop Ranky shows the same face
     if (look !== mood) {
       mood = look; me.innerHTML = svg(m, wx, av, hs) + conf;
-      me.title = (av === "ranky" ? "" : "Look: " + COSTUMES[av].name + " - change it on my card\n") + "Drag me around, double-click for a trick"; for (const k of ["happy", "worried", "alert", "sleepy", "party"]) row.classList.toggle(k, k === m); }
+      me.title = (av === "ranky" ? "" : "Look: " + COSTUMES[av].name + " - change it on my card\n") + "Drag me around, double-click for a trick"; for (const k of ["happy", "worried", "alert", "sleepy", "party", "anxious", "sad", "angry", "annoyed", "tired", "relax"]) row.classList.toggle(k, k === m); 
+    }
     sizeUp();
     badge.hidden = !live.length; badge.textContent = String(live.length);
     // The bubble: a fresh line (a click, a party), else the top nudge that isn't snoozed.
@@ -585,7 +602,31 @@
   }
   function newChat() { chat.length = 0; savedId = ""; if (busy) busy.abort(); keepChat(); view = "chat"; paintCard(); }
   let busy = null; // AbortController of the answer being written
+  let atts = []; // pictures / text files waiting to be sent with the next question
+  // Ranky answers anything; about the user's own day and the extension it sticks to what it is given (shared with ranky-desk-ask.js)
+  const RANKY_SYSTEM = "You are Ranky, the friendly AI helper inside a Chrome extension that manages ClickUp tasks and time for an SEO team member. " +
+    "You can answer anything: work, SEO, websites, writing, code, general knowledge, and what is in attached pictures and files. " +
+    "For questions about the user's day, tasks, meetings, Slack or the extension itself, use ONLY the facts and how-to entries given; never invent extension features, buttons, tasks, numbers or names, and say you don't know if they don't cover it. The current date and time are in the facts: use them for anything about today or now. Never guess anything that changes or that you can't know for sure (the time in another place, today's news, prices, exchange rates, weather, scores, live website data): say you don't have that information. If you aren't sure a fact is right, say so instead of making one up. You can't do things yourself (start, stop or pause a timer, complete or change a task, set reminders or rules): those are done by the app before you're asked, so never say you did one. If asked to do one, say you couldn't do that." +
+    "For anything else, answer from your own knowledge. Be clear and plain: one to three sentences for a simple question, short steps or lines starting with - when more is needed. No markdown headings, no tables. Reply in the language the user writes in (for example Nepali in Devanagari), keeping task names, client names and the extension's button names as they are.";
+  const IC = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
+  const ICON = {
+    look: IC('<circle cx="13.5" cy="6.5" r="1.2"/><circle cx="17.5" cy="10.5" r="1.2"/><circle cx="8.5" cy="7.5" r="1.2"/><circle cx="6.5" cy="12.5" r="1.2"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a6 6 0 0 0 6-6c0-4.9-4.5-8.6-10-8.6z"/>'),
+    plus: IC('<path d="M12 5v14M5 12h14"/>'),
+    saved: IC('<path d="M4 4h6l2 2h8v13H4z"/>'),
+    star: IC('<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>'),
+    starOn: IC('<path fill="currentColor" d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>'),
+    full: IC('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>'),
+    small: IC('<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>'),
+    close: IC('<path d="M18 6 6 18M6 6l12 12"/>'),
+    mic: IC('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/>'),
+    search: IC('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+    trash: IC('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
+    vol: IC('<path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>'),
+    volOff: IC('<path d="M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/>'),
+    send: IC('<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>'),
+  };
   const QUICK = [["day", "How's my day?"], ["next", "What should I do next?"], ["meet", "Next meeting?"], ["missed", "What did I miss on Slack?"], ["docs", "Docs shared on Slack"], ["follow", "What's new on what I follow?"]];
+  let spokeLast; // the last answer read aloud (undefined until the first paint, so an old chat isn't read out)
   function paintChat() {
     const box = card.querySelector(".chat");
     if (!box) return;
@@ -597,8 +638,10 @@
     box.querySelectorAll("[data-g]").forEach((b) => { b.onclick = () => { const [i, j] = b.dataset.g.split(".").map(Number), g = chat[i].guides[j]; card.hidden = true; if (window.PcmSearch && window.PcmSearch.goGuide) window.PcmSearch.goGuide(g.id); }; });
     box.scrollTop = box.scrollHeight;
     keepChat();
+    const last = chat[chat.length - 1];
+    if (last && last.who === "rk" && last !== spokeLast && !busy) { if (spokeLast !== undefined && Voice.on()) Voice.say(last.text); spokeLast = last; }
     const st = card.querySelector("[data-save]");
-    if (st) { const on = !!savedId && saved.some((x) => x.id === savedId); st.textContent = on ? "★" : "☆"; st.title = on ? "Saved - press again to save what's new in it" : "Save this chat (it stays in Saved chats)"; }
+    if (st) { const on = !!savedId && saved.some((x) => x.id === savedId); st.innerHTML = on ? ICON.starOn : ICON.star; st.title = on ? "Saved - press again to save what's new in it" : "Save this chat (it stays in Saved chats)"; }
   }
   // Saved chats: the list (open one to read it or carry on; × deletes it).
   function paintSaved() {
@@ -624,7 +667,7 @@
     }; });
   }
   // Full screen: the chat fills the window (⤢ / Esc goes back to the small card).
-  const setFull = (on) => { card.classList.toggle("full", on); place(); const b = card.querySelector("[data-full]"); if (b) { b.textContent = on ? "⤡" : "⤢"; b.title = on ? "Back to the small chat (Esc)" : "Full screen"; } };
+  const setFull = (on) => { card.classList.toggle("full", on); place(); const b = card.querySelector("[data-full]"); if (b) { b.innerHTML = on ? ICON.small : ICON.full; b.title = on ? "Back to the small chat (Esc)" : "Full screen"; } };
   function paintNudges() {
     const nl = card.querySelector(".nl");
     if (!nl) return;
@@ -679,7 +722,7 @@
     // "cancel it" / "undo that" right after Ranky set something automatic: that one
     const lastRk = chat.slice(0, -1).reverse().find((m) => m.who === "rk");
     const c = /^\s*(please\s+)?(cancel|undo|remove)(\s+(it|that|this))?\W*$/i.test(q) && lastRk && /cancel it" to undo/.test(lastRk.text) ? { act: "cancel", task: lastRk.task } : parseCmd(q, now);
-    if (!c) return false;
+    if (!c || c.slash) return false; // /commands: the background runs them (the console's own, same as the desktop chat)
     const say = (text, links) => { chat.push({ who: "rk", text, links: links || [] }); paintChat(); return true; };
     if (c.act === "follow") {
       const k = (s) => String(s || "").toLowerCase();
@@ -775,11 +818,17 @@
     chat.push({ who: "rk", text: out ? (t.how === "named" ? "" : "\u201c" + d.name + "\u201d: ") + out : "I couldn't write that just now - try again.", links: link });
     paintChat();
   }
-  async function ask(q, kind) {
+  // files: Ranky's chat attachments (PcmAi.readFile): pictures go to the AI with the question, text files in the prompt.
+  async function ask(q, kind, files) {
     const now = Date.now(), f = dayFacts(G, now);
-    chat.push({ who: "me", text: q });
-    if (!kind && await runCommand(q, now).catch(() => false)) return;
-    const k = kind || intentOf(q);
+    files = (files || []).filter(Boolean);
+    chat.push({ who: "me", text: q + (files.length ? "\n\u{1F4CE} " + files.map((x) => x.name).join(", ") : "") });
+    if (!kind && !files.length && await runCommand(q, now).catch(() => false)) return;
+    if (!kind && !files.length) { // start / complete / the next task / remind me / open / search, and yes / no to Ranky's question (background rankyCmd)
+      const r = await sendBg({ type: "RANKY_CMD", q }, 60000).catch(() => null);
+      if (r && r.text) { chat.push({ who: "rk", text: r.text }); paintChat(); return; }
+    }
+    const k = files.length ? "" : kind || intentOf(q);
     if (k === "missed") return askMissed(f, now);
     if (k === "task") return askTask(q);
     if (k === "follow") { // the Slack messages I follow: what's new on each (new first), then they count as seen
@@ -816,12 +865,12 @@
       : { who: "rk", text: "I'm not sure about that one. Try other words, or press Search to look through everything." };
     let engine = "online";
     try { engine = window.PcmAI ? await window.PcmAI.engine() : "online"; } catch (e) {}
-    if (engine !== "builtin") { chat.push(fallback()); paintChat(); return; } // your day stays on this computer: no online AI here
+    if (engine !== "builtin") { chat.push(files.length ? { who: "rk", text: "To read pictures and files I need an AI: Chrome's built-in AI, or your own AI key (General › AI)." } : fallback()); paintChat(); return; } // your day stays on this computer: no online AI here
     if (busy) busy.abort();
     const ac = busy = new AbortController();
     paintChat();
-    const stopT = setTimeout(() => ac.abort(), 30000);
-    const facts = [
+    const stopT = setTimeout(() => ac.abort(), files.length ? 120000 : 60000);
+    const facts = ["Now: " + new Date(now).toString() + " (UTC " + new Date(now).toISOString().slice(0, 16).replace("T", " ") + ")",
       "Time tracked today: " + hmOf(f.spent) + (f.target ? ", daily target " + hmOf(f.target) : "") + (f.est ? ", planned " + hmOf(f.est) : ""),
       "Tasks due today: " + f.total + " (" + f.done + " done)" + (f.left.length ? ". Not done: " + f.left.slice(0, 5).map((t) => nm(t) + (t.estimateMs ? " [" + hmOf(t.estimateMs) + "]" : "")).join("; ") : ""),
       "Overdue: " + f.overdue.length + (f.overdue.length ? " (oldest: " + nm(f.overdue[0]) + ")" : ""),
@@ -831,20 +880,18 @@
     ].concat(kf ? ["KPI targets for " + who + ": " + (kf.main.length ? "main target: " + kf.main.join(" ") + "; " : "") + kf.lines.slice(0, 12).join("; ")] : []).join("\n");
     const past = chat.slice(-7, -1).map((m) => (m.who === "me" ? "User: " : "Ranky: ") + m.text).join("\n");
     const ids = ranked.map((g) => g.id);
-    const system = "You are Ranky, the small friendly helper inside a Chrome extension that manages ClickUp tasks and time for an SEO team member. " +
-      "Answer in 1 to 3 short, plain sentences. Use ONLY the facts and how-to entries given; never invent features, buttons, tasks, numbers or names. " +
-      "If the question is how to do something in the extension, answer from the closest how-to entry and put its id in guide. " +
-      "If nothing given answers it, say you don't know and set guide to \"none\". Reply ONLY with JSON {\"reply\": \"...\", \"guide\": \"id or none\"}.";
+    const system = RANKY_SYSTEM + " If the question is how to do something in the extension, answer from the closest how-to entry and put its id in guide; otherwise set guide to \"none\". " +
+      "Reply ONLY with JSON {\"reply\": \"...\", \"guide\": \"id or none\"}.";
     const prompt = "Facts about my day:\n" + facts + "\n\nHow-to entries (id: title - answer):\n" +
       (ranked.length ? ranked.map((g) => g.id + ": " + g.title + " - " + String(g.a || "").slice(0, 260)).join("\n") : "(none)") +
-      (past ? "\n\nEarlier in this chat:\n" + past : "") + "\n\nQuestion: " + q.slice(0, 400);
+      (past ? "\n\nEarlier in this chat:\n" + past : "") + (files.length ? "\n\n" + (window.PcmAi ? window.PcmAi.filesNote(files) : "") : "") + "\n\nQuestion: " + q.slice(0, 2000);
     let out;
     try {
-      const text = await window.PcmAI.generate(system, prompt, { signal: ac.signal, engine: "builtin",
+      const text = await window.PcmAI.generate(system, prompt, { signal: ac.signal, engine: "builtin", task: "chat", images: files.filter((x) => x.kind === "image").map((x) => x.blob),
         schema: { type: "object", properties: { reply: { type: "string" }, guide: { type: "string", enum: ids.concat("none") } }, required: ["reply", "guide"] } });
       let j = {};
       try { j = JSON.parse((String(text).match(/\{[\s\S]*\}/) || ["{}"])[0]); } catch (e) {}
-      const reply = String(j.reply || "").trim().slice(0, 600);
+      const reply = String(j.reply || "").trim().slice(0, 4000);
       const g = ranked.find((x) => x.id === j.guide) || null;
       out = reply ? { who: "rk", text: reply, guides: g ? [g] : [] } : fallback();
     } catch (e) {
@@ -886,36 +933,70 @@
   let lookOpen = false; // the look picker stays folded until 🎨 is pressed
   function paintCard() {
     card.innerHTML = '<button type="button" class="pet-grip" title="Drag to make the chat bigger (double-click: normal size)" aria-label="Resize the chat"></button>' + '<div class="pc-hd"><span class="pc-av" aria-hidden="true">' + svg("happy", "", avOf(G), 0) + '</span><div class="pc-tt"><h4>Ranky</h4><small>Your work helper</small></div><span class="pc-hb">' +
-      '<button type="button" data-looks title="Change my look" aria-label="Change my look" aria-pressed="' + lookOpen + '">🎨</button>' +
-      '<button type="button" data-new title="New chat" aria-label="New chat">＋</button>' +
-      '<button type="button" data-saved title="Saved chats" aria-label="Saved chats">🗂' + (saved.length ? "<i>" + saved.length + "</i>" : "") + "</button>" +
-      '<button type="button" data-save title="Save this chat" aria-label="Save this chat">☆</button>' +
-      '<button type="button" data-del title="Delete this chat" aria-label="Delete this chat">🗑</button>' +
-      '<button type="button" data-full title="Full screen" aria-label="Full screen">⤢</button></span></div>' +
+      '<button type="button" data-looks title="Change my look" aria-label="Change my look" aria-pressed="' + lookOpen + '">' + ICON.look + "</button>" +
+      '<button type="button" data-new title="New chat" aria-label="New chat">' + ICON.plus + "</button>" +
+      '<button type="button" data-saved title="Saved chats" aria-label="Saved chats">' + ICON.saved + (saved.length ? "<i>" + saved.length + "</i>" : "") + "</button>" +
+      '<button type="button" data-save title="Save this chat" aria-label="Save this chat">' + ICON.star + "</button>" +
+      '<button type="button" data-full title="Full screen" aria-label="Full screen">' + ICON.full + "</button>" +
+      '<span class="pc-sep"></span><button type="button" data-close class="pc-x" title="Close (Esc)" aria-label="Close">' + ICON.close + "</button></span></div>" +
       '<div class="chat" aria-live="polite" hidden></div>' +
       '<div class="qk">' + QUICK.map(([k, t]) => '<button type="button" data-q="' + k + '">' + esc(t) + "</button>").join("") + "</div>" +
-      '<form><input type="text" placeholder="Ask me anything…" aria-label="Ask Ranky about your day or how to do something" /><button type="submit" class="go" title="Ask" aria-label="Ask">➤</button></form>' +
+      '<div class="atts" hidden></div>' +
+      '<form><button type="button" class="mic" data-att title="Attach pictures or text files (or paste a screenshot with Ctrl+V, or drop files here)" aria-label="Attach files">\u{1F4CE}</button><input type="file" data-file hidden multiple accept="image/*,.txt,.md,.csv,.tsv,.json,.html,.htm,.css,.js,.xml,.log,.php,.py,.yml,.yaml" />' +
+      '<input type="text" placeholder="Ask me anything…" aria-label="Ask Ranky about your day or how to do something" />' + (Voice.canHear ? '<button type="button" class="mic" data-mic title="Speak your question" aria-label="Speak your question">' + ICON.mic + "</button>" : "") + '<button type="submit" class="go" title="Ask" aria-label="Ask">' + ICON.send + "</button></form>" +
       '<div class="nl"></div>' +
       '<div class="pick" role="group" aria-label="Ranky\u2019s look"' + (lookOpen ? "" : " hidden") + '><button type="button" data-look="plain" title="Plain Ranky" aria-pressed="' + (lookNow() === "plain") + '">' + svg("happy", "", "ranky", 0) + "<small>Ranky</small></button>" + costumePicks() + "</div>" +
-      '<div class="ft"><button type="button" data-srch title="Search tasks, settings and how-tos (Ctrl K)">🔍 Search</button><span></span><button type="button" data-hide>Hide Ranky</button><button type="button" data-close>Close</button></div>';
-    const inp = card.querySelector("input");
+      '<div class="ft"><button type="button" data-srch title="Search tasks, settings and how-tos (Ctrl K)">' + ICON.search + ' Search</button><button type="button" data-del title="Delete this chat">' + ICON.trash + " Delete</button><span></span>" +
+      (Voice.canSpeak ? '<button type="button" data-voice aria-pressed="' + Voice.on() + '" title="Read Ranky\u2019s answers aloud">' + (Voice.on() ? ICON.vol + " Voice on" : ICON.volOff + " Voice off") + "</button>" : "") +
+      '<button type="button" data-hide title="Hide Ranky (General › Features brings it back)">Hide</button></div>';
+    const inp = card.querySelector('input[type="text"]');
+    const paintAtts = () => {
+      const box = card.querySelector(".atts"); if (!box) return;
+      box.hidden = !atts.length;
+      box.innerHTML = atts.map((a, i) => "<span>" + (a.kind === "image" ? '<img alt="" src="' + esc(a.url) + '">' : "\u{1F4C4}") + "<em>" + esc(a.name) + '</em><button type="button" data-rm="' + i + '" title="Remove" aria-label="Remove ' + esc(a.name) + '">×</button></span>').join("");
+      box.querySelectorAll("[data-rm]").forEach((b) => { b.onclick = () => { atts.splice(Number(b.dataset.rm), 1); paintAtts(); }; });
+    };
+    const addFiles = async (list) => {
+      const fs = [...(list || [])];
+      if (!fs.length || !window.PcmAi) return;
+      for (const f of fs) { if (atts.length >= 4) break; const a = await window.PcmAi.readFile(f); if (a) atts.push(a); else chat.push({ who: "rk", text: "I can read pictures and text files (txt, csv, md, json, html…), not " + (f.name || "that file") + ". For a PDF or Word file, paste its text." }); }
+      paintAtts(); paintChat(); inp.focus();
+    };
+    paintAtts();
+    card.querySelector("[data-att]").onclick = () => card.querySelector("[data-file]").click();
+    card.querySelector("[data-file]").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
+    inp.addEventListener("paste", (e) => { const fl = e.clipboardData && e.clipboardData.files; if (fl && fl.length) { e.preventDefault(); addFiles(fl); } });
+    card.ondragover = (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); };
+    card.ondrop = (e) => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } };
     card.querySelector("form").onsubmit = (e) => {
       e.preventDefault();
-      const q = inp.value.trim();
+      const q = inp.value.trim() || (atts.length ? "What's in this, and anything I should know?" : "");
       if (!q) return;
       inp.value = "";
-      ask(q);
+      const files = atts; atts = []; paintAtts();
+      ask(q, undefined, files);
     };
     card.querySelectorAll("[data-look]").forEach((b) => { b.onclick = () => { setLook(b.dataset.look); card.querySelectorAll("[data-look]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.look === lookNow()))); }; });
     card.querySelectorAll("[data-q]").forEach((b) => { b.onclick = () => ask(b.textContent, b.dataset.q); });
     card.querySelector("[data-looks]").onclick = () => { lookOpen = !lookOpen; card.querySelector(".pick").hidden = !lookOpen; card.querySelector("[data-looks]").setAttribute("aria-pressed", String(lookOpen)); };
     card.querySelector("[data-srch]").onclick = () => openSearch(inp.value.trim());
-    card.querySelector("[data-close]").onclick = () => { card.hidden = true; setFull(false); };
+    card.querySelector("[data-close]").onclick = () => { card.hidden = true; setFull(false); Voice.stop(); };
     card.querySelector("[data-new]").onclick = () => newChat();
     card.querySelector("[data-del]").onclick = () => deleteChat();
     card.querySelector("[data-save]").onclick = () => saveChat().then(paintChat);
     card.querySelector("[data-saved]").onclick = () => { view = view === "saved" ? "chat" : "saved"; paintCard(); };
     card.querySelector("[data-full]").onclick = () => setFull(!card.classList.contains("full"));
+    const vb = card.querySelector("[data-voice]");
+    if (vb) vb.onclick = () => { const on = !Voice.on(); Voice.set(on); vb.setAttribute("aria-pressed", String(on)); vb.innerHTML = on ? ICON.vol + " Voice on" : ICON.volOff + " Voice off"; if (!on) Voice.stop(); else Voice.say("Voice is on. I'll read my answers out loud."); };
+    const mic = card.querySelector("[data-mic]");
+    if (mic) mic.onclick = () => {
+      if (mic.classList.contains("on")) { Voice.stopHear(); return; }
+      Voice.stop(); mic.classList.add("on"); inp.placeholder = "Listening… speak now";
+      Voice.hear((t, final) => { inp.value = t; if (final && t.trim()) { inp.value = ""; ask(t.trim()); } }, (err) => {
+        mic.classList.remove("on"); inp.placeholder = "Ask me anything…";
+        if (err) { chat.push({ who: "rk", text: err }); paintChat(); }
+      });
+    };
     setFull(card.classList.contains("full"));
     card.classList.toggle("sv", view === "saved");
     card.querySelector("[data-hide]").onclick = async () => {
@@ -964,7 +1045,7 @@
       if (!fly) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return; // a click, not a drag
         fly = document.createElement("div");
-        fly.className = "pet-fly";
+        fly.className = "pet-fly rk-carry";
         fly.style.width = home.width + "px"; fly.style.height = home.height + "px";
         const cs = getComputedStyle(me);
         for (const v of ["--pet-body", "--pet-edge", "--pet-belly"]) fly.style.setProperty(v, cs.getPropertyValue(v));
@@ -992,9 +1073,10 @@
     };
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
   });
-  me.ondblclick = () => { const k = trick(); say({ jump: "Boing! 🦘", wave: "Hi there! 👋", dance: "Dance break! 🕺" }[k], 3000); };
-  me.onclick = () => {
-    if (dragged) return; // the end of a drag isn't a click
+  me.ondblclick = () => { const k = trick(); say({ jump: "Boing! 🦘", wave: "Hi there! 👋", dance: "Dance break! 🕺", special: window.PcmRankyArt.moveOf(avOf(G))[1] }[k], 3000); };
+  me.addEventListener("click", (e) => { if (e.detail === 3) { trick("special"); say(window.PcmRankyArt.moveOf(avOf(G))[1], 3000); } }); // triple-click: the look's own move, every time
+  me.onclick = (e) => {
+    if (dragged || (e && e.detail === 3)) return; // the end of a drag isn't a click
     me.classList.remove("bounce"); void me.offsetWidth; me.classList.add("bounce");
     card.hidden = !card.hidden;
     place();
@@ -1020,11 +1102,11 @@
     else card.hidden = true;
   });
 
-  const KEYS = ["automationTab", "rankyFollow", "teamDocs", "settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "petSnooze", "meetMine", "rankyFeed", "rankySeen"];
+  const KEYS = ["automationTab", "rankyFollow", "teamDocs", "settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "petSnooze", "meetMine", "rankyFeed", "rankySeen", "rankyFeel"];
   async function load() {
     G = await chrome.storage.local.get(KEYS).catch(() => ({}));
     const dc = doneCount(G.clickupState);
-    if (lastDone != null && dc > lastDone) { partyUntil = Date.now() + 4000; say(pick(LINES.party), 4000); setTimeout(paint, 4100); }
+    if (lastDone != null && dc > lastDone) { partyUntil = Date.now() + 4000; say(pick(LINES.party), 4000); setTimeout(() => trick("special"), 300); setTimeout(paint, 4100); }
     lastDone = dc;
     paint();
   }
@@ -1036,9 +1118,16 @@
   new MutationObserver(() => { if (!(G.settings && G.settings.petOff) && document.querySelector(".pcs-back .pcs-box") && !document.querySelector(".pet-big")) bigPet(""); }).observe(document.body, { childList: true });
   nav.addEventListener("scroll", place, { passive: true });
   window.addEventListener("resize", () => { sizeUp(); place(); });
-  new MutationObserver(() => { mood = ""; paint(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "data-pal-light", "data-pal-dark"] }); // theme, palette, rail, weather on/off
+  // The palette's colour, for the desktop Ranky (background.js sends it to the ClickUp Tracker).
+  const keepColor = () => { const c = getComputedStyle(row).getPropertyValue("--pet-body").trim(); if (/^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(c)) chrome.storage.local.get("rankyColor").then((g) => { if (g.rankyColor !== c) chrome.storage.local.set({ rankyColor: c }); }).catch(() => {}); };
+  setTimeout(keepColor, 1500);
+  new MutationObserver(() => { mood = ""; paint(); setTimeout(keepColor, 100); }).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "data-pal-light", "data-pal-dark"] }); // theme, palette, rail, weather on/off
   load();
   // Ranky waves hello, then waves again every 20 to 35 s (now and then another trick) - the same as the desktop Ranky.
-  setTimeout(() => trick("wave"), 1200);
-  (function waveOn() { setTimeout(() => { if (!row.hidden && !row.classList.contains("away") && !document.hidden) trick(Math.random() < 0.75 ? "wave" : ""); waveOn(); }, 20000 + Math.random() * 15000); })();
+  // Calm Ranky (General › Features) skips all of this: it only moves when something happens or when you play with it.
+  const calm = () => !!(G.settings && G.settings.petCalm);
+  const HELLO = ["Hi, I'm Ranky! 👋", "Hey! Click me if you need anything 🙂", "Still here, keeping an eye on your day 👀", "Hi again! 👋", "Need a hand? Just ask 🙂"];
+  let helloN = 0;
+  setTimeout(() => { if (!calm()) { trick("wave"); say(HELLO[0], 4000); } }, 1200);
+  (function waveOn() { setTimeout(() => { if (!calm() && !row.hidden && !row.classList.contains("away") && !document.hidden) { const k = trick(Math.random() < 0.6 ? "wave" : ""); if (k === "wave" && ++helloN % 2 === 0 && Date.now() > lineUntil) say(HELLO[1 + (helloN / 2) % (HELLO.length - 1)], 4000); } waveOn(); }, 20000 + Math.random() * 15000); })();
 })();

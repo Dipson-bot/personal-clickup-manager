@@ -167,7 +167,7 @@
     const opts = { expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }] };
     const a = await LanguageModel.availability(opts);
     if (a === "unavailable") throw new Error("Chrome's built-in AI isn't available on this computer");
-    return LanguageModel.create({ ...opts, initialPrompts: [{ role: "system", content: PROMPT }] });
+    return LanguageModel.create({ ...opts, pcmTask: "write", initialPrompts: [{ role: "system", content: PROMPT }] });
   }
   async function clientDesc(session, f) {
     const ask = "Finding: " + f.title + "\nEvidence: " + f.ev.slice(0, 1500) + "\nWhy it matters: " + f.why.slice(0, 800) + "\nFix: " + f.fix.slice(0, 800);

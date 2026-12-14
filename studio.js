@@ -9,7 +9,7 @@
   const nav = document.getElementById("sideNav");
   const main = document.querySelector("main.panels");
   if (!nav || !main || !document.body.classList.contains("tabbed")) return;
-  const GROUPS = [["Work", ["dashboard", "whatsnext", "builtin", "insights", "teams", "slack", "files", "reminders", "bulk"]], ["Monitor", ["sites", "agent"]], ["Settings", ["clickup", "general", "admin", "automation"]], ["Help", ["guide", "hub"]]];
+  const GROUPS = [["Work", ["dashboard", "whatsnext", "builtin", "slack", "files", "reminders"]], ["Monitor", ["insights", "teams", "sites", "agent"]], ["Settings", ["clickup", "general", "admin", "automation"]], ["Help", ["guide"]]];
   const LABEL = { dashboard: "Dashboard", whatsnext: "What's Next", builtin: "Built-in tracking", insights: "Insights", teams: "Teams", files: "Clients", reminders: "Reminders", bulk: "Bulk edit", sites: "Site monitor", agent: "Agent Router", clickup: "ClickUp setup", general: "General", admin: "Admin", hub: "Help & issues", automation: "Automation", slack: "Slack", guide: "Guide" };
   const mac = /Mac/i.test(navigator.platform);
   let added = [], moved = [], ordered = [], obs = [], offFns = [], on = false;
@@ -38,7 +38,8 @@
   }
   function paintTitle() {
     const b = nav.querySelector("[data-tab].on"), t = main.querySelector(".st-title");
-    if (t) t.textContent = (b && (LABEL[b.dataset.tab] || b.textContent.trim())) || "Dashboard";
+    const sub = document.querySelector('.panel[data-panel="bulk"].on, .panel[data-panel="hub"].on'); // pages inside General / Guide & Help
+    if (t) t.textContent = sub ? LABEL[sub.dataset.panel] : (b && (LABEL[b.dataset.tab] || b.textContent.trim())) || "Dashboard";
   }
   function paintHealth() {
     const pill = main.querySelector(".st-health > button");

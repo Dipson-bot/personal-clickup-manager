@@ -4,7 +4,10 @@
 // process; the window only gets the data it shows (never the token).
 "use strict";
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, safeStorage, nativeImage, shell, nativeTheme, dialog } = require("electron");
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, safeStorage, nativeImage, shell, nativeTheme, dialog, Notification, session, systemPreferences, net, protocol } = require("electron");
+// Ranky's ears page, its speech engine and the Whisper model are served from this app's own address (never the internet),
+// isolated so Whisper can use several processor cores. Must be declared before the app is ready.
+protocol.registerSchemesAsPrivileged([{ scheme: "ranky-ears", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 // Linux: see-through windows (the desktop Ranky) need this before the app starts, or they paint a black box.
 if (process.platform === "linux") app.commandLine.appendSwitch("enable-transparent-visuals");
 const path = require("path");
@@ -33,6 +36,8 @@ function loginSet(on) {
   fs.writeFileSync(f, "[Desktop Entry]\nType=Application\nName=ClickUp Tracker\nExec=\"" + exe.replace(/"/g, '\\"') + "\"\nX-GNOME-Autostart-enabled=true\nNoDisplay=false\nTerminal=false\n");
 }
 
+if (process.env.PCM_USERDATA) app.setPath("userData", process.env.PCM_USERDATA); // testing only: a second copy with its own settings
+if (process.env.PCM_DEBUG_EARS) app.on("web-contents-created", (e, wc) => wc.on("console-message", (ev, lvl, msg, line, src) => { if (lvl >= 2) console.log("[wc " + String(wc.getURL()).split("/").pop() + "]", String(msg).slice(0, 200), String(src || "").slice(-40) + ":" + line); }));
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 // "slim" = the one-line strip (same as on the taskbar), used off the taskbar and on Mac.
@@ -55,13 +60,17 @@ function loadSettings() {
       const b = saved.bounds; // keep its bottom-right corner where it was
       if (b && b.width && b.height) saved.bounds = { x: b.x + b.width - SIZES.slim[0], y: b.y + b.height - SIZES.slim[1], width: SIZES.slim[0], height: SIZES.slim[1] };
     }
+    // 0.5.6: Ranky is the tracker. The strip's old place / docking / shown-hidden is forgotten once, as on a fresh install;
+    // right-click Ranky › Show taskbar tracker brings it back wherever you put it (the sign-in and Ranky's own place stay)
+    if (saved && !saved.freshStrip056) { for (const k of ["bounds", "dockX", "dock", "rankyOnly", "macStrip", "hiddenByExt"]) delete saved[k]; saved.freshStrip056 = Date.now(); stripForgot = true; }
     settings = { ...settings, ...saved };
   } catch (e) {}
 }
+let stripForgot = false;
 let saveTimer = null;
 function saveSettings() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) {} }, 300);
+  saveTimer = setTimeout(() => { try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { if (process.env.PCM_DEBUG_EARS) console.log("[save]", e && e.message); } }, 300);
 }
 // The ClickUp token is encrypted by the operating system (DPAPI on Windows,
 // Keychain on macOS, the keyring on Linux).
@@ -178,7 +187,14 @@ function setDock(on) {
 // (which on Windows sits on the taskbar) would just hang at the bottom of the
 // screen. So on a Mac the strip is off unless chosen in the menu-bar menu.
 const isMac = process.platform === "darwin";
-function stripWanted() { return !settings.hiddenByExt && (!isMac || settings.macStrip === true); }
+// Ranky only is the default on every system (settings.rankyOnly unset = on): Ranky does the strip's job. Until Ranky
+// can show (a new install before the extension is linked sends its picture), the strip stays so there is always something.
+const rankyOnlyOn = () => settings.rankyOnly !== false;
+const rankyUp = () => !!(petWin && !petWin.isDestroyed());
+// starting: Ranky is on its way (its picture comes from Chrome), so no strip meanwhile - unless Ranky is off there or still not here after 90 s
+let stripWait = true;
+function stripWanted() { if (rankyOnlyOn() && stripWait && !rankyUp()) return false; return !(rankyOnlyOn() && rankyUp()) && !settings.hiddenByExt && (!isMac || settings.macStrip === true || !rankyUp()); }
+function stripSync() { if (process.env.PCM_DEBUG_EARS) console.log("[strip]", stripWanted(), "wait:", stripWait, "rankyUp:", rankyUp()); if (win && !win.isDestroyed() && !expanded) { if (stripWanted()) win.showInactive(); else win.hide(); } }
 // A saved place is used only if most of the window is on a screen that is there now.
 function onSomeScreen(b) {
   if (!b || !(b.width > 0) || !(b.height > 0)) return false;
@@ -208,7 +224,7 @@ function createWindow() {
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.setOpacity(dock ? 1 : Number(settings.opacity) || 1);
   win.loadFile(path.join(__dirname, "index.html"));
-  win.once("ready-to-show", () => { if (stripWanted()) win.showInactive(); });
+  win.once("ready-to-show", () => { if (process.env.PCM_DEBUG_EARS) console.log("[strip] first", stripWanted()); if (stripWanted()) win.showInactive(); });
   setSolid(!room);
   // Remember where it is (only the small window's place).
   const remember = () => {
@@ -238,7 +254,13 @@ function createWindow() {
 function setExpanded(on) {
   if (process.env.PCM_DEMO) console.log("[demo] setExpanded " + on);
   if (!win || !cu || on === expanded) return;
-  if (on) {
+  if (on && rankyPanel && petWin && !petWin.isDestroyed()) {
+    beforeBig = rankyPrev || baseOf(win.getBounds()); rankyPrev = null;
+    room = null; setSolid(true);
+    expanded = true;
+    win.setBounds(rankyPanelBounds());
+    win.setOpacity(1);
+  } else if (on) {
     beforeBig = baseOf(win.getBounds());
     room = null; setSolid(true);
     const wa = screen.getDisplayMatching(beforeBig).workArea;
@@ -250,6 +272,7 @@ function setExpanded(on) {
     win.setOpacity(1);
   } else {
     expanded = false;
+    if (rankyPanel) { rankyPanel = false; if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet-tab", ""); }
     // Opened from the menu bar while the strip is hidden (Mac): hide it again.
     if (bigShownForIt && !stripWanted()) { bigShownForIt = false; if (beforeBig) placeStrip(docked() ? dockBounds() : beforeBig); win.setOpacity(Number(settings.opacity) || 1); win.hide(); return; }
     bigShownForIt = false;
@@ -384,6 +407,8 @@ const extCmds = [];
 // time) | "clock" (atMs), start, due } - start / due = "keep", "today" or a day (ms),
 // only for complete. null = off. The extension does the work; this is the choice.
 const autoWant = new Map(); // taskId -> setup (or null = off), until the extension has it
+// The automation part shows only while the extension's own Automation tab is on (extAuto.tab) and it was asked for here.
+const autoOn = () => !!(settings.cheatAuto && extAuto.tab);
 const autoWantAt = new Map(); // taskId -> when it was asked (a choice the extension didn't take is dropped after 3 minutes)
 const AUTO_DEF = { mode: "complete", when: "est", start: "keep", due: "today" }; // the default: at its estimate, due today, start as it is
 const extSetup = (id) => { const s = extAuto.setup && extAuto.setup[id]; return s ? { mode: "complete", ...s } : extAuto.ids.includes(id) ? { mode: "complete", when: "est", start: "keep", due: "keep" } : null; };
@@ -405,7 +430,7 @@ function autoSummary(s) {
 // that complete) Start date and Due date - the next 14 days to pick from, as a menu
 // can't hold the calendar.
 function automationItems(run, t) {
-  if (!settings.cheatAuto || !run || t.isExtra) return [];
+  if (!autoOn() || !run || t.isExtra) return [];
   const lead = extAuto.lead && Number(extAuto.lead.min) ? " (" + extAuto.lead.min + "m early" + (extAuto.lead.vary ? ", varied" : "") + ")" : "";
   const id = String(run.taskId), cur = autoSetup(id);
   const completing = !!cur && cur.mode !== "stop";
@@ -468,27 +493,29 @@ function trayRunItems() {
 }
 function openBig() {
   if (!win) return;
+  if (rankyOnlyOn() && rankyUp()) { rankyTab("task"); return; }
   if (!win.isVisible()) { bigShownForIt = true; win.show(); }
   win.focus();
   send("big", true);
 }
 let bigShownForIt = false; // the window was hidden and opened only for the bigger view
-function showStripMenu() {
-  if (!win) return;
+function showStripMenu(over) {
+  const host = over || win; // over = Ranky's chat (no bigger view / taskbar items there)
+  if (!host) return;
   const run = state && state.running, t = (state && state.task) || {};
   const menu = Menu.buildFromTemplate([
     ...actionItems(),
     { type: "separator" },
-    ...(run ? [{ label: "⤢ Bigger view (note, comments, files)", click: () => send("big", true) }] : []),
+    ...(run && !over ? [{ label: "⤢ Bigger view (note, comments, files)", click: () => send("big", true) }] : []),
     ...automationItems(run, t),
     ...(run && t.url ? [{ label: "Open in ClickUp", click: () => shell.openExternal(t.url) }] : []),
     { label: "＋ New task…", click: () => send("newtask", true) },
     { label: "Refresh now", click: () => refresh() },
-    { label: "Move off the taskbar (floating window)", click: () => setDock(false) },
+    ...(over ? [] : [{ label: "Move off the taskbar (floating window)", click: () => setDock(false) }]),
     { type: "separator" },
     { label: "Show Ranky on the desktop", type: "checkbox", checked: petOn(), click: (mi) => petSetShown(mi.checked) },
   ]);
-  menu.popup({ window: win });
+  menu.popup({ window: host });
 }
 
 // ---------- tray ----------
@@ -506,10 +533,8 @@ function buildTray() {
   const login = { openAtLogin: loginGet() };
   tray.setContextMenu(Menu.buildFromTemplate([
     ...(cu ? [...actionItems(), ...trayRunItems(), { type: "separator" }] : []),
-    isMac
-      ? { label: "Also show the floating strip", type: "checkbox", checked: !!(win && win.isVisible()), toolTip: "The timer is in the menu bar; this adds the small floating window too", click: toggleWindow }
-      : { label: win && win.isVisible() ? "Hide tracker" : "Show tracker", click: toggleWindow },
     { label: "Show Ranky on the desktop", type: "checkbox", checked: petOn(), click: (mi) => petSetShown(mi.checked) },
+    { label: "Show taskbar tracker", type: "checkbox", checked: !rankyOnlyOn(), click: (mi) => { if (mi.checked) { settings.hiddenByExt = false; if (isMac) settings.macStrip = true; } setRankyOnly(!mi.checked); stripSync(); buildTray(); } },
     ...(cu && !docked() ? [{ label: "Bring it back to the main screen's corner", click: () => { settings.bounds = null; settings.hiddenByExt = false; if (isMac) settings.macStrip = true; saveSettings(); expanded = false; beforeBig = null; recreate(); if (win) win.once("ready-to-show", () => win.showInactive()); } }] : []),
     ...(process.platform === "win32" ? [{ label: "See-through hover card (untick if a black box shows)", type: "checkbox", checked: settings.cardRoom !== false, click: (m) => { settings.cardRoom = m.checked; saveSettings(); expanded = false; beforeBig = null; recreate(); } }] : []),
     ...(process.platform === "win32" ? [{ label: "On the taskbar", type: "checkbox", checked: settings.dock !== false, enabled: canDock(), toolTip: canDock() ? "" : "Needs the taskbar at the top or bottom of the screen, not auto-hidden", click: (m) => setDock(m.checked) }] : []),
@@ -606,7 +631,7 @@ async function refresh() {
       state = { ...(state || {}), error: String(e && e.message ? e.message : e), at: Date.now() };
     }
     // The running task's auto-complete choice, for the ⏱ tag in the hover card (Automation on only).
-    state.autoMode = settings.cheatAuto && state.running && !(state.task && state.task.isExtra) ? autoSummary(autoSetup(state.running.taskId)) : "";
+    state.autoMode = autoOn() && state.running && !(state.task && state.task.isExtra) ? autoSummary(autoSetup(state.running.taskId)) : "";
     send("state", state);
     paintTrayText();
     buildTray();
@@ -716,11 +741,12 @@ function startLink() {
       try { m = JSON.parse(body); } catch (e) {}
       try { await fromExtension(m); } catch (e) {}
       const mainExt = /^[a-p]{32}$/.test(String(m.ext || ""));
-      if (mainExt && Array.isArray(m.chatAnswers)) for (const a of m.chatAnswers.slice(0, 5)) if (a && a.id) petAnswer(Number(a.id), a.text);
+      if (mainExt && Array.isArray(m.chatAnswers)) for (const a of m.chatAnswers.slice(0, 5)) if (a && a.id) { if ("heard" in a || "listenErr" in a) petHeard(Number(a.id), a.heard, a.listenErr); else petAnswer(Number(a.id), a.text); }
       // Ranky's chat: the extension's waiting request is held (up to 20 s) until a question comes or the chat closes
       if (mainExt && m.chatPoll && petChatOpen && !petAsks.length) await new Promise((ok) => { const t = setTimeout(() => { if (petChatWait === wake) petChatWait = null; ok(); }, 20000); const wake = () => { clearTimeout(t); ok(); }; petChatWake(); petChatWait = wake; });
+      if (mainExt && m.petWait && !petCmds.length && !petChatOpen && !petAsks.length) await new Promise((ok) => { petHoldWake(); const t = setTimeout(() => { if (petHold === wake) petHold = null; ok(); }, 20000); const wake = () => { clearTimeout(t); ok(); }; petHold = wake; });
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ app: "clickup-tracker", version: app.getVersion(), signedIn: !!cu,
+      res.end(JSON.stringify({ app: "clickup-tracker", version: app.getVersion(), signedIn: !!cu, ears: !!earsWin, rankyUp: rankyUp() && !petHidden && !(petWant && !petWant.on), // can Ranky show a notice right now
         // The timer this app sees running (so the extension shows it at once, even when it was started here or in ClickUp).
         cmds: m.auto ? extCmds.splice(0, 20) : [], // only to the main extension (it reports what is marked)
         petCmds: /^[a-p]{32}$/.test(String(m.ext || "")) ? petCmds.splice(0, 10) : [],
@@ -945,19 +971,82 @@ let linking = false;
 // ---------- the desktop Ranky (the extension's General › Show Ranky on the desktop) ----------
 // A small see-through window, always on top, that can be dragged anywhere and remembers where.
 // The extension sends the picture (its own drawing, with the day's hair) with every link post.
+let petFrom = null;
 let petWin = null, petData = null, petExt = "", petHidden = false, petDrag = null, petPick = null;
 // Ranky changes made here, for the extension (it asks every 30 s and saves them in its settings).
 const petCmds = [];
+// The extension's Ranky check can wait here (up to 20 s) and is answered the moment something changes (a look, Calm, the chat opening).
+let petHold = null;
+function petHoldWake() { if (petHold) { const w = petHold; petHold = null; w(); } }
+function petCmdPush(c) { petCmds.push(c); petHoldWake(); }
 let petWant = null; // { on, at }: Show / Hide Ranky picked here, until the extension agrees
 const petOn = () => (petWant && Date.now() - petWant.at < 120000 ? petWant.on : !!petData);
-function petSetShown(on) {
+function petSetShown(on, from) {
+  if (!on && rankyOnlyOn()) setRankyOnly(false); // no Ranky: the strip comes back (or nothing would show)
   petWant = { on, at: Date.now() };
-  petCmds.push({ type: "petDesktop", on });
+  petCmdPush({ type: "petDesktop", on });
   petHidden = !on;
-  if (!on) petClose(); else if (petData) { petShow(); }
-  buildTray();
+  if (!on) { if (from && petWin && !petWin.isDestroyed()) petGenieIn(from); else petClose(); }
+  else { if (!petData && petLast) petData = petLast; if (petData) petShow(from); }
+  buildTray(); rankySync(on);
 }
+// The strip's round Ranky face: whether Ranky is out, and its colour.
+function rankySync(out) { send("ranky", { out: out != null ? !!out : petOn() && !petHidden, color: (petLast && petLast.color) || "" }); }
+ipcMain.handle("ranky-state", () => ({ out: petOn() && !petHidden && !!petWin, color: (petLast && petLast.color) || "" }));
+ipcMain.handle("ranky-toggle", (e, x, y) => {
+  const b = win && !win.isDestroyed() ? win.getContentBounds() : null;
+  const from = b && Number.isFinite(Number(x)) && Number.isFinite(Number(y)) ? { x: b.x + Math.round(Number(x)), y: b.y + Math.round(Number(y)) } : null;
+  petSetShown(!(petWin && !petWin.isDestroyed()), from);
+});
+// Like a genie: Ranky's window flies between the strip's face and its own place while Ranky grows / shrinks (pet.html).
+// Only the window's position changes (never its size: resizing a see-through window flickers).
+const GENIE_MS = 520;
+// Electron only takes whole 32-bit numbers: Math.round(-0.3) is -0 (a crash near the screen's left edge), and NaN fails too.
+const px = (v) => (Math.round(Number(v)) | 0);
+const petAt = (pt) => ({ x: px(pt.x - PET[0] / 2), y: px(pt.y - 139 * petScale()) }); // Ranky's middle is 139 px down its window (at Normal size)
+let genieT = 0;
+function petFly(a, b, ms, done) {
+  clearInterval(genieT);
+  const t0 = Date.now(), ease = (t) => 1 - Math.pow(1 - t, 3);
+  genieT = setInterval(() => {
+    if (!petWin || petWin.isDestroyed()) { clearInterval(genieT); return; }
+    const t = Math.min(1, (Date.now() - t0) / ms), k = ease(t);
+    petWin.setPosition(px(a.x + (b.x - a.x) * k), px(a.y + (b.y - a.y) * k));
+    if (t >= 1) { clearInterval(genieT); if (done) done(); }
+  }, 16);
+}
+function petGenieOut(from) {
+  const to = petPlace(), a = petAt(from);
+  petWin.setPosition(px(a.x), px(a.y));
+  petWin.webContents.send("pet-genie", true);
+  petWin.showInactive();
+  petFly(a, to, GENIE_MS);
+}
+function petGenieIn(from) {
+  if (petChatOpen) { petChatOpen = false; chatHide(); }
+  petWin.webContents.send("pet-genie", false);
+  const b = petWin.getBounds();
+  petFly({ x: b.x, y: b.y }, petAt(from), GENIE_MS - 80, () => setTimeout(petClose, 60));
+}
+// Ranky's window; right-click › Size scales it (and its drawing, through the page zoom) - Small to Extra large.
+const PET_BASE = [180, 200], PET_SIZES = [["Small", 0.8], ["Normal", 1], ["Large", 1.25], ["Extra large", 1.5]];
+const petScale = () => { const v = Number(settings.petScale); return PET_SIZES.some((x) => x[1] === v) ? v : 1; };
 const PET = [180, 200];
+const PILL_H = 34; // Ranky-only: room under Ranky for the timer
+function petSizeApply() { PET[0] = Math.round(PET_BASE[0] * petScale()); PET[1] = Math.round((PET_BASE[1] + (rankyOnlyOn() ? PILL_H : 0)) * petScale()); }
+function petSetSize(v) {
+  settings.petScale = v; saveSettings();
+  const old = petWin && !petWin.isDestroyed() ? petWin.getBounds() : null;
+  petSizeApply();
+  if (!old) return;
+  // keep Ranky's feet where they were: the window grows up and to both sides
+  const at = petClamp(px(old.x + old.width / 2 - PET[0] / 2), px(old.y + old.height - PET[1]));
+  petWin.setBounds({ x: at.x, y: at.y, width: PET[0], height: PET[1] });
+  petWin.webContents.setZoomFactor(petScale());
+  if (!petVisitFrom) { settings.petBounds = { x: at.x, y: at.y }; saveSettings(); } // not while visiting your screen: its home stays
+  if (petChatOpen) chatShow();
+  if (rankyPanel && expanded && win && !win.isDestroyed()) win.setBounds(rankyPanelBounds());
+}
 // Keep Ranky on the usable part of its screen (never under the taskbar / dock).
 function petClamp(x, y) {
   const wa = screen.getDisplayMatching({ x, y, width: PET[0], height: PET[1] }).workArea;
@@ -969,8 +1058,10 @@ function petPlace() {
   const wa = screen.getPrimaryDisplay().workArea;
   return { x: wa.x + wa.width - PET[0] - 24, y: wa.y + wa.height - PET[1] - 90 };
 }
-function petShow() {
+function petShow(from) {
   if (petWin && !petWin.isDestroyed()) return;
+  petSizeApply();
+  petFrom = from || null;
   const at = petPlace();
   petWin = new BrowserWindow({ x: at.x, y: at.y, width: PET[0], height: PET[1], frame: false, transparent: true, resizable: false, maximizable: false, fullscreenable: false,
     alwaysOnTop: true, skipTaskbar: true, show: false, hasShadow: false, title: "Ranky", backgroundColor: "#00000000",
@@ -978,14 +1069,15 @@ function petShow() {
   petWin.setAlwaysOnTop(true, "floating");
   petWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); // Mac: keep the app out of the Dock
   petWin.loadFile(path.join(__dirname, "pet.html"));
+  petWin.webContents.on("did-finish-load", () => { if (petWin && !petWin.isDestroyed()) { petWin.webContents.setZoomFactor(petScale()); petWin.webContents.send("pet-ronly", rankyOnlyOn()); } });
   // Linux compositors need a moment after load before a transparent window is shown
-  petWin.once("ready-to-show", () => setTimeout(() => { if (petWin && !petWin.isDestroyed()) petWin.showInactive(); }, process.platform === "linux" ? 300 : 0));
-  petWin.on("closed", () => { petWin = null; });
+  petWin.once("ready-to-show", () => setTimeout(() => { if (!petWin || petWin.isDestroyed()) return; if (petFrom) petGenieOut(petFrom); else petWin.showInactive(); petFrom = null; stripSync(); earsStart(); }, process.platform === "linux" ? 300 : 0));
+  petWin.on("closed", () => { petWin = null; clearInterval(genieT); rankySync(false); earsStop(); });
 }
 // ---- Ranky's chat (click Ranky): its own small window next to Ranky, so Ranky's window never resizes or moves
 // (resizing a see-through window flickers on Windows, macOS and Linux alike). The questions go to the extension
 // (it holds a waiting request while the chat is open) and are answered there with Chrome's built-in AI.
-const CHAT = [340, 450], CHAT_FADE = 170;
+const CHAT = [360, 560], CHAT_FADE = 170;
 let chatWin = null, chatReady = false, chatHideT = 0, chatBlurAt = 0;
 let petChatOpen = false, petAsks = [], petAskId = 0, petChatWait = null;
 function petChatWake() { if (petChatWait) { const w = petChatWait; petChatWait = null; w(); } }
@@ -1001,14 +1093,16 @@ function chatMake() {
   // Linux compositors need a moment after load before a transparent window is shown
   chatWin.once("ready-to-show", () => setTimeout(() => { chatReady = true; if (petChatOpen) chatShow(); }, process.platform === "linux" ? 300 : 0));
   // a click anywhere outside the chat closes it (a click on Ranky then doesn't reopen it: see pet-chat)
-  chatWin.on("blur", () => { if (!petChatOpen) return; chatBlurAt = Date.now(); petChatOpen = false; chatHide(); petAsks = []; petChatWake(); });
+  // (while Chrome's listening window has the focus, the chat stays open)
+  chatWin.on("focus", () => { chatPickAt = 0; }); // back from the file picker
+  chatWin.on("blur", () => { if (!petChatOpen || Date.now() - petListenAt < 32000 || Date.now() - chatPickAt < 300000) return; chatBlurAt = Date.now(); petChatOpen = false; chatHide(); petAsks = []; petChatWake(); });
   chatWin.on("closed", () => { chatWin = null; chatReady = false; if (petChatOpen) { petChatOpen = false; petAsks = []; petChatWake(); } });
 }
 // Above Ranky (its head sits about 84 px into its window); no room above: below it. Kept on Ranky's screen.
 function chatPlace() {
   const b = petWin.getBounds(), wa = screen.getDisplayMatching(b).workArea;
   const x = Math.round(Math.max(wa.x, Math.min(wa.x + wa.width - CHAT[0], b.x + PET[0] / 2 - CHAT[0] / 2)));
-  let y = b.y + 84 - CHAT[1] + 6, below = false;
+  let y = b.y + 84 * petScale() - CHAT[1] + 6, below = false;
   if (y < wa.y) { below = true; y = Math.min(b.y + PET[1] - 6, wa.y + wa.height - CHAT[1]); }
   chatWin.setBounds({ x, y: Math.round(y), width: CHAT[0], height: CHAT[1] });
   return below;
@@ -1019,6 +1113,7 @@ function chatShow() {
   const below = chatPlace();
   chatWin.webContents.send("chat-show", { open: true, below }); // the panel starts see-through and fades in
   if (!chatWin.isVisible()) chatWin.show();
+  chatWin.moveTop(); // in front of Ranky's window (a tall costume reaches into the chat)
   chatWin.focus();
 }
 function chatHide() {
@@ -1029,66 +1124,465 @@ function chatHide() {
 }
 ipcMain.handle("pet-chat", (e, open) => {
   if (!petWin || petWin.isDestroyed()) return null;
+  if (open === "toggle" && rankyPanel) { rankyTab("close"); return null; }
   if (open === "toggle" && !petChatOpen && Date.now() - chatBlurAt < 800) return null; // that click on Ranky already closed it
   open = open === "toggle" ? !petChatOpen : !!open;
   if (open === petChatOpen) return null;
-  petChatOpen = open;
+  petChatOpen = open; if (open) petHoldWake();
   if (open) { chatMake(); chatShow(); } // not loaded yet: ready-to-show shows it
   else { chatHide(); petAsks = []; petChatWake(); }
   return null;
 });
-ipcMain.handle("pet-ask", (e, q, past) => {
-  const id = ++petAskId;
-  q = String(q || "").trim().slice(0, 400);
-  if (!q) return id;
-  if (!petExt) { setTimeout(() => petAnswer(id, "I can't reach the extension right now. Open Chrome with Personal ClickUp Manager in it and ask me again."), 300); return id; }
-  petAsks.push({ id, q, past: String(past || "").slice(0, 1500), at: Date.now() });
-  petChatWake();
-  setTimeout(() => { if (petAsks.some((a) => a.id === id)) { petAsks = petAsks.filter((a) => a.id !== id); petAnswer(id, "The extension didn't pick that up. Is Chrome open? Try again in a moment."); } }, 45000);
-  return id;
+// ---- Ranky's tabs: Chat is Ranky's chat window; Task and New task are this app's bigger view / new-task form,
+// shown next to Ranky (the same view the taskbar strip opens, so everything it has is there: description, comments,
+// dates, estimate, Stop / Complete, the team's description format for new tasks).
+let rankyPanel = false, rankyPrev = null; // rankyPrev: where the hidden strip was, to go back to
+function rankyPanelBounds() {
+  const b = petWin.getBounds(), wa = screen.getDisplayMatching(b).workArea;
+  const w = Math.min(BIG[0], wa.width), h = Math.min(BIG[1], wa.height);
+  // beside Ranky (the side with more room), its bottom level with Ranky's feet; kept on Ranky's screen
+  const left = b.x - wa.x > wa.x + wa.width - (b.x + b.width);
+  let x = left ? b.x - w + 20 : b.x + b.width - 20;
+  x = Math.max(wa.x, Math.min(x, wa.x + wa.width - w));
+  const y = Math.max(wa.y, Math.min(b.y + b.height - h, wa.y + wa.height - h));
+  return { x: px(x), y: px(y), width: w, height: h };
+}
+function rankyTab(tab) {
+  if (!win || win.isDestroyed()) return;
+  if (tab === "chat") {
+    if (rankyPanel) { rankyPanel = false; send("rankypanel", ""); } // the app closes its view; the window hides again
+    if (!petChatOpen && petWin && !petWin.isDestroyed()) { petChatOpen = true; petHoldWake(); chatMake(); chatShow(); }
+    return;
+  }
+  if (tab === "close") { if (rankyPanel) { rankyPanel = false; send("rankypanel", ""); } return; }
+  if (petChatOpen) { petChatOpen = false; chatHide(); petAsks = []; petChatWake(); }
+  if (!petWin || petWin.isDestroyed()) { send(tab === "new" ? "newtask" : "big", true); return; }
+  const wasPanel = rankyPanel;
+  rankyPanel = true;
+  if (!win.isVisible()) { bigShownForIt = true; rankyPrev = baseOf(win.getBounds()); win.setBounds(rankyPanelBounds()); win.show(); }
+  else if (expanded) win.setBounds(rankyPanelBounds());
+  win.focus();
+  send("rankypanel", tab === "new" ? "new" : "task");
+  if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet-tab", tab);
+  void wasPanel;
+}
+ipcMain.handle("ranky-tab", (e, tab) => rankyTab(String(tab || "")));
+ipcMain.handle("pet-rem", (e, id, btn) => { if (/^rem-[\w-]{1,80}$/.test(String(id))) petCmdPush({ type: "remAct", id: String(id), btn: btn === 1 ? 1 : 0 }); return { ok: true }; }); // the extension snoozes / ends it
+ipcMain.handle("pet-do", async (e, a) => {
+  a = a && typeof a === "object" ? a : {};
+  const type = String(a.type || ""), run = state && state.running;
+  if (["stop", "complete", "doneToday", "resume"].includes(type)) return doAction({ type });
+  if (type === "start" && /^[\w-]{1,40}$/.test(String(a.taskId || ""))) return doAction({ type, taskId: String(a.taskId) });
+  if (type === "extra") return doAction({ type, note: String(a.note || "").slice(0, 200) });
+  if (type === "update" && run && a.fields && typeof a.fields === "object") {
+    const f = {};
+    for (const k of ["startMs", "dueMs"]) if (k in a.fields) f[k] = a.fields[k] == null ? null : Number(a.fields[k]) || null;
+    return Object.keys(f).length ? doAction({ type, taskId: run.taskId, fields: f }) : { ok: false };
+  }
+  if (type === "comment" && run) {
+    const files = (Array.isArray(a.files) ? a.files : []).slice(0, 10).map((x) => ({ name: String((x && x.name) || "file").slice(0, 120), type: String((x && x.type) || "application/octet-stream").slice(0, 100), b64: String((x && x.b64) || "") })).filter((x) => x.b64 && x.b64.length < 14e6);
+    const text = String(a.text || "").slice(0, 2000);
+    if (!text.trim() && !files.length) return { ok: false };
+    return doAction({ type, taskId: run.taskId, text, files });
+  }
+  return { ok: false, error: "Not available here." };
 });
+ipcMain.handle("pet-trkmenu", () => { showStripMenu(chatWin && !chatWin.isDestroyed() ? chatWin : null); }); // the tracker's ▾ menu, over Ranky's chat
+ipcMain.handle("pet-act", async (e, type) => {
+  const r = state && state.running;
+  if (!r || !["stop", "doneToday"].includes(String(type)) || (type === "doneToday" && state.task && state.task.isExtra)) return { ok: false };
+  return doAction({ type: String(type) });
+});
+// Ranky-only: the strip hides and Ranky (with the timer under it) does its job. Tray menu, Ranky's menu or the extension.
+let rankyOnlyPick = null; // picked here a moment ago, until the extension agrees
+function setRankyOnly(on, fromExt) {
+  on = !!on;
+  if (!fromExt) { rankyOnlyPick = { on, at: Date.now() }; petCmdPush({ type: "rankyOnly", on }); }
+  if (rankyOnlyOn() === on) return;
+  settings.rankyOnly = on; saveSettings();
+  if (on && !petOn()) petSetShown(true);
+  stripSync(); // the strip hides only once Ranky is really there
+  buildTray();
+  if (petWin && !petWin.isDestroyed()) { petWin.webContents.send("pet-ronly", on); petSetSize(petScale()); } // the window grows / shrinks under Ranky's feet
+}
+// The mic: the extension opens a small Chrome window that hears the question (this app has no speech service).
+let petListenAt = 0, petListenId = 0;
+ipcMain.handle("pet-listen", () => {
+  if (!petExt) return { ok: false };
+  const id = ++petAskId;
+  petListenId = id; petListenAt = Date.now();
+  petAsks.push({ id, q: "", listen: true, at: Date.now() });
+  petChatWake();
+  setTimeout(() => { if (petListenId === id) petHeard(id, "", "timeout"); }, 40000);
+  return { ok: true, id };
+});
+function petHeard(id, text, error) {
+  if (id !== petListenId) return;
+  petListenId = 0; petListenAt = 0; petAsks = petAsks.filter((a) => a.id !== id);
+  if (chatWin && !chatWin.isDestroyed()) { chatWin.webContents.send("pet-heard", { id, text: String(text || "").slice(0, 400), error: String(error || "").slice(0, 40) }); if (petChatOpen) { chatWin.showInactive(); chatWin.focus(); } }
+}
+let chatPickAt = 0; // the chat's file picker is open: the chat stays open while it has the focus
+ipcMain.handle("pet-picking", () => { chatPickAt = Date.now(); });
+ipcMain.handle("pet-ask", (e, q, past, files) => petAskNow(q, past, files));
+function petAskNow(q, past, files, spoken) {
+  const id = ++petAskId;
+  q = String(q || "").trim().slice(0, 2000);
+  if (!q) return id;
+  // attachments from the chat: pictures (data URLs, shrunk in the chat) and text files; the extension's AI reads them
+  files = (Array.isArray(files) ? files : []).slice(0, 4).map((x) => x && x.kind === "image" && /^data:image\/(jpeg|png|webp|gif);base64,/.test(String(x.url)) && String(x.url).length < 4e6 ? { kind: "image", name: String(x.name || "picture").slice(0, 80), url: String(x.url) }
+    : x && x.kind === "text" ? { kind: "text", name: String(x.name || "file").slice(0, 80), text: String(x.text || "").slice(0, 30000) } : null).filter(Boolean);
+  if (!files.length && pcTake(id, q)) return id; // a PC command (right-click › Allow PC commands): done here, not by the AI
+  petAsks.push({ id, q, past: String(past || "").slice(0, 1500), files, at: Date.now(), ...(spoken ? { spoken: true } : {}) });
+  petChatWake(); petHoldWake(); // the extension's waiting request comes back at once and fetches the question
+  setTimeout(() => { if (petAsks.some((a) => a.id === id)) { petAsks = petAsks.filter((a) => a.id !== id); petAnswer(id, petExt ? "The extension didn't pick that up. Is Chrome open? Try again in a moment." : "I can't reach the extension. Open Chrome with Personal ClickUp Manager in it and ask me again."); } }, spoken ? 25000 : 45000);
+  return id;
+}
 // The task being tracked, for the top of Ranky's chat (baseMs = its time before this timer, like the strip counts it).
 ipcMain.handle("pet-run", () => {
   const r = state && state.running, t = state && state.task;
-  if (!r) return null;
-  return { name: String(r.taskName || "").slice(0, 200), startMs: Number(r.startMs) || Date.now(), estimateMs: (t && Number(t.estimateMs)) || 0, client: (t && t.client) || "", url: (t && t.url) || "",
+  const today = state && state.today ? { closedMs: Number(state.today.closedMs) || 0, targetMs: Number(state.today.targetMs) || 0 } : null; // the day bar (running time is added live)
+  const common = { today, extra: !!(state && state.extra), last: state && state.last ? { name: String(state.last.name || "").slice(0, 200) } : null };
+  if (!r) return { idle: true, ...common, nexts: ((state && state.nexts) || []).slice(0, 2).map((n) => ({ id: String(n.id), name: String(n.name || "").slice(0, 200) })) };
+  return { ...common, isExtra: !!(t && t.isExtra), name: String(r.taskName || "").slice(0, 200), startMs: Number(r.startMs) || Date.now(), estimateMs: (t && Number(t.estimateMs)) || 0, client: (t && t.client) || "", url: (t && t.url) || "",
+    dueDateMs: (t && t.dueDateMs) || 0, startDateMs: (t && t.startDateMs) || 0, status: (t && t.status) || "", autoMode: (state && state.autoMode) || "",
     baseMs: t ? (t.totalClosedMs != null ? t.totalClosedMs : t.closedMs) + (Number(t.othersMs) || 0) + (Number(t.subtasksMs) || 0) : 0 };
 });
 ipcMain.handle("pet-open", (e, url) => { if (/^https:\/\/app\.clickup\.com\//.test(String(url))) shell.openExternal(String(url)); });
 // The answer goes to the chat; if the chat was closed meanwhile, Ranky says it in its bubble.
+// ✨ Client Description: the extension's AI writes it (the same way the chat's questions go there).
+const cdWaits = new Map();
+function clientDescAsk(desc) {
+  const id = ++petAskId;
+  petAsks.push({ id, q: "\u0001clientdesc", past: "", files: [{ kind: "text", name: "Description", text: String(desc || "").slice(0, 20000) }], at: Date.now() });
+  petChatWake(); petHoldWake();
+  return new Promise((ok) => {
+    const t = setTimeout(() => { cdWaits.delete(id); petAsks = petAsks.filter((a) => a.id !== id); ok({ ok: false, error: petExt ? "The extension didn't answer. Is Chrome open? Try again." : "I can't reach the extension. Open Chrome with Personal ClickUp Manager in it." }); }, 90000);
+    cdWaits.set(id, (text) => { clearTimeout(t); let r = {}; try { r = JSON.parse(text); } catch (e) {} ok(r && r.ok && r.cd ? { ok: true, cd: String(r.cd) } : { ok: false, error: (r && r.error) || "The AI couldn't write it just now." }); });
+  });
+}
+async function clientDescFill(desc) {
+  const r = await clientDescAsk(desc);
+  return r.ok ? { ok: true, cd: r.cd, text: globalThis.PcmDescFmt.apply(String(desc || ""), { "Client Description": r.cd }, 1) } : r;
+}
+ipcMain.handle("client-desc", (e, desc) => clientDescFill(desc)); // the details panel: fills the box, Save writes it
 function petAnswer(id, text) {
+  if (cdWaits.has(id)) { const f = cdWaits.get(id); cdWaits.delete(id); f(String(text || "")); return; }
   const a = { id, text: String(text || "").slice(0, 2000) };
-  if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send("pet-answer", a);
+  if (id && id === earsAskId) { earsTime("answer"); earsAskId = 0; earsPast.push("Ranky: " + a.text.slice(0, 300)); earsCmd({ type: "mute", on: true }); earsTalk(a.text); return; } // a spoken question: Ranky says the answer
+  if (chatWin && !chatWin.isDestroyed()) { chatWin.webContents.send("pet-answer", a); if (petChatOpen && chatWin.isVisible()) chatWin.moveTop(); }
   if (!petChatOpen && petWin && !petWin.isDestroyed()) petWin.webContents.send("pet-answer", a);
 }
 function petClose() {
   petChatOpen = false; petAsks = []; petChatWake();
   if (chatWin && !chatWin.isDestroyed()) chatWin.close(); chatWin = null;
   if (petWin && !petWin.isDestroyed()) petWin.close(); petWin = null;
+  stripSync(); // Ranky gone: the strip comes back
 }
+let petOptPick = {}; // Talk / Bring notifications / Say notifications ticked here, until the extension catches up
+let petCalmPick = null; // Calm ticked here a moment ago, until the extension catches up
+function petParse(p) {
+  const s = (v, n) => String(v || "").slice(0, n);
+  return { svg: s(p.svg, 60000), svgDrag: s(p.svgDrag, 60000), css: s(p.css, 4000), line: s(p.line, 300), state: s(p.state, 20), act: s(p.act, 20), actAt: Number(p.actAt) || 0, actText: s(p.actText, 300), actRem: /^rem-[\w-]{1,80}$/.test(String(p.actRem || "")) ? String(p.actRem) : "", actUrl: /^https:\/\/app\.clickup\.com\//.test(String(p.actUrl || "")) ? String(p.actUrl) : "", look: petPick && Date.now() - petPick.at < 120000 ? petPick.look : s(p.look, 30),
+    color: /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(p.color || "")) ? String(p.color) : "", // the extension's palette colour
+    calm: petCalmPick && Date.now() - petCalmPick.at < 120000 ? petCalmPick.calm : !!p.calm,
+    ...Object.fromEntries(["voice", "notify", "voiceNotify"].map((k) => [k, petOptPick[k] && Date.now() - petOptPick[k].at < 120000 ? petOptPick[k].on : !!p[k]])),
+    voices: (Array.isArray(p.voices) ? p.voices : []).map((v) => String(v).slice(0, 120)).filter(Boolean).slice(0, 25), voiceName: String(p.voiceName || "").slice(0, 120),
+    voicePitch: Math.min(2, Math.max(0.5, Number(p.voicePitch) || 1.3)), voiceRate: Math.min(2, Math.max(0.5, Number(p.voiceRate) || 1.05)),
+    faces: Object.fromEntries(["listen", "think", "talk", "yay", "sad"].map((k) => [k, s(p.faces && p.faces[k], 20000)])), // "Hi Ranky" faces for the current look
+    looks: Array.isArray(p.looks) ? p.looks.slice(0, 12).map((l) => ({ id: s(l && l.id, 30), name: s(l && l.name, 40), svg: s(l && l.svg, 20000) })) : [] };
+}
+// A notice the extension handed to Ranky while Ranky can't show it (hidden a moment ago, before the extension knew):
+// the computer's own notification instead - once, and Ranky won't show that one again later (never lost, never twice).
+let petFallbackAt = 0, petShownAt = 0; // petShownAt: the newest notice already handed to a visible Ranky
+function petNoticeFallback(p) {
+  const at = Number(p && p.actAt) || 0, kind = String((p && p.act) || "");
+  if (!at || at <= petFallbackAt || at <= petShownAt || Date.now() - at > 90000 || !["reminder", "slack", "meeting", "over", "note"].includes(kind) || !p.actText) return;
+  petFallbackAt = at;
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title: kind === "reminder" ? "\u23F0 Reminder" : "ClickUp Tracker", body: String(p.actText).slice(0, 300) });
+    const url = /^https:\/\/app\.clickup\.com\//.test(String(p.actUrl || "")) ? String(p.actUrl) : "";
+    if (url) n.on("click", () => shell.openExternal(url));
+    n.show();
+  } catch (e) {}
+}
+let petLast = null; // the last picture the extension sent (also while Ranky is off), so the strip's face can call Ranky out at once
 function petFromExt(p, ext) {
   if (/^[a-p]{32}$/.test(String(ext || ""))) petExt = String(ext);
   if (petWant && (Date.now() - petWant.at >= 120000 || petWant.on === !!(p && p.on))) petWant = null; // the extension caught up (or gave up)
+  if (p && typeof p.rankyOnly === "boolean") {
+    if (rankyOnlyPick && (Date.now() - rankyOnlyPick.at >= 120000 || rankyOnlyPick.on === p.rankyOnly)) rankyOnlyPick = null;
+    if (!rankyOnlyPick) setRankyOnly(p.rankyOnly, true);
+  }
   const wasOn = !!petData;
-  if (!p || !p.on) { petData = null; if (!(petWant && petWant.on)) petClose(); if (wasOn) buildTray(); return; }
+  if (p && p.svg) { petLast = petParse(p); rankySync(); }
+  if ((!p || !p.on) && petWant && petWant.on && petLast) { petData = petLast; if (!petWin) petShow(); else petWin.webContents.send("pet", petData); return; } // called out from the strip: show it until the extension agrees
+  if (process.env.PCM_DEBUG_EARS) console.log("[pet]", !!p, p && p.on, p && typeof p.rankyOnly, p && p.rankyOnly, p && !!p.svg, rankyOnlyOn(), "strip:", stripWanted());
+  if (!p || !p.on) { if (stripWait) { stripWait = false; setTimeout(stripSync, 0); } petData = null; if (settings.petUp) { settings.petUp = false; saveSettings(); } if (!(petWant && petWant.on)) petClose(); if (wasOn) buildTray(); return; }
   if (!wasOn) setTimeout(buildTray, 0);
-  if (petWant && !petWant.on) { petClose(); return; } // hidden here: wait for the extension to agree
+  if (petWant && !petWant.on) { petNoticeFallback(p); petClose(); return; } // hidden here: wait for the extension to agree
   petHidden = false;
   const s = (v, n) => String(v || "").slice(0, n);
-  petData = { svg: s(p.svg, 60000), css: s(p.css, 4000), line: s(p.line, 300), state: s(p.state, 20), act: s(p.act, 20), actAt: Number(p.actAt) || 0, actText: s(p.actText, 120), look: petPick && Date.now() - petPick.at < 120000 ? petPick.look : s(p.look, 30),
-    looks: Array.isArray(p.looks) ? p.looks.slice(0, 12).map((l) => ({ id: s(l && l.id, 30), name: s(l && l.name, 40), svg: s(l && l.svg, 20000) })) : [] };
+  petData = petParse(p);
+  // never a Ranky without a picture (an extension that sent none): the last good one, else no Ranky and the strip stays
+  if (!petData.svg) { const k = petLast && petLast.svg ? petLast : settings.petPic && settings.petPic.svg ? settings.petPic : null; if (!k) { petData = null; petClose(); return; } petData.svg = k.svg; petData.svgDrag = k.svgDrag || ""; petData.css = petData.css || k.css || ""; }
+  // remembered for the next start, so Ranky shows at once instead of the strip while Chrome catches up
+  if (!settings.petUp || !settings.petPic || settings.petPic.svg !== petData.svg || settings.petPic.css !== petData.css || (settings.petPic.faces || {}).listen !== petData.faces.listen) { settings.petPic = { svg: petData.svg, svgDrag: petData.svgDrag, css: petData.css, color: petData.color, faces: petData.faces }; settings.petUp = true; saveSettings(); }
+  if (petData.actAt && petData.actAt <= petFallbackAt) { petData.act = ""; petData.actAt = 0; } // already shown as the computer's notification
   // a look picked here a moment ago and the extension hasn't caught up yet: keep showing it
-  if (petPick && Date.now() - petPick.at < 120000 && petPick.look !== s(p.look, 30)) { const l = petData.looks.find((x) => x.id === petPick.look); if (l) petData.svg = l.svg; } else petPick = null;
+  if (petPick && Date.now() - petPick.at < 120000 && petPick.look !== s(p.look, 30)) { const l = petData.looks.find((x) => x.id === petPick.look); if (l) { petData.svg = l.svg; petData.svgDrag = ""; } } else petPick = null;
   if (petHidden) return;
   petShow();
+  rankySync(true);
+  if (petData.actAt) petShownAt = Math.max(petShownAt, petData.actAt); // Ranky shows this one (now, or as its window opens)
+  if (petData.actAt > petVisitAt && Date.now() - petData.actAt < 60000 && ["reminder", "slack", "meeting", "over", "note"].includes(petData.act) && petData.actText) { petVisitAt = petData.actAt; setTimeout(petVisit, 50); }
   if (petWin && !petWin.webContents.isLoading()) petWin.webContents.send("pet", petData);
+  if (chatWin && !chatWin.isDestroyed() && !chatWin.webContents.isLoading()) chatWin.webContents.send("pet", petData);
 }
 ipcMain.handle("pet-get", () => petData);
+// A Ranky switch changed here (right-click menu or the chat's speaker button): show it at once, the extension follows within 30 s.
+function petOpt(key, type, on) {
+  if (!petData) return;
+  petOptPick[key] = { on: !!on, at: Date.now() }; petData = { ...petData, [key]: !!on };
+  petCmdPush({ type, on: !!on });
+  if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petData);
+  if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send("pet", petData);
+}
+ipcMain.handle("pet-opt", (e, key, on) => { if (key === "voice") petOpt("voice", "petVoice", !!on); });
+// "Hi Ranky" in the Tracker (Right-click Ranky › Listen for "Hi Ranky", off unless picked): a hidden window listens with
+// Vosk's offline model (nothing leaves the computer), only while Ranky is on the screen. The question goes through Ranky's
+// chat (the extension answers), the answer is shown and said, then Ranky listens a few seconds for a follow-up.
+const earsModel = require("./ears-model.js");
+let petExtSeenAt = 0, earsWin = null, earsAskId = 0, earsPast = [], earsBusy = false, earsSaidReady = false;
+const earsOn = () => settings.earsOn === true;
+const earsDir = () => path.join(app.getPath("userData"), "ears");
+function petVoice(state, text, extra) { if (process.env.PCM_DEBUG_EARS) console.log("[voice]", state, String(text || "").slice(0, 80)); if (rankyUp()) petWin.webContents.send("pet-voice", { ...(extra || {}), state, text: String(text || "").slice(0, 2000) }); }
+function earsCmd(c) { if (earsWin && !earsWin.isDestroyed()) earsWin.webContents.send("ears-cmd", c); }
+function earsSwitch(on) {
+  settings.earsOn = !!on; saveSettings(); buildTray();
+  if (on) { earsSaidReady = false; earsStart(); } else { earsStop(); petVoice("idle", "OK, I've stopped listening."); }
+}
+async function earsStart() {
+  if (process.env.PCM_DEBUG_EARS) console.log("[ears] start?", earsOn(), rankyUp(), !!earsWin, earsBusy);
+  if (!earsOn() || !rankyUp() || earsWin || earsBusy) return;
+  earsBusy = true;
+  try {
+    if (process.platform === "darwin") { try { if (!(await systemPreferences.askForMediaAccess("microphone"))) return earsFail("mic-denied"); } catch (e) {} }
+    if (!fs.existsSync(path.join(earsDir(), earsModel.MODEL.file))) {
+      petVoice("setup", "Getting my ears ready… (a one-time 40 MB download)");
+      let last = 0;
+      try { await earsModel.ensureModel(earsDir(), (u) => net.fetch(u), (f) => { const p = Math.floor(f * 10) * 10; if (p > last) { last = p; petVoice("setup", "Getting my ears ready… " + p + "%"); } }); }
+      catch (e) { return earsFail("I couldn't get my ears ready: " + String((e && e.message) || e).slice(0, 120) + ". Untick and tick Listen for \"Hi Ranky\" to try again."); }
+    }
+    if (!earsOn() || !rankyUp() || earsWin) return;
+    const ses = session.fromPartition("ranky-ears"); // its own session: only this window may use the microphone
+    ses.setPermissionRequestHandler((wc, perm, cb, d) => cb(perm === "media" && !(d && Array.isArray(d.mediaTypes) && d.mediaTypes.includes("video"))));
+    ses.setPermissionCheckHandler((wc, perm) => perm === "media");
+    if (!ses.protocol.isProtocolHandled("ranky-ears")) ses.protocol.handle("ranky-ears", earsServe);
+    earsWin = new BrowserWindow({ show: false, width: 240, height: 120, skipTaskbar: true, webPreferences: { preload: path.join(__dirname, "ears-preload.js"), session: ses, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
+    earsWin.on("closed", () => { earsWin = null; });
+    earsWin.loadURL("ranky-ears://app/ears.html");
+    earsWhisperGet();
+    if (process.env.PCM_DEBUG_EARS) earsWin.webContents.on("console-message", (e, lvl, msg) => console.log("[ears console]", String(msg).slice(0, 300)));
+  } finally { earsBusy = false; }
+}
+// ranky-ears://app/<file>: only the ears page's own files; ranky-ears://app/model/whisper-base.en/<file>: the downloaded model
+const EARS_APP = /^(ears\.html|ears\.js|whisper\.js|vendor\/vosk\.js|vendor\/whisper\/[\w.-]+)$/;
+const EARS_TYPE = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".onnx": "application/octet-stream" };
+async function earsServe(req) {
+  const head = (type) => ({ "Content-Type": type || "application/octet-stream", "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "same-origin", "Cache-Control": "no-store" });
+  try {
+    const u = new URL(req.url), rel = decodeURIComponent(u.pathname).replace(/^\/+/, "");
+    let base = __dirname, file = rel;
+    if (u.host !== "app") return new Response("", { status: 404 });
+    if (rel.startsWith("model/")) { file = rel.slice(6); base = earsDir(); if (!file.startsWith(earsModel.WHISPER.dir + "/")) return new Response("", { status: 404, headers: head() }); }
+    else if (!EARS_APP.test(rel)) return new Response("", { status: 404, headers: head() });
+    const full = path.resolve(base, file);
+    if (!full.startsWith(path.resolve(base) + path.sep)) return new Response("", { status: 404, headers: head() });
+    const buf = await fs.promises.readFile(full);
+    return new Response(buf, { headers: head(EARS_TYPE[path.extname(full).toLowerCase()]) });
+  } catch (e) { return new Response("", { status: 404, headers: head() }); }
+}
+// Whisper (better hearing for questions): fetched once in the background; until it's there the small model hears the question too
+let earsWhisperBusy = false;
+async function earsWhisperGet() {
+  if (earsModel.whisperReady(earsDir())) return;
+  if (earsWhisperBusy) return;
+  earsWhisperBusy = true;
+  try { await earsModel.ensureWhisper(earsDir(), (u) => net.fetch(u)); if (process.env.PCM_DEBUG_EARS) console.log("[whisper] downloaded"); earsCmd({ type: "whisper" }); }
+  catch (e) { if (process.env.PCM_DEBUG_EARS) console.log("[whisper] download", e && e.message); } // tried again at the next start
+  finally { earsWhisperBusy = false; }
+}
+// How long each step of a spoken question took, in ears/timing.log (times only, never the words): wake -> you stopped talking ->
+// written down -> answer from the extension -> said. The last 200 lines are kept.
+let earsT = null;
+function earsTime(step) {
+  const now = Date.now();
+  if (step === "wake" || !earsT) earsT = { wake: now };
+  earsT[step] = now;
+  if (step !== "said") return;
+  const t = earsT, d = (a, b) => (t[a] && t[b] ? ((t[b] - t[a]) / 1000).toFixed(1) + "s" : "-");
+  const line = new Date(now).toISOString() + " talking " + d("wake", "ended") + ", writing down " + d("ended", "heard") + ", answer " + d("heard", "answer") + ", saying it " + d("answer", "said") + "\n";
+  earsT = null;
+  try { const f = path.join(earsDir(), "timing.log"); const old = fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").slice(-200).join("\n") : ""; fs.writeFileSync(f, old + line); } catch (e) {}
+}
+ipcMain.handle("ears-whisper", (e) => !!earsWin && e.sender === earsWin.webContents && earsModel.whisperReady(earsDir()));
+function earsStop() { earsAskId = 0; if (earsWin && !earsWin.isDestroyed()) earsWin.destroy(); earsWin = null; petVoice("off"); }
+function earsFail(why) {
+  earsStop();
+  const where = process.platform === "darwin" ? "System Settings › Privacy & Security › Microphone" : process.platform === "win32" ? "Windows Settings › Privacy & security › Microphone (let desktop apps use it)" : "your system's sound settings";
+  petVoice("sad", why === "mic-denied" ? "I can't hear you: allow the microphone for ClickUp Tracker in " + where + ", then untick and tick Listen for \"Hi Ranky\"."
+    : why === "no-mic" ? "I can't find a microphone on this computer." : why);
+}
+ipcMain.handle("ears-model", (e) => {
+  if (!earsWin || e.sender !== earsWin.webContents) return null;
+  try { return fs.readFileSync(path.join(earsDir(), earsModel.MODEL.file)); } catch (err) { return null; }
+});
+const EARS_STOP = /^(?:\w+ )?(stop|wait|hold on|be quiet|shut up|pause|cancel|enough)(?: \w+)?$/;
+const EARS_BYE = /^(bye|by|goodbye|good bye|stop|that's all|that is all|thanks|thank you|no thanks|nothing|cancel)( ranking| ranky)?$/;
+ipcMain.on("ears-say", (e, type, text) => {
+  if (!earsWin || e.sender !== earsWin.webContents) return;
+  text = String(text || "").trim();
+  if (process.env.PCM_DEBUG_EARS) console.log("[ears]", type, text);
+  if (type === "status") { if (text === "ready") { petVoice("ready", earsSaidReady ? "" : "I'm listening. Say \"Hi Ranky\" and ask me anything."); earsSaidReady = true; } return; }
+  if (type === "error") return earsFail(text);
+  if (type === "wake") { earsTime("wake"); earsAskId = 0; earsPast = []; petVoice("listen", "Yes? I'm listening…"); return; }
+  if (type === "cut") return earsCut(text); // "Ranky stop" / "wait Ranky" / "hey Ranky" / "bye Ranky" while it talks or thinks
+  if (type === "partial") return petVoice("listen", text ? text + "…" : "I'm listening…");
+  if (type === "hearing") earsTime("ended");
+  if (type === "hearing") return petVoice("think", "One moment"); // Whisper is working out what you said
+  if (type === "nothing") { petVoice("idle", ""); return; } // nothing said after "Hi Ranky" or a follow-up: back to waiting quietly
+  if (type === "unclear") { petVoice("sad", "Sorry, I didn't catch that. Say \"Hi Ranky\" and try again."); return; }
+  if (type === "heard") {
+    // the wake words that ran into the question ("hi Ranky, …", "… are you listening Ranky")
+    const WAKE_BIT = /^((hi|hey|hello|high|okay|ok|yo) ranking|ranking (are you (there|listening)|listen)|(are you (there|listening)|listen) ranking)\b\s*|\s*\b(are you (there|listening)|listen) ranking$/;
+    for (let i = 0; i < 3 && WAKE_BIT.test(text); i++) text = text.replace(WAKE_BIT, "").trim();
+    if (!text) { earsCmd({ type: "follow", ms: 8000 }); petVoice("listen", "Yes? I'm listening…"); return; }
+    // one stray word (often the tail of Ranky's own voice) isn't a question; yes / no / stop are handled below
+    if (!/\s/.test(text) && !/^(yes|yeah|yep|no|nope|stop|wait|cancel|help|hello|hi|hey|thanks|lock|mute|unmute|shutdown|restart|reboot|sleep|louder|quieter)$/.test(text)) { petVoice("idle", ""); return; }
+    if (pcPending || pcCount) { earsAskId = petAskNow(text, "", [], true); earsPast.push("You: " + text); return; } // "yes" / "no" / "stop" for a PC command
+    // a short "… stop" / "wait …" is for Ranky even when its name is misheard ("gregory stop")
+    if (EARS_STOP.test(text) && !/\b(timer|task|tracking|tracker)\b/.test(text)) return earsCut("stop"); // not "stop my timer" / "pause timer": those are commands
+    if (EARS_BYE.test(text)) { earsCmd({ type: "wake" }); petVoice("bye", "Bye! Say \"Hi Ranky\" when you need me."); return; }
+    earsTime("heard");
+    petVoice("think", "\u201C" + text + "\u201D");
+    earsAskId = petAskNow(text, earsPast.slice(-6).join("\n"), [], true);
+    earsPast.push("You: " + text);
+  }
+});
+// The answer is said by the extension in Ranky's own voice (e.g. Google US English, Bright) when Chrome is there; else by this
+// computer's voice at the same pitch and speed. Either way the ears listen again only once it has been said.
+// ---------- PC commands (src/pc.js): what Ranky does on this computer when asked ----------
+const pc = require("./pc.js");
+const pcOn = () => settings.pcCmds === true; // off until ticked in Ranky's right-click menu
+let pcPending = null, pcCount = null; // { act, at }: waiting for "yes" (30 s) / counting down to it (15 s)
+function pcCancel() { const was = !!(pcPending || pcCount); if (pcCount) clearTimeout(pcCount.t); pcPending = pcCount = null; return was; }
+const pcSay = (id, text) => setTimeout(() => petAnswer(id, text), 60); // after petAskNow returns (a spoken question's id is set then)
+async function pcDo(id, cmd) {
+  const r = await pc.exec(cmd, process.platform, (u) => shell.openExternal(u)).catch(() => ({ ok: false, say: "Something went wrong." }));
+  if (id) pcSay(id, r.say);
+}
+// true = it was a PC command (or the answer to one) and is handled here
+function pcTake(id, q) {
+  if (!pcOn()) return false;
+  const t = String(q || "").toLowerCase().replace(/[^\w\s']/g, " ").replace(/\s+/g, " ").trim();
+  if (pcCount) { if (pc.NO.test(t) || /\b(stop|cancel|wait|no)\b/.test(t)) { pcCancel(); pcSay(id, "Okay, cancelled."); return true; } }
+  if (pcPending && Date.now() - pcPending.at < 30000) {
+    const act = pcPending.act;
+    if (pc.YES.test(t)) {
+      pcPending = null;
+      if (!pc.COUNTDOWN[act]) { pcDo(id, { act }); return true; }
+      const at = Date.now() + 15000;
+      pcCount = { act, at, t: setTimeout(() => { const c = pcCount; pcCount = null; if (c) pcDo(0, { act: c.act }); }, 15000) };
+      pcSay(id, "Okay, I'll " + pc.WHAT[act] + " in 15 seconds. Say stop or no to cancel.");
+      return true;
+    }
+    pcPending = null;
+    if (pc.NO.test(t)) { pcSay(id, "Okay, I won't."); return true; }
+  }
+  const cmd = pc.parse(t);
+  if (!cmd) return false;
+  if (pc.RISKY[cmd.act]) { pcCancel(); pcPending = { act: cmd.act, at: Date.now() }; pcSay(id, "Do you want me to " + pc.WHAT[cmd.act] + "? Say or type yes to confirm."); return true; }
+  pcDo(id, cmd);
+  return true;
+}
+let earsSayId = 0, earsSayT = 0;
+// cut in: Ranky stops talking (its own voice here and Chrome's), drops the answer it is waiting for, then listens or rests
+function earsCut(k) {
+  if (pcCancel()) { earsAskId = 0; earsSayId++; clearTimeout(earsSayT); petVoice("hush", ""); if (petExt) petCmdPush({ type: "rankyHush" }); earsCmd({ type: "mute", on: false }); earsCmd({ type: "wake" }); petVoice("idle", "Okay, cancelled."); return; }
+  earsAskId = 0; earsSayId++; clearTimeout(earsSayT);
+  petVoice("hush", "");
+  if (petExt) petCmdPush({ type: "rankyHush" });
+  earsCmd({ type: "mute", on: false });
+  if (k === "wake") { petVoice("listen", "Yes? I'm listening…"); return; } // ears.js is already hearing the new question
+  earsCmd({ type: "wake" });
+  if (k === "bye") petVoice("bye", "Bye! Say \"Hi Ranky\" when you need me.");
+  else petVoice("idle", "Okay, I've stopped.");
+}
+function earsTalk(text) {
+  const extHere = !!petExt && Date.now() - petExtSeenAt < 60000;
+  petVoice("talk", text, extHere ? { speak: false } : { speak: true, pitch: (petData && petData.voicePitch) || 1.3, rate: (petData && petData.voiceRate) || 1.05 });
+  if (!extHere) return; // pet.html speaks, then sends pet-voice-done
+  earsSayId++;
+  petCmdPush({ type: "rankySay", id: earsSayId, text: String(text).slice(0, 2000) });
+  clearTimeout(earsSayT); earsSayT = setTimeout(earsSaid, 6000 + String(text).length * 110, earsSayId); // no word back: carry on anyway
+}
+function earsSaid(id) { if (Number(id) !== earsSayId) return; earsTime("said"); clearTimeout(earsSayT); earsSayId++; earsVoiceDone(); }
+// Ranky finished saying the answer: listen a few seconds for a follow-up (no wake words needed)
+ipcMain.on("pet-voice-done", () => { earsTime("said"); earsVoiceDone(); });
+// While Ranky talks with you its window grows up and out, so the bubble has room to be read; Ranky itself stays where it is.
+// Kept on the screen (Windows / Mac / Linux); back to its size when the conversation ends or Ranky is dragged.
+let petVoiceBox = null; // the window's bounds before it grew
+function petVoiceGrow(on) {
+  if (process.env.PCM_DEBUG_EARS) console.log("[grow]", on, rankyUp() && JSON.stringify(petWin.getBounds()));
+  if (!rankyUp()) { petVoiceBox = null; return; }
+  try {
+    if (on && !petVoiceBox) {
+      const b = petWin.getBounds(), s = petScale(), wa = screen.getDisplayMatching(b).workArea;
+      const W = Math.max(b.width, Math.round(300 * s)), extra = Math.round(150 * s);
+      const x = Math.min(Math.max(wa.x, Math.round(b.x - (W - b.width) / 2)), wa.x + wa.width - W), y = Math.max(wa.y, b.y - extra);
+      petVoiceBox = b;
+      petWin.setResizable(true); petWin.setBounds({ x, y, width: W, height: b.y + b.height - y }); petWin.setResizable(false);
+    } else if (!on && petVoiceBox) {
+      const b = petVoiceBox; petVoiceBox = null;
+      petWin.setResizable(true); petWin.setBounds(b); petWin.setResizable(false);
+    }
+  } catch (e) {}
+}
+ipcMain.on("pet-voice-box", (e, on) => { if (petWin && e.sender === petWin.webContents) petVoiceGrow(!!on); });
+function earsVoiceDone() { earsCmd({ type: "mute", on: false }); if (earsWin) { earsCmd({ type: "follow", ms: 7000 }); petVoice("follow", ""); } }
+// Ranky comes to the screen you're on (the one with the mouse) for a notice, then goes back once you've seen it
+// (its bubble closed, Snooze / Done, or the chat you opened there closed). Right-click › Come to my screen for notices.
+let petVisitFrom = null, petVisitAt = 0, petVisitT = 0;
+const petVisitOn = () => settings.petVisit === true; // off unless picked: Slack can bring many notices
+function petVisit() {
+  clearInterval(petVisitT); petVisitT = 0; // a new notice: stay until this one is seen too
+  if (!petVisitOn() || !rankyUp() || petDrag) return;
+  petVoiceGrow(false);
+  let d = null, home = null;
+  try { d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); home = screen.getDisplayMatching(petWin.getBounds()); } catch (e) { return; }
+  if (!d || !home || d.id === home.id) return; // already on your screen
+  const b = petWin.getBounds();
+  if (!petVisitFrom) petVisitFrom = { x: b.x, y: b.y };
+  const wa = d.workArea;
+  petWin.setBounds({ x: wa.x + wa.width - PET[0] - 24, y: wa.y + wa.height - PET[1] - 24, width: PET[0], height: PET[1] });
+  petWin.webContents.send("pet-trick", "jump"); // "here I am"
+}
+function petVisitEnd() {
+  clearInterval(petVisitT); petVisitT = 0;
+  const at = petVisitFrom; petVisitFrom = null;
+  if (!at || !rankyUp()) return;
+  petWin.setBounds({ x: at.x, y: at.y, width: PET[0], height: PET[1] });
+}
+ipcMain.handle("pet-seen", () => {
+  if (!petVisitFrom || petVisitT) return;
+  petVisitT = setInterval(() => { if (!petChatOpen) petVisitEnd(); }, 1500); // a chat opened there: back once it closes
+});
 ipcMain.handle("pet-drag", (e, phase, x, y) => {
   if (!petWin || petWin.isDestroyed()) return;
   x = Math.round(Number(x)); y = Math.round(Number(y));
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-  if (phase === "start") { const b = petWin.getBounds(); petDrag = { x, y, bx: b.x, by: b.y }; return; }
+  if (phase === "start") { petVoiceGrow(false); petVisitFrom = null; clearInterval(petVisitT); petVisitT = 0; const b = petWin.getBounds(); petDrag = { x, y, bx: b.x, by: b.y }; return; } // moved by hand during a visit: it stays where it's put
   if (!petDrag) return;
   const at = petClamp(petDrag.bx + x - petDrag.x, petDrag.by + y - petDrag.y);
   petWin.setBounds({ x: at.x, y: at.y, width: PET[0], height: PET[1] });
@@ -1102,16 +1596,40 @@ function openDashboard() {
   const c = chromeExe(), run = c ? [c.cmd, c.pre.concat(url)] : process.platform === "win32" ? ["cmd", ["/c", "start", "", "chrome", url]] : ["xdg-open", [url]];
   try { cp.spawn(run[0], run[1], { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {}).unref(); } catch (e) {}
 }
+// right-click › Voice: Chrome's English voices (from the extension) and the four styles of General › Ranky talks
+const VOICE_STYLES = [["Bright", 1.3, 1.05], ["Tiny robot", 1.6, 1.12], ["Friendly", 1.1, 1], ["Calm", 0.95, 0.9]];
+function voiceMenu() {
+  const d = petData || {}, pick = (patch) => { petData = { ...d, ...patch }; petCmdPush({ type: "rankyVoice", name: petData.voiceName || "", pitch: petData.voicePitch || 1.3, rate: petData.voiceRate || 1.05 }); };
+  const nice = (n) => n.replace(/^Microsoft /, "").replace(/ - English.*$/, "").replace(/ Online \(Natural\)/, " (natural)");
+  const styles = VOICE_STYLES.map(([label, pitch, rate]) => ({ label, type: "radio", checked: Math.abs((d.voicePitch || 1.3) - pitch) < 0.01 && Math.abs((d.voiceRate || 1.05) - rate) < 0.01, click: () => pick({ voicePitch: pitch, voiceRate: rate }) }));
+  const voices = (d.voices || []).map((n) => ({ label: nice(n), type: "radio", checked: n === d.voiceName, click: () => pick({ voiceName: n }) }));
+  return voices.length ? [...voices, { type: "separator" }, ...styles] : styles;
+}
 ipcMain.handle("pet-menu", () => {
   if (!petWin || petWin.isDestroyed()) return;
   Menu.buildFromTemplate([
     { label: "Open dashboard", enabled: !!petExt, click: openDashboard },
     { label: "Look", enabled: !!(petData && petData.looks && petData.looks.length), submenu: ((petData && petData.looks) || []).map((l) => ({ label: l.name, type: "radio", checked: petData.look === l.id, click: () => {
-      petPick = { look: l.id, at: Date.now() }; petData = { ...petData, look: l.id, svg: l.svg };
-      petCmds.push({ type: "petLook", look: l.id }); // the extension picks it up within 30 s (its Ranky changes too)
+      petPick = { look: l.id, at: Date.now() }; petData = { ...petData, look: l.id, svg: l.svg, svgDrag: "" };
+      petCmdPush({ type: "petLook", look: l.id }); // the extension picks it up within 30 s (its Ranky changes too)
       if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petData);
     } })) },
-    { label: "Play", submenu: [["jump", "Jump"], ["wave", "Wave hi"], ["dance", "Dance"], ["", "Surprise me"]].map(([k, label]) => ({ label, click: () => { if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet-trick", k); } })) },
+    { label: "Allow PC commands (lock, volume, open apps, shut down…)", type: "checkbox", checked: pcOn(), toolTip: "Ask Ranky to lock the screen, change the volume, open an app or website, close all apps, restart or shut down. Closing, restarting and shutting down always ask you to say or type yes first", click: (mi) => { settings.pcCmds = mi.checked; saveSettings(); } },
+    ...(pcCount ? [{ label: "Cancel: " + pc.WHAT[pcCount.act] + " (" + Math.max(0, Math.ceil((pcCount.at - Date.now()) / 1000)) + " s)", click: () => { pcCancel(); petVoice("idle", "Okay, cancelled."); } }] : []),
+    { label: "Voice", enabled: !!petExt, toolTip: "How Ranky sounds when it talks (the same as General › Ranky talks in the extension)", submenu: voiceMenu() },
+    { label: "Listen for \"Hi Ranky\"", type: "checkbox", checked: earsOn(), toolTip: "Say \"Hi Ranky\" and ask out loud. Heard on this computer only (offline); a one-time 40 MB download the first time", click: (mi) => earsSwitch(mi.checked) },
+    { label: "Light Ranky (still, no animations)", toolTip: "Easier on slow computers: Ranky stays still; chat, tasks and notices work the same", type: "checkbox", checked: !!(petData && petData.calm), click: (mi) => {
+      petCalmPick = { calm: mi.checked, at: Date.now() }; petData = { ...petData, calm: mi.checked };
+      petCmdPush({ type: "petCalm", calm: mi.checked }); // General › Calm Ranky in the extension follows
+      if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petData);
+    } },
+    { label: "Bring my notifications (instead of pop-ups)", type: "checkbox", checked: !!(petData && petData.notify), click: (mi) => petOpt("notify", "petNotify", mi.checked) },
+    { label: "Come to my screen for notices", type: "checkbox", checked: petVisitOn(), toolTip: "With more than one screen: Ranky jumps to the screen your mouse is on for a notice or reminder, then goes back", click: (mi) => { settings.petVisit = mi.checked; saveSettings(); if (!mi.checked) petVisitEnd(); } },
+    { label: "Talk (read answers aloud)", type: "checkbox", checked: !!(petData && petData.voice), click: (mi) => petOpt("voice", "petVoice", mi.checked) },
+    { label: "Say notifications out loud", type: "checkbox", enabled: !!(petData && petData.voice), checked: !!(petData && petData.voiceNotify), click: (mi) => petOpt("voiceNotify", "petVoiceNotify", mi.checked) },
+    { label: "Play", submenu: [["special", "Special move"], ["jump", "Jump"], ["wave", "Wave hi"], ["dance", "Dance"], ["", "Surprise me"]].map(([k, label]) => ({ label, click: () => { if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet-trick", k); } })) },
+    { label: "Size", submenu: PET_SIZES.map(([label, v]) => ({ label, type: "radio", checked: petScale() === v, click: () => petSetSize(v) })) },
+    { label: "Show taskbar tracker", type: "checkbox", checked: !rankyOnlyOn(), click: (mi) => { if (mi.checked) { settings.hiddenByExt = false; if (isMac) settings.macStrip = true; } setRankyOnly(!mi.checked); stripSync(); buildTray(); } },
     { label: "Reset position", click: () => { settings.petBounds = null; saveSettings(); const at = petPlace(); if (petWin) petWin.setPosition(at.x, at.y); if (petChatOpen) { petChatOpen = false; chatHide(); } } },
     { type: "separator" },
     { label: "Hide Ranky", click: () => petSetShown(false) },
@@ -1119,10 +1637,12 @@ ipcMain.handle("pet-menu", () => {
 });
 
 async function fromExtension(m) {
+  if (/^[a-p]{32}$/.test(String(m.ext || ""))) { petExtSeenAt = Date.now(); petExt = String(m.ext); } // any message from Chrome: Ranky's look can take a minute to arrive
+  if (m.saidDone && /^[a-p]{32}$/.test(String(m.ext || ""))) earsSaid(m.saidDone); // the extension finished saying a "Hi Ranky" answer
   if (m.pet && typeof m.pet === "object") petFromExt(m.pet, m.ext);
   if (Array.isArray(m.notices)) extNotices = m.notices.slice(0, 30);
   if (m.auto && Array.isArray(m.auto.ids)) {
-    extAuto = { ids: m.auto.ids.map(String).slice(0, 200), lead: m.auto.lead || null, setup: m.auto.setup && typeof m.auto.setup === "object" ? m.auto.setup : {}, v: Number(m.auto.v) || 0 }; // v 2+: the extension understands "Stop timer at"
+    extAuto = { ids: m.auto.ids.map(String).slice(0, 200), lead: m.auto.lead || null, setup: m.auto.setup && typeof m.auto.setup === "object" ? m.auto.setup : {}, v: Number(m.auto.v) || 0, tab: m.auto.tab === true }; // v 2+: the extension understands "Stop timer at"
     for (const [id, want] of [...autoWant]) if (setupKey(extSetup(id)) === setupKey(want) || Date.now() - (autoWantAt.get(id) || 0) > 180000) { autoWant.delete(id); autoWantAt.delete(id); } // the extension has it now (or didn't take it)
   }
   // The strip style picked in the extension (General › Floating tracker › Strip style).
@@ -1306,6 +1826,12 @@ function fileLinkMissing(desc) {
   // A bare file name (report.pdf) is not a link; an address is.
   return !links.some((u) => /^https?:/i.test(u) || !/\.(png|jpe?g|gif|pdf|docx?|xlsx?|csv|txt)$/i.test(u));
 }
+function dlgParent() {
+  const f = BrowserWindow.getFocusedWindow();
+  // Mac: a sheet on Ranky's small see-through chat looks broken - an app-wide alert there (it shows above the floating chat)
+  if (f && !f.isDestroyed()) return process.platform === "darwin" && (f === chatWin || f === petWin) ? undefined : f;
+  return win && !win.isDestroyed() && win.isVisible() ? win : undefined;
+}
 async function doAction(a) {
   try {
     const run = state && state.running;
@@ -1315,14 +1841,14 @@ async function doAction(a) {
       lastStopped = state.task && state.task.isExtra ? lastStopped : { id: run.taskId, name: run.taskName };
     } else if (a.type === "cheat") {
       const c = String(a.cmd || "").trim().toLowerCase();
-      if (!/^\/automation(\s+(on|off))?$/.test(c)) throw new Error("Unknown command");
+      if (!/^\/automation(\s+(on|off))?$/.test(c) || !extAuto.tab) throw new Error("Unknown command"); // only for someone whose extension has that tab on
       settings.cheatAuto = !/off$/.test(c); saveSettings();
       return { ok: true, msg: settings.cheatAuto ? "Automation is in the ▾ menu ✓" : "Automation hidden" };
     } else if ((a.type === "complete" || a.type === "doneToday") && run) {
       if (state.task && state.task.isExtra) throw new Error("The recurring Extra Task can't be completed here.");
       const tk = await cu.task(run.taskId, true).catch(() => null);
       if (tk && fileLinkMissing(tk.description)) {
-        await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
+        await dialog.showMessageBox(dlgParent(), {
           type: "warning", buttons: ["OK"], noLink: true, title: "ClickUp Tracker",
           message: "“" + (run.taskName || "This task") + "” can't be completed yet",
           detail: "Its File: \"\" has no link. Attach the file (or paste its link) in File: \"\" in ClickUp, then complete it.",
@@ -1330,7 +1856,7 @@ async function doAction(a) {
         return { ok: true, cancelled: true };
       }
       if (settings.warnEmpty !== false && (await nothingToShow(run.taskId))) {
-        const r = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
+        const r = await dialog.showMessageBox(dlgParent(), {
           type: "warning", buttons: ["Complete anyway", "Cancel"], defaultId: 1, cancelId: 1, noLink: true,
           title: "ClickUp Tracker", message: "\u201c" + (run.taskName || "This task") + "\u201d has nothing to show for it yet",
           detail: "No Description: \"\u2026\", no File: \"\u2026\" and no comment. Add one in ClickUp (or a comment here), or complete it anyway.",
@@ -1350,7 +1876,7 @@ async function doAction(a) {
         const tk = await cu.task(target).catch(() => null);
         const nn = tk && noticeFor(tk.client);
         if (nn) {
-          const r = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
+          const r = await dialog.showMessageBox(dlgParent(), {
             type: "warning", buttons: ["Start anyway", "Cancel"], defaultId: 1, cancelId: 1, noLink: true,
             title: "ClickUp Tracker", message: nn.icon + " " + nn.label + " for " + nn.client, detail: (nn.summary ? nn.summary + "\n\n" : "") + "Start \u201c" + (tk.name || "this task") + "\u201d anyway?",
           });
@@ -1421,6 +1947,8 @@ app.whenReady().then(async () => {
     try { cu = new ClickUp(token); await cu.init(settings.teamId); settings.teamId = cu.teamId; saveSettings(); }
     catch (e) { if (e.status === 401) { cu = null; setToken(null); } }
   }
+  // Ranky was the tracker last time: show it at once with its last picture (the extension updates it, or hides it, when it connects)
+  if (rankyOnlyOn() && settings.petUp && settings.petPic && settings.petPic.svg) { petLast = petData = petParse({ ...settings.petPic, state: "idle", calm: true }); petShow(); }
   createWindow();
   buildTray();
   refresh();
@@ -1431,13 +1959,16 @@ app.whenReady().then(async () => {
   screen.on("display-metrics-changed", () => { if (win && docked() && !expanded && !peekBase) placeStrip(dockBounds()); });
   // A monitor unplugged: the strip goes back to a taskbar / a screen that is there.
   screen.on("display-removed", () => { if (win && !expanded) recreate(); });
+  setTimeout(() => { stripWait = false; stripSync(); }, 90000); // no Ranky by now (Chrome not open?): the strip, so something shows
+  if (stripForgot) { saveSettings(); setRankyOnly(true); } // the extension is told too (an old "Ranky only: off" there would bring the strip back)
   setInterval(() => refresh(), 60000);       // the timer, today's time, next tasks
   setInterval(() => checkComments(false), 30000); // each task at most every 3 minutes
   checkUpdate();
   setInterval(checkUpdate, 6 * 3600000);
   nativeTheme.on("updated", () => send("settings", publicSettings()));
 });
-app.on("second-instance", () => { if (win) { win.show(); settings.hiddenByExt = false; if (isMac) settings.macStrip = true; saveSettings(); buildTray(); } });
+app.on("second-instance", () => { if (rankyOnlyOn() && rankyUp()) { petWin.showInactive(); return; } // opened again: Ranky is the tracker, so Ranky answers
+  if (win) { win.show(); settings.hiddenByExt = false; if (isMac) settings.macStrip = true; saveSettings(); buildTray(); } });
 
 // PCM_DEMO=1: made-up data so the window and the taskbar strip can be looked at
 // without a ClickUp token. Never used in normal running.

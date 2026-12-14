@@ -14,11 +14,41 @@
   #lines { position: absolute; bottom: 40px; left: 50%; width: 46px; height: 34px; display: none; flex-direction: column; justify-content: space-around; transform: translateX(var(--lx, -100px)); }
   #lines i { height: 3px; border-radius: 3px; background: linear-gradient(90deg, transparent, #b8890a); }
   .run.fast #lines { display: flex; }
-  #bub { position: absolute; left: 6px; right: 6px; top: 4px; padding: 6px 8px; border-radius: 10px; background: #fff; color: #18181b; border: 1px solid #e4e4e7; box-shadow: 0 4px 12px rgba(0,0,0,.18); white-space: pre-line; display: none; }
-  #bub.on { display: block; }
+  /* Ranky's speech bubble: follows the computer's light / dark mode (Windows, macOS and Linux all report it) */
+  :root { --bub-bg: #ffffff; --bub-fg: #1c1d21; --bub-line: #e3e4e8; --bub-shadow: 0 6px 18px rgba(20,22,28,.18); }
+  @media (prefers-color-scheme: dark) { :root { --bub-bg: #23252b; --bub-fg: #eef0f4; --bub-line: #3a3e47; --bub-shadow: 0 6px 20px rgba(0,0,0,.5); } }
+  #bub { z-index: 5; position: absolute; left: 6px; right: 6px; top: 4px; padding: 7px 10px 7px 12px; border-radius: 12px; background: var(--bub-bg); color: var(--bub-fg); border: 1px solid var(--bub-line);
+    border-left: 3px solid var(--pet-body); box-shadow: var(--bub-shadow); white-space: pre-line; display: none; font: 500 12.5px/1.4 system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif; }
+  #bub::after { content: ""; position: absolute; left: calc(50% - 6px); bottom: -6px; width: 10px; height: 10px; background: var(--bub-bg); border-right: 1px solid var(--bub-line); border-bottom: 1px solid var(--bub-line); transform: rotate(45deg); }
+  #bub.rem { max-height: none; cursor: default; } #bub .rt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+  #bub .rb { display: flex; gap: 6px; margin-top: 6px; } #bub .rb button { flex: 1; white-space: nowrap; font: inherit; font-size: 11px; font-weight: 600; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--bub-line); background: transparent; color: inherit; cursor: pointer; } #bub .rb button:hover { background: rgba(127,127,127,.18); }
+  #bub.on { display: block; animation: bubIn .18s ease-out; } #bub { max-height: 96px; overflow: clip; overflow-clip-margin: 8px; } /* long text is cut, the pointer below still shows */ #bub.link { cursor: pointer; } #bub.link:hover { border-color: var(--pet-edge); border-left-color: var(--pet-body); }
+  @keyframes bubIn { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #bub.on { animation: none; } }
+  /* a task running past its estimate: Ranky gets crosser the longer it runs over */
+  #steam { position: absolute; left: calc(50% + 26px); bottom: 96px; font-size: 18px; display: none; }
+  .g2 #steam, .g3 #steam { display: block; animation: sweat 1.4s ease-in infinite; } .g3 #steam { animation-duration: .8s; font-size: 22px; }
+  .g1 #me { filter: drop-shadow(0 0 6px rgba(245,158,11,.8)) drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+  .g2 #me { filter: drop-shadow(0 0 10px rgba(239,68,68,.8)) drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+  .g3 #me { filter: drop-shadow(0 0 16px rgba(220,38,38,1)) sepia(.35) saturate(1.8) hue-rotate(-20deg) drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+  .g2.stomp #me { animation: shake .09s linear 10; } .g3.stomp #me { animation: shake .07s linear 22; }
   /* what Ranky keeps doing: working (a task is running) / over (past its estimate) */
   .s-working #me { animation: work 1.1s ease-in-out infinite; }
   .s-over #me { animation: work .8s ease-in-out infinite; filter: drop-shadow(0 0 10px rgba(239,68,68,.85)) drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+  .calm #me { animation: none; } /* Light Ranky: nothing moves (eyes, glow, steam) until you play with it - easy on slow computers */
+  .calm #me:not([class*="rk-"]), .calm #me:not([class*="rk-"]) *, .calm #me:not([class*="rk-"]) *::before, .calm #me:not([class*="rk-"]) *::after { animation: none !important; transition: none !important; }
+  /* the genie: out of the strip's face (grows from a puff of sparkles), back in (shrinks into it). Scale and squash only. */
+  body.genie-out #me { animation: genieOut .62s cubic-bezier(.2,.9,.3,1.25) both; }
+  body.genie-in #me { animation: genieIn .46s cubic-bezier(.6,0,.9,.4) both; }
+  #puff { position: absolute; left: 50%; bottom: 40px; width: 120px; height: 120px; margin-left: -60px; pointer-events: none; opacity: 0; }
+  #puff i { position: absolute; left: 50%; top: 50%; font-style: normal; font-size: 15px; }
+  body.genie-out #puff, body.genie-in #puff { animation: puff .7s ease-out both; }
+  body.genie-out #puff i, body.genie-in #puff i { animation: spark .7s ease-out both; }
+  #puff i:nth-child(1) { --sx: -46px; --sy: -30px; } #puff i:nth-child(2) { --sx: 44px; --sy: -36px; } #puff i:nth-child(3) { --sx: -36px; --sy: 30px; } #puff i:nth-child(4) { --sx: 40px; --sy: 26px; } #puff i:nth-child(5) { --sx: 0; --sy: -52px; }
+  @keyframes genieOut { 0% { transform: translateY(40px) scale(.12, .2); opacity: 0; } 35% { opacity: 1; } 70% { transform: translateY(-8px) scale(1.08, .94); } 100% { transform: none; opacity: 1; } }
+  @keyframes genieIn { 0% { transform: none; } 30% { transform: translateY(-6px) scale(1.06, .94); } 100% { transform: translateY(40px) scale(.1, .18); opacity: 0; } }
+  @keyframes puff { 0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes spark { 0% { transform: translate(-50%, -50%) scale(.3); } 100% { transform: translate(calc(-50% + var(--sx)), calc(-50% + var(--sy))) scale(1); } } /* Calm Ranky: still (reactions below still play) */
   #sweat { position: absolute; left: calc(50% + 34px); bottom: 92px; font-size: 16px; display: none; animation: sweat 1.6s ease-in infinite; }
   .s-over #sweat { display: block; }
   /* one-off reactions (about 3 s), each with its own prop over Ranky's head */
@@ -40,57 +70,140 @@
   @keyframes propPop { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.4); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.2); } 25% { transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -18px); } }
   @keyframes propRing { 0% { opacity: 0; transform: translate(-50%, 10px) rotate(0); } 12% { opacity: 1; transform: translate(-50%, 0) rotate(-20deg); } 24% { transform: translate(-50%, 0) rotate(20deg); } 36% { transform: translate(-50%, 0) rotate(-15deg); } 48% { transform: translate(-50%, 0) rotate(10deg); } 85% { opacity: 1; transform: translate(-50%, 0) rotate(0); } 100% { opacity: 0; } }
   @keyframes sweat { 0% { opacity: 0; transform: translateY(-4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(14px); } }
+  /* Ranky only: the timer under Ranky (the window is 34px taller; everything else moves up by that) */
+  #pill { display: none; position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px; white-space: nowrap; cursor: pointer;
+    background: rgba(24,24,27,.92); color: #fff; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.3); max-width: calc(100% - 8px); box-sizing: border-box; overflow: hidden; }
+  body.ronly #pill { display: flex; }
+  body.ronly > :not(#pill):not(#bub):not(script) { translate: 0 -34px; } /* the bubble stays at the top: shifted, its top was cut off */
+  #pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; flex: none; }
+  #pill b { font-variant-numeric: tabular-nums; font-weight: 600; } #pill .pe { color: #a1a1aa; }
+  #pill.warn .dot { background: #f59e0b; } #pill.over .dot { background: #ef4444; } #pill.over b { color: #fca5a5; }
+  #pill.idle .dot { background: #a1a1aa; }
+  #pill .pa { display: none; gap: 3px; } #pill:hover .pa { display: inline-flex; } #pill:hover .pe { display: none; }
+  #pill.idle .pa, #pill.idle:hover .pa { display: none; } /* no task running: nothing to stop or finish */
+  #pill .pa button { border: 0; border-radius: 6px; padding: 1px 5px; font: inherit; font-size: 11px; line-height: 1.5; white-space: nowrap; flex: none; background: #3f3f46; color: #fff; cursor: pointer; }
+  #pill .pa button:hover { background: #52525b; }
   @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
   @keyframes dash { 0%, 100% { margin-bottom: 0; } 50% { margin-bottom: 6px; } }
   @keyframes land { 0% { transform: scale(1.18, .78); } 55% { transform: scale(.94, 1.08); } 100% { transform: none; } }
+  /* "Hi Ranky": a mic mark while it listens for the wake words; rings while it hears you; eyes that think; a bob while it talks */
+  #mic { position: absolute; left: calc(50% + 34px); bottom: 98px; width: 18px; height: 18px; border-radius: 50%; background: #16a34a; color: #fff; font-size: 11px; line-height: 18px; text-align: center; display: none; z-index: 3; box-shadow: 0 1px 3px rgba(0,0,0,.3); pointer-events: none; }
+  body.ears #mic { display: block; }
+  body.v-listen #mic { background: #dc2626; animation: micPulse 1s ease-in-out infinite; }
+  #rings { position: absolute; left: 50%; bottom: 40px; width: 120px; height: 120px; margin-left: -60px; pointer-events: none; display: none; }
+  #rings i { position: absolute; inset: 0; border: 2px solid var(--pet-body, #f2b705); border-radius: 50%; opacity: 0; }
+  body.v-listen #rings { display: block; } body.v-listen #rings i { animation: ring 1.8s ease-out infinite; } body.v-listen #rings i + i { animation-delay: .9s; }
+  body.v-listen #me .eye { animation: none; transform: scale(1.12); }
+  body.v-think #me .eye { animation: think 1.4s ease-in-out infinite; }
+  body.v-talk #me { animation: talkBob .32s ease-in-out infinite alternate; }
+  body.v-think #bub::before { content: ""; }
+  /* three lines at most, so it never covers Ranky (the window is 200 px tall); a long answer scrolls along as it is said */
+  body.voice #bub { max-height: 53px; font-size: 13px; overflow-x: hidden; overflow-y: auto; cursor: default; scrollbar-width: thin; scrollbar-color: var(--bub-line) transparent; }
+  body.voice #bub::after { display: none; } /* the pointer would scroll with the text */
+  body.voice #bub::-webkit-scrollbar { width: 4px; } body.voice #bub::-webkit-scrollbar-thumb { background: var(--bub-line); border-radius: 4px; } body.voice #bub::-webkit-scrollbar-track { background: transparent; }
+  #bub .dots::after { content: "…"; animation: dots 1s steps(3) infinite; display: inline-block; width: 1em; overflow: hidden; vertical-align: bottom; }
+  @keyframes micPulse { 50% { transform: scale(1.18); } }
+  @keyframes ring { 0% { transform: scale(.55); opacity: .7; } 100% { transform: scale(1.15); opacity: 0; } }
+  @keyframes think { 0%, 100% { transform: translate(0, 0); } 30% { transform: translate(-1.5px, -1.5px); } 70% { transform: translate(1.5px, -1.5px); } }
+  @keyframes talkBob { from { transform: translateY(0); } to { transform: translateY(-2px) scaleY(1.01); } }
+  @keyframes dots { from { width: 0; } to { width: 1em; } }
   @keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
 </style></head>
-<body><div id="bub"></div><span id="prop"></span><span id="sweat">💦</span><span id="lines"><i></i><i></i><i></i></span><div id="me" title="Ranky - click to chat, drag me anywhere, double-click for a trick, right-click for more"></div>
+<body><div id="pill" role="button" title="Open the task"><span class="dot"></span><b id="pt"></b><span class="pe" id="pe"></span><span class="pa"><button type="button" data-a="stop" title="Stop the timer">&#9632; Stop</button><button type="button" data-a="doneToday" title="Done today: complete it and set its due date to today">&#10003; Done</button></span></div><div id="bub"></div><span id="prop"></span><span id="sweat">💦</span><span id="steam">💢</span><span id="puff" aria-hidden="true"><i>✨</i><i>✨</i><i>⭐</i><i>✨</i><i>💫</i></span><span id="lines"><i></i><i></i><i></i></span><span id="rings" aria-hidden="true"><i></i><i></i></span><span id="mic" title="Listening for &quot;Hi Ranky&quot;">🎙</span><div id="me" title="Ranky - click to chat, drag me anywhere, double-click for a trick, right-click for more"></div>
 <script>
   const me = document.getElementById("me"), bub = document.getElementById("bub");
-  let pet = {}, css = null, bubT = 0;
+  let pet = {}, css = null, bubT = 0, carried = false, voice = "";
   function paint(p) {
     if (!p || !p.svg) return;
     if (p.css && !css) { css = document.createElement("style"); css.textContent = p.css; document.head.appendChild(css); }
-    if (p.svg !== pet.svg) me.innerHTML = p.svg;
-    if (!hello) { hello = true; setTimeout(() => trick("wave", true), 600); } // a hello wave when Ranky appears
+    if (p.svg !== pet.svg && !carried && !voice) me.innerHTML = p.svg;
     const actNew = p.actAt && p.actAt !== lastAct;
     pet = p;
+    if (!hello && !p.calm) { hello = true; setTimeout(() => { trick("wave"); talk(HELLO[0], 4000); }, 600); } // a hello when Ranky appears
+    // the extension's palette colour (else Ranky's own gold)
+    const r = document.documentElement.style;
+    if (p.color) { r.setProperty("--pet-body", p.color); r.setProperty("--pet-edge", "color-mix(in srgb, " + p.color + " 70%, #000)"); r.setProperty("--pet-belly", "color-mix(in srgb, " + p.color + " 22%, #fffdf2)"); }
+    else for (const v of ["--pet-body", "--pet-edge", "--pet-belly"]) r.removeProperty(v);
+    document.body.classList.toggle("calm", !!p.calm);
     document.body.classList.remove("s-idle", "s-working", "s-over"); document.body.classList.add("s-" + (p.state || "idle"));
     if (actNew) react(p.act, p.actText);
-    else if (bub.classList.contains("on")) bub.textContent = p.line || "";
+    else if (bub.classList.contains("on") && !bub.classList.contains("rem")) bub.textContent = p.line || "";
   }
   // One reaction per event: its own animation, a prop over the head and what happened in the bubble.
   const PROP = { reminder: "🔔", slack: "💬", meeting: "📅", over: "⏰", note: "❗" };
   let lastAct = 0, actT = 0;
   function react(kind, text) {
     lastAct = pet.actAt;
+    if (kind === "done") { if (!pet.calm) trick("special"); if (text) talk(text, 3500); return; } // a finished task: its own move
     if (!PROP[kind]) return;
     const b = document.body;
     b.classList.remove("a-reminder", "a-slack", "a-meeting", "a-over", "a-note"); void me.offsetWidth;
     document.getElementById("prop").textContent = PROP[kind];
     b.classList.add("a-" + kind);
     clearTimeout(actT); actT = setTimeout(() => b.classList.remove("a-" + kind), 3200);
-    if (text) { bub.textContent = text; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 6000); }
+    if (kind === "reminder" && pet.actRem && text) { // a reminder Ranky brings instead of the pop-up: it stays until Snooze or Done
+      const id = pet.actRem;
+      bub.textContent = ""; bub.className = "on rem";
+      const t = document.createElement("div"); t.className = "rt"; t.textContent = text; bub.appendChild(t);
+      const row = document.createElement("div"); row.className = "rb"; bub.appendChild(row);
+      [["Snooze 10m", 0], ["Done", 1]].forEach(([label, btn]) => { const k = document.createElement("button"); k.type = "button"; k.textContent = label; k.onclick = (e) => { e.stopPropagation(); window.ranky.rem(id, btn); bub.className = ""; bubUrl = ""; window.ranky.seen(); }; row.appendChild(k); });
+      bubUrl = ""; clearTimeout(bubT); return;
+    }
+    if (bub.classList.contains("rem")) return; // a reminder is waiting for Snooze / Done: it stays on top
+    if (text) { bub.textContent = text; bub.classList.add("on"); bub.classList.toggle("link", !!pet.actUrl); bubUrl = pet.actUrl || ""; clearTimeout(bubT); bubT = setTimeout(() => { bub.classList.remove("on", "link"); bubUrl = ""; window.ranky.seen(); }, Math.min(15000, 6000 + text.length * 40)); }
   }
   // Tricks (the moves come with Ranky's drawing css): double-click, after a drag, right-click › Play, now and then on its own.
-  const TRICK = { jump: [750, "Boing! 🦘"], wave: [1900, "Hi there! 👋"], dance: [1700, "Dance break! 🕺"] };
-  let trickT = 0, hello = false;
+  const TRICK = { jump: [750, "Boing! 🦘"], wave: [1900, "Hi there! 👋"], dance: [1700, "Dance break! 🕺"], special: [1500, ""] }; // special: the look's own move (its words come with the picture)
+  let trickT = 0, hello = false, helloN = 0, bubUrl = "";
+  bub.addEventListener("click", () => { if (bub.classList.contains("rem")) return; if (bubUrl) window.ranky.open(bubUrl); bub.classList.remove("on", "link"); window.ranky.seen(); });
+  const HELLO = ["Hi, I'm Ranky! 👋", "Hey! Click me if you need anything 🙂", "Still here, keeping an eye on your day 👀", "Hi again! 👋", "Need a hand? Just ask 🙂"];
+  function talk(t, ms) { if (bub.classList.contains("on") || bub.classList.contains("rem")) return; bub.textContent = t; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), ms || 3000); }
   function trick(name, talk) {
     const k = TRICK[name] ? name : Object.keys(TRICK)[Math.floor(Math.random() * Object.keys(TRICK).length)];
     for (const t of Object.keys(TRICK)) me.classList.remove("rk-" + t);
     void me.offsetWidth; me.classList.add("rk-" + k);
     clearTimeout(trickT); trickT = setTimeout(() => me.classList.remove("rk-" + k), TRICK[k][0]);
-    if (talk) { bub.textContent = TRICK[k][1]; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 3000); }
+    if (talk && !bub.classList.contains("rem")) { bub.textContent = (k === "special" && pet.move) || TRICK[k][1] || "Special move! ✨"; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 3000); }
   }
   me.addEventListener("dblclick", () => trick("", true));
+  me.addEventListener("click", (e) => { if (e.detail === 3) { clearTimeout(clickT); trick("special", true); } }); // triple-click: the look's own move, every time
   if (window.ranky.onTrick) window.ranky.onTrick((k) => trick(k, true));
-  // a wave every 20 to 35 s (now and then another trick), the same as the sidebar Ranky
-  (function idle() { setTimeout(() => { if (!document.body.className.includes("a-") && !down && !document.body.classList.contains("run")) trick(Math.random() < 0.75 ? "wave" : ""); idle(); }, 20000 + Math.random() * 15000); })();
+  // a wave every 20 to 35 s (now and then another trick), every other wave says hi - the same as the sidebar Ranky. Calm: none of it.
+  (function idle() { setTimeout(() => {
+    if (!pet.calm && !/\ba-/.test(document.body.className) && !down && !document.body.classList.contains("run")) {
+      const k = Math.random() < 0.6 ? "wave" : Object.keys(TRICK)[Math.floor(Math.random() * Object.keys(TRICK).length)];
+      trick(k);
+      if (k === "wave" && ++helloN % 2 === 0) talk(HELLO[1 + (helloN / 2) % (HELLO.length - 1)], 4000);
+    }
+    idle(); }, 20000 + Math.random() * 15000); })();
+  let grr = 0, stompT = 0;
+  async function anger() {
+    let r = null; try { r = await window.ranky.run(); } catch (e) {} if (r && r.idle) r = null;
+    const est = r ? Number(r.estimateMs) || 0 : 0, spent = r ? (Number(r.baseMs) || 0) + Math.max(0, Date.now() - Number(r.startMs)) : 0, over = spent - est;
+    // g1 near or at the estimate, g2 up to 45 min over, g3 more than that
+    const g = !est ? 0 : over > 45 * 60000 ? 3 : over > 0 ? 2 : spent >= est * 0.9 ? 1 : 0;
+    const b = document.body;
+    b.classList.remove("g1", "g2", "g3"); if (g) b.classList.add("g" + g);
+    if (g >= 2 && !pet.calm && Date.now() - stompT > (g === 3 ? 60000 : 180000)) { stompT = Date.now(); b.classList.remove("stomp"); void me.offsetWidth; b.classList.add("stomp"); setTimeout(() => b.classList.remove("stomp"), 2000); }
+    grr = g;
+  }
+  setInterval(anger, 15000); setTimeout(anger, 2000);
+  if (window.ranky.onGenie) window.ranky.onGenie((out) => {
+    const b = document.body;
+    b.classList.remove("genie-out", "genie-in"); void me.offsetWidth; b.classList.add(out ? "genie-out" : "genie-in");
+    if (out) { hello = true; setTimeout(() => { b.classList.remove("genie-out"); if (!pet.calm) { trick("wave"); talk(HELLO[0], 3500); } }, 700); }
+    else bub.classList.remove("on");
+  });
   window.ranky.on(paint);
   window.ranky.get().then((p) => { if (p && p.actAt && Date.now() - p.actAt > 20000) lastAct = p.actAt; paint(p); });
   // Drag: the window follows the pointer (screen coordinates); Ranky leans into the run.
   let down = null, moved = false, lx = 0, vx = 0;
+  // carried: eyes wide open (the extension's surprised drawing) and arms / boots / tail wriggling
+  function carry(on) {
+    carried = on; me.classList.toggle("rk-carry", on);
+    const d = on ? pet.svgDrag : pet.svg;
+    if (d) me.innerHTML = d;
+  }
   me.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     me.setPointerCapture(e.pointerId);
@@ -100,18 +213,20 @@
   me.addEventListener("pointermove", (e) => {
     if (!down) return;
     if (!moved && Math.hypot(e.screenX - down.x, e.screenY - down.y) < 5) return;
-    if (!moved) { clearTimeout(clickT); window.ranky.chat(false); } // dragging Ranky closes its chat
+    if (!moved) { clearTimeout(clickT); window.ranky.chat(false); carry(true); } // dragging Ranky closes its chat
     moved = true; document.body.classList.add("run");
     vx = vx * 0.6 + (e.screenX - lx) * 0.4; lx = e.screenX;
     document.body.style.setProperty("--lx", vx < 0 ? "30px" : "-80px");
     document.body.classList.toggle("fast", Math.abs(vx) > 3);
     window.ranky.drag("move", e.screenX, e.screenY);
   });
+  me.addEventListener("lostpointercapture", () => { if (carried) { carry(false); down = null; document.body.classList.remove("run", "fast"); } }); // never stuck wide-eyed
   me.addEventListener("pointerup", (e) => {
     if (!down) return;
     window.ranky.drag("end", e.screenX, e.screenY);
     down = null;
     document.body.classList.remove("run", "fast");
+    if (carried) carry(false);
     if (moved) { document.body.classList.remove("land"); void me.offsetWidth; document.body.classList.add("land"); setTimeout(() => trick(), 500); return; }
     // a click: the chat opens (or closes)
     clearTimeout(clickT); clickT = setTimeout(() => window.ranky.chat("toggle"), 220);
@@ -119,6 +234,90 @@
   // a click opens / closes the chat (its own window, so Ranky never moves); waits a moment so a double-click stays a trick
   let clickT = 0;
   me.addEventListener("dblclick", () => clearTimeout(clickT));
-  window.ranky.onAnswer((a) => { if (a && a.text) { bub.textContent = a.text; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 8000); } }); // answered after the chat was closed
+  window.ranky.onAnswer((a) => { if (a && a.text && !bub.classList.contains("rem")) { bub.textContent = a.text; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 8000); } }); // answered after the chat was closed
   me.addEventListener("contextmenu", (e) => { e.preventDefault(); window.ranky.menu(); });
+  // Ranky only: the tracked time under Ranky (amber near the estimate, red past it); click opens the Task tab.
+  (() => {
+    const pill = document.getElementById("pill"), pt = document.getElementById("pt"), pe = document.getElementById("pe");
+    const hms = (ms) => { const t = Math.floor(Math.max(0, ms) / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+    const hm = (ms) => { const m = Math.round(ms / 60000), H = Math.floor(m / 60), M = m % 60; return [H ? H + "h" : "", M || !H ? M + "m" : ""].filter(Boolean).join(" "); };
+    let on = false, r = null, at = 0;
+    async function tick() {
+      if (!on) return;
+      if (Date.now() - at > 10000) { at = Date.now(); try { r = await window.ranky.run(); } catch (e) { r = null; } if (r && r.idle) r = null; }
+      pill.classList.toggle("idle", !r);
+      if (!r) { pt.textContent = "\u25B6 Start a task"; pe.textContent = ""; pill.classList.remove("warn", "over"); return; }
+      const spent = (Number(r.baseMs) || 0) + Math.max(0, Date.now() - Number(r.startMs)), est = Number(r.estimateMs) || 0;
+      pt.textContent = hms(spent); pe.textContent = est ? "/ " + hm(est) : "";
+      pill.querySelector('[data-a="doneToday"]').hidden = !!r.isExtra;
+      pill.classList.toggle("over", !!est && spent > est); pill.classList.toggle("warn", !!est && spent <= est && spent >= est * 0.9);
+      pill.title = (r.name || "The task") + " - click to open it";
+    }
+    setInterval(tick, 1000);
+    if (window.ranky.onRankyOnly) window.ranky.onRankyOnly((v) => { on = v; document.body.classList.toggle("ronly", v); at = 0; tick(); });
+    pill.addEventListener("click", async (e) => {
+      const b = e.target.closest("button[data-a]");
+      if (b) { e.stopPropagation(); b.disabled = true; try { await window.ranky.act(b.getAttribute("data-a")); } catch (x) {} b.disabled = false; at = 0; tick(); return; }
+      window.ranky.tab("task");
+    });
+  })();
+  // "Hi Ranky" (the Tracker's own ears): Ranky's face and bubble follow the conversation; the answer is said out loud.
+  (function () {
+    if (!window.ranky.onVoice) return;
+    const b = document.body, FACE = { listen: "listen", follow: "listen", think: "think", talk: "talk", sad: "sad", bye: "yay" };
+    let endT = 0, sayT = 0, rollT = 0, sayN = 0;
+    // the bubble scrolls through a long answer at about speaking speed (you can still scroll it yourself)
+    function roll(text, rate) {
+      clearInterval(rollT); bub.scrollTop = 0;
+      const ms = (String(text).split(/\s+/).length / 2.6) * 1000 / (Number(rate) || 1.05), t0 = Date.now() + 1500;
+      rollT = setInterval(() => { const room = bub.scrollHeight - bub.clientHeight; if (room <= 0 || Date.now() > t0 + ms) { clearInterval(rollT); return; } if (Date.now() > t0) bub.scrollTop = room * (Date.now() - t0) / ms; }, 120);
+      bub.onwheel = () => clearInterval(rollT);
+    }
+    const tidy = (t) => String(t || "").replace(/\*\*|__|`|^#+\s*/gm, "").replace(/^\s*[-*]\s+/gm, "• ").replace(/\n{3,}/g, "\n\n").trim(); // shown without markdown marks
+    function face(k) { const f = k && pet.faces && pet.faces[k]; if (!carried) me.innerHTML = f || pet.svg || ""; }
+    function show(text, cls) { clearTimeout(bubT); bub.className = "on"; bub.textContent = ""; if (!text) { bub.className = ""; return; } const t = document.createElement("span"); t.textContent = text; if (cls) t.className = cls; bub.appendChild(t); if (voice) fit(); }
+    // the bubble may use the room above Ranky (the window grows while you talk with it)
+    function fit() { if (!voice) { bub.style.maxHeight = ""; return; } const room = me.getBoundingClientRect().top - bub.getBoundingClientRect().top - 24; bub.style.maxHeight = Math.max(40, Math.floor(room)) + "px"; }
+    window.addEventListener("resize", () => setTimeout(fit, 30));
+    function end(ms) { clearTimeout(endT); endT = setTimeout(() => { clearInterval(rollT); if (window.ranky.voiceBox) window.ranky.voiceBox(false); setTimeout(fit, 0); voice = ""; b.classList.remove("voice", "v-listen", "v-think", "v-talk"); face(""); bub.className = ""; }, ms); }
+    const plain = (t) => String(t || "").replace(/https?:\/\/\S+/g, "the link").replace(/[*_#`>|]/g, "").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").replace(/\s+/g, " ").trim().slice(0, 900);
+    // Chrome closed: this computer's voice, as close to Ranky's as it has (Google US English if there, else a US English voice), Ranky's pitch and speed
+    function voiceFor() {
+      const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+      return vs.find((v) => /Google US English/i.test(v.name)) || vs.find((v) => /^en-US/i.test(v.lang) && /Aria|Jenny|Zira|Samantha|Ava|Allison/i.test(v.name)) || vs.find((v) => /^en-US/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null;
+    }
+    function speak(text, pitch, rate) {
+      clearTimeout(sayT);
+      const my = ++sayN, done = () => { if (my !== sayN) return; clearTimeout(sayT); sayT = 0; window.ranky.voiceDone(); }; // a cut-off answer doesn't start the follow-up listening
+      const words = plain(text);
+      sayT = setTimeout(done, Math.min(60000, 2500 + words.length * 75)); // no voice on this computer (some Linux): carry on anyway
+      try {
+        if (!window.speechSynthesis || !words) return;
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(words); u.rate = Number(rate) || 1.05; u.pitch = Number(pitch) || 1.3; const vo = voiceFor(); if (vo) { u.voice = vo; u.lang = vo.lang; }
+        u.onend = done; u.onerror = done;
+        speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+    window.ranky.onVoice((v) => {
+      const st = String(v.state || ""), text = String(v.text || "");
+      if (st === "hush") { sayN++; clearTimeout(sayT); sayT = 0; clearInterval(rollT); try { speechSynthesis.cancel(); } catch (e) {} return; } // "Ranky stop": quiet at once
+      if (st === "off") { b.classList.remove("ears"); if (voice) end(0); return; }
+      if (st === "ready") { b.classList.add("ears"); if (text) talk(text, 5000); return; }
+      if (st === "setup") { show(text); end(8000); return; }
+      if (st === "idle") { if (voice) end(0); if (text) setTimeout(() => talk(text, 4000), 50); return; }
+      clearTimeout(endT);
+      const wasVoice = !!voice;
+      if (!wasVoice && window.ranky.voiceBox) window.ranky.voiceBox(true); // room for the bubble
+      voice = st; b.classList.add("voice"); b.classList.toggle("v-listen", st === "listen" || st === "follow"); b.classList.toggle("v-think", st === "think"); b.classList.toggle("v-talk", st === "talk");
+      face(FACE[st]);
+      if (st === "listen" && !wasVoice && !pet.calm) trick("jump");
+      if (st === "listen") show(text || "I'm listening…");
+      else if (st === "think") show(text + "  ", "dots");
+      else if (st === "talk") { show(tidy(text)); roll(tidy(text), v.rate); if (v.speak) speak(text, v.pitch, v.rate); } // else the extension says it in Ranky's own voice
+      else if (st === "follow") { /* the answer stays up; the eyes say it's listening */ end(9000); }
+      else if (st === "sad") { show(text); end(5000); }
+      else if (st === "bye") { show(text); if (!pet.calm) trick("wave"); end(3500); }
+    });
+  })();
 </script></body></html>

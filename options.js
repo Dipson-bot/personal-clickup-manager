@@ -11077,7 +11077,7 @@ function renderSiteMonitorStatus(cfg) {
     const wpNote = wpStatusText(sg && sg.wpPhpRelay, sg && sg.wpPhpProgress);
     const th = (key, label, tip) => '<div' + (tip ? ' title="' + tip + " · click to sort, again to reverse\"" : ' title="Click to sort, again to reverse"') + '><button type="button" class="sm-thsort' + (fSort === key ? " on" : "") + '" data-sm-thsort="' + key + '">' + label + (fSort === key ? (fRev ? " ▲" : " ▼") : "") + "</button></div>";
     const thead = '<div class="imp-row sm-tr sm-thead">' + th("name", "Site") + th("status", "Status") + th("wp", "WP / PHP", "WordPress version, and PHP (PHP2Shell: patched from 8.5.12, 8.4.27, 8.3.36, 8.2.35)") + th("score", "Page", "Google PageSpeed score (mobile, needs a key: Tools › PageSpeed key), DOM size and page size") + th("tags", "Tags", "Google Analytics, Google Tag Manager and Microsoft Clarity") + th("host", "Hosting") + th("checked", "Last check") + "</div>";
-    const mineBox = mineCount || (sg && sg.smMineOnly) ? '<label class="sm-mine" title="Show, count and check only the sites of the clients on your Clients tab (from your tasks). The other ' + (cfg.sites.length - mineCount) + ' sites stay saved; untick to see and check them again."><input type="checkbox" data-sm-mine="1"' + (mineOnly ? " checked" : "") + " /> Only my clients (" + mineCount + ")</label> <button type=\"button\" class=\"lnk sm-mine-edit\" data-goto=\"files\" title=\"Your clients come from your ClickUp tasks: add or hide clients on the Clients tab\">Edit</button>" : "";
+    const mineBox = mineCount || (sg && sg.smMineOnly) ? '<label class="sm-mine" title="Show, count and check only the sites of the clients on your Clients tab (from your tasks). The other ' + (cfg.sites.length - mineCount) + ' sites stay saved; untick to see and check them again."><input type="checkbox" data-sm-mine="1"' + (mineOnly ? " checked" : "") + " /> Only my clients (" + mineCount + ")</label> <button type=\"button\" class=\"lnk sm-mine-edit\" title=\"Your clients come from your ClickUp tasks: add or hide clients on the Clients tab\">Edit</button>" : "";
     el.innerHTML = '<div class="sm-headrow"><div class="cu-subhead">Current status</div>' + mineBox + '<button type="button" class="sm-act" data-sm-add="1">+ Add site</button></div>' + banner + summary + '<div id="smBlankLine" class="hint"></div><div id="smAddSlot"></div>' +
       '<div class="sm-filter"><label>Show <select data-sm-show>' + SM_SHOW.map(([v, l]) => '<option value="' + v + '"' + (v === fShow ? " selected" : "") + ">" + escapeHtml(l) + "</option>").join("") + "</select></label>" +
       '<label>Sort <select data-sm-sort>' + [["", "As listed"], ["name", "Name"], ["slow", "Slowest first"], ["size", "Largest page first"], ["score", "Lowest page score"], ["dom", "Largest DOM"]].map(([v, l]) => '<option value="' + v + '"' + (v === fSort ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" +
@@ -11140,7 +11140,8 @@ function renderSiteMonitorStatus(cfg) {
     if (fso) fso.onchange = () => fSave({ sort: fso.value, dir: "" });
     el.querySelectorAll("[data-sm-thsort]").forEach((b) => { b.onclick = () => { const k = b.dataset.smThsort; fSave({ sort: k, dir: fSort === k && !fRev ? "rev" : "" }); }; });
     if (fcl) fcl.onclick = () => fSave({ show: "" });
-    const me = el.querySelector(".sm-mine-edit"); if (me) me.onclick = () => showOptTab("files");
+    // Clients › Files & notes is where clients are added or hidden (not Reports, even if that was the last one open)
+    const me = el.querySelector(".sm-mine-edit"); if (me) me.onclick = () => { showOptTab("files/files"); window.scrollTo({ top: 0 }); setTimeout(() => { const a = document.getElementById("tfAddClient"); if (a) { a.scrollIntoView({ block: "center" }); a.focus(); } }, 150); };
     const mb = el.querySelector("[data-sm-mine]");
     if (mb) mb.onchange = async () => { await chrome.storage.local.set({ smMineOnly: mb.checked }); renderSiteMonitorStatus(cfg); };
     // Schema sources for many sites at once (site-detail.js parseSchemaWide; saved like a site's own Paste / edit).
@@ -11702,8 +11703,12 @@ function showOptTab(name) {
   // The Automation tab exists only once /automation has shown it (automation.js).
   if (name === "automation" && !document.querySelector('#sideNav [data-tab="automation"]')) name = "dashboard";
   if (name !== "insights") navName = name;
-  document.querySelectorAll("#sideNav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === navName));
+  // Bulk edit sits inside General, Help & issues inside Guide & Help: their sidebar item stays lit, the page's own tabs show which.
+  const lit = { bulk: "general", hub: "guide" }[navName] || navName;
+  document.querySelectorAll("#sideNav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === lit));
+  document.querySelectorAll(".pg-subnav [data-goto]").forEach((b) => { const on = b.dataset.goto === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
   document.querySelectorAll(".panel[data-panel]").forEach((p) => p.classList.toggle("on", p.dataset.panel === name));
+  try { window.PcmStudio && window.PcmStudio.refresh(); } catch (e) {} // the top bar's title (General › Bulk edit keeps General lit)
   try { renderDashStrip(); } catch (e) {}
   if (name === "insights") { try { renderInsights(); } catch (e) {} }
   if (name === "slack") { try { renderSlackTab(); } catch (e) {} }
@@ -12167,9 +12172,9 @@ function arVisible(st) {
 // the browser. The GitHub token lives encrypted in the background, never here.
 const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
-  "offscreen.html", "offscreen.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
+  "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "ranky-art.js", "ranky-desk-ask.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -12564,10 +12569,184 @@ if ($("rankySlack")) {
 }
 // Ranky the pet (pet.js): settings.petOff hides it.
 if ($("showPet")) {
-  chrome.storage.local.get("settings").then((g) => { $("showPet").checked = !(g && g.settings && g.settings.petOff); if ($("petDesktop")) $("petDesktop").checked = !!(g && g.settings && g.settings.petDesktop); }).catch(() => {});
+  chrome.storage.local.get("settings").then((g) => { $("showPet").checked = !(g && g.settings && g.settings.petOff); if ($("petDesktop")) $("petDesktop").checked = !g || !g.settings || g.settings.petDesktop !== false; }).catch(() => {});
   // Show / Hide Ranky picked in the ClickUp Tracker: the tick follows without a reload
-  chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.settings && $("petDesktop")) $("petDesktop").checked = !!(ch.settings.newValue && ch.settings.newValue.petDesktop); });
-  if ($("petDesktop")) $("petDesktop").onchange = () => { send({ type: "SET_SETTINGS", patch: { petDesktop: $("petDesktop").checked } }).then(() => send({ type: "DESK_STATUS" })).catch(() => {}); };
+  chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.settings && $("petDesktop")) $("petDesktop").checked = !ch.settings.newValue || ch.settings.newValue.petDesktop !== false; });
+  if ($("rankyOnly")) {
+    const paintRO = (s) => { $("rankyOnly").checked = !(s && s.rankyOnly === false); }; // the default: on
+    chrome.storage.local.get("settings").then((g) => paintRO(g && g.settings)).catch(() => {});
+    chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings) paintRO(ch.settings.newValue); });
+    $("rankyOnly").onchange = () => { const on = $("rankyOnly").checked; send({ type: "SET_SETTINGS", patch: on ? { rankyOnly: true, petDesktop: true } : { rankyOnly: false } }).then(() => send({ type: "DESK_STATUS" })).catch(() => {}); };
+  }
+  if ($("petDesktop")) $("petDesktop").onchange = () => { send({ type: "SET_SETTINGS", patch: $("petDesktop").checked ? { petDesktop: true } : { petDesktop: false, rankyOnly: false } }).then(() => send({ type: "DESK_STATUS" })).catch(() => {}); };
+  // Ranky's voice and the desktop Ranky bringing notifications (background.js rankySpeak / rankyDelivers).
+  if ($("rkVoice")) {
+    const msg = (m) => new Promise((ok) => { try { chrome.runtime.sendMessage(m, (r) => { void chrome.runtime.lastError; ok(r); }); } catch (e) { ok(null); } });
+    const set = (patch) => send({ type: "SET_SETTINGS", patch }).catch(() => {});
+    const fill = (st) => {
+      $("petNotify").checked = st.petNotify !== false; $("rankyVoice").checked = !!st.rankyVoice; $("rankyVoiceNotify").checked = st.rankyVoiceNotify !== false;
+      $("rkPitch").value = String(Number(st.rankyVoicePitch) || 1.3); $("rkRate").value = String(Number(st.rankyVoiceRate) || 1.05);
+      $("rankyVoiceNotify").disabled = !st.rankyVoice;
+    };
+    chrome.storage.local.get("settings").then((g) => fill((g && g.settings) || {})).catch(() => {});
+    msg({ type: "RANKY_SPEAK", voices: true }).then((r) => {
+      const sel = $("rkVoiceName"), vs = (r && r.voices) || [];
+      sel.innerHTML = vs.map((v) => '<option value="' + escapeHtml(v.name) + '">' + escapeHtml(v.name.replace(/^Microsoft /, "").replace(/ - English.*$/, "")) + (v.remote ? " (online)" : "") + "</option>").join("") || "<option value=''>Your computer's voice</option>";
+      sel.value = (r && r.pick) || "";
+      // every voice with its own ▶ (the same sample line, in that voice with the pitch / speed set above) and Use
+      const nice = (v) => v.name.replace(/^Microsoft /, "").replace(/ - English.*$/, "").replace(/ Online \(Natural\)/, " (natural)");
+      const ACC = { "en-US": "American", "en-GB": "British", "en-AU": "Australian", "en-IN": "Indian", "en-CA": "Canadian", "en-IE": "Irish", "en-NZ": "New Zealand", "en-ZA": "South African" };
+      $("rkCount").textContent = String(vs.length);
+      const paintList = () => { $("rkVoices").innerHTML = vs.map((v) => '<div class="rk-v' + (v.name === sel.value ? " on" : "") + '"><b title="' + escapeHtml(v.name) + '">' + escapeHtml(nice(v)) + "</b><small>" + escapeHtml((ACC[v.lang] || v.lang || "") + (v.remote ? " · online" : " · on this computer")) + '</small><button type="button" class="secondary" data-rkplay="' + escapeHtml(v.name) + '">▶</button><button type="button" class="secondary" data-rkuse="' + escapeHtml(v.name) + '">' + (v.name === sel.value ? "In use" : "Use") + "</button></div>").join("") || '<div class="hint">Chrome has no voices to offer on this computer.</div>'; };
+      paintList();
+      $("rkVoices").onclick = (e) => {
+        const p = e.target.closest("[data-rkplay]"), u = e.target.closest("[data-rkuse]");
+        if (p) msg({ type: "RANKY_SPEAK", text: "Hi, I'm Ranky! You're on track today. Want me to read your next task?", with: { rankyVoiceName: p.dataset.rkplay, rankyVoicePitch: Number($("rkPitch").value), rankyVoiceRate: Number($("rkRate").value) } });
+        if (u) { sel.value = u.dataset.rkuse; set({ rankyVoiceName: u.dataset.rkuse }); paintList(); }
+      };
+      sel.addEventListener("change", paintList);
+    });
+    // quick styles: pitch + speed together (the voice stays)
+    const STYLES = [["Bright", 1.3, 1.05], ["Tiny robot", 1.6, 1.12], ["Friendly", 1.1, 1], ["Calm", 0.95, 0.9]];
+    $("rkStyles").innerHTML = STYLES.map((t) => '<button type="button" class="secondary" data-rkst="' + t[1] + "," + t[2] + '">' + t[0] + "</button>").join("");
+    $("rkStyles").onclick = (e) => { const b = e.target.closest("[data-rkst]"); if (!b) return; const [pi, ra] = b.dataset.rkst.split(",").map(Number); $("rkPitch").value = String(pi); $("rkRate").value = String(ra); set({ rankyVoicePitch: pi, rankyVoiceRate: ra }); $("rkTest").click(); };
+    $("petNotify").onchange = () => set({ petNotify: $("petNotify").checked });
+    // Hi Ranky: the microphone is allowed here once (the hidden page can't ask), and Chrome's on-device speech is fetched if needed.
+    const SRc = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const wakeMsg = (t) => { $("rankyWakeMsg").textContent = t || ""; };
+    const onDevice = async (lang, install) => {
+      try {
+        const av = SRc && SRc.available ? await SRc.available({ langs: [lang], processLocally: true }) : SRc && SRc.availableOnDevice ? await SRc.availableOnDevice(lang) : "unavailable";
+        if (av === "available" || !install || (av !== "downloadable" && av !== "downloading")) return av;
+        const ok = SRc.install ? await SRc.install({ langs: [lang], processLocally: true }) : await SRc.installOnDevice(lang);
+        return ok === false ? "unavailable" : "available";
+      } catch (e) { return "unavailable"; }
+    };
+    chrome.storage.local.get(["settings", "rankyWakeState"]).then((g) => {
+      const s = (g && g.settings) || {}; $("rankyWake").checked = !!s.rankyWake; $("rankyLang").value = s.rankyLang || "";
+      const w = g && g.rankyWakeState; if (s.rankyWake && w) wakeMsg(w.msg);
+    }).catch(() => {});
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area !== "local") return;
+      if (ch.rankyWakeState && $("rankyWake").checked) wakeMsg((ch.rankyWakeState.newValue || {}).msg);
+      if (ch.settings && ch.settings.newValue) { $("rankyWake").checked = !!ch.settings.newValue.rankyWake; if (document.activeElement !== $("rankyLang")) $("rankyLang").value = ch.settings.newValue.rankyLang || ""; }
+    });
+    $("rankyWake").onchange = async () => {
+      const box = $("rankyWake");
+      if (!box.checked) { wakeMsg(""); return set({ rankyWake: false }); }
+      box.disabled = true;
+      try {
+        wakeMsg("Allow the microphone if Chrome asks…");
+        try { const m = await navigator.mediaDevices.getUserMedia({ audio: true }); m.getTracks().forEach((t) => t.stop()); }
+        catch (e) { box.checked = false; return wakeMsg("The microphone wasn't allowed, so Hi Ranky stays off. Allow it (the icon in the address bar) and tick it again."); }
+        wakeMsg("Getting Chrome's on-device speech ready (one time, can take a minute)…");
+        if ((await onDevice("en-US", true)) !== "available") { box.checked = false; return wakeMsg("This Chrome can't recognise speech on this computer, so Hi Ranky stays off (it won't send your microphone to Google). Update Chrome and try again."); }
+        const l = $("rankyLang").value; if (l && l !== "en-US") await onDevice(l, true); // e.g. Nepali on the device if Chrome has it; otherwise it is heard online
+        wakeMsg("Starting…");
+        const t0 = Date.now();
+        set({ rankyWake: true });
+        setTimeout(async () => { // no word from the hidden page that listens: say so instead of "Starting…" for ever
+          const w = ((await chrome.storage.local.get("rankyWakeState").catch(() => ({}))) || {}).rankyWakeState;
+          if ($("rankyWake").checked && (!w || Number(w.at) < t0)) wakeMsg("Hi Ranky didn't start. Reload the extension (chrome://extensions, the \u21bb on Personal ClickUp Manager), then untick and tick Hi Ranky again.");
+        }, 12000);
+      } finally { box.disabled = false; }
+    };
+    $("rankyLang").onchange = async () => { const l = $("rankyLang").value; set({ rankyLang: l }); if (l && $("rankyWake").checked) onDevice(l, true); };
+    $("rankyVoice").onchange = () => { $("rankyVoiceNotify").disabled = !$("rankyVoice").checked; set({ rankyVoice: $("rankyVoice").checked }); };
+    $("rankyVoiceNotify").onchange = () => set({ rankyVoiceNotify: $("rankyVoiceNotify").checked });
+    $("rkVoiceName").onchange = () => set({ rankyVoiceName: $("rkVoiceName").value });
+    $("rkPitch").onchange = () => set({ rankyVoicePitch: Number($("rkPitch").value) });
+    $("rkRate").onchange = () => set({ rankyVoiceRate: Number($("rkRate").value) });
+    $("rkTest").onclick = () => msg({ type: "RANKY_SPEAK", text: "Hi, I'm Ranky! Your timer has two hours left on today's tasks.", with: { rankyVoiceName: $("rkVoiceName").value, rankyVoicePitch: Number($("rkPitch").value), rankyVoiceRate: Number($("rkRate").value) } });
+    chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && ch.settings.newValue) fill(ch.settings.newValue); }); // the tracker's menu or Ranky's Voice button
+  }
+  // General › AI: Chrome's built-in AI or your own key (lib-ai.js). The key is kept in "aiOwn", outside settings, so it never syncs.
+  if ($("aiCard")) {
+    const PRESETS = [...$("aiProv").options].map((o) => o.value).filter((v) => v !== "custom");
+    const msgAi = (t, kind) => { const m = $("aiMsg"); m.textContent = t; m.className = "hint" + (kind ? " " + kind : ""); };
+    const cur = () => ({ base: ($("aiProv").value === "custom" ? $("aiBase").value : $("aiProv").value).trim().replace(/\/+$/, ""), key: $("aiKey").value.trim(), model: $("aiModel").value.trim(), modelWrite: $("aiModelWrite").value.trim(), modelPic: $("aiModelPic").value.trim() });
+    const paintUse = () => { const own = document.querySelector('input[name="aiUse"][value="own"]').checked; $("aiOwnBox").hidden = !own; };
+    const paintProv = () => { $("aiBase").hidden = $("aiProv").value !== "custom"; };
+    const nat = window.PcmAi && window.PcmAi.native();
+    if (nat) nat.availability({ expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }] }).then((a) => { $("aiNative").textContent = a === "unavailable" ? "- not available in this Chrome" : a === "available" ? "- ready" : "- downloads when first used"; }).catch(() => {});
+    else $("aiNative").textContent = "- not available in this Chrome";
+    chrome.storage.local.get("aiOwn").then((g) => {
+      const o = (g && g.aiOwn) || {};
+      document.querySelector('input[name="aiUse"][value="' + (o.on ? "own" : "chrome") + '"]').checked = true;
+      const b = o.base || PRESETS[0];
+      if (PRESETS.includes(b)) $("aiProv").value = b; else { $("aiProv").value = "custom"; $("aiBase").value = b; }
+      $("aiKey").value = o.key || ""; $("aiModel").value = o.model || ""; $("aiModelWrite").value = o.modelWrite || ""; $("aiModelPic").value = o.modelPic || "";
+      paintUse(); paintProv();
+    });
+    const save = async (on) => {
+      const c = cur();
+      if (on && !/^https:\/\/[^\s/]+/.test(c.base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(c.base + "/")) { msgAi("Enter the provider's https:// address.", "err"); return false; }
+      if (on && !c.key) { msgAi("Paste your API key first.", "err"); return false; }
+      if (on && !c.model) { msgAi("Pick the Everyday model first (Load models, then type to search, or ✨ Pick for me).", "err"); return false; }
+      await chrome.storage.local.set({ aiOwn: { on: !!on, ...c } });
+      return true;
+    };
+    document.querySelectorAll('input[name="aiUse"]').forEach((r) => (r.onchange = async () => {
+      paintUse();
+      if (r.value === "chrome" && r.checked) { const g = (await chrome.storage.local.get("aiOwn")).aiOwn || {}; await chrome.storage.local.set({ aiOwn: { ...g, on: false } }); msgAi("Using Chrome's built-in AI."); }
+    }));
+    $("aiProv").onchange = () => { paintProv(); $("aiModels").innerHTML = ""; };
+    $("aiKeyShow").onclick = () => { const k = $("aiKey"); k.type = k.type === "password" ? "text" : "password"; $("aiKeyShow").textContent = k.type === "password" ? "Show" : "Hide"; };
+    $("aiLoad").onclick = async () => {
+      const c = cur(); if (!c.key) return msgAi("Paste your API key first.", "err");
+      msgAi("Loading models…");
+      try { const ms = await window.PcmAi.models(c); $("aiModels").innerHTML = ms.map((m) => '<option value="' + escapeHtml(m) + '"></option>').join(""); msgAi(ms.length + " models. Click the Model box and type to search.", "ok"); $("aiModel").focus(); }
+      catch (e) { msgAi("Couldn't load the models: " + (e.message || e), "err"); }
+    };
+    $("aiSave").onclick = async () => { const c = cur(); if (await save(true)) msgAi("Saved. Everyday: " + c.model + " · Writing: " + (c.modelWrite || c.model) + " · Pictures: " + (c.modelPic || c.modelWrite || c.model), "ok"); };
+    // ✨ Pick for me: from the loaded list, by what the names say (fast "flash" / "lightning" / small for everyday,
+    // big "large" / "pro" / "ultra" for writing, "vl" / "vision" / Gemma for pictures). Models that think aloud, previews
+    // and specialist ones (code, routing) are skipped.
+    const loaded = () => [...$("aiModels").options].map((o) => o.value);
+    const SKIP = /reasoning|preview|decider|laguna|coder|code|instruct-v\d+-safety/i;
+    const best = (ids, tests) => { for (const t of tests) { const hit = ids.find((id) => t.test(id)); if (hit) return hit; } return ""; };
+    $("aiAuto").onclick = async () => {
+      let ids = loaded();
+      if (!ids.length) { await $("aiLoad").onclick(); ids = loaded(); }
+      ids = ids.filter((id) => !SKIP.test(id));
+      if (!ids.length) return msgAi("Load the models first.", "err");
+      const fast = best(ids, [/flash/i, /lightning/i, /mini|small|haiku|8b\b|12b/i, /./]);
+      const write = best(ids, [/mistral-large|kimi.*pro|llama.*(405|70)b|qwen.*(72|235)b|deepseek.*v\d/i, /large|pro\b|ultra|super(?!-vl)|120b|405b|70b/i]) || fast;
+      const pic = best(ids, [/super-vl|[-_]vl[-_]|vision|pixtral|llava/i, /gemma-3-(27|12)b/i, /gemma-3/i]);
+      $("aiModel").value = fast; $("aiModelWrite").value = write === fast ? "" : write; $("aiModelPic").value = pic;
+      msgAi("Picked - check them, ▶ Test, then Save.", "ok");
+    };
+    // Keep the page where it is while you use this card (the page was seen jumping to the top here).
+    let keepY = null;
+    $("aiCard").addEventListener("pointerdown", () => { keepY = window.scrollY; }, true);
+    $("aiCard").addEventListener("change", () => {
+      if (keepY == null) return; const y = keepY;
+      for (const ms of [0, 60, 250, 600]) setTimeout(() => { if (Math.abs(window.scrollY - y) > 150) window.scrollTo({ top: y }); }, ms);
+      setTimeout(() => { keepY = null; }, 700);
+    }, true);
+    $("aiTest").onclick = async () => {
+      const c = cur(); if (!c.key || !c.model) return msgAi("Paste your key and pick the Everyday model first.", "err");
+      const rows = [["Everyday", c.model], ["Writing", c.modelWrite], ["Pictures", c.modelPic]].filter((r) => r[1]);
+      const out = [];
+      for (const [name, model] of rows) {
+        msgAi(out.concat(name + ": asking " + model + "…").join(" · "));
+        try { const r = await window.PcmAi.test({ ...c, model }); out.push(name + " ✓ " + (r.ms / 1000).toFixed(1) + " s"); }
+        catch (e) { out.push(name + " ✗ " + (e.message || e)); }
+      }
+      msgAi(out.join(" · "), out.some((x) => x.includes("✗")) ? "err" : "ok");
+    };
+  }
+  if ($("petLogo")) {
+    const paintLogo = (s) => { $("petLogo").checked = !(s && s.petLogo === false); };
+    chrome.storage.local.get("settings").then((g) => paintLogo(g && g.settings)).catch(() => {});
+    chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings) paintLogo(ch.settings.newValue); });
+    $("petLogo").onchange = () => send({ type: "SET_SETTINGS", patch: { petLogo: $("petLogo").checked } }).catch(() => {});
+  }
+  if ($("petCalm")) {
+    chrome.storage.local.get("settings").then((g) => { $("petCalm").checked = !!(g && g.settings && g.settings.petCalm); }).catch(() => {});
+    chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.settings && ch.settings.newValue) $("petCalm").checked = !!ch.settings.newValue.petCalm; }); // set from the tracker's right-click menu too
+    $("petCalm").onchange = () => { send({ type: "SET_SETTINGS", patch: { petCalm: $("petCalm").checked } }).catch(() => {}); };
+  }
   $("showPet").onchange = () => { send({ type: "SET_SETTINGS", patch: { petOff: !$("showPet").checked } }).catch(() => {}); };
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && ch.settings.newValue) { $("showPet").checked = !ch.settings.newValue.petOff; } });
 }
@@ -12919,7 +13098,7 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.5.5";
+const DESK_TAG = "desktop-v0.5.6";
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
 document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {

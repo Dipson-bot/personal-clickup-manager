@@ -1,0 +1,2 @@
+Transformers.js 3.8.1 (Hugging Face, Apache-2.0) with ONNX Runtime Web (Microsoft, MIT).
+The Whisper base.en model is downloaded on first use (OpenAI, MIT).

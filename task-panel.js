@@ -711,10 +711,10 @@
   }
   // The client's team docs: the newest of each kind sent in Slack, with its text.
   function teamDocsText(d, full) {
-    const list = (d._teamDocs || []).slice(0, 4);
+    const list = (d._teamDocs || []).slice(0, full ? 12 : 4); // the full brief (Copy for AI) carries every kind, whole
     if (!list.length) return "";
     const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-    const cap = full ? 8000 : 1500;
+    const cap = full ? 60000 : 1500; // 60000 = all that is kept of a doc (background TEAMDOCS_TEXT)
     return "\n\nTeam documents for this client (the newest of each kind the team sent in Slack - work from these; if the task asks for something different, say so before doing it):\n" +
       list.map((x) => "- " + x.label + ": " + x.title + " (sent " + when(x.at) + (x.byName ? " by " + x.byName : "") + ")" + (full ? " " + x.url : "") +
         (x.older ? "\n  Replaces: " + x.older.title + " (sent " + when(x.older.at) + ") - don't use that one." : "") +
@@ -1701,6 +1701,7 @@
         const inputs = [{ type: "text", languages: ["en"] }];
         if (images.length) inputs.push({ type: "image" });
         const opts = {
+          pcmTask: "write", // your own AI key: the writing model (the picture model when images are attached)
           initialPrompts: [{ role: "system", content: AI_SYSTEM_STRICT }],
           expectedInputs: inputs,
           expectedOutputs: [{ type: "text", languages: ["en"] }],
@@ -2327,11 +2328,21 @@
       const add = el("button", "pcm-btn", "📎 Add file");
       add.type = "button";
       add.title = "Upload a file to the task and put its link where the cursor is";
+      const cdBtn = el("button", "pcm-btn", "✨ Client Description");
+      cdBtn.type = "button";
+      cdBtn.title = "AI: write Client Description from the Description, in short plain words the business understands. Check it, then Save.";
+      cdBtn.onclick = async () => {
+        cdBtn.disabled = true; const was = msg.textContent; msg.className = "pcm-note"; msg.textContent = "Writing the Client Description…";
+        const res = await send({ type: "CLIENT_DESC_AI", text: ta.value });
+        cdBtn.disabled = false;
+        if (res && res.ok && res.text) { ta.value = res.text; msg.textContent = "Client Description filled in - check it, then Save."; ta.dispatchEvent(new Event("input", { bubbles: true })); }
+        else { msg.className = "pcm-err"; msg.textContent = (res && res.error) || "The AI couldn't write it just now."; setTimeout(() => { msg.className = "pcm-note"; msg.textContent = was; }, 6000); }
+      };
       const cancel = el("button", "pcm-btn", "Cancel");
       cancel.type = "button";
       const save = el("button", "pcm-btn pri", "Save");
       save.type = "button";
-      r.append(msg, add, cancel, save);
+      r.append(msg, cdBtn, add, cancel, save);
       box.append(ta, fileIn, r);
       ds.appendChild(box);
       ta.focus();
@@ -3619,13 +3630,17 @@
         if (engine !== "builtin") throw new Error("Chrome's built-in AI isn't available on this computer. Choose another AI.");
       } else if (opts.engine === "online") engine = "online";
       if (engine === "builtin") {
+        // opts.images: pictures (Blobs) asked about with the text (Ranky's chat attachments)
+        const imgs = Array.isArray(opts.images) ? opts.images.filter(Boolean) : [];
         const session = await LanguageModel.create({
+          pcmTask: opts.task || "write",
           initialPrompts: [{ role: "system", content: system }],
-          expectedInputs: [{ type: "text", languages: ["en"] }],
+          expectedInputs: [{ type: "text", languages: ["en"] }].concat(imgs.length ? [{ type: "image" }] : []),
           expectedOutputs: [{ type: "text", languages: ["en"] }],
           signal: opts.signal,
         });
-        try { return await session.prompt(prompt, opts.schema ? { responseConstraint: opts.schema, signal: opts.signal } : { signal: opts.signal }); }
+        const input = imgs.length ? [{ role: "user", content: [{ type: "text", value: prompt }].concat(imgs.map((b) => ({ type: "image", value: b }))) }] : prompt;
+        try { return await session.prompt(input, opts.schema ? { responseConstraint: opts.schema, signal: opts.signal } : { signal: opts.signal }); }
         finally { try { session.destroy(); } catch (e) {} }
       }
       if (!this.onlineAllowed()) { const e = new Error("needs-consent"); e.code = "consent"; throw e; }

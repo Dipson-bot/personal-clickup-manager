@@ -8,9 +8,25 @@ contextBridge.exposeInMainWorld("ranky", {
   on: (cb) => ipcRenderer.on("pet", (e, v) => cb(v)),
   chat: (open) => ipcRenderer.invoke("pet-chat", open === "toggle" ? "toggle" : !!open),
   onChat: (cb) => ipcRenderer.on("chat-show", (e, v) => cb(v)),
-  ask: (q, past) => ipcRenderer.invoke("pet-ask", String(q), String(past || "")),
+  ask: (q, past, files) => ipcRenderer.invoke("pet-ask", String(q), String(past || ""), Array.isArray(files) ? files : []),
   run: () => ipcRenderer.invoke("pet-run"),
   open: (url) => ipcRenderer.invoke("pet-open", String(url)),
   onAnswer: (cb) => ipcRenderer.on("pet-answer", (e, v) => cb(v)),
+  listen: () => ipcRenderer.invoke("pet-listen"),
+  onHeard: (cb) => ipcRenderer.on("pet-heard", (e, v) => cb(v)),
+  setVoice: (on) => ipcRenderer.invoke("pet-opt", "voice", !!on),
+  onGenie: (cb) => ipcRenderer.on("pet-genie", (e, v) => cb(!!v)),
   onTrick: (cb) => ipcRenderer.on("pet-trick", (e, v) => cb(String(v))),
+  picking: () => ipcRenderer.invoke("pet-picking"),
+  tab: (t) => ipcRenderer.invoke("ranky-tab", String(t)), // Chat / Task / New task
+  onTab: (cb) => ipcRenderer.on("pet-tab", (e, v) => cb(String(v || ""))),
+  onVoice: (cb) => ipcRenderer.on("pet-voice", (e, v) => cb(v || {})), // "Hi Ranky": listening / thinking / talking
+  voiceDone: () => ipcRenderer.send("pet-voice-done"),
+  voiceBox: (on) => ipcRenderer.send("pet-voice-box", !!on),
+  seen: () => ipcRenderer.invoke("pet-seen"), // the notice was seen: Ranky may go back to its place
+  rem: (id, btn) => ipcRenderer.invoke("pet-rem", String(id), btn === 1 ? 1 : 0), // Snooze / Done on a reminder Ranky brought
+  do: (a) => ipcRenderer.invoke("pet-do", a && typeof a === "object" ? a : {}), // the tracker card in the chat
+  trkMenu: () => ipcRenderer.invoke("pet-trkmenu"),
+  act: (type) => ipcRenderer.invoke("pet-act", String(type)), // Stop / Done from the timer under Ranky
+  onRankyOnly: (cb) => ipcRenderer.on("pet-ronly", (e, v) => cb(!!v)),
 });

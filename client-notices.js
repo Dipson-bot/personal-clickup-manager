@@ -362,7 +362,7 @@
       "from / until: the dates it applies, as YYYY-MM-DD, worked out from the posting date (\"this Wednesday\" = the next Wednesday after it); \"\" when none.\n" +
       "siteTasks: the numbers of the tasks below that change the client's website (content edits, pages, plugins, speed, schema, redirects...) and so are affected by a freeze; [] when none.\n\n" +
       "Message:\n" + shown(n.text).slice(0, 1500) + "\n\nOpen tasks:\n" + (tasks.length ? tasks.map((t, i) => (i + 1) + ". " + t.name).join("\n") : "(none)");
-    const s = await LanguageModel.create({ expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }] });
+    const s = await LanguageModel.create({ pcmTask: "quick", expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }] });
     try {
       let out;
       try { out = await s.prompt(prompt, { responseConstraint: AI_SCHEMA }); }

@@ -22,6 +22,8 @@
   .desclinks { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: 11.5px; }
   .desclinks a { color: var(--blue); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .face { flex: none; display: grid; }
+  .face { cursor: pointer; } .face:hover svg { filter: brightness(1.08) drop-shadow(0 0 3px rgba(250,199,36,.7)); }
+  .rk-out .face svg { filter: drop-shadow(0 0 4px rgba(250,199,36,.9)); }
   .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .row { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .nm { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); text-decoration: none; cursor: pointer; }
@@ -47,6 +49,10 @@
   #card.big { display: block; overflow: auto; padding: 12px 14px; user-select: text; -webkit-app-region: no-drag; }
   #card.big .bhead { display: flex; gap: 10px; align-items: flex-start; padding-bottom: 8px; border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
   #card.big .bsec { margin-top: 10px; }
+  #card.big .rtabs { display: flex; gap: 2px; margin: -12px -14px 10px; padding: 6px 6px 0; background: var(--field); border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
+  #card.big .rtabs button { -webkit-app-region: no-drag; border: 0; border-radius: 8px 8px 0 0; padding: 6px 12px; font: inherit; font-size: 12px; background: none; color: inherit; opacity: .7; cursor: pointer; }
+  #card.big .rtabs button:hover { opacity: 1; } #card.big .rtabs button.on { background: var(--bg, #fff); opacity: 1; font-weight: 600; }
+  #card.big .rtabs .rx { margin-left: auto; font-size: 18px; line-height: 1; padding: 4px 10px; }
   #card.big .card2, #card.big #det { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--field); }
   #card.big .dg { grid-template-columns: 78px minmax(0, 1fr); gap: 8px 10px; }
   #card.big .dg input.xin, #card.big .ddb, #card.big .datebtn { height: 28px; box-sizing: border-box; font-size: 12.5px; }

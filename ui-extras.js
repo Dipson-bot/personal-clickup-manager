@@ -759,6 +759,20 @@
     { name: "/roles", about: "show or hide the Role column in Admin › Team hub  (/roles on | off)", admin: true },
     { name: "/perf", about: "show or hide the Performance and Health columns in Admin › Team hub  (/perf on | off)", admin: true },
   ];
+  // One command (or the answer to its question) run out of sight: what it printed, and the question it asks next if any.
+  let adminKnown = false;
+  const rcxMe = Math.random().toString(36).slice(2); // this page, for answers to its own question
+  async function exec(v, answer) {
+    if (!adminKnown) { const r = await send({ type: "DEV_CMD", cmd: "whoami" }, 8000).catch(() => null); admin = !!(r && r.admin); adminKnown = true; }
+    const ctx = { out: document.createElement("div"), inp: document.createElement("input"), promptEl: null };
+    const was = { out, inp, promptEl };
+    use(ctx);
+    try {
+      if (answer && mode) await mode.input(v);
+      else { if (mode) setMode(null); await run(v); }
+    } finally { use(was); }
+    return { lines: [...ctx.out.children].map((d) => d.textContent.trim()).filter(Boolean).slice(0, 60), asking: mode ? String(mode.name || "your answer") : "" };
+  }
   async function run(v) {
     v = v.replace(/^\/(stop|done|complete)\s+at\b/i, "/$1at"); // "/stop at 1h 10m" works too
     const [cmd, ...rest] = v.split(/\s+/);
@@ -1035,5 +1049,21 @@
     },
     active: () => activeItems().filter((i) => i.btn),
     allOff,
+    exec,
   };
+  // Ranky's chat (sidebar or desktop): the background asks every open page; the first one takes it, the rest stay out.
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!msg || msg.type !== "RANKY_CONSOLE" || !msg.id) return;
+    try {
+      const asker = localStorage.getItem("pcmRcxAsk");
+      if (msg.answer && asker && asker !== rcxMe) return; // an answer goes to the page that asked
+      if (localStorage.getItem("pcmRcx") === msg.id) return;
+      localStorage.setItem("pcmRcx", msg.id);
+    } catch (e) { return; }
+    exec(String(msg.v || ""), !!msg.answer).then((r) => {
+      try { if (r.asking) localStorage.setItem("pcmRcxAsk", rcxMe); else localStorage.removeItem("pcmRcxAsk"); } catch (e) {}
+      sendResponse(r);
+    }, () => sendResponse({ lines: ["That command didn't work."], asking: "" }));
+    return true;
+  });
 })();

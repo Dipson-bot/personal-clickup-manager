@@ -12,6 +12,12 @@
     ["clickupRunningNotify", "Estimate almost up", "A running task nears its estimate"],
     ["clickupWrapUp", "End-of-day wrap-up", "Weekday reminder to wrap up"],
     ["clickupTidyNotify", "Needs-tidying summary", "Daily list of overdue / blocked tasks"],
+    ["notifyAR", "Agent Router", "Daily login results, batch times, notices"],
+    ["notifySlack", "Slack", "Messages, tags, replies waiting"],
+    ["notifyMeet", "Meetings and company events", "Coming up soon"],
+    ["notifySites", "Site monitor", "A site goes down or comes back"],
+    ["notifyTeam", "Team and comments", "Mentions, someone else's timer, held-up tasks, admin replies"],
+    ["notifyRanky", "Ranky's notes", "Followed Slack messages, tips"],
     ["notifySound", "Sound", "Chime with each notification"],
   ];
   let settings = {};
@@ -157,7 +163,7 @@
   function place(bell) {
     const r = bell.getBoundingClientRect();
     const w = 270;
-    menu.style.top = Math.round(r.bottom + 6) + "px";
+    menu.style.top = Math.round(r.bottom + 6) + "px"; menu.style.maxHeight = Math.max(160, window.innerHeight - r.bottom - 14) + "px"; menu.style.overflowY = "auto"; // a short popup: the menu scrolls
     menu.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))) + "px";
   }
 

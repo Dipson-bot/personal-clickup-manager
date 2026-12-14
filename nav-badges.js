@@ -66,8 +66,9 @@
     return out;
   }
   function paint() {
-    for (const tab of TABS) {
-      const btn = nav.querySelector('[data-tab="' + tab + '"]');
+    // Help & issues lives inside Guide & Help: its count shows on that sidebar item and on the page's Help & issues tab.
+    const spots = (tab) => tab === "hub" ? [nav.querySelector('[data-tab="guide"]'), ...document.querySelectorAll('.pg-subnav [data-goto="hub"]')] : [nav.querySelector('[data-tab="' + tab + '"]')];
+    for (const tab of TABS) for (const btn of spots(tab)) {
       if (!btn) continue;
       let b = btn.querySelector(".nb-badge");
       const c = counts[tab] || { n: 0, items: [] };
@@ -85,7 +86,7 @@
   refresh();
 
   // ---- seen: a tab you keep open for a couple of seconds ----
-  const curTab = () => { const b = nav.querySelector("[data-tab].on"); return b ? b.dataset.tab : ""; };
+  const curTab = () => { if (document.querySelector('.panel[data-panel="hub"].on')) return "hub"; const b = nav.querySelector("[data-tab].on"); return b ? b.dataset.tab : ""; };
   let seenT = 0;
   function watchSeen() {
     clearTimeout(seenT);
@@ -99,6 +100,7 @@
     }, 2500);
   }
   window.addEventListener("hashchange", () => setTimeout(watchSeen, 50));
+  document.addEventListener("click", (e) => { if (e.target && e.target.closest && e.target.closest(".pg-subnav")) setTimeout(watchSeen, 50); }); // the page tabs (Guide / Help & issues)
   document.addEventListener("visibilitychange", () => { if (!document.hidden) watchSeen(); });
   setTimeout(watchSeen, 800);
 
@@ -143,7 +145,9 @@
     const btn = e.target && e.target.closest ? e.target.closest("[data-tab]") : null;
     if (!btn || (e.target.closest && e.target.closest(".au-x"))) return;
     setTimeout(watchSeen, 50); // switching tabs here may not change the address
-    const tab = btn.dataset.tab, c = counts[tab];
+    let tab = btn.dataset.tab;
+    if (tab === "guide" && counts.hub && counts.hub.n) { tab = "hub"; setTimeout(() => { location.hash = "#hub"; }, 0); } // new admin replies: straight to Help & issues
+    const c = counts[tab];
     if (!c || !c.n) return;
     // The tab opens as usual (options.js); then find the thing once it's drawn.
     let n = 0;
