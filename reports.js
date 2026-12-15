@@ -152,7 +152,7 @@
   let box = null, cache = null, sheetUrl = "", localUrl = "", busy = null, err = "", info = "", editing = false;
   let hub = null; // { sheet, by, at, notes } from the team hub (shared with everyone), storage reportsHub
   let tabGid = (() => { try { return localStorage.getItem("pcmRepTab") || ""; } catch (e) { return ""; } })();
-  let q = "", chip = "", sortCol = -1, sortDir = 1, histOpen = false, hist = null, noteFor = "";
+  let q = "", chip = "", sortCol = -1, sortDir = 1, histOpen = false, hist = null, noteFor = "", notesOpen = false, notesMsg = "", notesBusy = false, notesDraft = "";
   const saving = new Set(); // "gid|r|c" cells being written
 
   const css = document.createElement("style");
@@ -222,6 +222,10 @@
   #clReportView .rp-set { max-width: 640px; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
   #clReportView .rp-set input { width: 100%; box-sizing: border-box; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg, transparent); color: var(--text); font: inherit; }
   #clReportView .rp-err { color: var(--red, #dc2626); margin: 6px 0 10px; }
+  #clReportView .rp-notes { border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin: 0 0 12px; padding: 10px 12px; display: grid; gap: 8px; }
+  #clReportView .rp-notes h3 { margin: 0; font-size: 13px; } #clReportView .rp-notes table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  #clReportView .rp-notes td { padding: 5px 6px; border-top: 1px solid var(--border); vertical-align: top; } #clReportView .rp-notes td:first-child { font-weight: 600; white-space: nowrap; }
+  #clReportView .rp-notes textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 12.5px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); resize: vertical; }
   #clReportView .rp-hist { border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin: 0 0 12px; max-height: 340px; overflow: auto; }
   #clReportView .rp-hist h3 { margin: 0; padding: 10px 12px; font-size: 13px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--card); }
   #clReportView .rp-hrow { display: flex; gap: 10px; align-items: baseline; padding: 7px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
@@ -360,6 +364,54 @@
     const head = m.headers.map((h, j) => '<th data-sort="' + j + '" title="Sort">' + esc(h) + (sortCol === j ? (sortDir > 0 ? " ▲" : " ▼") : "") + "</th>").join("");
     return '<div class="rp-wrap"><table><thead><tr>' + head + "</tr></thead><tbody>" + (body || '<tr><td colspan="' + m.headers.length + '" class="miss">Nothing matches.</td></tr>') + "</tbody></table></div>";
   }
+  // Client notes: all of them (a note whose client has no row in the sheet shows nowhere else), and paste many at once.
+  const KINDS = { internal: "Internal", paused: "Paused", note: "Note" };
+  const kindOf = (t) => (/^\s*internal\s*$/i.test(t) ? "internal" : /^\s*paused?\s*$/i.test(t) ? "paused" : /^\s*note\s*$/i.test(t) ? "note" : "");
+  // "Client | Internal | text" (or tab-separated); without a kind word the rest of the line is the note
+  function parseNotes(txt) {
+    return String(txt || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+      const parts = l.split(/\s*(?:\||\t)\s*/);
+      const name = (parts.shift() || "").trim();
+      let kind = kindOf(parts[0] || "");
+      if (kind) parts.shift(); else kind = "note";
+      return { name, kind, text: parts.join(" | ").trim() };
+    }).filter((n) => n.name && ckey(n.name).length >= 2);
+  }
+  function notesHtml() {
+    if (!notesOpen) return "";
+    const all = Object.entries((hub && hub.notes) || {}).sort((a, b) => String(a[1].name || a[0]).localeCompare(String(b[1].name || b[0])));
+    return '<div class="rp-notes"><h3>Client notes · shared with the team</h3>' +
+      (all.length ? "<table>" + all.map(([k, n]) => "<tr><td>" + esc(n.name || k) + '</td><td><span class="tag ' + esc(n.kind) + '">' + esc(KINDS[n.kind] || n.kind) + "</span></td><td>" + esc(n.text || "") + '<div class="rp-sub" style="margin:0">' + esc((n.by || "someone") + (n.at ? " · " + when(n.at) : "")) + '</div></td><td><button type="button" class="rp-btn" data-nrm="' + esc(k) + '" title="Remove this note"' + (notesBusy ? " disabled" : "") + ">✕</button></td></tr>").join("") + "</table>" : '<div class="rp-sub" style="margin:0">No notes yet.</div>') +
+      '<label class="rp-sub" style="margin:0" for="rpNbulk">Paste notes, one client per line: <b>Client | Internal, Paused or Note | the note</b>. A client that already has a note gets the new one.</label>' +
+      '<textarea id="rpNbulk" rows="5" placeholder="Our main site | Internal | Our own site, no lead or monthly reports\nSome Plumbing | Paused | No SEO work until end of year">' + esc(notesDraft) + '</textarea>' +
+      '<div><button type="button" class="rp-btn pri" id="rpNsave"' + (notesBusy ? " disabled" : "") + ">Save all</button> " + (notesMsg ? '<span class="rp-sub" style="margin:0">' + esc(notesMsg) + "</span>" : "") + "</div></div>";
+  }
+  async function saveNotes(list) {
+    notesBusy = true; let done = 0; const bad = [];
+    for (const note of list) {
+      notesMsg = "Saving " + (done + bad.length + 1) + " of " + list.length + "…"; paint();
+      const r = await send({ type: "REPORTS_HUB", op: "put", note }, 60000);
+      if (r && r.ok) { done++; hub = { ...(hub || {}), notes: r.notes || {} }; } else bad.push(note.name + " (" + ((r && r.error) || "no answer") + ")");
+    }
+    notesBusy = false;
+    if (!bad.length && !list.every((n) => n.remove)) notesDraft = ""; // a removal (✕) keeps what is being typed
+    await chrome.storage.local.set({ reportsHub: hub }).catch(() => {});
+    notesMsg = done + (list.every((n) => n.remove) ? " removed" : " saved") + (bad.length ? ", couldn't save: " + bad.join(", ") : "") + ".";
+    if (histOpen) hist = null, loadHist();
+    paint();
+  }
+  function wireNotes() {
+    const b = box.querySelector("#rpNotes"); if (b) b.onclick = () => { notesOpen = !notesOpen; notesMsg = ""; paint(); };
+    const ta = box.querySelector("#rpNbulk"); if (ta) ta.oninput = () => { notesDraft = ta.value; }; // a redraw (hub load, ✕) keeps the pasted text
+    const sv = box.querySelector("#rpNsave");
+    if (sv) sv.onclick = () => {
+      notesDraft = box.querySelector("#rpNbulk").value;
+      const list = parseNotes(notesDraft);
+      if (!list.length) { notesMsg = "Nothing to save: write one client per line."; return paint(); }
+      saveNotes(list);
+    };
+    box.querySelectorAll("[data-nrm]").forEach((x) => { x.onclick = () => { const n = ((hub && hub.notes) || {})[x.dataset.nrm]; if (n) saveNotes([{ name: n.name || x.dataset.nrm, kind: n.kind, text: "", remove: true }]); }; });
+  }
   function histHtml() {
     if (!histOpen) return "";
     if (!hist) return '<div class="rp-hist"><h3>History</h3><div class="rp-hrow">Loading…</div></div>';
@@ -379,12 +431,12 @@
     const shared = !!(hub && hub.sheet && hub.sheet === sheetUrl);
     const head = '<div class="rp-head"><h2>Client reports</h2><span class="sp"></span>' +
       '<span class="rp-sub" style="margin:0">' + (busy ? "Reading the sheet…" : cache ? "Updated " + esc(when(cache.at)) : "") + "</span>" +
-      '<button type="button" class="rp-btn" id="rpRefresh" title="Read the report sheet from Google again"' + (busy ? " disabled" : "") + '>↻ Refresh</button>' + '<button type="button" class="rp-btn' + (histOpen ? " on" : "") + '" id="rpHist" title="Every change made from the extension: who, when, before and after">History</button>' +
+      '<button type="button" class="rp-btn" id="rpRefresh" title="Read the report sheet from Google again"' + (busy ? " disabled" : "") + '>↻ Refresh</button>' + '<button type="button" class="rp-btn' + (notesOpen ? " on" : "") + '" id="rpNotes" title="Every client note on the team hub, and paste many at once">Client notes (' + Object.keys((hub && hub.notes) || {}).length + ")</button>" + '<button type="button" class="rp-btn' + (histOpen ? " on" : "") + '" id="rpHist" title="Every change made from the extension: who, when, before and after">History</button>' +
       '<a class="rp-btn" href="' + esc(sheetUrl) + '" data-noview target="_blank" rel="noopener">Open the sheet ↗</a><button type="button" class="rp-btn" id="rpEdit">Change sheet</button></div>' +
       '<p class="rp-sub">Each month\'s reports and the weekly reporting from the team sheet. Click a tick or a status to change it in the sheet (your name goes in History). View opens a report here; ↗ opens it in Google Docs.</p>' +
       (!shared ? '<div class="rp-info">Only you see this sheet so far. <button type="button" class="rp-btn pri" id="rpShare">Share it with the team</button><span class="rp-sub" style="margin:0">(needs an admin)</span></div>' : "") +
       (info ? '<div class="rp-err">' + esc(info) + "</div>" : "") +
-      (err ? '<div class="rp-err">' + esc(err) + "</div>" : "") + histHtml();
+      (err ? '<div class="rp-err">' + esc(err) + "</div>" : "") + notesHtml() + histHtml();
     if (!cache) { box.innerHTML = head + '<div class="ins-empty">' + (busy ? "Reading the sheet…" : "Nothing read yet.") + "</div>"; wireHead(); return; }
     const gid = pickTab(), tab = cache.tabs.find((t) => t.gid === gid), m = cache.data[gid];
     const tabsHtml = '<div class="rp-tabs" role="tablist">' + cache.tabs.map((t) => '<button type="button" role="tab" data-tab="' + esc(t.gid) + '" class="' + (t.gid === gid ? "on" : "") + '" aria-selected="' + (t.gid === gid) + '">' + esc(t.name) + "</button>").join("") + "</div>";
@@ -484,6 +536,7 @@
     const rf = box.querySelector("#rpRefresh"); if (rf) rf.onclick = () => { loadHub(); refresh(true); };
     const h = box.querySelector("#rpHist"); if (h) h.onclick = () => { histOpen = !histOpen; if (histOpen) { hist = null; loadHist(); } paint(); };
     const sh = box.querySelector("#rpShare"); if (sh) sh.onclick = () => share(sheetUrl, sh);
+    wireNotes();
     if (histOpen && hist && hist.log) box.querySelectorAll("[data-undo]").forEach((b) => { b.onclick = () => undoOne(hist.log[Number(b.dataset.undo)], b); });
   }
   async function share(url, btn) {

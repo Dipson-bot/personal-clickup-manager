@@ -1,5 +1,11 @@
 # ClickUp Tracker changelog
 
+## 0.5.7
+
+- Ranky's chat no longer flickers or seems to open twice when you click Ranky (Windows, Mac and Linux).
+- A notice in Ranky's bubble stays until it times out instead of being swapped for other text a moment later, and long notices end with … (click to read it all in the chat) instead of being cut off mid-line.
+- Click a notice in Ranky's bubble to read all of it in Ranky's chat (the bubble shows only its start), with Open in ClickUp when it has a ClickUp link.
+
 ## 0.5.6
 - Ranky's chat and speech bubble stay in front of Ranky, so a tall look no longer covers the text.
 - PC commands (right-click Ranky › Allow PC commands, off until ticked): lock, sleep, mute / volume, open an app or website, close all apps, restart, sign out, shut down, typed or said. The risky ones ask for a yes, and restart / sign out / shut down count down 15 seconds that "stop", "no" or right-click › Cancel stops. Apps are asked to close, never force-closed. On a Mac it asks once for permission to control System Events; on Linux closing apps needs wmctrl.

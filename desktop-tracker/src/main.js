@@ -1078,7 +1078,7 @@ function petShow(from) {
 // (resizing a see-through window flickers on Windows, macOS and Linux alike). The questions go to the extension
 // (it holds a waiting request while the chat is open) and are answered there with Chrome's built-in AI.
 const CHAT = [360, 560], CHAT_FADE = 170;
-let chatWin = null, chatReady = false, chatHideT = 0, chatBlurAt = 0;
+let chatWin = null, chatReady = false, chatHideT = 0, chatBlurAt = 0, chatOpT = 0;
 let petChatOpen = false, petAsks = [], petAskId = 0, petChatWait = null;
 function petChatWake() { if (petChatWait) { const w = petChatWait; petChatWait = null; w(); } }
 function chatMake() {
@@ -1091,7 +1091,7 @@ function chatMake() {
   chatWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); // Mac: keep the app out of the Dock
   chatWin.loadFile(path.join(__dirname, "chat.html"));
   // Linux compositors need a moment after load before a transparent window is shown
-  chatWin.once("ready-to-show", () => setTimeout(() => { chatReady = true; if (petChatOpen) chatShow(); }, process.platform === "linux" ? 300 : 0));
+  chatWin.once("ready-to-show", () => setTimeout(() => { chatReady = true; if (petChatOpen) chatShow(); chatNoticeSend(); }, process.platform === "linux" ? 300 : 0));
   // a click anywhere outside the chat closes it (a click on Ranky then doesn't reopen it: see pet-chat)
   // (while Chrome's listening window has the focus, the chat stays open)
   chatWin.on("focus", () => { chatPickAt = 0; }); // back from the file picker
@@ -1112,15 +1112,24 @@ function chatShow() {
   clearTimeout(chatHideT);
   const below = chatPlace();
   chatWin.webContents.send("chat-show", { open: true, below }); // the panel starts see-through and fades in
-  if (!chatWin.isVisible()) chatWin.show();
+  // Windows / macOS show a hidden window's last frame first (the old chat: it looked like it opened twice), so the
+  // window stays see-through until the page says its new frame is drawn (chat-painted). Linux: hidden only after the
+  // fade-out was drawn, so its last frame is already empty.
+  if (!chatWin.isVisible()) { try { chatWin.setOpacity(0); } catch (e) {} chatWin.show(); clearTimeout(chatOpT); chatOpT = setTimeout(chatReveal, 250); }
   chatWin.moveTop(); // in front of Ranky's window (a tall costume reaches into the chat)
   chatWin.focus();
 }
+function chatReveal() { clearTimeout(chatOpT); if (chatWin && !chatWin.isDestroyed()) try { chatWin.setOpacity(1); } catch (e) {} }
+function chatGone() { clearTimeout(chatHideT); if (chatWin && !chatWin.isDestroyed() && !petChatOpen) { try { chatWin.setOpacity(0); } catch (e) {} chatWin.hide(); } }
+ipcMain.on("chat-painted", (e, open) => {
+  if (!chatWin || chatWin.isDestroyed() || e.sender !== chatWin.webContents) return;
+  if (open) { if (petChatOpen) chatReveal(); } else chatGone();
+});
 function chatHide() {
   if (!chatWin || chatWin.isDestroyed()) return;
   chatWin.webContents.send("chat-show", { open: false }); // fades out first; hidden once it is fully see-through
-  clearTimeout(chatHideT);
-  chatHideT = setTimeout(() => { if (chatWin && !chatWin.isDestroyed() && !petChatOpen) chatWin.hide(); }, CHAT_FADE);
+  clearTimeout(chatHideT); clearTimeout(chatOpT);
+  chatHideT = setTimeout(chatGone, CHAT_FADE + 250); // normally chat-painted hides it first
 }
 ipcMain.handle("pet-chat", (e, open) => {
   if (!petWin || petWin.isDestroyed()) return null;
@@ -1167,6 +1176,17 @@ function rankyTab(tab) {
   void wasPanel;
 }
 ipcMain.handle("ranky-tab", (e, tab) => rankyTab(String(tab || "")));
+// A click on Ranky's notice bubble: the chat opens with the whole notice in it (the bubble shows only its start).
+let chatNotice = null;
+function chatNoticeSend() { if (chatNotice && chatReady && chatWin && !chatWin.isDestroyed()) { chatWin.webContents.send("pet-notice", chatNotice); chatNotice = null; } }
+ipcMain.handle("pet-notice", (e, n) => {
+  if (!petWin || petWin.isDestroyed() || e.sender !== petWin.webContents) return;
+  const text = String((n && n.text) || "").trim().slice(0, 2000);
+  if (!text) return;
+  chatNotice = { text, url: /^https:\/\/app\.clickup\.com\//.test(String((n && n.url) || "")) ? String(n.url) : "" };
+  if (!petChatOpen) { petChatOpen = true; petHoldWake(); chatMake(); chatShow(); } else chatShow();
+  chatNoticeSend();
+});
 ipcMain.handle("pet-rem", (e, id, btn) => { if (/^rem-[\w-]{1,80}$/.test(String(id))) petCmdPush({ type: "remAct", id: String(id), btn: btn === 1 ? 1 : 0 }); return { ok: true }; }); // the extension snoozes / ends it
 ipcMain.handle("pet-do", async (e, a) => {
   a = a && typeof a === "object" ? a : {};
@@ -1219,7 +1239,7 @@ ipcMain.handle("pet-listen", () => {
 function petHeard(id, text, error) {
   if (id !== petListenId) return;
   petListenId = 0; petListenAt = 0; petAsks = petAsks.filter((a) => a.id !== id);
-  if (chatWin && !chatWin.isDestroyed()) { chatWin.webContents.send("pet-heard", { id, text: String(text || "").slice(0, 400), error: String(error || "").slice(0, 40) }); if (petChatOpen) { chatWin.showInactive(); chatWin.focus(); } }
+  if (chatWin && !chatWin.isDestroyed()) { chatWin.webContents.send("pet-heard", { id, text: String(text || "").slice(0, 400), error: String(error || "").slice(0, 40) }); if (petChatOpen) { chatWin.showInactive(); chatReveal(); chatWin.focus(); } }
 }
 let chatPickAt = 0; // the chat's file picker is open: the chat stays open while it has the focus
 ipcMain.handle("pet-picking", () => { chatPickAt = Date.now(); });
@@ -1282,7 +1302,7 @@ let petOptPick = {}; // Talk / Bring notifications / Say notifications ticked he
 let petCalmPick = null; // Calm ticked here a moment ago, until the extension catches up
 function petParse(p) {
   const s = (v, n) => String(v || "").slice(0, n);
-  return { svg: s(p.svg, 60000), svgDrag: s(p.svgDrag, 60000), css: s(p.css, 4000), line: s(p.line, 300), state: s(p.state, 20), act: s(p.act, 20), actAt: Number(p.actAt) || 0, actText: s(p.actText, 300), actRem: /^rem-[\w-]{1,80}$/.test(String(p.actRem || "")) ? String(p.actRem) : "", actUrl: /^https:\/\/app\.clickup\.com\//.test(String(p.actUrl || "")) ? String(p.actUrl) : "", look: petPick && Date.now() - petPick.at < 120000 ? petPick.look : s(p.look, 30),
+  return { svg: s(p.svg, 60000), svgDrag: s(p.svgDrag, 60000), css: s(p.css, 4000), line: s(p.line, 300), state: s(p.state, 20), act: s(p.act, 20), actAt: Number(p.actAt) || 0, actText: s(p.actText, 2000), actRem: /^rem-[\w-]{1,80}$/.test(String(p.actRem || "")) ? String(p.actRem) : "", actUrl: /^https:\/\/app\.clickup\.com\//.test(String(p.actUrl || "")) ? String(p.actUrl) : "", look: petPick && Date.now() - petPick.at < 120000 ? petPick.look : s(p.look, 30),
     color: /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(p.color || "")) ? String(p.color) : "", // the extension's palette colour
     calm: petCalmPick && Date.now() - petCalmPick.at < 120000 ? petCalmPick.calm : !!p.calm,
     ...Object.fromEntries(["voice", "notify", "voiceNotify"].map((k) => [k, petOptPick[k] && Date.now() - petOptPick[k].at < 120000 ? petOptPick[k].on : !!p[k]])),

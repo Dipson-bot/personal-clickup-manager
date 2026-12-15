@@ -39,9 +39,8 @@ function openToday() {
 }
 // ---- Daily Tasks Update (replaces the old Done / Next / Blocked standup) ----
 // Every task closed today (ClickUp's own done date, any project, subtasks too),
-// grouped by project, each with the links from its description as Click Here 1,
-// Click Here 2 ... The box holds Slack-style <url|Click Here 1> links so it stays
-// editable; Copy turns them into real links (rich text) so Slack shows the words.
+// grouped by project, each with its File: links as File: "a.com, b.com" (other
+// links in the description are left out). The box stays editable; Copy turns them into real links (rich text) so Slack shows the words.
 let doneRows = null; // null = still loading
 let doneErr = "";
 async function loadDone(force) {

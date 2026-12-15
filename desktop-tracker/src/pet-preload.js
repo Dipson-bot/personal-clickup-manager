@@ -8,9 +8,12 @@ contextBridge.exposeInMainWorld("ranky", {
   on: (cb) => ipcRenderer.on("pet", (e, v) => cb(v)),
   chat: (open) => ipcRenderer.invoke("pet-chat", open === "toggle" ? "toggle" : !!open),
   onChat: (cb) => ipcRenderer.on("chat-show", (e, v) => cb(v)),
+  chatPainted: (open) => ipcRenderer.send("chat-painted", !!open),
   ask: (q, past, files) => ipcRenderer.invoke("pet-ask", String(q), String(past || ""), Array.isArray(files) ? files : []),
   run: () => ipcRenderer.invoke("pet-run"),
   open: (url) => ipcRenderer.invoke("pet-open", String(url)),
+  notice: (n) => ipcRenderer.invoke("pet-notice", { text: String((n && n.text) || ""), url: String((n && n.url) || "") }), // the bubble's notice, whole, in the chat
+  onNotice: (cb) => ipcRenderer.on("pet-notice", (e, v) => cb(v)),
   onAnswer: (cb) => ipcRenderer.on("pet-answer", (e, v) => cb(v)),
   listen: () => ipcRenderer.invoke("pet-listen"),
   onHeard: (cb) => ipcRenderer.on("pet-heard", (e, v) => cb(v)),

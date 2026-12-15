@@ -820,7 +820,7 @@
     if (!m) return;
     box.innerHTML = m.html; box.hidden = false;
     if (kind === "kpi") wireKpi(box);
-    if (kind === "strat") wireStrat(box);
+    if (kind === "strat") wireStrat(box, name);
   };
   // What to do next › From the KPI targets: the measures behind / close to this month's target, per client.
   const kpiTodo = new Map();
@@ -921,7 +921,7 @@
         '<div class="sd-st-found" hidden aria-live="polite"><span></span><button type="button" data-hit="-1" title="Previous match" aria-label="Previous match">‹</button><button type="button" data-hit="1" title="Next match (Enter)" aria-label="Next match">›</button></div>' +
         '<nav class="sd-st-chips" aria-label="Sections">' + S.secs.map((s, i) => '<button type="button" data-st="' + i + '" title="' + esc(s.title) + '"><i>' + (i + 1) + "</i><span>" + esc(s.title.replace(/^\d+\.\s*/, "")) + "</span>" + (s.briefs.length ? "<small>" + s.briefs.length + "</small>" : "") + "</button>").join("") + "</nav>" +
         '<button type="button" class="lnk sd-st-all">Open all</button></aside><div class="sd-st-main">' +
-        (areas.length > 1 ? '<div class="sd-kroles" role="group" aria-label="Area"><span>Briefs for:</span><button type="button" class="on" data-sta="">All</button>' + areas.map((a) => '<button type="button" data-sta="' + esc(a) + '">' + esc(a) + "</button>").join("") + "</div>" : "") +
+        (areas.length > 1 ? '<div class="sd-kroles" role="group" aria-label="Area"><span>Briefs for:</span><button type="button" class="on" data-sta="">All</button>' + areas.map((a) => '<button type="button" data-sta="' + esc(a) + '">' + esc(a) + "</button>").join("") + '<small class="sd-st-cnt" aria-live="polite"></small></div>' : "") +
         S.secs.map((s, i) => '<details class="sd-st-sec" data-st="' + i + '"><summary><i>' + (i + 1) + "</i><span>" + esc(s.title.replace(/^\d+\.\s*/, "")) + "</span>" + (s.briefs.length ? "<small>" + s.briefs.length + " brief" + (s.briefs.length === 1 ? "" : "s") + "</small>" : "") + '</summary><div class="sd-st-body">' + s.html + "</div>" +
           [...new Set(s.briefs.map((b) => b.when))].map((w) => '<div class="sd-st-win">' + (w ? "<h5>" + esc(w) + "</h5>" : "") + '<div class="sd-st-grid">' + s.briefs.filter((b) => b.when === w).map(brief).join("") + "</div></div>").join("") + "</details>").join("") +
         '<p class="sd-st-none" hidden>Nothing in the strategy matches that.</p>' +
@@ -939,11 +939,15 @@
     docMemo.set(key, { sig, html });
     if (!box.isConnected) return;
     box.innerHTML = html; box.hidden = false;
-    wireStrat(box);
+    wireStrat(box, name);
   }
-  function wireStrat(box) {
+  // what the reader had open / picked, per client: the page is drawn again when a PageSpeed test starts or ends
+  const stView = new Map();
+  function wireStrat(box, name) {
     const secs = [...box.querySelectorAll(".sd-st-sec")], q = box.querySelector(".sd-st-q"), none = box.querySelector(".sd-st-none");
     if (!secs.length) return;
+    const view = stView.get(name) || { area: "", open: null, q: "" }; // open: null until the reader has opened / closed something
+    stView.set(name, view);
     let area = "", hits = [], at = -1;
     // the matches are highlighted; ‹ › (or Enter) go from one to the next
     const unmark = () => box.querySelectorAll("mark.sd-st-hit").forEach((m) => { const p = m.parentNode; p.replaceChild(document.createTextNode(m.textContent), m); p.normalize(); });
@@ -995,6 +999,9 @@
         hits = [...box.querySelectorAll("mark.sd-st-hit")].filter((m) => !m.closest("[hidden]"));
       }
       if (found) { found.hidden = t.length < 2; found.querySelector("span").textContent = hits.length ? hits.length + (hits.length === 1 ? " match" : " matches") : "No matches"; }
+      const cnt = box.querySelector(".sd-st-cnt");
+      if (cnt) { const all = box.querySelectorAll(".sd-st-brief"), on = [...all].filter((b) => !b.hidden).length; cnt.textContent = area || t ? on + " of " + all.length + " briefs" : ""; }
+      view.q = q ? q.value : ""; view.area = area;
       if (hits.length) go(1);
     };
     let qT = 0;
@@ -1004,6 +1011,7 @@
     if (all) all.onclick = () => { const open = !secs.every((s) => s.open || s.hidden); secs.forEach((s) => { if (!s.hidden) s.open = open; }); all.textContent = open ? "Close all" : "Open all"; };
     box.querySelectorAll(".sd-st-chips [data-st]").forEach((b) => { b.onclick = () => {
       const s = secs[Number(b.dataset.st)]; if (!s) return;
+      if (s.open && !s.hidden && !(q && q.value)) { s.open = false; return; } // open already: a second click closes it
       if (q && q.value) { q.value = ""; apply(); }
       s.hidden = false; s.open = true;
       s.classList.remove("sd-flash"); void s.offsetWidth; s.classList.add("sd-flash");
@@ -1011,9 +1019,24 @@
       if (panel) panel.scrollTo({ top: panel.scrollTop + s.getBoundingClientRect().top - panel.getBoundingClientRect().top - (top ? top.offsetHeight : 0) - 10, behavior: "smooth" });
     }; });
     // the open sections are lit in the contents list
-    const lit = () => secs.forEach((s) => { const tb = box.querySelector('.sd-st-chips [data-st="' + s.dataset.st + '"]'); if (tb) tb.classList.toggle("on", s.open); });
+    const lit = () => { secs.forEach((s) => { const tb = box.querySelector('.sd-st-chips [data-st="' + s.dataset.st + '"]'); if (tb) tb.classList.toggle("on", s.open); }); view.open = secs.filter((s) => s.open).map((s) => s.dataset.st); if (all) all.textContent = secs.every((s) => s.open || s.hidden) ? "Close all" : "Open all"; };
     secs.forEach((s) => s.addEventListener("toggle", lit));
-    box.querySelectorAll("[data-sta]").forEach((b) => { b.onclick = () => { area = b.dataset.sta; box.querySelectorAll("[data-sta]").forEach((x) => x.classList.toggle("on", x === b)); apply(); }; });
+    const pick = (v) => { area = v; box.querySelectorAll("[data-sta]").forEach((x) => x.classList.toggle("on", x.dataset.sta === v)); };
+    box.querySelectorAll("[data-sta]").forEach((b) => { b.onclick = () => {
+      pick(b.dataset.sta); apply();
+      // the briefs are further down (Roadmap): take the reader there
+      const s = area && secs.find((x) => !x.hidden && [...x.querySelectorAll(".sd-st-brief")].some((y) => !y.hidden));
+      if (!s) return;
+      s.classList.remove("sd-flash"); void s.offsetWidth; s.classList.add("sd-flash");
+      const panel = box.closest(".sd-panel"), top = panel && panel.querySelector(".sd-top");
+      if (panel) panel.scrollTo({ top: panel.scrollTop + s.getBoundingClientRect().top - panel.getBoundingClientRect().top - (top ? top.offsetHeight : 0) - 10, behavior: "smooth" });
+    }; });
+    // back to where the reader was before the page was drawn again
+    if (view.area && box.querySelector('[data-sta="' + CSS.escape(view.area) + '"]')) pick(view.area);
+    if (q && view.q) q.value = view.q;
+    if (area || (q && q.value)) apply();
+    if (view.open) secs.forEach((s) => { s.open = view.open.includes(s.dataset.st); });
+    lit();
   }
 
   // ---- SEO wins: one card per win, its headline figure big, "what it means" in one line, the proof folded ----

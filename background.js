@@ -1562,16 +1562,14 @@ async function readOneSite(url, timeoutMs, confirming = false) {
   }
   try {
     const html = await res.text();
-    try { const ph = phpFromHeaders(res, html); sitePhpSeen.set(url, ph); if (ph.pageKb) ph.pageGzKb = await pageSentKb(res, html); } catch (e) {}
+    // A Cloudflare "checking your browser" page, or the site's security plugin / firewall blocking THIS computer
+    // (it saw a page fetched every few minutes and took it for a bot), isn't an outage: the site is up for everyone
+    // else. Shown in Site monitor as a note, no alarm - and nothing about the site is read from that page.
+    const block = res.headers.get("cf-mitigated") === "challenge" ? "Cloudflare's check stopped this computer" : firewallBlockReason(res, html);
+    try { if (block) sitePhpSeen.set(url, { unread: block }); else { const ph = phpFromHeaders(res, html); sitePhpSeen.set(url, ph); if (ph.pageKb) ph.pageGzKb = await pageSentKb(res, html); } } catch (e) {}
     try { siteHostingSeen.set(url, hostingFromReply(res, html)); } catch (e) {}
     clearTimeout(timer);
     const ms = Date.now() - t0;
-    // A Cloudflare "checking your browser" page isn't an outage.
-    if (res.headers.get("cf-mitigated") === "challenge") return { ok: true, status: res.status, ms, read: true };
-    // Nor is the site's security plugin / firewall blocking THIS computer (it saw
-    // a page being fetched every few minutes and took it for a bot): the site is
-    // up for everyone else. Shown in Site monitor as a note, no alarm.
-    const block = firewallBlockReason(res, html);
     if (block) return { ok: true, status: res.status, ms, read: true, blocked: block };
     if (res.status >= 500) return { ok: false, status: res.status, ms, read: true, error: "HTTP " + res.status + ((blankPageReason(html) && " - " + blankPageReason(html)) || "") };
     if (res.status >= 400) return { ok: true, status: res.status, ms, read: true }; // as before: only 5xx counts as down
@@ -1898,6 +1896,9 @@ async function checkSitesImpl(opts = {}) {
       const h = sitePhpSeen.get(s.url);
       if (!h) continue;
       sitePhpSeen.delete(s.url);
+      // the check got a block / challenge page: what was known stays, marked as not readable now
+      if (h.unread) { if (!sp[s.url] || sp[s.url].unread !== h.unread) { sp[s.url] = { ...(sp[s.url] || {}), unread: h.unread, unreadAt: Date.now() }; n++; } continue; } // written once, not every check (each write redraws the table)
+      if (sp[s.url] && sp[s.url].unread) { const { unread, unreadAt, ...rest } = sp[s.url]; sp[s.url] = rest; n++; } // readable again
       const prev = sp[s.url];
       // The WordPress version seen in the page; one read from WordPress itself (🔑) wins until a newer page shows another.
       const { wp: pageWp, tags: pageTags, ...hh } = h;
@@ -2901,12 +2902,12 @@ async function getDoneToday(force, maxAgeMs = 60000) {
           await new Promise((z) => setTimeout(z, Math.min(8000, Number(e.retryAfterMs) || 3000)));
           d = await getTaskDetail(cfg.token, r.id);
         }
-        r.links = d.links || [];
+        r.links = d.links || []; r.fileLinks = d.fileLinks || [];
       } catch (e) {}
     }
     const settings = await getSettings();
     await annotateClients(cfg.token, { tasks: rows }, settings.cuClientLevel || "auto");
-    const tasks = rows.map((r) => ({ id: r.id, name: r.name, url: r.url, parentId: r.parentId, client: r.client || "", links: r.links || [], doneAt: r.doneAt }));
+    const tasks = rows.map((r) => ({ id: r.id, name: r.name, url: r.url, parentId: r.parentId, client: r.client || "", links: r.links || [], fileLinks: r.fileLinks || [], doneAt: r.doneAt }));
     doneTodayCache = { day: from, at: Date.now(), tasks };
     return { ok: true, tasks };
   } catch (e) {
@@ -4292,7 +4293,7 @@ async function rankyDelivers(s) {
 async function petReact(kind, text, url, extra) {
   try {
     const st = (await chrome.storage.local.get("clickupState")).clickupState || {};
-    await chrome.storage.local.set({ rankyAct: { kind, remId: extra && /^rem-[\w-]{1,80}$/.test(String(extra.remId || "")) ? String(extra.remId) : "", text: String(text || "").slice(0, 300), url: /^https:\/\/app\.clickup\.com\//.test(String(url || "")) ? String(url) : "", at: Date.now(), taskId: st.running && st.running.taskId ? String(st.running.taskId) : "" } });
+    await chrome.storage.local.set({ rankyAct: { kind, remId: extra && /^rem-[\w-]{1,80}$/.test(String(extra.remId || "")) ? String(extra.remId) : "", text: String(text || "").slice(0, 2000), url: /^https:\/\/app\.clickup\.com\//.test(String(url || "")) ? String(url) : "", at: Date.now(), taskId: st.running && st.running.taskId ? String(st.running.taskId) : "" } });
     const s = await getSettings();
     if (petDeskOn(s) && !s.petOff) deskLink().catch(() => {});
   } catch (e) {}

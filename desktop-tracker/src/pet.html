@@ -20,7 +20,8 @@
   #bub { z-index: 5; position: absolute; left: 6px; right: 6px; top: 4px; padding: 7px 10px 7px 12px; border-radius: 12px; background: var(--bub-bg); color: var(--bub-fg); border: 1px solid var(--bub-line);
     border-left: 3px solid var(--pet-body); box-shadow: var(--bub-shadow); white-space: pre-line; display: none; font: 500 12.5px/1.4 system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif; }
   #bub::after { content: ""; position: absolute; left: calc(50% - 6px); bottom: -6px; width: 10px; height: 10px; background: var(--bub-bg); border-right: 1px solid var(--bub-line); border-bottom: 1px solid var(--bub-line); transform: rotate(45deg); }
-  #bub.rem { max-height: none; cursor: default; } #bub .rt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+  #bub.rem { max-height: none; cursor: default; } #bub .bt { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } /* long words end with …; a notice opens in full in the chat */
+  #bub .rt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
   #bub .rb { display: flex; gap: 6px; margin-top: 6px; } #bub .rb button { flex: 1; white-space: nowrap; font: inherit; font-size: 11px; font-weight: 600; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--bub-line); background: transparent; color: inherit; cursor: pointer; } #bub .rb button:hover { background: rgba(127,127,127,.18); }
   #bub.on { display: block; animation: bubIn .18s ease-out; } #bub { max-height: 96px; overflow: clip; overflow-clip-margin: 8px; } /* long text is cut, the pointer below still shows */ #bub.link { cursor: pointer; } #bub.link:hover { border-color: var(--pet-edge); border-left-color: var(--pet-body); }
   @keyframes bubIn { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
@@ -126,8 +127,7 @@
     else for (const v of ["--pet-body", "--pet-edge", "--pet-belly"]) r.removeProperty(v);
     document.body.classList.toggle("calm", !!p.calm);
     document.body.classList.remove("s-idle", "s-working", "s-over"); document.body.classList.add("s-" + (p.state || "idle"));
-    if (actNew) react(p.act, p.actText);
-    else if (bub.classList.contains("on") && !bub.classList.contains("rem")) bub.textContent = p.line || "";
+    if (actNew) react(p.act, p.actText); // a bubble already showing (a notice, an answer) keeps its words until it times out
   }
   // One reaction per event: its own animation, a prop over the head and what happened in the bubble.
   const PROP = { reminder: "🔔", slack: "💬", meeting: "📅", over: "⏰", note: "❗" };
@@ -143,27 +143,29 @@
     clearTimeout(actT); actT = setTimeout(() => b.classList.remove("a-" + kind), 3200);
     if (kind === "reminder" && pet.actRem && text) { // a reminder Ranky brings instead of the pop-up: it stays until Snooze or Done
       const id = pet.actRem;
-      bub.textContent = ""; bub.className = "on rem";
+      bub.textContent = ""; bub.className = "on rem"; bubNote = null;
       const t = document.createElement("div"); t.className = "rt"; t.textContent = text; bub.appendChild(t);
       const row = document.createElement("div"); row.className = "rb"; bub.appendChild(row);
       [["Snooze 10m", 0], ["Done", 1]].forEach(([label, btn]) => { const k = document.createElement("button"); k.type = "button"; k.textContent = label; k.onclick = (e) => { e.stopPropagation(); window.ranky.rem(id, btn); bub.className = ""; bubUrl = ""; window.ranky.seen(); }; row.appendChild(k); });
       bubUrl = ""; clearTimeout(bubT); return;
     }
     if (bub.classList.contains("rem")) return; // a reminder is waiting for Snooze / Done: it stays on top
-    if (text) { bub.textContent = text; bub.classList.add("on"); bub.classList.toggle("link", !!pet.actUrl); bubUrl = pet.actUrl || ""; clearTimeout(bubT); bubT = setTimeout(() => { bub.classList.remove("on", "link"); bubUrl = ""; window.ranky.seen(); }, Math.min(15000, 6000 + text.length * 40)); }
+    if (text) { bubText(text); bub.title = "Click to read it all in the chat"; bub.classList.add("on", "link"); bubNote = { text, url: pet.actUrl || "" }; bubUrl = pet.actUrl || ""; clearTimeout(bubT); bubT = setTimeout(() => { bub.classList.remove("on", "link"); bubUrl = ""; bubNote = null; window.ranky.seen(); }, Math.min(15000, 6000 + text.length * 40)); }
   }
   // Tricks (the moves come with Ranky's drawing css): double-click, after a drag, right-click › Play, now and then on its own.
   const TRICK = { jump: [750, "Boing! 🦘"], wave: [1900, "Hi there! 👋"], dance: [1700, "Dance break! 🕺"], special: [1500, ""] }; // special: the look's own move (its words come with the picture)
-  let trickT = 0, hello = false, helloN = 0, bubUrl = "";
-  bub.addEventListener("click", () => { if (bub.classList.contains("rem")) return; if (bubUrl) window.ranky.open(bubUrl); bub.classList.remove("on", "link"); window.ranky.seen(); });
+  let trickT = 0, hello = false, helloN = 0, bubUrl = "", bubNote = null;
+  // a click on a notice: the whole of it in Ranky's chat (the bubble shows only its start), with its ClickUp link there
+  bub.addEventListener("click", () => { if (bub.classList.contains("rem")) return; if (bubNote) window.ranky.notice(bubNote); else if (bubUrl) window.ranky.open(bubUrl); bub.classList.remove("on", "link"); bubUrl = ""; bubNote = null; window.ranky.seen(); });
   const HELLO = ["Hi, I'm Ranky! 👋", "Hey! Click me if you need anything 🙂", "Still here, keeping an eye on your day 👀", "Hi again! 👋", "Need a hand? Just ask 🙂"];
-  function talk(t, ms) { if (bub.classList.contains("on") || bub.classList.contains("rem")) return; bub.textContent = t; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), ms || 3000); }
+  function bubText(t) { const s = document.createElement("span"); s.className = "bt"; s.textContent = t; bub.replaceChildren(s); bub.title = ""; bubNote = null; bubUrl = ""; bub.classList.remove("link"); } // new words: an older notice is no longer what a click opens
+  function talk(t, ms) { if (bub.classList.contains("on") || bub.classList.contains("rem")) return; bubNote = null; bubText(t); bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), ms || 3000); }
   function trick(name, talk) {
     const k = TRICK[name] ? name : Object.keys(TRICK)[Math.floor(Math.random() * Object.keys(TRICK).length)];
     for (const t of Object.keys(TRICK)) me.classList.remove("rk-" + t);
     void me.offsetWidth; me.classList.add("rk-" + k);
     clearTimeout(trickT); trickT = setTimeout(() => me.classList.remove("rk-" + k), TRICK[k][0]);
-    if (talk && !bub.classList.contains("rem")) { bub.textContent = (k === "special" && pet.move) || TRICK[k][1] || "Special move! ✨"; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 3000); }
+    if (talk && !bub.classList.contains("rem")) { bubText((k === "special" && pet.move) || TRICK[k][1] || "Special move! ✨"); bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 3000); }
   }
   me.addEventListener("dblclick", () => trick("", true));
   me.addEventListener("click", (e) => { if (e.detail === 3) { clearTimeout(clickT); trick("special", true); } }); // triple-click: the look's own move, every time
@@ -192,7 +194,7 @@
     const b = document.body;
     b.classList.remove("genie-out", "genie-in"); void me.offsetWidth; b.classList.add(out ? "genie-out" : "genie-in");
     if (out) { hello = true; setTimeout(() => { b.classList.remove("genie-out"); if (!pet.calm) { trick("wave"); talk(HELLO[0], 3500); } }, 700); }
-    else bub.classList.remove("on");
+    else { bub.classList.remove("on", "link"); bubNote = null; bubUrl = ""; }
   });
   window.ranky.on(paint);
   window.ranky.get().then((p) => { if (p && p.actAt && Date.now() - p.actAt > 20000) lastAct = p.actAt; paint(p); });
@@ -234,7 +236,7 @@
   // a click opens / closes the chat (its own window, so Ranky never moves); waits a moment so a double-click stays a trick
   let clickT = 0;
   me.addEventListener("dblclick", () => clearTimeout(clickT));
-  window.ranky.onAnswer((a) => { if (a && a.text && !bub.classList.contains("rem")) { bub.textContent = a.text; bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 8000); } }); // answered after the chat was closed
+  window.ranky.onAnswer((a) => { if (a && a.text && !bub.classList.contains("rem") && !bubNote) { bubText(a.text); bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 8000); } }); // answered after the chat was closed
   me.addEventListener("contextmenu", (e) => { e.preventDefault(); window.ranky.menu(); });
   // Ranky only: the tracked time under Ranky (amber near the estimate, red past it); click opens the Task tab.
   (() => {

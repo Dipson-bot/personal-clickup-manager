@@ -10608,7 +10608,7 @@ let smKickNote = ""; // why an automatic catch-up check didn't start, shown in t
 // comes in, and the page redraws (not while you're typing in or editing a row).
 let smLiveT = 0;
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area !== "local" || !(ch.siteMonitorState || ch.siteMonitorChecking || ch.sitePhp || ch.wpPhpRelay || ch.wpPhpProgress || ch.smMineOnly || ch.siteHosting || ch.wpLatest || ch.gtmScan || ch.smFilter || ch.sitePsi || ch.psiKey || ch.siteTagManual || ch.psiRunning || ch.psiCfg || ch.gdataAuth || ch.gdataAccounts || ch.gdataProps || ch.gdataHub || ch.gdataCache || ch.hostProfile)) return;
+  if (area !== "local" || !(ch.siteMonitorState || ch.siteMonitorChecking || ch.sitePhp || ch.sitePlatformSet || ch.wpPhpRelay || ch.wpPhpProgress || ch.smMineOnly || ch.siteHosting || ch.wpLatest || ch.gtmScan || ch.smFilter || ch.sitePsi || ch.psiKey || ch.siteTagManual || ch.psiRunning || ch.psiCfg || ch.gdataAuth || ch.gdataAccounts || ch.gdataProps || ch.gdataHub || ch.gdataCache || ch.hostProfile)) return;
   clearTimeout(smLiveT);
   smLiveT = setTimeout(async () => {
     const box = $("siteMonitorStatus");
@@ -10655,7 +10655,7 @@ function phpWhyNot(r) {
 // waiting; older = out of date. Wix / Shopify… = not WordPress.
 function wpJudge(rec, latest) {
   const r = rec || {};
-  if (r.platform && !/wordpress/i.test(r.platform)) return { k: "na", text: "not WordPress", tip: "Built on " + r.platform + "." };
+  if (r.platform && !/wordpress/i.test(r.platform)) return { k: "na", text: r.platform, tip: "Built on " + r.platform + ", not WordPress" + (r.platformSrc === "you" ? " (set by you in ⋯ › Built with)." : ".") };
   const v = String(r.wp || "");
   if (!v) return { k: "hidden", text: "hidden", tip: "The page doesn't show its WordPress version. Press ⋯ › 🔑 to read it from WordPress (Site Health), with a WordPress sign-in in Chrome." };
   const src = r.wpSrc === "wp" ? " (from WordPress Site Health)" : " (seen in the site's page)";
@@ -10772,7 +10772,7 @@ function renderSiteMonitorStatus(cfg) {
     return;
   }
   // Background replies { ok, state } - read the state object, not the wrapper.
-  Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub", "gdataReader", "gdataCache", "hostProfile", "docsProfile"]).catch(() => ({})),
+  Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["sitePlatformSet", "siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub", "gdataReader", "gdataCache", "hostProfile", "docsProfile"]).catch(() => ({})),
     window.PcmMyClients ? window.PcmMyClients().catch(() => []) : Promise.resolve([])]).then(([resp, sg, mineNames]) => {
     // Only my clients (the Clients tab's list): just their sites are shown, counted
     // and checked (the background skips the rest too); the others stay saved.
@@ -10783,7 +10783,10 @@ function renderSiteMonitorStatus(cfg) {
     const mineCount = cfg.sites.filter(isMineSite).length;
     const mineOnly = !!(sg && sg.smMineOnly) && mineCount > 0;
     const vSites = mineOnly ? cfg.sites.filter(isMineSite) : cfg.sites;
-    const phpMap = (sg && sg.sitePhp) || {};
+    // ⋯ › Built with: what the site is built on, set by hand (a site whose security blocks the check can't be read).
+    // Not WordPress: no WordPress version to keep up and no PHP of the site's own to patch.
+    const phpMap = { ...((sg && sg.sitePhp) || {}) };
+    for (const [u, pf] of Object.entries((sg && sg.sitePlatformSet) || {})) if (pf) phpMap[u] = { ...(phpMap[u] || {}), platform: pf, platformSrc: "you", ...(/wordpress/i.test(pf) ? {} : { php: "" }) };
     smHostProfile = String((sg && sg.hostProfile) || "");
     smDocsProfile = String((sg && sg.docsProfile) || "");
     const gdCache = (sg && sg.gdataCache) || {}, PT = window.PcmTeams || {};
@@ -10942,7 +10945,8 @@ function renderSiteMonitorStatus(cfg) {
       const phpTip = (pz.tip ? pz.tip + " " : "") + wpNo + " " + PHP2SHELL_TIP + (pRec && pRec.at ? (pRec.src === "sheet" ? " From the team sheet, " : pRec.src === "wp" ? " From WordPress Site Health, " : " Seen in the server's reply, ") + new Date(pRec.at).toLocaleString() + "." : " Not read yet - it's noted at the next check.");
       const phpShort = !pRec ? "not read yet" : pz.k === "na" ? "no PHP" : pz.k === "hidden" ? "hidden" : pz.text.replace(/^PHP /, "").replace(/ - NOT patched \(needs (.+)\)$/, " ✗ needs $1").replace(/ - patched$/, " ✓").replace(/ - at risk \(end of life\)$/, " ✗ end of life").replace(/ - patch level not shown$/, " ?");
       const phpCell = isOff ? '<span class="hint">-</span>' : '<span class="sm-php ' + (pRec ? pz.k : "hidden") + '" title="' + escapeHtml(phpTip) + '">' + escapeHtml(phpShort) + "</span>";
-      const wpCell = isOff ? '<span class="hint">-</span>' : '<span class="sm-php ' + wz.k + '" title="' + escapeHtml(wpTip) + '">' + escapeHtml(wz.text) + "</span>" + (wz.k === "hidden" && pRec && pRec.wpErr ? '<div class="hint">' + escapeHtml(phpWhyNot(pRec)) + "</div>" : "");
+      const unread = !isOff && pRec && pRec.unread ? '<span class="hint" title="' + escapeHtml("Can't read the site: " + pRec.unread + " (its security answers automated checks with a challenge page). The site is fine for visitors. Ask whoever manages it to allow this office's IP, or check it in a browser.") + '">can\'t read</span>' : "";
+      const wpCell = unread && !(pRec && pRec.platformSrc === "you") ? unread : isOff ? '<span class="hint">-</span>' : '<span class="sm-php ' + wz.k + '" title="' + escapeHtml(wpTip) + '">' + escapeHtml(wz.text) + "</span>" + (wz.k === "hidden" && pRec && pRec.wpErr ? '<div class="hint">' + escapeHtml(phpWhyNot(pRec)) + "</div>" : "");
       // Page: Google PageSpeed (mobile) score, then DOM size and page size on one grey line.
       const ps = psiMap[s.url], pk = pRec && pRec.pageKb;
       const psiNow = !!(sg && sg.psiRunning && Array.isArray(sg.psiRunning.urls) && sg.psiRunning.urls[0] === s.url && Date.now() - (Number(sg.psiRunning.at) || 0) < 5 * 60000);
@@ -10975,6 +10979,7 @@ function renderSiteMonitorStatus(cfg) {
         + '<details class="sm-more"><summary title="More: monitor, read from WordPress, snooze, edit, delete">⋯</summary><div class="sm-menu">'
         + '<label class="sm-on" title="Untick to stop checking this site (and its alerts). Tick it again to start."><input type="checkbox" data-sm-on="' + u + '"' + (isOff ? "" : " checked") + " /> Monitor this site</label>"
         + [["ga", "GA"], ["gtm", "GTM"], ["clarity", "Clarity"]].map(([k, l]) => '<label class="sm-on" title="For a site whose ' + l + ' is added outside the page (Wix, Squarespace or Shopify settings), which the check can\'t see. The row then shows ' + l + ' \u2713."><input type="checkbox" data-sm-tagset="' + u + '" data-k="' + k + '"' + (handOn(s.url, k) ? " checked" : "") + " /> " + l + " is set up (outside the page)</label>").join("")
+        + ((pf) => '<select class="sm-snooze" data-sm-built="' + u + '" title="What this site is built on. Auto reads it from the page; pick one when the check can\'t (for example a site whose security blocks it).">' + [["", "Built with: auto"], ["WordPress", "WordPress"], ["Astro", "Astro"], ["Next.js", "Next.js"], ["Wix", "Wix"], ["Shopify", "Shopify"], ["Squarespace", "Squarespace"], ["Webflow", "Webflow"], ["Framer", "Framer"], ["Duda", "Duda"], ["Other (not WordPress)", "Other (not WordPress)"]].map(([v, l]) => '<option value="' + escapeHtml(v) + '"' + (v === pf ? " selected" : "") + ">" + (v && v === pf ? "Built with: " : "") + escapeHtml(l) + "</option>").join("") + "</select>")(pRec && pRec.platformSrc === "you" ? pRec.platform : "")
         + '<button type="button" class="sm-check sm-wp1" data-sm-wp="' + u + '" title="Read this site\'s WordPress and PHP versions from its WordPress Site Health page (a WordPress sign-in already in Chrome - this profile or your WordPress profile)"' + (isOff ? " disabled" : "") + ">🔑 Read versions from WordPress</button>"
         + (snoozed
           ? '<button type="button" class="sm-act" data-sm-unsnooze="' + u + '" title="Alert me about this site again">Unsnooze</button>'
@@ -11367,6 +11372,13 @@ if ($("siteMonitorStatus")) $("siteMonitorStatus").addEventListener("change", as
     await chrome.storage.local.set({ siteOff: map });
     renderSiteMonitorStatus(await getSiteMonitorConfigOpt());
     return;
+  }
+  const bw = e.target && e.target.closest && e.target.closest("[data-sm-built]");
+  if (bw) {
+    const m = (await chrome.storage.local.get("sitePlatformSet")).sitePlatformSet || {};
+    if (bw.value) m[bw.dataset.smBuilt] = bw.value; else delete m[bw.dataset.smBuilt];
+    await chrome.storage.local.set({ sitePlatformSet: m });
+    return renderSiteMonitorStatus(await getSiteMonitorConfigOpt());
   }
   const sel = e.target && e.target.closest && e.target.closest("[data-sm-snooze]");
   if (!sel || !sel.value) return;
@@ -13098,7 +13110,7 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.5.6";
+const DESK_TAG = "desktop-v0.5.7";
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
 document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {

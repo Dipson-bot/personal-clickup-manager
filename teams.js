@@ -98,7 +98,7 @@
       if (pm) projs.push([pm[1].trim(), list]); else teams.push({ name: m[1].trim(), names: list, projects: [] });
     }
     for (const [tag, list] of projs) {
-      const t = teams.find((x) => key(x.name) === key(tag) || key(x.name).endsWith(key(tag)));
+      const t = teams.find((x) => key(x.name) === key(tag)) || teams.find((x) => key(x.name).endsWith(key(tag)) && !/^in[\s-]?house/i.test(x.name));
       if (t) t.projects.push(...list); else teams.push({ name: "Projects " + tag, names: [], projects: list });
     }
     return teams;
@@ -113,6 +113,13 @@
     if (full.length === 1) return String(full[0].id);
     const hit = members.filter((m) => { const n = words(m); return n[0] === w[0] && (w.length < 2 || (n.length > 1 && n[n.length - 1].startsWith(w[w.length - 1]))); });
     return hit.length === 1 ? String(hit[0].id) : null;
+  }
+  // "In-house A" -> Team A (last word of the name, or the whole name): shown inside that team's card.
+  const isIh = (n) => /^in[\s-]?house\b/i.test(String(n || ""));
+  function ihParent(k, teams) {
+    if (!k || !isIh(k.name)) return null;
+    const suf = String(k.name).replace(/^in[\s-]?house\b[\s:-]*/i, "").trim().toLowerCase();
+    return (suf && teams.find((o) => o !== k && !isIh(o.name) && (String(o.name).toLowerCase().split(/\s+/).pop() === suf || key(o.name) === key(suf)))) || null;
   }
   // teams: [{ id, name, color, members: [uid], projects: [name] }], data: { tasks, tracked }.
   function teamStats(teams, data, opt) {
@@ -136,6 +143,10 @@
     const onTeam = new Set(teams.flatMap((x) => (x.members || []).map(String)));
     const counted = (t) => !onTeam.size || !t.who.length || t.who.some((u) => onTeam.has(String(u)));
     const out = teams.map((tm) => {
+      // A client list on both Team A and In-house A: a task only In-house people have is In-house's; the rest is Team A's.
+      const kid = teams.find((k) => ihParent(k, teams) === tm), kidM = kid ? new Set(kid.members.map(String)) : null;
+      const isKid = !!ihParent(tm, teams), myM = new Set(tm.members.map(String));
+      const own = (t) => (kidM ? !(t.who.length && t.who.every((u) => kidM.has(String(u)))) : isKid ? t.who.some((u) => myM.has(String(u))) : true);
       const people = tm.members.map((uid) => ({ uid, ...person(uid) }));
       const projects = (tm.projects || []).map((raw) => {
         // "Name = ClickUp list": shown as Name, counted from that list
@@ -149,6 +160,7 @@
         const viaNames = !!(stem && lids && !lids.length); // no list of its own: look through the other project lists' tasks
         if (viaNames) src = projTasks;
         if (stem && (viaNames || !key(target).includes(stem))) src = src.filter((t) => key(t.name).includes(stem));
+        src = src.filter(own);
         const skipped = src.filter((t) => !counted(t));
         src = src.filter(counted);
         for (const t of src) addTask(ps, t, now);
@@ -156,7 +168,7 @@
       });
       // The team's work: its people's tasks and every task of its clients' lists, whoever it's assigned to (each once).
       const s = blank(), seen = new Set(), mine = [];
-      const skipped = [], take = (t) => { if (seen.has(t.id)) return; seen.add(t.id); if (!counted(t)) { skipped.push(t); return; } addTask(s, t, now); mine.push(t); };
+      const skipped = [], take = (t) => { if (seen.has(t.id)) return; seen.add(t.id); if (!own(t)) return; if (!counted(t)) { skipped.push(t); return; } addTask(s, t, now); mine.push(t); };
       for (const t of tasks) if (t.who.some((u) => tm.members.includes(u))) take(t);
       for (const pj of projects) for (const t of pj.tasks.concat(pj.skipped)) take(t);
       s.trackedKnown = !!tracked;
@@ -197,6 +209,7 @@
   const isOff = (ts) => { try { return !!(window.PcmCalendar && window.PcmCalendar.isHoliday(ts)); } catch (e) { return false; } };
 
   let host = null, teams = null, period = localStorage.getItem("teamsPeriod") || "week", data = null, busy = false, err = "";
+  let ihOpen = {}; try { ihOpen = JSON.parse(localStorage.getItem("teamsIhOpen") || "{}") || {}; } catch (e) {} // a team's In-house section shown
   let extOpen = {}; try { extOpen = JSON.parse(localStorage.getItem("teamsExtOpen") || "{}") || {}; } catch (e) {} // "Not on this team" shown, per team
   let edit = null, open = {}, saveMsg = "", paste = null, prevData = null, drill = null, detail = null;
   let sortBy = {}, tables = {}, summaryText = "", exportRows = [], copyMsg = "", warnMsg = "", teamsNow = [], smSites = [], baseline = {};
@@ -262,16 +275,30 @@
     const seePeople = canSeePeople();
     const trend = (now, before, has) => { if (!pst || !has) return ""; const d = now - before; return d === 0 ? '<span class="tm-tr" title="Same as the period before">=</span>' : '<span class="tm-tr ' + (d > 0 ? "up" : "dn") + '" title="' + (d > 0 ? "Up " : "Down ") + Math.abs(d) + ' points on the period before">' + (d > 0 ? "▲" : "▼") + Math.abs(d) + "</span>"; };
     teamsNow = st.teams;
+    // "In-house A": the company's own work done by Team A people, shown inside Team A's card in its own
+    // section and kept out of Team A's numbers (a team of its own in the data, so it is counted apart).
+    const ihKid = new Map(), ihKids = new Set();
+    for (const k of st.teams) { const pa = ihParent(k, st.teams); if (pa && !ihKid.has(pa.id)) { ihKid.set(pa.id, k); ihKids.add(k); } }
+    const ihHtml = (t) => {
+      const k = ihKid.get(t.id); if (!k) return "";
+      const isOn = !!ihOpen[t.id];
+      return '<button type="button" class="tm-exth" data-ihopen="' + esc(t.id) + '" aria-expanded="' + isOn + '" title="Our own company\'s work (' + esc(k.projects.map((pj) => pj.name).join(", ") || "no projects") + ') that only In-house people have. Not counted in this team\'s numbers; everyone else\'s tasks in those lists count for the team as usual. Click to show or hide.">' + (isOn ? "▾" : "▸") + " In-house · " + k.members.length + " · " + k.done + "/" + k.due + " done</button>" + (!isOn ? "" :
+        (k.projects.length ? '<div class="tm-prj"><span class="tm-pl">Projects</span>' + k.projects.map((pj) => '<span class="tm-pj' + (!pj.found ? " nf" : pj.late ? " late" : pj.due && pj.done === pj.due ? " ok" : "") + '">' + esc(pj.name) + " " + pj.done + "/" + pj.due + "</span>").join("") + "</div>" : "") +
+        k.people.map((pp) => '<div class="tm-p"><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(k.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + esc(nameOf(pp.uid)) + "</button>" + bar(pct(pp.done, pp.due), t.color) +
+          '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>").join(""));
+    };
     if (detail) { const dt = st.teams.find((x) => x.id === detail.tid); if (dt) return detailHtml(dt, pst && pst.teams.find((x) => x.id === dt.id), trend, r); detail = null; }
     const others = data && teams.some((t) => t.members.some((u) => String(u) !== data.me));
     let h = '<div class="tm-dist ip-card"><div class="tm-ch"><h3>How the work is spread</h3><span class="ip-meta">Estimated hours of tasks due ' + fmtD(r.from) + " – " + fmtD(r.to) + "</span></div>";
-    if (st.totalEst) {
-      h += '<div class="tm-stack">' + st.teams.filter((t) => t.est).map((t) => '<b style="flex:' + t.est + ";background:" + t.color + '" title="' + esc(t.name) + ": " + hrs(t.est) + " (" + pct(t.est, st.totalEst) + '%)"></b>').join("") + "</div>";
-      h += '<div class="tm-legend">' + st.teams.map((t) => '<span><i style="background:' + t.color + '"></i>' + esc(t.name) + " <b>" + hrs(t.est) + "</b> <em>" + pct(t.est, st.totalEst) + "%</em></span>").join("") + "</div>";
+    const visT = st.teams.filter((t) => !ihKids.has(t)), visEst = visT.reduce((a, t) => a + t.est, 0);
+    if (visEst) {
+      h += '<div class="tm-stack">' + visT.filter((t) => t.est).map((t) => '<b style="flex:' + t.est + ";background:" + t.color + '" title="' + esc(t.name) + ": " + hrs(t.est) + " (" + pct(t.est, visEst) + '%)"></b>').join("") + "</div>";
+      h += '<div class="tm-legend">' + visT.map((t) => '<span><i style="background:' + t.color + '"></i>' + esc(t.name) + " <b>" + hrs(t.est) + "</b> <em>" + pct(t.est, visEst) + "%</em></span>").join("") + "</div>";
     } else h += '<p class="ip-meta" style="margin:6px 0 0">' + (busy ? "Reading ClickUp…" : "No estimated tasks due in this period yet.") + "</p>";
     h += "</div>";
     if (others && !data.admin && seePeople) h += '<div class="tm-note">Only tasks you can see are counted, and other people\'s tracked time needs the workspace Admin token: <b>ClickUp setup › Admin API token</b>.</div>';
-    h += '<div class="tm-grid' + (!data ? " tm-wait" : "") + '">' + st.teams.map((t) => {
+    h += '<div class="tm-grid' + (!data ? " tm-wait" : "") + '">' + (() => { const card = (t) => {
+      const ihk = ihKid.get(t.id), extP = ihk ? t.extPeople.filter((pp) => !ihk.members.includes(pp.uid)) : t.extPeople;
       const p = pct(t.done, t.due), on = pct(t.onTime, t.done), tp = pct(t.tracked, t.target);
       const isOpen = seePeople && open[t.id] !== false, pt = pst && pst.teams.find((x) => x.id === t.id);
       const dOpen = (kind, key) => drill && drill.tid === t.id && drill.kind === kind && String(drill.key || "") === String(key || "");
@@ -295,14 +322,16 @@
             '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
             '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>";
         }).join("") : '<p class="ip-meta">No people yet - ✎ Edit teams.</p>') +
-          (t.extPeople.length ? '<button type="button" class="tm-exth" data-extopen="' + esc(t.id) + '" aria-expanded="' + !!extOpen[t.id] + '" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team. Click to show or hide them.">' + (extOpen[t.id] ? "▾" : "▸") + " Not on this team · " + t.extPeople.length + "</button>" + (!extOpen[t.id] ? "" : t.extPeople.map((pp) => {
+          (extP.length ? '<button type="button" class="tm-exth" data-extopen="' + esc(t.id) + '" aria-expanded="' + !!extOpen[t.id] + '" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team. Click to show or hide them.">' + (extOpen[t.id] ? "▾" : "▸") + " Not on this team · " + extP.length + "</button>" + (!extOpen[t.id] ? "" : extP.map((pp) => {
             const nm = pName(pp);
             return '<div class="tm-p ext"><span class="tm-av">' + esc(pp.uid === NONE ? "–" : initials(nm)) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="' + esc(nm + (pp.uid === NONE ? "" : " (" + (pp.home ? "on " + pp.home : "not on a team") + ")") + " - show the tasks for this team") + '">' + esc(nm) + (pp.home ? ' <small>' + esc(pp.home) + "</small>" : "") + "</button>" + bar(pct(pp.done, pp.due), t.color) +
               '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">—</span></div>';
-          }).join("")) : "") + "</div>" : "") +
+          }).join("")) : "") + ihHtml(t) + "</div>" : "") +
         '<button type="button" class="tm-more" data-drill="all" data-tid="' + esc(t.id) + '">Full details ›</button>' +
         "</div>";
-    }).join("") + "</div>";
+    };
+    return st.teams.filter((t) => !ihKids.has(t)).map(card).join("") + "</div>";
+    })();
     return h;
   }
 
@@ -851,6 +880,7 @@
       const d = b.dataset, i = Number(d.i);
       if (d.period) { period = d.period; localStorage.setItem("teamsPeriod", period); data = null; prevData = null; drill = null; return fetchData(false); }
       if (d.open) { open[d.open] = open[d.open] === false; return paint(); }
+      if (d.ihopen) { ihOpen[d.ihopen] = !ihOpen[d.ihopen]; try { localStorage.setItem("teamsIhOpen", JSON.stringify(ihOpen)); } catch (x) {} return paint(); }
       if (d.extopen) { extOpen[d.extopen] = !extOpen[d.extopen]; try { localStorage.setItem("teamsExtOpen", JSON.stringify(extOpen)); } catch (x) {} return paint(); }
       if ("back" in d) { const tid = detail && detail.tid; detail = null; personOpen = ""; paint(); const c = tid && host.querySelector('[data-card="' + tid + '"]'); if (c) { c.scrollIntoView({ block: "center" }); c.focus(); } return; }
       if (d.person != null) {

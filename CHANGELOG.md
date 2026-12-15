@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.7.1
+
+- Daily Tasks Update: each task now shows only the links from its File: field, as File: "link1, link2", instead of Click Here 1, Click Here 2 … for every link in the description (Pre File and other links are left out).
+- Site monitor: each site's ⋯ menu has Built with (auto, WordPress, Astro, Next.js, Wix and more). A site not built on WordPress shows its platform in the WP column and no PHP to patch, even when its security stops the automatic check from reading it.
+- Teams: a team's In-house section (for example In-house A, listing the company's own sites and whoever works only on them) sits inside that team's card below Not on this team. Those sites can stay on the team's own Projects line too: tasks only the In-house people have go to the In-house section and are left out of the team's % done, on time, tracked and work done, while everyone else's tasks in those lists count for the team as usual.
+- Clients › Reports › Client notes: see every note shared with the team in one list (also notes for clients that have no row in the report sheet), remove one with ✕, and paste notes for many clients at once (Client | Internal, Paused or Note | the note).
+- Site monitor › Strategy: a section button on the left now closes its section when clicked again; the ‹ › match arrows only show while you search (and look right); picking Local, On-page and so on takes you to the matching briefs and shows how many match; what you had open or picked stays put when the page refreshes itself. Anything marked hidden in the dashboard and popup now really stays hidden.
+- Site monitor: a site whose security (for example Cloudflare's "Just a moment..." check) stops the automatic check now says so in Status, and its WP cell says "can't read" instead of a wrong "hidden" (or shows what you picked in ⋯ › Built with).
+- The desktop Ranky gets a notice's whole text, so clicking its bubble shows all of it in the chat (ClickUp Tracker 0.5.7).
+- ClickUp Tracker 0.5.7: Ranky's chat no longer flickers or seems to open twice when you click Ranky (Windows, Mac and Linux), and a notice in Ranky's bubble stays until it times out instead of being swapped for other text, with long ones ending in … instead of being cut off.
+
 ## v4.7.0
 
 - Notices that open Slack or the dashboard (client notices, Slack messages) stay as normal pop-ups even with Ranky bringing notifications, so a click still opens the whole message.

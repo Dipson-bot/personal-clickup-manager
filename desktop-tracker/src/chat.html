@@ -16,6 +16,7 @@
   .m { max-width: 84%; padding: 8px 11px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   .m.me { align-self: flex-end; background: #fac724; color: #111; border-bottom-right-radius: 4px; }
   .m.rk { align-self: flex-start; background: #f1f2f6; border-bottom-left-radius: 4px; }
+  .mlink { display: block; margin-top: 6px; padding: 3px 8px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; opacity: .85; } .mlink:hover { opacity: 1; }
   .m.dots i { display: inline-block; width: 6px; height: 6px; margin: 0 2px; border-radius: 50%; background: #9ca3af; animation: dot 1s infinite; } .m.dots i:nth-child(2) { animation-delay: .15s; } .m.dots i:nth-child(3) { animation-delay: .3s; }
   #atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 0; border-top: 1px solid #e4e4e7; } #atts[hidden] { display: none; }
   #atts span { display: inline-flex; align-items: center; gap: 4px; max-width: 140px; padding: 2px 4px 2px 6px; border: 1px solid #d4d4d8; border-radius: 8px; font-size: 11px; }
@@ -80,16 +81,25 @@
     const b = document.body;
     if (o && o.open) {
       b.classList.remove("off"); b.classList.toggle("below", !!o.below); void b.offsetWidth; b.classList.add("on");
+      requestAnimationFrame(() => requestAnimationFrame(() => window.ranky.chatPainted && window.ranky.chatPainted(true))); // drawn: main makes the window visible
       if (!chat.length) chat.push({ who: "rk", text: "Hi! Ask me about your day (what's next, how am I doing, my next meeting) or how to do something in the extension." });
       paintChat(); paintRun(true); setTimeout(() => chi.focus(), 30);
-    } else if (b.classList.contains("on")) { b.classList.remove("on"); void b.offsetWidth; b.classList.add("off"); }
+    } else if (b.classList.contains("on")) {
+      b.classList.remove("on"); void b.offsetWidth; b.classList.add("off");
+      // hidden only once the see-through frame is on screen: the next opening then never flashes the old chat
+      document.getElementById("chat").addEventListener("animationend", () => requestAnimationFrame(() => requestAnimationFrame(() => window.ranky.chatPainted && window.ranky.chatPainted(false))), { once: true });
+    } else if (window.ranky.chatPainted) window.ranky.chatPainted(false);
   });
   const closeChat = () => window.ranky.chat(false);
   document.getElementById("chx").onclick = closeChat;
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeChat(); });
   function paintChat() {
     msgs.innerHTML = "";
-    for (const c of chat) { const d = document.createElement("div"); d.className = "m " + c.who; d.textContent = c.text; msgs.appendChild(d); }
+    for (const c of chat) {
+      const d = document.createElement("div"); d.className = "m " + c.who; d.textContent = c.text;
+      if (c.url) { const b = document.createElement("button"); b.type = "button"; b.className = "mlink"; b.textContent = "Open in ClickUp \u2197"; b.onclick = () => window.ranky.open(c.url); d.appendChild(b); }
+      msgs.appendChild(d);
+    }
     if (waiting) { const d = document.createElement("div"); d.className = "m rk dots"; d.innerHTML = "<i></i><i></i><i></i>"; msgs.appendChild(d); }
     msgs.scrollTop = msgs.scrollHeight;
     document.getElementById("send").disabled = !!waiting;
@@ -213,6 +223,7 @@
     chat.push({ who: "me", text: q + (files.length ? "\n\u{1F4CE} " + files.map((x) => x.name).join(", ") : "") }); chi.value = "";
     waiting = await window.ranky.ask(q, past, files); paintChat();
   });
+  if (window.ranky.onNotice) window.ranky.onNotice((n) => { if (!n || !n.text) return; chat.push({ who: "rk", text: n.text, url: n.url || "" }); if (chat.length > 40) chat.splice(1, chat.length - 40); paintChat(); });
   window.ranky.onAnswer((a) => {
     if (!a || a.id !== waiting) return;
     waiting = 0;

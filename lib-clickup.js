@@ -722,6 +722,11 @@ function isSpread(t) {
 // one: the plain-text version drops the address behind a linked word. Anything
 // that isn't a real web address ("https:///locations/", half a sentence glued to
 // "https://") is skipped, and trailing punctuation / markdown is trimmed off.
+// The links in a description's File: field (daily update); [] when there's none.
+export function fileFieldLinks(text) {
+  const F = globalThis.PcmDescFmt;
+  try { return F ? F.linksIn(F.check(text).values.file || "") : []; } catch (e) { return []; }
+}
 export function extractTaskLinks(text) {
   const out = [];
   const seen = new Set();
@@ -758,7 +763,7 @@ export async function fetchDoneBetween(token, teamId, userId, fromTs, toTs) {
       out.push({
         id: String(t.id), name: t.name || "(untitled task)", url: taskUrlFor(t.id),
         parentId: t.parent != null ? String(t.parent) : null, container: taskContainer(t),
-        doneAt: Number(t.date_done || t.date_closed) || 0, links: extractTaskLinks(text),
+        doneAt: Number(t.date_done || t.date_closed) || 0, links: extractTaskLinks(text), fileLinks: fileFieldLinks(text),
         // A description but no formatted (markdown) copy: read the task itself, or
         // links behind linked words would be lost. No description = nothing to read.
         needDetail: !t.markdown_description && !!String(t.description || t.text_content || "").trim() || (!t.markdown_description && !t.description && !t.text_content && t.parent != null),
@@ -825,6 +830,7 @@ export async function getTaskDetail(token, taskId) {
     name: (t && t.name) || "",
     description: String((t && (t.description || t.text_content)) || "").trim(),
     links: extractTaskLinks((t && (t.markdown_description || t.description || t.text_content)) || ""),
+    fileLinks: fileFieldLinks((t && (t.markdown_description || t.description || t.text_content)) || ""),
     status: (t && t.status && t.status.status) || "",
     done: isTaskDone(t),
     dueDateMs: t && t.due_date ? Number(t.due_date) : null,
@@ -1554,6 +1560,7 @@ export async function getTaskTree(token, parentId, userId) {
     name: (t && t.name) || "",
     description: String((t && (t.description || t.text_content)) || "").trim(),
     links: extractTaskLinks((t && (t.markdown_description || t.description || t.text_content)) || ""),
+    fileLinks: fileFieldLinks((t && (t.markdown_description || t.description || t.text_content)) || ""),
     status: (t && t.status && t.status.status) || "",
     done: isTaskDone(t),
     dueDateMs: t && t.due_date ? Number(t.due_date) : null,
