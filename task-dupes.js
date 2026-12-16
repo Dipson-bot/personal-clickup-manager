@@ -31,7 +31,7 @@
   const NO_DATE = 8.64e15; // sorts undated last (Infinity - Infinity is NaN)
   // The weekly "Extra(s) Task(s)" carries the SAME name every week on purpose -
   // a guaranteed cross-day false positive (mirrors options.js EXTRA_TASK_NAME_RE).
-  const EXTRA_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?/i;
+  const EXTRA_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
   // Letters and digits only, so "Location page title has no brand",
   // "location page-title has no brand" and a client spelled two ways are one
   // group (the same key canonicalizeClientLabels uses).

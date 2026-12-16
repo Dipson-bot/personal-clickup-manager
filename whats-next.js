@@ -340,7 +340,8 @@
     }
     return out;
   }
-  const CATEGORIES = ["Technical", "Developer", "Content", "On-Page", "Off-Page", "Local SEO"], PRIORITIES = ["Urgent", "High", "Normal", "Low"], STATUSES = ["To Do", "In Progress", "Review", "Complete"];
+  // The What's Next tabs' own chip options (the hub also matches each value to the tab's chip spelling).
+  const CATEGORIES = ["On-Page", "Off-Page", "Technical", "Developer", "Design", "Content", "Analysis"], PRIORITIES = ["Urgent", "High", "Normal", "Low"], STATUSES = ["To Do", "Today's Plan", "In Progress", "Revision", "Review", "Roadblock", "Implemented - Need Review", "Ready To Implement", "Complete", "Rollover"];
   const gidOf = (u) => (String(u || "").match(/[#&?]gid=(\d+)/) || [])[1];
   const withGid = (u, gid) => String(u || "").replace(/#.*$/, "").replace(/([?&])gid=\d+&?/, "$1").replace(/[?&]$/, "") + "#gid=" + gid;
   // Find -> replace, case-insensitive, in the chosen fields.
@@ -1197,7 +1198,7 @@
     if (r.copy) { const c2 = await store.get("wnCfg", {}); c2[ck] = { ...(c2[ck] || {}), copy: r.copy }; await store.set("wnCfg", c2); wcfg = c2; }
     job.filled = { at: Date.now(), added: r.added, skipped: r.skipped, url: r.url || "", where: r.where, rows: r.rows || [] }; await store.set("wnJobs", jobs); rememberSheet(job.client, job.sheet);
     const where = r.where === "original" ? "the original tab " + esc(r.tab || "") : r.where === "copy" ? "the copy" + (r.made ? " (just made)" : "") + ", tab " + esc(r.tab || "") : "the staging workbook" + (r.made ? " (just made)" : "") + ", tab " + esc(r.tab || "");
-    msg('<span class="wn-done">Done ✓ ' + r.added + " tasks added to " + where + (r.rows && r.rows.length ? " (rows " + esc(r.rows.join(", ")) + ")" : "") + (r.skipped ? ", " + r.skipped + " already there" : "") + "." + (r.url ? ' <a href="' + esc(r.url) + '" target="_blank" rel="noopener">Open ↗</a>' : "") + (r.where !== "original" ? " Copy those rows into the original at the same week." : "") + (r.note ? " " + esc(r.note) : "") + "</span>" + (alerts.length ? '<br><span class="wn-warn">Original tab changed: ' + esc(alerts.join(" ")) + "</span>" : ""), true);
+    msg('<span class="wn-done">Done ✓ ' + r.added + " tasks added to " + where + (r.rows && r.rows.length ? " (rows " + esc(r.rows.join(", ")) + ")" : "") + (r.skipped ? ", " + r.skipped + " already there" : "") + "." + (r.unmatched && r.unmatched.length ? ' <span style="color:#b45309">Not one of the tab’s chips, so left as typed: ' + esc(r.unmatched.slice(0, 6).map((u) => u.column + " “" + u.value + "” (" + String(u.task).slice(0, 40) + ")").join("; ")) + (r.unmatched.length > 6 ? " and " + (r.unmatched.length - 6) + " more" : "") + ".</span>" : "") + (r.url ? ' <a href="' + esc(r.url) + '" target="_blank" rel="noopener">Open ↗</a>' : "") + (r.where !== "original" ? " Copy those rows into the original at the same week." : "") + (r.note ? " " + esc(r.note) : "") + "</span>" + (alerts.length ? '<br><span class="wn-warn">Original tab changed: ' + esc(alerts.join(" ")) + "</span>" : ""), true);
     btn.textContent = "Fill again";
   }
 

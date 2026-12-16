@@ -6,7 +6,7 @@
 // side-effect import (background); it only sets globalThis.PcmDailyUpdate.
 (function (g) {
   "use strict";
-  const EXTRA_RE = /^extras?\s+tasks?\b/i;
+  const EXTRA_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
   const isExtra = (t) => !!t && (t.type === "extra" || EXTRA_RE.test(t.name || ""));
   // "🔥 Acme Plumbing SEO" -> "Acme Plumbing", "NORTH STAR ROOFING SEO" -> "North Star Roofing".
   function projectName(client) {

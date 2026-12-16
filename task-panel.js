@@ -436,6 +436,7 @@
       e.stopPropagation(); go.disabled = no.disabled = true; msg.textContent = "Saving to the sheet…";
       const r = await send({ type: "WN_PUSH_ROWS", sheet: dest, rows: [{ week: row.week, start: row.start, due: row.due, cells: row.cells }] });
       if (!r || !r.ok) { msg.textContent = "Not saved: " + ((r && r.error) || "no answer"); go.disabled = no.disabled = false; return; }
+      wnTabCache.delete(w.orig); wnStatusMemo.clear();
       acts.textContent = "";
       if (r.added) { acts.appendChild(el("span", "why", "✓ Added to " + (r.tab || name) + (r.rows && r.rows.length ? ", row " + r.rows.join(", ") : "") + ". ")); if (safeUrl(r.url)) acts.appendChild(link(r.url, "Open it ↗")); }
       else acts.appendChild(el("span", "why", "Already in " + (r.tab || name) + " - nothing added."));
@@ -445,7 +446,17 @@
   // name. { k: "in", row, byName, diffs[] } / { k: "only" } (ClickUp only) / { k: "err", why }. The tab is
   // read once per 5 minutes per sheet (every task panel of that client shares it).
   const wnTabCache = new Map();
-  async function wnStatus(d, w) {
+  // Each task's answer for 3 minutes: coming back to a task shows it at once, not "Checking…" again.
+  const wnStatusMemo = new Map();
+  function wnStatus(d, w) {
+    const k = String(d.id) + "|" + w.orig, m = wnStatusMemo.get(k);
+    if (m && Date.now() - m.at < 180000) return m.p;
+    const p = wnStatusNow(d, w);
+    wnStatusMemo.set(k, { at: Date.now(), p });
+    p.then((r) => { if (r.k === "err") wnStatusMemo.delete(k); }, () => wnStatusMemo.delete(k));
+    return p;
+  }
+  async function wnStatusNow(d, w) {
     const W = window.PcmWnSync; if (!W) return { k: "err", why: "not available here" };
     Object.assign(w, await wnResolve(w).catch(() => w));
     let c = wnTabCache.get(w.orig);
@@ -515,7 +526,7 @@
       e.stopPropagation(); go.disabled = no.disabled = true; msg.textContent = "Saving to the sheet…";
       const res = await send({ type: "WN_CELLS", sheet: dest, edits: [{ id: String(r.row.id), set }] });
       if (!res || !res.ok || (res.missing || []).includes(String(r.row.id))) { msg.textContent = "Not saved: " + (res && res.ok ? "the row wasn't found (its ClickUp Task ID changed?)" : (res && res.error) || "no answer"); go.disabled = no.disabled = false; return; }
-      wnTabCache.delete(w.orig);
+      wnTabCache.delete(w.orig); wnStatusMemo.clear();
       acts.textContent = ""; acts.appendChild(el("span", "why", "✓ Row " + r.row.n + " updated in " + r.name + ". "));
       if (safeUrl(dest)) { const a = link(dest, "Open it ↗"); a.dataset.gprof = "1"; acts.appendChild(a); }
       st.className = "pcm-wnstat ok"; st.textContent = "✓ Updated in What's Next (row " + r.row.n + ")"; up.remove();
@@ -523,6 +534,21 @@
   }
   // A client's original What's Next link (Site monitor, a site's popup). resolve: follow the
   // tab called Whats next (one sheet read, 10 min cache) - only where one link is shown.
+  // Dashboard: my What's Next rows (these clients) that were never sent to ClickUp. Uses the same 5-minute tab cache.
+  async function wnUnsent(clients, me, fresh) { // fresh: read the tabs again (the dashboard's ↻)
+    const W = window.PcmWnSync, out = []; if (!W || !W.unsentRows) return out;
+    for (const client of clients) {
+      const w = await wnLinkFor(client, true).catch(() => null); if (!w || !w.orig) continue;
+      let c = fresh ? null : wnTabCache.get(w.orig);
+      if (!c || Date.now() - c.at > 300000) {
+        const r = await send({ type: "WN_CLIENTS", sheet: w.orig, plain: true }).catch(() => null);
+        if (!r || !r.ok || !Array.isArray(r.values)) continue;
+        c = { at: Date.now(), r }; wnTabCache.set(w.orig, c);
+      }
+      for (const row of W.unsentRows(W.readTab(c.r.values), me)) out.push({ client, url: w.orig, tab: c.r.tab || w.tab || "", ...row });
+    }
+    return out;
+  }
   async function wnLinkFor(client, resolve) {
     const g = await chrome.storage.local.get(["wnCfg", "wnClientList", "wnShared", "wnOwnClients"]).catch(() => ({}));
     const list = ((g.wnClientList && g.wnClientList.list) || []).concat(Object.values((g.wnShared && g.wnShared.tabs) || {}), (g.wnOwnClients && g.wnOwnClients.list) || []);
@@ -2804,7 +2830,7 @@
     if (safeUrl(d.url)) macts.appendChild(link(d.url, "Open in ClickUp ↗"));
     const refresh = el("button", "pcm-link", "↻ Refresh");
     refresh.type = "button";
-    refresh.onclick = () => load(p, d.id, true);
+    refresh.onclick = () => { wnStatusMemo.clear(); load(p, d.id, true); };
     macts.appendChild(refresh);
     meta.appendChild(macts);
     if (window.PcmReminders) {
@@ -3772,7 +3798,7 @@
     folderCache.set(k, { at: Date.now(), p });
     return p;
   }
-  window.PcmTaskPanel = { wnTabFor, wnLinkFor,
+  window.PcmTaskPanel = { wnTabFor, wnLinkFor, wnUnsent,
     REPORT_RULES_DEFAULT,
     // For Options > Task files: read any supported file the same way the AI does.
     readFile,

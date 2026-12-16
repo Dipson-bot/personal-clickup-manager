@@ -1,5 +1,9 @@
 # ClickUp Tracker changelog
 
+## 0.5.9
+
+- Extra Task names like Daily Extra Tracking or Extra Time Tracking are recognised, so Start Extra Task finds them.
+
 ## 0.5.8
 
 - Start, Stop and Complete here show in the extension straight away.

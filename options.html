@@ -1398,6 +1398,8 @@
   .sk-none { padding: 6px 10px; color: var(--muted); font-size: 12px; }
   .sk-main { min-width: 0; }
   .sk-where { flex: none; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+  .sk-alldone { flex: none; font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: inherit; cursor: pointer; white-space: nowrap; }
+  .sk-alldone:hover { border-color: #16a34a; color: #15803d; } .sk-alldone.sure { background: #16a34a; border-color: #16a34a; color: #fff; }
   @media (max-width: 860px) {
     .sk-wrap { grid-template-columns: 1fr; gap: 10px; }
     .sk-side { position: static; max-height: none; flex-direction: row; flex-wrap: wrap; gap: 4px; }
@@ -2226,6 +2228,9 @@
 <link rel="stylesheet" href="theme-studio.css" />
 <script src="ui-theme.js"></script>
 <style id="dashLayout">
+  .dash-wnunsent { margin: 0 0 10px; padding: 8px 12px; border: 1px solid #f59e0b; border-radius: 10px; background: color-mix(in srgb, #f59e0b 10%, var(--card, #fff)); font-size: 13px; }
+  .dash-wnunsent b { color: #b45309; } .dash-wnunsent ul { margin: 6px 0 0; padding-left: 18px; } .dash-wnunsent li { margin: 2px 0; }
+  .dash-wnunsent .hint { font-size: 12px; } .dash-wnunsent button { font: inherit; font-size: 12px; margin-left: 6px; }
   .cu-rate { margin-top: 10px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
   .cu-rate b { color: var(--text); }
   .cu-rate .warn { color: var(--amber, #d97706); font-weight: 600; }
@@ -2456,6 +2461,7 @@
       </div>
       <div class="pcm-note pcm-chnote" id="optCuPlanNote" hidden style="margin:6px 0 8px"></div>
       <div id="cuNow" class="cu-now" hidden></div>
+      <div id="dashWnUnsent" class="dash-wnunsent" hidden></div>
       <div id="dashTasks" class="dash-tasks"></div>
     </div>
 

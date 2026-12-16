@@ -13,7 +13,7 @@ if (process.platform === "linux") app.commandLine.appendSwitch("enable-transpare
 const path = require("path");
 const http = require("http");
 const fs = require("fs");
-const { ClickUp } = require("./clickup");
+const { ClickUp, EXTRA_RE } = require("./clickup");
 const clientdirs = require("./clientdirs");
 const extupdate = require("./extupdate");
 require("./descfmt"); // the extension's lib-descfmt.js (kept identical; t_tracker_descfmt checks): the team's description format
@@ -619,7 +619,7 @@ async function refresh() {
           // Its subtasks' time, when its estimate covers them (clickup.js task()).
           subtasksMs: (task && task.subtasksMs) || 0,
           dueDateMs: task && task.dueDateMs, startDateMs: task && task.startDateMs, status: task && task.status, listId: (task && task.listId) || "",
-          isExtra: !!(extra.id && extra.id === run.taskId) || /\bextra(?:\(s\)|s)?\s+task(?:\(s\)|s)?\b/i.test(run.taskName || ""),
+          isExtra: !!(extra.id && extra.id === run.taskId) || EXTRA_RE.test(run.taskName || ""),
         } : null,
         today: { closedMs: today.total, targetMs: (Number(settings.targetHours) || 7) * 3600000 },
         extra: extra.id ? { id: extra.id, name: extra.name } : null,

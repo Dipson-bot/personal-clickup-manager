@@ -1062,7 +1062,13 @@
         time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0"), note: "reminder 5 min before", ...(team.link ? { url: team.link } : {}) })));
       leave = g.settings && Array.isArray(g.settings.myLeave) ? g.settings.myLeave : [];
       openAll = g.insOpenCache && Array.isArray(g.insOpenCache.tasks) ? g.insOpenCache : openAll;
-      company = (Array.isArray(g.companyCalendar) ? g.companyCalendar : []).concat(meetings);
+      // A time (or cancel) announced in Slack for a company event wins over the calendar's (meetMine.moved, background meetTick).
+      const moved = (g.meetMine && g.meetMine.moved) || {};
+      company = (Array.isArray(g.companyCalendar) ? g.companyCalendar : []).map((e) => {
+        const mv = e && e.kind === "event" && moved[e.id || e.from + "|" + e.title];
+        if (!mv) return e;
+        return mv.cancelled ? { ...e, title: e.title + " - cancelled (Slack)", time: undefined } : { ...e, time: mv.time, note: "Time from Slack: " + mv.from + (e.note ? " · " + e.note : ""), ...(mv.link ? { url: mv.link } : {}) };
+      }).concat(meetings);
       reminders = Array.isArray(g.reminders) ? g.reminders : [];
       state = g.clickupState || null;
     } catch (e) {}

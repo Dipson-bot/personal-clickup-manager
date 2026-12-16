@@ -165,7 +165,8 @@
       const keys = [find.id && String(find.id).toLowerCase(), normTxt(find.name)].filter((k) => k && k.length >= 4);
       const els = [...d.querySelectorAll("tr, p, li, h1, h2, h3, h4, h5, h6")];
       let hit = null;
-      for (const k of keys) { hit = els.find((x) => x.tagName !== "TR" || !x.querySelector("th") ? normTxt(x.textContent).includes(k) : false); if (hit) break; }
+      const has = (k) => (x) => (x.tagName !== "TR" || !x.querySelector("th") ? normTxt(x.textContent).includes(k) : false);
+      for (const k of keys) { hit = find.last ? els.filter(has(k)).pop() : els.find(has(k)); if (hit) break; }
       const tt = back.querySelector(".tt"), note = document.createElement("small");
       tt.querySelectorAll(".rp-find").forEach((x) => x.remove()); note.className = "rp-find";
       if (!hit) { note.textContent = "· this task isn't in here"; tt.appendChild(note); return; }
@@ -316,6 +317,8 @@
   const normTxt = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
   const taskOf = (el) => {
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      // a link to a sheet row not in ClickUp: found by its task name, the newest (lowest) row with it
+      if (n.dataset && n.dataset.findName) return { id: "", name: n.dataset.findName, last: true };
       if (n._cuTask && (n._cuTask.id || n._cuTask.name)) return { id: n._cuTask.local ? "" : String(n._cuTask.id || ""), name: String(n._cuTask.name || "") };
       const id = n.dataset && n.dataset.taskId;
       if (id && !n.classList.contains("pcm-chev")) {

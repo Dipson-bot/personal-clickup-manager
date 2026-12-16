@@ -9,7 +9,7 @@ try { const _vb = $("verBadge"); if (_vb) _vb.textContent = "v" + chrome.runtime
 
 // Matches the auto-detected "Extra(s) Task(s)" name pattern (mirrors
 // lib-clickup.js EXTRA_TASK_NAME_RE) for de-duplicating weekly rows.
-const EXTRA_TASK_NAME_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?/i;
+const EXTRA_TASK_NAME_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
 // Given a task list, keep at most ONE "Extra(s) Task(s)" row (drop the rest).
 function dedupeExtraRows(rows) {
   if (!Array.isArray(rows)) return rows;
@@ -2028,7 +2028,7 @@ function cuGuessCtx(rows) {
   return { kids, byId };
 }
 function cuGuessEst(t, ctx) {
-  if (!t || Number(t.estimateMs) > 0 || t.local || t.type === "cfg" || t.isExtra || /^extra tasks?\b/i.test(String(t.name || ""))) return null;
+  if (!t || Number(t.estimateMs) > 0 || t.local || t.type === "cfg" || t.isExtra || EXTRA_TASK_NAME_RE.test(String(t.name || ""))) return null;
   const id = cuId(t);
   if ((ctx && ctx.kids.has(id)) || Number(t.childCount) > 0) return { none: true, why: "Its subtasks carry the time (ClickUp closes it with them) - estimate those instead." };
   if (t.parentId != null && t.parentId !== "" && ctx) {
@@ -3636,7 +3636,7 @@ setInterval(() => {
 }, 30000);
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.cuPendingMoves) readWeekPending().then(() => { if (optClickup) renderOptionsWeekly(optClickup); }); });
 function cuWeekMovable(t, dayTs) {
-  if (!t || t.local || t.done || t.type === "cfg" || t.extended || t.isExtra || /^extra tasks?\b/i.test(String(t.name || ""))) return false;
+  if (!t || t.local || t.done || t.type === "cfg" || t.extended || t.isExtra || EXTRA_TASK_NAME_RE.test(String(t.name || ""))) return false;
   const due = Number(t.dueDateMs) || 0;
   return !!due && new Date(due).setHours(0, 0, 0, 0) === new Date(dayTs).setHours(0, 0, 0, 0) && !!(t.id || t.taskId);
 }
@@ -3646,7 +3646,7 @@ function cuWeekMovable(t, dayTs) {
 var cuDragTasks = null; // var: read by the row builder, which can run before this line
 var cuListSel = new Set();
 function cuTaskMovable(t) {
-  return !!t && !t.local && !t.done && t.type !== "cfg" && !t.extended && !t.isExtra && !/^extra tasks?\b/i.test(String(t.name || "")) && !!(t.id || t.taskId);
+  return !!t && !t.local && !t.done && t.type !== "cfg" && !t.extended && !t.isExtra && !EXTRA_TASK_NAME_RE.test(String(t.name || "")) && !!(t.id || t.taskId);
 }
 function cuWireListToWeek(container) {
   if (!container || container._toWeek) return;
@@ -4314,7 +4314,7 @@ function renderOptionsWeeklyBody(cu) {
         const isWork = cuIsWorkday(d.ts) && !(typeof insOnHoliday === "function" && insOnHoliday(d.ts));
         const nEarly = window.PcmTaskNotes && window.PcmTaskNotes.isEarly ? rows.filter((t) => !t.done && window.PcmTaskNotes.isEarly(cuId(t))).length : 0;
         // The Extra Task's share (1h 24m of a 7h week) is part of the day's estimate already.
-        const extraMs = rows.filter((t) => t.type === "extra" || t.isExtra || /^extra.{0,6}task/i.test(String(t.name || ""))).reduce((a, t) => a + (Number(t.estimateMs) || 0), 0);
+        const extraMs = rows.filter((t) => t.type === "extra" || t.isExtra || EXTRA_TASK_NAME_RE.test(String(t.name || ""))).reduce((a, t) => a + (Number(t.estimateMs) || 0), 0);
         const extraNote = extraMs > 0 ? " (" + fmtDurOpt(extraMs) + " of it is the Extra Task)" : "";
         const gauge = !dayTarget || !isWork ? "" : gap > 300000
           ? ' <span class="wk-gauge low" title="Estimates for this day (with the ones you kept here) add up to ' + fmtDurOpt(planned) + extraNote + " of your " + fmtDurOpt(dayTarget) + ' a day">' + fmtDurOpt(gap) + " to fill</span>"
@@ -4348,7 +4348,7 @@ function renderOptionsWeeklyBody(cu) {
         // in proportion to their guesses (30m each without one), rounded to 5
         // minutes. Kept here like any kept estimate - Apply sends them to ClickUp.
         if (isWork && dayTarget && gap > 300000) {
-          const cands = rows.filter((t) => !t.done && !t.local && !(window.PcmTaskNotes && window.PcmTaskNotes.isSkipped && window.PcmTaskNotes.isSkipped(cuId(t))) && t.type !== "cfg" && t.type !== "extra" && !t.isExtra && !/^extra.{0,6}task/i.test(String(t.name || "")) && !(Number(t.estimateMs) > 0) && !cuEstStaged[cuId(t)] &&
+          const cands = rows.filter((t) => !t.done && !t.local && !(window.PcmTaskNotes && window.PcmTaskNotes.isSkipped && window.PcmTaskNotes.isSkipped(cuId(t))) && t.type !== "cfg" && t.type !== "extra" && !t.isExtra && !EXTRA_TASK_NAME_RE.test(String(t.name || "")) && !(Number(t.estimateMs) > 0) && !cuEstStaged[cuId(t)] &&
             (() => { const g = cuGuessEst(t, dayCtx); return !(g && (g.none || g.covered)); })());
           if (cands.length) {
             const fb = document.createElement("button"); fb.type = "button"; fb.className = "wk-fill";
@@ -6948,6 +6948,40 @@ function renderClickupPreview(st) {
   });
 }
 var cuViewLoading = false; // set while the view being drawn is still loading (cuCustomView)
+// Dashboard: What's Next rows for me (this week or the last four) that were never sent to ClickUp, so
+// they aren't in any list here. Checked at most every 30 minutes (↻ on the strip checks now).
+let dashWnBusy = false;
+// A What's Next tab link that opens with that row selected (Sheets reads range= after #gid=).
+function wnRowUrl(url, n) { const u = String(url || ""); return n > 0 && /#gid=\d+/.test(u) ? u.replace(/&range=[^&]*/, "") + "&range=" + n + ":" + n : u; }
+async function dashWnUnsent(st, force) {
+  const box = $("dashWnUnsent"); if (!box || !window.PcmTaskPanel || !window.PcmTaskPanel.wnUnsent) return;
+  const rows = [].concat(st.tasks || [], st.deadlineTasks || [], st.trackedTasks || [], ...(((st.weekly && st.weekly.perDay) || []).map((d) => d.tasks || [])));
+  const clients = [...new Set(rows.map((t) => String((t && t.client) || "").trim()).filter((c) => c && !/^(extra tasks?|daily tracking)$/i.test(c.replace(/^[^a-z0-9]+/i, ""))))].sort();
+  const key = clients.join("|");
+  const show = (c) => {
+    const list = (c && c.rows) || [];
+    box.hidden = !list.length; if (!list.length) { box.innerHTML = ""; return; }
+    box.innerHTML = "<b>⚠ " + list.length + " What's Next task" + (list.length === 1 ? "" : "s") + " for you " + (list.length === 1 ? "isn't" : "aren't") + " in ClickUp yet</b>"
+      + ' <span class="hint">- in the sheet but never sent, so ' + (list.length === 1 ? "it shows" : "they show") + " nowhere here. Send " + (list.length === 1 ? "it" : "them") + " from the tab (Send?) or ask whoever plans the week.</span>"
+      + '<button type="button" class="cu-filter-btn dash-wnre" title="Check the What\u2019s Next tabs again now">↻</button><ul>'
+      + list.slice(0, 12).map((r) => "<li><b>" + escapeHtml(r.client) + "</b> · " + escapeHtml(r.task) + ' <span class="hint">(' + escapeHtml((r.week ? r.week + ", " : "") + "row " + r.n) + ")</span> "
+        + '<a href="' + escapeHtml(wnRowUrl(r.url, r.n)) + '" target="_blank" rel="noopener" data-gprof="1" data-find-name="' + escapeHtml(r.task) + '" title="Opens the tab at this task, highlighted">Open row ' + r.n + ' ↗</a></li>').join("") + (list.length > 12 ? "<li>… and " + (list.length - 12) + " more</li>" : "") + "</ul>";
+    const re = box.querySelector(".dash-wnre"); re.onclick = () => dashWnUnsent(st, true);
+    if (dashWnBusy) { re.disabled = true; re.textContent = "Checking…"; }
+  };
+  const g = await chrome.storage.local.get("wnUnsent").catch(() => ({})), c = g.wnUnsent;
+  if (c && c.key === key) show(c);
+  if (!clients.length || dashWnBusy || (!force && c && c.key === key && Date.now() - c.at < 30 * 60000)) return;
+  dashWnBusy = true;
+  const re = box.querySelector(".dash-wnre"); if (re) { re.disabled = true; re.textContent = "Checking…"; }
+  try {
+    const me = await send({ type: "GET_STATE" }).then((s) => (s && s.clickup && s.clickup.user && s.clickup.user.username) || "").catch(() => "");
+    const out = await window.PcmTaskPanel.wnUnsent(clients, me, !!force);
+    const next = { key, at: Date.now(), rows: out };
+    await chrome.storage.local.set({ wnUnsent: next }).catch(() => {});
+    dashWnBusy = false; show(next);
+  } finally { if (dashWnBusy) { dashWnBusy = false; const b = box.querySelector(".dash-wnre"); if (b) { b.disabled = false; b.textContent = "↻"; } } }
+}
 function renderClickupPreviewBody(st) {
   if (cuEstEditingOpt || cuDraggingOpt) { cuRenderPendingOpt = true; return; }
   const box = $("cuPreview");
@@ -7239,6 +7273,7 @@ function renderClickupPreviewBody(st) {
     if ($("dashTodayTitle")) $("dashTodayTitle").textContent = scopeTxt;
     // The dates only: the clients ticked are on the Clients button (and each has
     // its own heading below) - listing them here ran to three lines.
+    dashWnUnsent(st);
     if ($("dashTasksScope")) { $("dashTasksScope").textContent = scopeTxt.toLowerCase(); $("dashTasksScope").title = clientsSel.length ? "Clients: " + clientsSel.join(", ") : ""; }
     const chip = $("dashTodayChip");
     if (chip) {
@@ -9527,7 +9562,7 @@ function renderSlackTab() {
       '<div class="sk-views" role="tablist"></div>' +
       '<div class="sk-stabs" role="tablist"><button type="button" data-st="client">Clients</button><button type="button" data-st="chan">Channels</button></div>' +
       '<input type="search" class="sk-sq" placeholder="Find…" aria-label="Find a client or channel" /><div class="sk-places"></div></aside>' +
-      '<div class="sk-main"><div class="sk-bar"><input type="search" class="sk-q" placeholder="Search messages, people, channels…" aria-label="Search Slack messages" /><span class="sk-where"></span></div><div class="sk-list"></div></div></div>';
+      '<div class="sk-main"><div class="sk-bar"><input type="search" class="sk-q" placeholder="Search messages, people, channels…" aria-label="Search Slack messages" /><span class="sk-where"></span><button type="button" class="sk-alldone" hidden></button></div><div class="sk-list"></div></div></div>';
     var q = box.querySelector(".sk-q");
     q.oninput = function () { slackF.q = q.value; renderSlackTab(); };
     var sq = box.querySelector(".sk-sq");
@@ -9569,6 +9604,21 @@ function renderSlackTab() {
     if (cur && placeOf(x) !== cur) return false;
     return true;
   }).sort(function (p, q2) { return ((q2.pinnedAt ? 1 : 0) - (p.pinnedAt ? 1 : 0)) || ((q2.at || 0) - (p.at || 0)); });
+  // Mark all done: every open message in this view (its filters, client / channel and search), after a second click.
+  var allBtn = box.querySelector(".sk-alldone"), openKs = rows.filter(isOpen).map(function (x) { return x.k; });
+  if (allBtn) {
+    var sig = openKs.join("|");
+    if (allBtn._sig !== sig) { allBtn._sig = sig; allBtn._sure = false; allBtn.disabled = false; }
+    allBtn.hidden = openKs.length < 2;
+    allBtn.textContent = allBtn._sure ? "Sure? Mark all " + openKs.length + " done" : "✓ Mark all done (" + openKs.length + ")";
+    allBtn.classList.toggle("sure", !!allBtn._sure);
+    allBtn.title = "Marks the " + openKs.length + " open messages shown here as done. They stay in Done / answered, where Back to open brings one back.";
+    allBtn.onclick = function () {
+      if (!allBtn._sure) { allBtn._sure = true; renderSlackTab(); clearTimeout(allBtn._t); allBtn._t = setTimeout(function () { allBtn._sure = false; renderSlackTab(); }, 5000); return; }
+      clearTimeout(allBtn._t); allBtn._sure = false; allBtn.disabled = true; allBtn.textContent = "Marking " + openKs.length + " done…";
+      send({ type: "SLACK_MENTION_DONE", ks: openKs.slice() }).catch(function () {}).then(function () { allBtn.disabled = false; });
+    };
+  }
   var list = box.querySelector(".sk-list");
   if (!rows.length) { list.innerHTML = '<div class="sk-empty">' + (all.length ? "Nothing here with these filters." : "Nothing waiting on you in Slack. 🎉") + "</div>"; return; }
   var ago = function (t) { var m = Math.round((Date.now() - t) / 60000); return m < 60 ? m + "m ago" : m < 1440 ? Math.round(m / 60) + "h ago" : Math.round(m / 1440) + "d ago"; };
@@ -9625,7 +9675,7 @@ function renderSlackTab() {
       chrome.runtime.sendMessage({ type: "SLACK_ITEM_FILE", k: k, i: Number(b.getAttribute("data-i")) }, function (r) {
         void chrome.runtime.lastError;
         if (r && r.ok) { skImgCache[key] = "data:" + (r.type || "image/png") + ";base64," + r.b64; show(skImgCache[key]); }
-        else b.title = "No preview" + (r && r.error ? " (" + r.error + ")" : "") + " - open it in Slack";
+        else { var nm = b.title.replace(/ - click to enlarge$/, ""), why = (r && r.error) || "Slack didn’t send it"; b.title = "No preview (" + why + ") - open it in Slack"; var sp = b.querySelector("span"); if (sp) sp.textContent = "🖼 " + nm + " · no preview: " + why; }
       });
     });
     row.querySelectorAll(".sk-doc").forEach(function (b) {
@@ -13110,7 +13160,7 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.5.8";
+const DESK_TAG = "desktop-v0.5.9";
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
 document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {

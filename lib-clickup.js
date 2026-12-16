@@ -1593,7 +1593,7 @@ export async function getSubtasksOfParent(token, teamId, parentId, userId) {
 // OPEN match is preferred, but a closed/completed occurrence still wins when
 // nothing open matches; cancelled tasks are never picked. If the user's username
 // (email/handle) is known, a match that includes it wins.
-export const EXTRA_TASK_NAME_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?/i;
+export const EXTRA_TASK_NAME_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
 
 // Pick WHICH occurrence of the recurring Extra Task applies to the day being
 // asked about. A recurring task exists as one occurrence at a time and ClickUp

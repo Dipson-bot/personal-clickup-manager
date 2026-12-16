@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.7.3
+
+- Slack: ✓ Mark all done marks every open message in the view you’re looking at (All open, DMs, a client…) as done in one go, after a second click to confirm. They stay in Done / answered.
+- Extra Task: names like Daily Extra Tracking, Weekly Extra Tracking or Extra Time Tracking are now found as your Extra Task too, so the daily Extra card shows on the Dashboard (and the Tracker) for everyone, not only for names with “Extra Task”.
+- Slack: pictures in messages now preview for people who use the Slack app instead of a Slack tab in Chrome (Slack is opened in a small background tab for the download and closed again). When a picture still can’t load, the card says why.
+- Dashboard: a warning lists your What’s Next tasks for this week (or the last four) that were never sent to ClickUp, so they don’t get missed. Each one’s link opens its tab scrolled to that task’s row and highlights it (in the extension’s sheet viewer, or selected in Google Sheets). Its ↻ now reads the tabs again (it showed a copy up to 5 minutes old) and says Checking… while it does.
+- Task details: coming back to a task shows its What’s Next check straight away instead of “Checking What’s Next…” again (Refresh checks again).
+- Differs from What’s Next no longer flags a task because ClickUp turned a typed address (Schema.org) into a link or showed a line starting with > as a quote.
+- Calendar: a meeting announced in Slack (a name and a time like “Time : 3.15 PM”, maybe a day and a team) goes on your calendar with a reminder 5 minutes before. When it’s about a company calendar event that day, the event takes the Slack time, and its reminders follow; a later message moves or cancels it.
+- What’s Next (from audit files): Category, Priority, Status and Assignee are written in the tab’s own chip spelling (“on page” becomes On-Page, a name in any capitals becomes the name in the list), new rows get the Send chip in Action, and a value that is not one of the tab’s chips is listed after the fill instead of slipping in. The category list now matches the tabs (Design and Analysis added, Local SEO removed) and the status list has every status the tabs use. A row whose ClickUp Task ID cell also holds an old ID is no longer added twice. Team hub 2026-12-16b.
+- Site monitor: the WordPress / PHP check now sees a page titled “404” as a missing page.
+
 ## v4.7.2
 
 - Teams: pressing a button and sliding off before letting go cancels it again (only a button swapped by fresh numbers mid-click still gets the click).

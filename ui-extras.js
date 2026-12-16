@@ -17,7 +17,7 @@
     const to = setTimeout(() => { done = true; ok(null); }, ms || 30000);
     try { chrome.runtime.sendMessage(msg, (r) => { if (done) return; done = true; clearTimeout(to); void chrome.runtime.lastError; ok(r || null); }); } catch (e) { clearTimeout(to); ok(null); }
   });
-  const EXTRA_RE = /\bextra\s*\(?s?\)?\s*tasks?\b/i;
+  const EXTRA_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
 
   // ---------- stop / complete at a set time (autoStopTasks, enforced in the background) ----------
   // What a limit is, in words: "at 2:46 PM", "2h of your time", "2h today", "2h in all".

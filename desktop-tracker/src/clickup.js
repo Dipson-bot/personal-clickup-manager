@@ -6,7 +6,7 @@
 
 const API = "https://api.clickup.com/api/v2";
 const DONE_RE = /^(closed|done|complete|completed|resolved|shipped|approved)$/i;
-const EXTRA_RE = /\bextra(?:\(s\)|s)?\s+task(?:\(s\)|s)?\b/i;
+const EXTRA_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
 const PRIO = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 class ClickUp {

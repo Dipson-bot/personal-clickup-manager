@@ -40,7 +40,7 @@ import {
 import { driveFree, newMoveJob, moveStep, remapSyncState, readMoved, writeMoved } from "./lib-drivemove.js"; // two Google accounts in Drive Sync
 import { runAllAccounts, runAccountLogin, readAgentRouterLogin, URLS, GITHUB_KEEP_COOKIES } from "./lib-automation.js";
 import { runTechChecks, bestGscProperty, accountForSite, normUrl as techNormUrl } from "./lib-techcheck.js";
-import { getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, fetchTeamProgress, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, taskHandover, taskTeamOwn, projectMatchesName, projectListName, setPausedClients, setExtraEvenSplit, fileFieldLinks, isDoneStatusName } from "./lib-clickup.js";
+import { EXTRA_TASK_NAME_RE, getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, fetchTeamProgress, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, taskHandover, taskTeamOwn, projectMatchesName, projectListName, setPausedClients, setExtraEvenSplit, fileFieldLinks, isDoneStatusName } from "./lib-clickup.js";
 import { resolveRelayKey, pickProbeModel, probeRelay } from "./lib-availability.js";
 import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly, gcalConnect, gcalDisconnect, gcalRefresh, gcalDue } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
 import { tidyCollect, tidyLines, tidyResolved, tidyDayOk, tidyUrgent, tidyDateShort, tidyComments, tidyClip } from "./lib-tidy.js";
@@ -2470,7 +2470,7 @@ async function getDescCheck(cfg, force) {
   const F = globalThis.PcmDescFmt;
   const cut = (s) => { s = String(s || ""); return s.length > 600 ? s.slice(0, 598) + "…" : s; };
   // The weekly Extra Task never gets closing fields, so it isn't checked.
-  const isExtra = (t) => globalThis.PcmDailyUpdate ? globalThis.PcmDailyUpdate.isExtra({ name: t.name }) : /^extras?\s+tasks?\b/i.test(t.name || "");
+  const isExtra = (t) => globalThis.PcmDailyUpdate ? globalThis.PcmDailyUpdate.isExtra({ name: t.name }) : EXTRA_TASK_NAME_RE.test(t.name || "");
   const seenIds = new Set();
   const tasks = raw.filter((t) => t && t.id != null && !isTaskDone(t)).concat(doneRaw).filter((t) => t && t.id != null && !isExtra(t) && !seenIds.has(String(t.id)) && seenIds.add(String(t.id))).map((t) => {
     const md = String(t.markdown_description || t.description || t.text_content || "");
@@ -6472,7 +6472,7 @@ async function patchChangedTasks(state, cfg) {
         startDateMs: Number(x.start_date) || 0, dueDateMs: Number(x.due_date) || 0, estimateMs: Number(x.time_estimate) || 0,
         // Mine (assigned to me) - only these can make one of my lists fetch again.
         mine: !!me && (Array.isArray(x.assignees) ? x.assignees : []).some((a) => a && String(a.id) === me),
-        extra: /^extras?\s+tasks?\b/i.test(x.name || ""),
+        extra: EXTRA_TASK_NAME_RE.test(x.name || ""),
       });
     }
     if (!r || r.last) break;
@@ -7581,7 +7581,13 @@ async function companyEventReminders(now = Date.now()) {
   const { companyEvSeen } = await chrome.storage.local.get("companyEvSeen");
   const seen = companyEvSeen && typeof companyEvSeen === "object" ? { ...companyEvSeen } : {};
   let changed = false;
-  for (const e of evs) {
+  const { meetMine } = await chrome.storage.local.get("meetMine");
+  const moved = (meetMine && meetMine.moved) || {};
+  for (const e0 of evs) {
+    // A newer time (or a cancel) announced in Slack wins over the calendar's.
+    const mv = moved[e0.id || e0.from + "|" + e0.title];
+    if (mv && mv.cancelled) continue;
+    const e = mv && mv.time ? { ...e0, time: mv.time, note: "time from Slack" + (e0.note ? " · " + e0.note : "") } : e0;
     const at = companyEventAt(e);
     for (const before of e.remind) {
       const due = at - before * 60000;
@@ -8244,7 +8250,7 @@ async function maybeNotifyRunningTask(cfg) {
   if (acMarked && acMarked[key] && progress && progress.estimateMs > 0 && progress.trackedMs >= progress.estimateMs - acLead && runningMet[key] !== stamp) {
     const name0 = progress.taskName || entry.taskName || "this task";
     const configured = (Array.isArray(settings.clickupDeadlineTaskUrls) ? settings.clickupDeadlineTaskUrls : []).some((u) => parseTaskIdFromUrl(u) === key);
-    const isExtra = /\bextra\s*\(?s?\)?\s*tasks?\b/i.test(name0);
+    const isExtra = EXTRA_TASK_NAME_RE.test(name0);
     let task = null;
     try { task = await getTaskById(cfg.token, key); } catch (e) {}
     if (!configured && !isExtra && task) {
@@ -8528,7 +8534,7 @@ function wrapUpOpenTasks(st) {
   const b = (st && st.todayFilter && Array.isArray(st.todayFilter.tasks)) ? st.todayFilter : (st || {});
   const today = new Date().setHours(0, 0, 0, 0);
   return (Array.isArray(b.tasks) ? b.tasks : []).filter((t) => t && !t.done && t.type !== "extra" &&
-    !/^extras?\s+tasks?\b/i.test(t.name || "") && t.dueDateMs && new Date(t.dueDateMs).setHours(0, 0, 0, 0) === today);
+    !EXTRA_TASK_NAME_RE.test(t.name || "") && t.dueDateMs && new Date(t.dueDateMs).setHours(0, 0, 0, 0) === today);
 }
 async function onWrapUpAlarm() {
   await scheduleWrapUpAlarm(); // tomorrow's
@@ -9340,7 +9346,19 @@ async function meetTick(now = Date.now(), force) {
   const lead = !!(g.settings && g.settings.teamLead);
   const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
   const items = PM.occurrences(PM.mine(use, teams, lead), d0.getTime() - 86400000, now + 60 * 86400000);
-  const next = { uid: uid || "", uidAt, teams, lead, schedAt: use.at, fromSlack: use === sched, byAdmin: use === admin ? admin.by || "admin" : "", link: use.link, items };
+  // One meeting announced in Slack (a time, maybe a day and a team): for me when it names no team or one of mine.
+  // About a company calendar event (same day, a title word in common) it moves that event (moved); else it's a meeting of its own.
+  const moved = {};
+  if (PM.oneOffs) for (const o of PM.oneOffs((g.slackMentions && g.slackMentions.items) || [], now)) {
+    if (o.teams.length && !o.teams.some((t) => teams.includes(t))) continue;
+    const ev = PM.matchEvent(o, companyCal);
+    if (ev) { moved[PM.evKey(ev)] = { time: o.start, cancelled: o.cancelled, link: o.link, from: o.title }; continue; }
+    if (o.cancelled) continue;
+    const [hh, mm] = o.start.split(":").map(Number), s = new Date(o.day + "T00:00:00"); s.setHours(hh, mm, 0, 0);
+    items.push({ id: "oo-" + o.key + "|" + s.getTime(), title: o.title, start: s.getTime(), end: s.getTime() + o.min * 60000, team: o.teams[0] || "", link: o.link });
+  }
+  items.sort((a, b) => a.start - b.start);
+  const next = { uid: uid || "", uidAt, teams, lead, schedAt: use.at, fromSlack: use === sched, byAdmin: use === admin ? admin.by || "admin" : "", link: use.link, items, moved };
   const was = g.meetMine ? JSON.stringify({ ...g.meetMine, at: 0 }) : "";
   if (force || was !== JSON.stringify({ ...next, at: 0 })) await chrome.storage.local.set({ meetMine: { ...next, at: now } });
   // 5 minutes before (team rule), once per meeting.
@@ -11871,6 +11889,31 @@ async function slackLooksSignin(res, blob) {
 // The file itself. The extension's own request first; if Slack answers with its
 // sign-in page (its cookie isn't sent with that request for some files), the same
 // download from inside an open Slack tab, where the sign-in always is.
+// One hidden Slack tab shared by the pictures of a redraw; closed about a minute after the last use.
+// The worker may stop before a timer fires, so the tab id is kept in session storage and an alarm closes it too.
+const SLACK_HELPER_ALARM = "slackHelperClose";
+let slackHelper = null, slackHelperFailAt = 0;
+const slackHelperUsed = (id) => { if (!id) return; chrome.storage.session.set({ slackHelper: { id, at: Date.now() } }).catch(() => {}); chrome.alarms.create(SLACK_HELPER_ALARM, { delayInMinutes: 1 }); };
+async function slackHelperTab(s) {
+  if (slackHelper) { clearTimeout(slackHelper.t); slackHelper.t = setTimeout(slackHelperClose, 60000); slackHelperUsed(slackHelper.id); return slackHelper.p; }
+  const h = slackHelper = { t: setTimeout(slackHelperClose, 60000), id: 0 };
+  h.p = (async () => {
+    const tab = await chrome.tabs.create({ url: "https://app.slack.com/client/" + encodeURIComponent(s.team || ""), active: false, pinned: true });
+    h.id = tab.id; slackHelperUsed(tab.id);
+    for (let i = 0; i < 40; i++) { const t = await chrome.tabs.get(tab.id).catch(() => null); if (!t) return null; if (t.status === "complete") return t; await new Promise((r) => setTimeout(r, 500)); }
+    return chrome.tabs.get(tab.id).catch(() => null);
+  })();
+  return h.p;
+}
+function slackHelperClose() { const h = slackHelper; slackHelper = null; if (h && h.id) chrome.tabs.remove(h.id).catch(() => {}); chrome.storage.session.remove("slackHelper").catch(() => {}); chrome.alarms.clear(SLACK_HELPER_ALARM).catch(() => {}); }
+// The alarm: close the helper tab left by a worker that stopped (used again in the last minute: wait one more).
+async function slackHelperAlarm() {
+  const g = await chrome.storage.session.get("slackHelper").catch(() => ({})), h = g && g.slackHelper;
+  if (!h || !h.id) return;
+  if (Date.now() - (h.at || 0) < 50000) { chrome.alarms.create(SLACK_HELPER_ALARM, { delayInMinutes: 1 }); return; }
+  if (slackHelper && slackHelper.id === h.id) return slackHelperClose();
+  await chrome.tabs.remove(h.id).catch(() => {}); chrome.storage.session.remove("slackHelper").catch(() => {});
+}
 async function slackFetchFile(url, s) {
   if (s.mode !== "tab") {
     let why = "";
@@ -11879,10 +11922,16 @@ async function slackFetchFile(url, s) {
       if (!res.ok) why = "Slack answered " + res.status;
       else { const b = await res.blob(); if (!(await slackLooksSignin(res, b))) return b; why = "Slack sent its sign-in page"; }
     } catch (e) { why = String((e && e.message) || e); }
-    if (!(await slackTab())) throw new Error(why + (/sign-in/.test(why) ? " (open Slack in a Chrome tab and it's fetched from there)" : ""));
   }
-  const tab = await slackTab();
-  if (!tab) throw new Error("no Slack tab open");
+  // Most people use the Slack app, so no Slack tab is open: a background one is opened for the download and closed again.
+  let tab = await slackTab(), helper = false;
+  if (!tab && Date.now() - slackHelperFailAt < 600000) throw new Error("Slack isn't signed in in Chrome (open app.slack.com once)");
+  if (!tab) { tab = await slackHelperTab(s).catch(() => null); helper = true; }
+  else chrome.storage.session.get("slackHelper").then((g) => { if (g && g.slackHelper && g.slackHelper.id === tab.id) slackHelperUsed(tab.id); }).catch(() => {});
+  if (!tab) throw new Error("couldn't open Slack in a background tab");
+  try { return await slackFetchInTab(tab, url); } catch (e) { if (helper) slackHelperFailAt = Date.now(); throw e; }
+}
+async function slackFetchInTab(tab, url) {
   const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [url],
     func: async (u) => { const x = await fetch(u, { credentials: "include" }); if (!x.ok) return { error: "Slack answered " + x.status }; const b = await x.blob(); const d = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.readAsDataURL(b); }); return { type: b.type, b64: d.replace(/^data:[^,]*,/, "") }; } });
   const v = r && r.result;
@@ -12608,7 +12657,7 @@ async function wpPhpReadNewTab(base) {
       const v = r && r.result;
       if (!v) return null;
       if (/site-health/.test(v.url) && !/php/i.test(v.html) && Date.now() < until - 30000) continue; // the debug tab can fill in a moment later
-      return wpPhpJudge(String(v.url || ""), /page not found|404/i.test(v.title || "") ? 404 : 200, String(v.html || ""));
+      return wpPhpJudge(String(v.url || ""), /page not found|\b404\b/i.test(v.title || "") ? 404 : 200, String(v.html || ""));
     }
     return { ok: false, error: "No answer within 40s" };
   } finally { if (tab) chrome.tabs.remove(tab.id).catch(() => {}); }
@@ -13807,6 +13856,7 @@ setTimeout(() => wakeEnsure().catch(() => {}), 0); // the background (re)starts:
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === CHECK_ALARM) wakeEnsure().catch(() => {});
   if (alarm.name === PLAIN_TIMER_ALARM) { await plainTimerDone().catch(() => {}); return; }
+  if (alarm.name === SLACK_HELPER_ALARM) { await slackHelperAlarm().catch(() => {}); return; }
   if (await isHelperOnly()) { // helper only: updates and the WordPress relay, nothing else
     if (alarm.name === UPDATE_ALARM) { await wpRelayTick().catch(() => {}); gdataReaderTick(false).catch(() => {}); await checkForUpdate().catch(() => {}); await maybeAutoUpdate().catch(() => {}); }
     return;
@@ -16322,7 +16372,8 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         const g = await chrome.storage.local.get("slackMentions");
         const sm = g.slackMentions || { items: [] };
         // msg.undo: back on the list.
-        const items = (sm.items || []).map((x) => (x.k === String(msg.k || "") ? (msg.undo ? (({ doneAt, answeredAt, ...r }) => r)(x) : { ...x, doneAt: Date.now() }) : x));
+        const ks = new Set(Array.isArray(msg.ks) ? msg.ks.map(String) : [String(msg.k || "")]); // ks: Mark all done
+        const items = (sm.items || []).map((x) => (ks.has(x.k) ? (msg.undo ? (({ doneAt, answeredAt, ...r }) => r)(x) : { ...x, doneAt: Date.now() }) : x));
         await chrome.storage.local.set({ slackMentions: { ...sm, items } });
         sendResponse({ ok: true });
         break;

@@ -121,7 +121,10 @@
   // sheet: { header: value } for the hub, cu: one change for ClickUp.
   // How a description part reads in both places: ClickUp's [url](url) is the bare URL in the tab (team hub wnRich),
   // and a closing quote ClickUp pulled into a link ("…png”") is not part of the address.
-  const shown = (s) => String(s || "").replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, (all, t, u) => (!t || t === u ? u : t + " " + u)).replace(/(https?:\/\/\S*?)["\u201c\u201d']+(?=\s|$)/g, "$1");
+  // ClickUp also links a typed address by itself ("Schema.org" -> [Schema.org](http://Schema.org)): that is the typed text.
+  // A "> " at the start of a line is ClickUp's quote block, formatting the tab doesn't have.
+  const bareUrl = (u) => String(u || "").toLowerCase().replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+  const shown = (s) => String(s || "").replace(/^[ \t]*>[ \t]?/gm, "").replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, (all, t, u) => (!t || t === u ? u : bareUrl(t) === bareUrl(u) ? t : t + " " + u)).replace(/(https?:\/\/\S*?)["\u201c\u201d']+(?=\s|$)/g, "$1");
   // Word-by-word difference of two texts: { a: [{ t, d }], b: [...] }, d = this piece isn't in the other one.
   function diffWords(a, b) {
     const tok = (s) => String(s || "").match(/\S+|\s+/g) || [], key = (t) => (/^\s+$/.test(t) ? " " : t);
@@ -168,7 +171,35 @@
     return out;
   }
 
-  const api = { shown, diffWords, MONTHS, ymd, msYmd, hkey, title, monday, weekLabel, weekFor, fmtEst, parseEst, parseDay, customVal, descParts, composeDesc, normTask, rowFor, readTab, diffRow, people };
+  // A week heading ("December 14 - 18", "Dec 28 - Jan 1") has no year: the one nearest to now.
+  function weekStartOf(label, now) {
+    const m = String(label || "").trim().match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})\b/); if (!m) return "";
+    const mi = MONTHS.findIndex((x) => x.slice(0, 3).toLowerCase() === m[1].slice(0, 3).toLowerCase()); if (mi < 0) return "";
+    const t = Number(now) || Date.now(), y = new Date(t).getFullYear();
+    const best = [y - 1, y, y + 1].map((yy) => new Date(yy, mi, Number(m[2]), 12)).sort((a, b) => Math.abs(a - t) - Math.abs(b - t))[0];
+    return ymd(best);
+  }
+  // Rows of a What's Next tab that never reached ClickUp (no ClickUp Task ID), for this week or the
+  // last four, not done, and assigned to me (by full name, or by first name when the sheet has only that).
+  function unsentRows(tab, me, now) {
+    if (!tab || !tab.ok || !tab.hasId || !String(me || "").trim()) return []; // my name unknown: list nothing rather than everyone's rows
+    const t = Number(now) || Date.now(), mon = monday(t), fri = new Date(mon); fri.setDate(fri.getDate() + 4);
+    const old = new Date(mon); old.setDate(old.getDate() - 28);
+    const lastDay = ymd(fri), firstDay = ymd(old), m = String(me || "").trim().toLowerCase();
+    const mine = (a) => {
+      if (!m || tab.col.assignee == null) return true;
+      return String(a || "").split(/\s*[,;\n&]\s*/).map((x) => x.trim().toLowerCase()).filter(Boolean)
+        .some((p) => p === m || (!/\s/.test(p) && p === m.split(/\s+/)[0]));
+    };
+    return tab.rows.filter((r) => {
+      if (r.id) return false;
+      if (/complete|done|closed/i.test(r.get("statu"))) return false;
+      const day = parseDay(r.get("startdate")) || parseDay(r.get("duedate")) || weekStartOf(r.week, t);
+      return !!day && day <= lastDay && day >= firstDay && mine(r.get("assignee"));
+    }).map((r) => ({ n: r.n, week: r.week, task: r.task }));
+  }
+
+  const api = { weekStartOf, unsentRows, shown, diffWords, MONTHS, ymd, msYmd, hkey, title, monday, weekLabel, weekFor, fmtEst, parseEst, parseDay, customVal, descParts, composeDesc, normTask, rowFor, readTab, diffRow, people };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.PcmWnSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

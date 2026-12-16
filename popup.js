@@ -21,7 +21,7 @@ let transientSyncText = "";
 let transientSyncUntil = 0;
 // Matches the auto-detected "Extra(s) Task(s)" name pattern (mirrors
 // lib-clickup.js EXTRA_TASK_NAME_RE) for de-duplicating weekly rows.
-const EXTRA_TASK_NAME_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?/i;
+const EXTRA_TASK_NAME_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
 function dedupeExtraRows(rows) {
   if (!Array.isArray(rows)) return rows;
   let seen = false;
@@ -1453,7 +1453,7 @@ function cuGuessCtx(rows) {
   return { kids, byId };
 }
 function cuGuessEst(t, ctx) {
-  if (!t || Number(t.estimateMs) > 0 || t.local || t.type === "cfg" || t.isExtra || /^extra tasks?\b/i.test(String(t.name || ""))) return null;
+  if (!t || Number(t.estimateMs) > 0 || t.local || t.type === "cfg" || t.isExtra || EXTRA_TASK_NAME_RE.test(String(t.name || ""))) return null;
   const id = cuId(t);
   if ((ctx && ctx.kids.has(id)) || Number(t.childCount) > 0) return { none: true, why: "Its subtasks carry the time (ClickUp closes it with them) - estimate those instead." };
   if (t.parentId != null && t.parentId !== "" && ctx) {

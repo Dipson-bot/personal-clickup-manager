@@ -116,8 +116,8 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
-const DATA_HUB_BASE = "2026-12-16a";
-const HUB_VERSION = "2026-12-16a";
+const DATA_HUB_BASE = "2026-12-16b";
+const HUB_VERSION = "2026-12-16b";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -1577,6 +1577,40 @@ function wnFileHere(q) {
   return { ok: true, name: f.getName(), mime: f.getMimeType(), b64: Utilities.base64Encode(f.getBlob().getBytes()), account: me };
 }
 // Header names are matched loosely: case, spaces, punctuation and a plural "s" don't matter.
+// The ClickUp Task ID in a cell: its first ID ("abc123x(old456y)" -> "abc123x").
+function wnId(v) { return String(v == null ? "" : v).trim().split(/[\s(]/)[0]; }
+// A cell's chip options: its dropdown's list, or the values of the range it points at ('RMT Lists'!A2:A).
+function wnOptions(dv) {
+  if (!dv) return null;
+  try {
+    const t = dv.getCriteriaType(), cv = dv.getCriteriaValues();
+    if (t === SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) return (cv[0] || []).map(String);
+    if (t === SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE && cv[0]) return cv[0].getValues().map(function (r) { return String(r[0] == null ? "" : r[0]).trim(); }).filter(String);
+  } catch (e) {}
+  return null;
+}
+// A value -> the option it means, written the way the chip is ("Ann Lee" -> "ann lee"); several
+// people comma-separated. Returns { v, bad } (bad = the parts that match no option, left as they were).
+function wnCanon(v, opts) {
+  const s = String(v == null ? "" : v).trim(); if (!s || !opts || !opts.length) return { v: v, bad: [] };
+  const k = function (x) { return String(x).toLowerCase().replace(/[^a-z0-9]/g, ""); }, by = {};
+  opts.forEach(function (o) { if (!(k(o) in by)) by[k(o)] = o; });
+  if (by[k(s)] != null) return { v: by[k(s)], bad: [] };
+  const parts = s.split(/\s*,\s*/).filter(String), bad = [];
+  const out = parts.map(function (p) { if (by[k(p)] != null) return by[k(p)]; bad.push(p); return p; });
+  return { v: out.join(", "), bad: bad };
+}
+// The Action chip from the workbook's 'RMT Chip Master' ("Action: Send" for rows not in ClickUp yet,
+// "Action: Edit/Sync/Delete" for rows that are); a strict list of the same when the workbook has none.
+function wnActionRule(ss, sent) {
+  const cm = ss.getSheetByName("RMT Chip Master");
+  if (cm && cm.getLastColumn() > 0) {
+    const h = cm.getRange(1, 1, 1, cm.getLastColumn()).getValues()[0].map(wnNorm);
+    const j = h.indexOf(sent ? "actioneditsyncdelete" : "actionsend");
+    if (j >= 0) { const dv = cm.getRange(2, j + 1).getDataValidation(); if (dv) return dv; }
+  }
+  return SpreadsheetApp.newDataValidation().requireValueInList(sent ? ["Edit", "Sync", "Delete"] : ["Send"], true).setAllowInvalid(false).build();
+}
 function wnNorm(s) { return String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]/g, "").replace(/s$/, ""); }
 // "December 7 - 11", "Nov 30 - Dec 4", "Sep 28 - Oct 2" -> { m: 0-11, d } of its Monday (no year: the tab never writes one).
 function wnLabel(v) {
@@ -1616,7 +1650,7 @@ function wnPlan(vals, rows, isSep) {
   const have = {}, haveId = {}, cI = col.clickuptaskid;
   for (let r = hr + 1; r < vals.length; r++) {
     const t = String(vals[r][cT] == null ? "" : vals[r][cT]).trim().toLowerCase(); if (t) have[t] = 1;
-    const id = cI != null ? String(vals[r][cI] == null ? "" : vals[r][cI]).trim() : ""; if (id && !haveId[id]) haveId[id] = r + 1;
+    const id = cI != null ? wnId(vals[r][cI]) : ""; if (id && !haveId[id]) haveId[id] = r + 1;
   }
   const groups = {}, order = [], dupes = [];
   let skipped = 0;
@@ -1707,12 +1741,20 @@ function wnFillSheet(ss, sh, q, me) {
   const day = function (s) { const a = String(s).split("-").map(Number); return new Date(a[0], a[1] - 1, a[2]); };
   const ranges = []; // where the new rows ended up, to tell the user what to copy
   const labStyle = wnLabelStyles(sh, p.hr, col, vals.length);
+  // The chips' options, read from the template row: Category, Priority, Status, Assignee...
+  const tplDv = tpl ? sh.getRange(tpl, 1, 1, lastCol).getDataValidations()[0] : [], chipOpts = {}, unmatched = [];
+  tplDv.forEach(function (dv, j) { if (j !== col.action) { const o = wnOptions(dv); if (o && o.length) chipOpts[j] = o; } });
+  const sendRule = col.action != null ? wnActionRule(ss, false) : null, sentRule = col.action != null ? wnActionRule(ss, true) : null;
   const write = function (at1, op) { // at1 = first 1-based row of the block, rows already there and empty
     const out = [];
     if (p.sep) { const r = new Array(lastCol).fill(""); r[cD] = op.week.label; out.push(r); }
     op.rows.forEach(function (x, i) {
       const r = new Array(lastCol).fill("");
-      Object.keys(x.cells).forEach(function (k) { const j = col[wnNorm(k)]; if (j != null && x.cells[k] !== "") r[j] = x.cells[k]; });
+      Object.keys(x.cells).forEach(function (k) {
+        const j = col[wnNorm(k)]; if (j == null || x.cells[k] === "") return;
+        const c = chipOpts[j] ? wnCanon(x.cells[k], chipOpts[j]) : { v: x.cells[k], bad: [] };
+        r[j] = c.v; c.bad.forEach(function (b) { unmatched.push({ task: String(x.cells.task || ""), column: String(vals[p.hr][j] || k), value: b }); });
+      });
       if (col.startdate != null) r[col.startdate] = day(x.start || op.week.start);
       if (col.duedate != null) r[col.duedate] = day(x.due || op.week.due);
       boolCols.forEach(function (j) { r[j] = false; });
@@ -1724,6 +1766,8 @@ function wnFillSheet(ss, sh, q, me) {
       const src = sh.getRange(tpl, 1, 1, lastCol), dst = sh.getRange(firstTask, 1, op.rows.length, lastCol);
       src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false); src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
     }
+    // Not in ClickUp yet: the Action chip is Send (the template row is usually a sent one, with Edit/Sync/Delete).
+    if (sendRule) sh.getRange(firstTask, col.action + 1, op.rows.length, 1).setDataValidation(sendRule);
     if (p.sep && lab) sh.getRange(lab, 1, 1, lastCol).copyTo(sh.getRange(at1, 1, 1, lastCol), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
     sh.getRange(at1, 1, out.length, lastCol).setValues(out);
     op.rows.forEach(function (x, i) { [col.taskdescription, col.workfile].forEach(function (j) { const v = j == null ? "" : out[(p.sep ? 1 : 0) + i][j]; if (v) wnRich(sh.getRange(firstTask + i, j + 1), v, labStyle); }); });
@@ -1740,6 +1784,7 @@ function wnFillSheet(ss, sh, q, me) {
       if (!vt || (dv[d.row - p.hr - 2] && dv[d.row - p.hr - 2][0])) return;
       const src = sh.getRange(vt, 1, 1, lastCol), dst = sh.getRange(d.row, 1, 1, lastCol), cur = vals[d.row - 1];
       src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false); // the chips only: the row keeps its own colours
+      if (col.action != null && String(cur[col.action] == null ? "" : cur[col.action]).trim() === "") sh.getRange(d.row, col.action + 1).setDataValidation(sentRule); // in ClickUp already
       Object.keys(d.x.cells).forEach(function (k) {
         const j = col[wnNorm(k)], v = d.x.cells[k];
         if (j == null || v === "" || v == null || k === "sent status" || k === "clickup task id") return;
@@ -1774,7 +1819,7 @@ function wnFillSheet(ss, sh, q, me) {
   });
   ranges.sort(function (a, b) { return a.a - b.a; });
   const rows = ranges.map(function (g) { return g.n > 1 ? g.a + "-" + (g.a + g.n - 1) : String(g.a); });
-  return { ok: true, added: added, skipped: p.skipped, fixed: fixed, tab: sh.getName(), account: me, rows: rows, url: ss.getUrl() + "#gid=" + sh.getSheetId() + (ranges.length ? "&range=A" + ranges[0].a : "") };
+  return { ok: true, added: added, skipped: p.skipped, fixed: fixed, unmatched: unmatched.slice(0, 50), tab: sh.getName(), account: me, rows: rows, url: ss.getUrl() + "#gid=" + sh.getSheetId() + (ranges.length ? "&range=A" + ranges[0].a : "") };
 }
 // Change cells of rows already in a What's Next tab, found by their ClickUp Task ID (never by row number,
 // so rows moved meanwhile are still right). q.sheet = the tab's link (#gid), q.edits = [{ id, set: { header: value } }].

@@ -114,6 +114,59 @@
     for (const m of list) for (const t of dates(m, from, to)) out.push({ id: "tm-" + m.key + "|" + t, title: m.title + " (" + (m.team === "Global" ? "Global" : "Team " + m.team) + (m.lead ? " leads" : "") + ")", start: t, end: t + m.min * 60000, team: m.team, lead: !!m.lead });
     return out.sort((a, b) => a.start - b.start);
   }
+  // ---- One meeting announced in Slack ("RankMeTop - Biweekly (Strategy Meeting) / Time : 3.15 PM / Team A") ----
+  // Only words that name a meeting: "can you sync the sheet by 4 pm" or "call them before 3 PM" are not meetings.
+  const MEET_RE = /\b(meetings?|stand-?ups?|catch[- ]?ups?|huddles?)\b/i;
+  const ymdOf = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const GENERIC = new Set(["meeting", "meet", "call", "sync", "session", "team", "the", "a", "an", "of", "and", "with", "for", "rankmetop", "time", "today", "tomorrow", "moved", "move", "cancelled", "canceled", "cancel", "postponed", "rescheduled", "now", "new", "updated", "update", "will", "be", "has", "been", "from"]);
+  const words = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 2 && !GENERIC.has(w));
+  // Text -> { title, day: "YYYY-MM-DD", start: "HH:MM", min, teams: ["A"], cancelled } or null.
+  function parseOneOff(text, postedAt) {
+    const ref = Number(postedAt) || Date.now();
+    const t = clean(text).replace(/@(channel|here|everyone)\b/gi, " ");
+    if (!MEET_RE.test(t)) return null;
+    let hh, mm, m = /\b(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?\s?m\.?(?![a-z])/i.exec(t);
+    if (m) { hh = (+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0); mm = +(m[2] || 0); if (+m[1] > 12) return null; }
+    else { m = /\b(?:time|at)\s*[:\-]?\s*(\d{1,2})[:.](\d{2})\b/i.exec(t); if (!m) return null; hh = +m[1]; mm = +m[2]; }
+    if (hh > 23 || mm > 59) return null;
+    const day = new Date(ref); day.setHours(0, 0, 0, 0);
+    const dm = /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.exec(t) || /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/i.exec(t);
+    const wd = /\b(?:on|this|next)?\s*(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i.exec(t);
+    if (/\btomorrow\b/i.test(t)) day.setDate(day.getDate() + 1);
+    else if (dm) { const a = /^\d/.test(dm[1]) ? dm : [dm[0], dm[2], dm[1]]; const x = dayMonth(a[1] + " " + a[2].slice(0, 3), ref); if (x) day.setTime(x); }
+    else if (wd && !/\btoday\b/i.test(t)) day.setDate(day.getDate() + ((dow(wd[1]) - day.getDay() + 7) % 7));
+    const lines = t.split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l && !/^(cc|time|date|when|where|link)\b/i.test(l));
+    const head = lines.find((l) => MEET_RE.test(l)) || lines[0] || "Meeting";
+    const title = head.replace(/[,;]?\s*\b(?:is\s+|has\s+been\s+)?(?:moved|rescheduled|postponed|cancel+ed|called off)\b.*$/i, "").replace(/[,;]?\s*\b(?:(?:today|tomorrow|on\s+[a-z]+day|at|time\s*[:\-]?)\s*)*\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?\s?m\.?)?(?![\w:.]).*$/i, "").replace(/\s*\(\s*/g, " (").replace(/\s*\)/g, ")").replace(/\(\s*/g, "(").replace(/\s+-\s+/g, " - ").replace(/\s{2,}/g, " ").trim().slice(0, 80) || "Meeting";
+    const teams = [...new Set([...t.matchAll(/\bteam\s+([a-z])\b|\bglobal\b/gi)].map((x) => (x[1] ? x[1].toUpperCase() : "Global")))];
+    const len = /(\d+)\s*min/i.exec(t), hr = /(\d+(?:\.\d+)?)\s*(?:hour|hr)/i.exec(t);
+    return { title, day: ymdOf(day), start: String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0"), min: len ? +len[1] : hr ? Math.round(+hr[1] * 60) : 60, teams, cancelled: /\b(cancel+ed|cancel|postponed|called off)\b/i.test(t) };
+  }
+  // Slack messages [{ raw, ts, link }] -> the newest announcement per day + meeting (a later one moves or cancels it).
+  function oneOffs(items, now) {
+    const best = {}, d0 = new Date(Number(now) || Date.now()); d0.setHours(0, 0, 0, 0); d0.setDate(d0.getDate() - 1);
+    for (const x of items || []) {
+      if (!x || !x.raw) continue;
+      const at = (parseFloat(x.ts) || 0) * 1000 || Number(x.at) || 0;
+      if (parse(x.raw, at)) continue; // a whole schedule, read by parse()
+      const o = parseOneOff(x.raw, at); if (!o || o.day < ymdOf(d0)) continue;
+      const w = words(o.title), key = o.day + "|" + (w.slice().sort().join(" ") || o.title.toLowerCase());
+      // The same meeting = the same day and a title word in common; the newer message wins.
+      const same = Object.keys(best).find((k) => best[k].day === o.day && (k === key || words(best[k].title).some((y) => w.includes(y))));
+      if (same && best[same].at >= at) continue;
+      if (same) delete best[same];
+      best[key] = { ...o, key, at, link: x.link || "" };
+    }
+    return Object.values(best).sort((a, b) => (a.day + a.start).localeCompare(b.day + b.start));
+  }
+  // The company calendar event a Slack announcement is about: same day, and a word of the title in common.
+  function matchEvent(o, events) {
+    const w = new Set(words(o.title));
+    // two words in common, or every word of the event's title ("RankMeTop biweekly meeting" -> biweekly)
+    const fits = (e) => { const ew = [...new Set(words(e.title))], hit = ew.filter((x) => w.has(x)).length; return hit >= 2 || (hit > 0 && hit === ew.length); };
+    return (events || []).find((e) => e && e.kind === "event" && e.from <= o.day && (e.to || e.from) >= o.day && fits(e)) || null;
+  }
+  const evKey = (e) => e.id || e.from + "|" + e.title;
   // The schedule posted on 10 Dec 2026 (Nepal time), used until a newer one is read from Slack.
   const BUILT_IN = { at: new Date(2026, 11, 10).getTime(), text: [
     "Strategy (monthly, 1 hour)", "• Team C: 2nd Monday, 10:00–11:00", "• Team A: 2nd Monday, 13:00–14:00", "• Team B: 3rd Tuesday, 13:00–14:00",
@@ -121,5 +174,5 @@
     "KPI check (every 2 weeks on Wednesday from 23 Dec, 45 min)", "• Team A 10:30, Team B 11:15, Team C 14:00, Global 14:45",
     "Team feedback (every 2 weeks on Monday from 21 Dec, 30 min)", "• Team A lead 11:00, Team B lead 11:30, Team C lead 14:00, Global team 14:30"].join("\n") };
   const builtIn = () => { const p = parse(BUILT_IN.text, BUILT_IN.at); return { ts: "0", at: BUILT_IN.at, link: "", meetings: p.meetings }; };
-  globalThis.PcmMeetings = { parse, dates, mine, occurrences, teamOf, builtIn, builtInText: () => BUILT_IN.text };
+  globalThis.PcmMeetings = { parseOneOff, oneOffs, matchEvent, evKey, parse, dates, mine, occurrences, teamOf, builtIn, builtInText: () => BUILT_IN.text };
 })();
