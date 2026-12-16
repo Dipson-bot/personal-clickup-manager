@@ -161,7 +161,12 @@ class ClickUp {
   }
 
   async setStatus(taskId, status) {
-    await this.req("/task/" + encodeURIComponent(taskId), { method: "PUT", body: JSON.stringify({ status }) });
+    const path = "/task/" + encodeURIComponent(taskId);
+    // Completing moves the due date to the completion day (same rule as the extension); a refused date never blocks it.
+    if (/^(complete|completed|done|closed|resolved)$/i.test(String(status || "").trim())) {
+      try { await this.req(path, { method: "PUT", body: JSON.stringify({ status, due_date: Date.now(), due_date_time: false }) }); }
+      catch (e) { await this.req(path, { method: "PUT", body: JSON.stringify({ status }) }); }
+    } else await this.req(path, { method: "PUT", body: JSON.stringify({ status }) });
     this.taskCache.delete(String(taskId));
   }
   // A date-only due date ("Done today" sets today's).

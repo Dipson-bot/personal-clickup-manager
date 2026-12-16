@@ -801,7 +801,7 @@
   // New PageSpeed results (or a test starting / ending) redraw an open panel in place.
   try {
     chrome.storage.onChanged.addListener((ch, area) => {
-      if (area !== "local" || !box || !cur || !(ch.sitePsi || ch.psiRunning)) return;
+      if (area !== "local" || !box || !cur || !(ch.sitePsi || ch.psiRunning || ch.teamDocs)) return; // teamDocs: a KPI / wins / strategy doc just found in Slack
       const keep = box.querySelector(".sd-panel").scrollTop;
       chrome.storage.local.get("sitePsi").then((g) => { if (cur) open({ ...cur, ps: ((g.sitePsi || {})[cur.site.url]) || cur.ps }, keep); }).catch(() => {});
     });
@@ -1111,7 +1111,21 @@
   function kpiInto(box, T, name, d) {
     if (!box) return;
     const k = d && d.text ? T.parseKpi(d.text) : null;
-    if (!k) { if (!docMemo.has("kpi|" + name)) box.hidden = true; return; }
+    if (!k && !d) { if (!docMemo.has("kpi|" + name)) box.hidden = true; return; }
+    if (!k) { // sent but not read yet, unreadable or not a target table: still its own tab, saying why, with the doc a click away
+      const sig0 = docSig(d) + "|raw|" + (d.err || ""), key0 = "kpi|" + name;
+      if (docMemo.has(key0) && docMemo.get(key0).sig === sig0) return;
+      const when = d.at ? new Date(d.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+      const lines = String(d.text || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\t+/g, " · ").replace(/^[\s·]+|[\s·]+$/g, "")).filter(Boolean);
+      const why = d.err ? "The extension couldn't read it: " + d.err + ". It reads Google Docs with the Google account signed in to this Chrome profile; sign in to the account that owns the doc here, and it is read again at the next check (every 30 minutes)."
+        : !d.text ? "The doc's text isn't read yet (it is read with this Chrome's Google sign-in at the next check, every 30 minutes). Open the doc for now."
+        : "It isn't laid out as a table of measures and monthly targets, so it can't be scored. Its text:";
+      const html0 = '<div class="sd-perf-h"><span>KPI TARGETS</span><small>' + esc(d.title || "the newest KPI doc") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>' +
+        '<div class="hint">' + esc(why) + "</div>" + (d.text && lines.length ? '<ul class="sd-wl">' + lines.slice(0, 20).map((l) => "<li>" + esc(l) + "</li>").join("") + "</ul>" : "");
+      docMemo.set(key0, { sig: sig0, html: html0 });
+      if (!box.isConnected) return;
+      box.innerHTML = html0; box.hidden = false; return;
+    }
     const sig = docSig(d) + "|" + new Date().getMonth(), key = "kpi|" + name;
     if (docMemo.has(key) && docMemo.get(key).sig === sig) return;
     const mon = new Date().toLocaleString("en", { month: "short" }).toLowerCase();

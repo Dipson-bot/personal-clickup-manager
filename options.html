@@ -383,7 +383,7 @@
      fixed width (a long client name ends in …, its full name on hover), so a
      guess chip, a longer client or a "Tmrw" vs "Oct 14" can't push the rest. */
   .cu-task .cu-client { width: 17ch; max-width: 17ch; box-sizing: border-box; text-align: center; }
-  .cu-task .cu-due { width: 62px; box-sizing: border-box; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+  .cu-task .cu-due { width: 62px; box-sizing: border-box; text-align: center; overflow: hidden; text-overflow: ellipsis; padding-left: 3px; padding-right: 3px; }
   .cu-task .estpairs { flex: 0 0 auto; width: 146px; box-sizing: border-box; justify-content: flex-end; overflow: hidden; }
   .cu-totals .wk-selclear, .cu-totals .wk-apply { padding: 1px 8px; font-size: 11px; line-height: 1.5; }
   .cu-task .trk { color: var(--green); flex-shrink: 0; font-variant-numeric: tabular-nums; font-size: 11.5px; }
@@ -418,7 +418,7 @@
   .cu-task.cu-ho:not(.cu-done) { background: color-mix(in srgb, var(--ho) 9%, transparent); box-shadow: inset 3px 0 0 var(--ho); border-radius: 6px; }
   .cu-task.cu-ho:not(.cu-done) .nm { opacity: .78; }
   .cu-client.cu-ho-pill { background: color-mix(in srgb, var(--ho) 16%, transparent); border-color: color-mix(in srgb, var(--ho) 55%, transparent); color: var(--text); cursor: help; }
-  .cu-task.cu-own:not(.cu-done) { box-shadow: inset 3px 0 0 #16a34a; border-radius: 6px; }
+  /* my team's client: only the green client pill marks it - a green row edge means done */
   .cu-client.cu-own-pill { background: color-mix(in srgb, #16a34a 16%, transparent); border-color: color-mix(in srgb, #16a34a 55%, transparent); color: var(--text); cursor: help; }
   .cu-task.cu-done .nm { opacity: .62; }
   .cu-task.cu-done .nm .tick { display: none; }
@@ -970,7 +970,7 @@
   /* ---- v3.4 row layout: fixed client / due / status / time columns; the
      title takes whatever is left (ellipsis). ---- */
   .cu-task .cu-client { flex: 0 0 auto; width: 120px; max-width: none; text-align: center; box-sizing: border-box; }
-  .cu-task .cu-due { flex: 0 0 auto; width: 52px; text-align: center; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+  .cu-task .cu-due { flex: 0 0 auto; width: 52px; text-align: center; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; padding-left: 3px; padding-right: 3px; /* room for "Dec 18" on wider fonts */ }
   .cu-task .cu-wait { display: none; }
   .cu-tasklist:has(.cu-wait.on) .cu-wait { display: inline-flex; flex: 0 0 auto; width: 132px; }
   .cu-task .cu-wait.on { align-items: center; gap: 4px; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
@@ -1584,9 +1584,10 @@
   .wn-job { margin-bottom: 16px; } .wn-jh { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; } .wn-jh h3 { margin: 0 0 2px; font-size: 16px; } .wn-jh small { color: var(--muted); }
   .wn-jb { display: flex; gap: 6px; } .wn-notes { margin: 0 0 10px; font-size: 12.5px; } .wn-notes summary { cursor: pointer; color: var(--muted); } .wn-notes ul { margin: 2px 0 6px 18px; padding: 0; }
   .wn-tw { max-height: 62vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
-  .wn-rt th:nth-child(3) { min-width: 260px; } .wn-rt th:nth-child(4) { min-width: 120px; } .wn-rt th:nth-child(7) { min-width: 130px; } .wn-rt th:nth-child(8) { min-width: 140px; } .wn-rt th:nth-child(9) { min-width: 96px; }
+  .wn-rt th:nth-child(3) { min-width: 240px; } .wn-rt th:nth-child(4) { min-width: 320px; } .wn-rt th:nth-child(5) { min-width: 120px; } .wn-rt th:nth-child(8) { min-width: 130px; } .wn-rt th:nth-child(9) { min-width: 400px; } .wn-rt th:nth-child(10) { min-width: 140px; } .wn-rt th:nth-child(11) { min-width: 96px; }
+  .wn-rt td.wn-long textarea { width: 100%; min-height: 64px; resize: vertical; } .wn-rt td.wn-long.wn-miss textarea { background: rgba(245, 158, 11, .12); } .wn-rt td.wn-long .wn-tid { display: block; margin-bottom: 2px; }
   /* each task's two long texts sit on their own line under it, side by side */
-  .wn-rt tr.wn-sub td { border-top: 0; padding-top: 0; padding-bottom: 14px; } .wn-rt tr[data-i]:not(.wn-sub) td { border-bottom: 0; padding-top: 12px; }
+  .wn-rt tr[data-i] td { padding-top: 10px; padding-bottom: 10px; }
   .wn-subg { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; } .wn-subf { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .wn-subf > span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   .wn-subf textarea { width: 100%; min-height: 64px; resize: vertical; } .wn-subf.wn-miss textarea { background: rgba(245, 158, 11, .12); }
@@ -1603,8 +1604,9 @@
   .wn-wkbtn { border: 1px dashed transparent; background: none; padding: 2px 4px; text-align: left; font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; color: inherit; } .wn-wkbtn:hover { border-color: var(--border); background: var(--bg2, #f6f2ec); }
   .wn-ract { white-space: nowrap; } .wn-ract button { border: 1px solid var(--border); background: transparent; border-radius: 6px; padding: 2px 6px; cursor: pointer; margin: 0 2px; font-size: 12px; }
   .wn-add { margin-top: 8px; border: 1px dashed var(--border); background: transparent; border-radius: 8px; padding: 6px 14px; cursor: pointer; color: var(--indigo); font-weight: 600; } .wn-add:hover { background: var(--bg2, #f6f2ec); }
-  .wn-rt th:nth-child(5) { min-width: 112px; } .wn-rt th:nth-child(6) { min-width: 110px; } .wn-rt th:nth-child(10) { width: 70px; }
+  .wn-rt th:nth-child(6) { min-width: 112px; } .wn-rt th:nth-child(7) { min-width: 110px; } .wn-rt th:nth-child(12) { width: 70px; }
   .wn-rt th:first-child, .wn-rt td:first-child { width: 26px; text-align: center; } .wn-rt tr.wn-skip td { opacity: .45; } .wn-out { color: #b45309 !important; font-weight: 600; }
+  .wn-rt { min-width: 2100px; } /* scrolls sideways (.wn-tw) instead of squeezing the columns; week heads stay put (.wn-wkhs sticky) */
   .wn-rt .wn-desc { min-width: 0; } .wn-tabnote { font-weight: 400; color: var(--muted); }
   .wn-dest { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; } .wn-dest > small { color: var(--muted); }
   .wn-radio { display: flex; gap: 8px; align-items: flex-start; } .wn-radio span { line-height: 1.4; } .wn-stlink { margin-left: 24px; }
@@ -3121,7 +3123,6 @@
   <section class="panel" data-panel="reminders">
   <div class="card" id="remCard">
     <h2>Reminders</h2>
-    <p class="hint" style="margin:0 0 6px;line-height:1.55;">Remind yourself about anything, at the time you pick.</p>
     <details class="set-more" style="margin:0 0 12px;"><summary>How reminders work</summary><div>
       <ul style="margin:6px 0 0;padding-left:18px;line-height:1.6;">
         <li>It pops up with <b>Snooze 10 min</b> and <b>Done</b>, even while notifications are paused.</li>
@@ -3135,7 +3136,7 @@
       </ul>
     </div></details>
     <div class="rm-page">
-      <div class="rm-new"><h3>New reminder</h3><div id="remForm"></div></div>
+      <div class="rm-side"><div class="rm-new"><h3>New reminder</h3><div id="remForm"></div></div><div class="rm-cal" id="remCal"></div></div>
       <div class="rm-lists"><div id="remList"></div><div id="nudgeList"></div></div>
     </div>
   </div>

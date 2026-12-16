@@ -947,10 +947,10 @@
     for (let d = addDays(a, 0); ymd(d) <= ymd(addDays(b, 7)); d = addDays(ymd(d), 7)) wks.push(weekOf(d));
     return wks.map((wk, wi) => {
       const orig = (j.orig || []).filter((o) => o.week.start === wk.start), own = j.tasks.map((t, i) => [t, i]).filter(([t]) => t.week.start === wk.start), live = own.filter(([t]) => !t.skip).length, spare = wi === wks.length - 1;
-      if (spare && !orig.length && !own.length) return '<tr class="wn-wkh wn-spare" data-wk="' + esc(wk.start) + '"><td colspan="10"><span class="wn-wkhs">+ ' + esc(wk.label) + " - drop a task here to start a new week</span></td></tr>";
-      const head = '<tr class="wn-wkh' + (!orig.length && !own.length ? " wn-empty" : "") + '" data-wk="' + esc(wk.start) + '"><td colspan="10"><span class="wn-wkhs"><b>' + esc(wk.label) + "</b> <small>" + esc(wk.start) + " → " + esc(wk.due) + "</small> · "
+      if (spare && !orig.length && !own.length) return '<tr class="wn-wkh wn-spare" data-wk="' + esc(wk.start) + '"><td colspan="12"><span class="wn-wkhs">+ ' + esc(wk.label) + " - drop a task here to start a new week</span></td></tr>";
+      const head = '<tr class="wn-wkh' + (!orig.length && !own.length ? " wn-empty" : "") + '" data-wk="' + esc(wk.start) + '"><td colspan="12"><span class="wn-wkhs"><b>' + esc(wk.label) + "</b> <small>" + esc(wk.start) + " → " + esc(wk.due) + "</small> · "
         + (!orig.length && !own.length ? "empty - drag tasks here" : (orig.length ? orig.length + " already in the sheet + " : "") + live + " new" + (orig.length ? " = <b>" + (orig.length + live) + "</b>" : "")) + (orig.length ? ' <button type="button" class="wn-link wn-otog">' + (origOpen[k] ? "hide the sheet's tasks" : "show them") + "</button>" : "") + "</span></td></tr>";
-      return head + (origOpen[k] ? orig : []).map((o) => '<tr class="wn-orow" data-wk="' + esc(wk.start) + '"><td></td><td><span class="wn-otag">in the sheet</span></td><td>' + esc(o.task) + "</td><td>" + esc(o.category) + "</td><td>" + esc(o.priority) + "</td><td>" + esc(o.status) + "</td><td>" + esc(o.asg) + '</td><td></td><td>' + esc(o.est) + '</td><td></td></tr>').join("")
+      return head + (origOpen[k] ? orig : []).map((o) => '<tr class="wn-orow" data-wk="' + esc(wk.start) + '"><td></td><td><span class="wn-otag">in the sheet</span></td><td>' + esc(o.task) + "</td><td></td><td>" + esc(o.category) + "</td><td>" + esc(o.priority) + "</td><td>" + esc(o.status) + "</td><td>" + esc(o.asg) + '</td><td></td><td></td><td>' + esc(o.est) + '</td><td></td></tr>').join("")
         + own.map(([t, i]) => rowHtml(t, i)).join("");
     }).join("");
   }
@@ -981,17 +981,15 @@
     const rowHtml = (t, i) => '<tr data-i="' + i + '" data-wk="' + esc(t.week.start) + '" class="' + (t.skip ? "wn-skip" : "") + '"><td><span class="wn-drag" title="Drag to another week or place">⠿</span><input type="checkbox" class="wn-sel"' + (s.has(i) ? " checked" : "") + " /></td>"
         + '<td class="wn-wk"><button type="button" class="wn-wkbtn" title="Move to another week">' + esc(t.week.label) + "<small>" + esc(t.week.start) + " → " + esc(t.week.due) + "</small></button>" + (t.skip ? '<small class="wn-out">left out</small>' : "") + "</td>"
         + '<td class="' + (t.task ? "" : "wn-miss") + '"><textarea class="wn-e" data-f="task" rows="2">' + esc(t.task) + "</textarea></td>"
+        + '<td class="wn-long' + (t.client ? "" : " wn-miss") + '"><textarea class="wn-e" data-f="client" rows="3" placeholder="empty - write it or leave it">' + esc(t.client) + "</textarea></td>"
         + '<td><input class="wn-e wn-cat" data-f="category" list="wnCatDl" value="' + esc(catOf(t)) + '" placeholder="empty" /></td>'
         + '<td><select class="wn-e" data-f="priority">' + PRIORITIES.map((p) => "<option" + (p === (t.priority || "Normal") ? " selected" : "") + ">" + p + "</option>").join("") + "</select></td>"
         + '<td><input class="wn-e wn-st" data-f="status" list="wnStatusDl" value="' + esc(t.status || "To Do") + '" /></td>'
         + '<td class="' + (t.asg ? "" : "wn-soft") + '"><select class="wn-e" data-f="asg">' + optsAsg(t.asg) + "</select></td>"
+        + '<td class="wn-long">' + (t.id ? '<small class="wn-tid">' + esc(t.id) + "</small>" : "") + '<textarea class="wn-e wn-desc" data-f="desc" rows="3">' + esc(t.desc) + "</textarea></td>"
         + '<td><label class="wn-tt"><input type="checkbox" class="wn-e" data-f="dev"' + (t.dev ? " checked" : "") + " /> Technical To Dev</label></td>"
         + '<td class="' + (t.est ? "" : "wn-miss") + '"><input class="wn-e wn-est" data-f="est" value="' + esc(t.est) + '" placeholder="e.g. 1h 30m" /></td>'
-        + '<td class="wn-ract"><button type="button" class="wn-rdup" title="Duplicate this task">⧉</button><button type="button" class="wn-rdel" title="Delete this task">🗑</button></td></tr>'
-        // the long texts get the whole width on a line of their own under the task
-        + '<tr class="wn-sub' + (t.skip ? " wn-skip" : "") + '" data-i="' + i + '" data-wk="' + esc(t.week.start) + '"><td></td><td colspan="9"><div class="wn-subg">'
-        + '<label class="wn-subf' + (t.client ? "" : " wn-miss") + '"><span>Client Description</span><textarea class="wn-e" data-f="client" rows="3" placeholder="empty - write it or leave it">' + esc(t.client) + "</textarea></label>"
-        + '<label class="wn-subf"><span>Task Description' + (t.id ? ' <small class="wn-tid">' + esc(t.id) + "</small>" : "") + '</span><textarea class="wn-e wn-desc" data-f="desc" rows="3">' + esc(t.desc) + "</textarea></label></div></td></tr>";
+        + '<td class="wn-ract"><button type="button" class="wn-rdup" title="Duplicate this task">⧉</button><button type="button" class="wn-rdel" title="Delete this task">🗑</button></td></tr>';
     const out = j.tasks.filter((t) => t.skip).length, gaps = hasGaps(j.tasks), allDev = j.tasks.length && j.tasks.every((t) => t.dev);
     const open = jobOpen[k] !== false, tabName = ((j.tabs || []).find((t) => String(t.gid) === String(j.gid)) || {}).name;
     const state = j.filled ? '<span class="wn-jstate ok">✓ Filled ' + new Date(j.filled.at).toLocaleDateString() + "</span>" : '<span class="wn-jstate">Not filled yet</span>';
@@ -1013,7 +1011,7 @@
       + '<div class="wn-brow wn-brow2"><button type="button" class="wn-bai" title="Chrome\'s built-in AI writes the Client Description again from the finding">✨ Rewrite Client Description</button>'
       + '<details class="wn-fr"><summary>Find &amp; replace</summary><span class="wn-bgrp"><input class="wn-bfind" placeholder="find" /> → <input class="wn-brepl" placeholder="replace with" /><select class="wn-bin"><option value="task,client,desc">in all text</option><option value="task">in Task</option><option value="client">in Client Description</option><option value="desc">in Task Description</option></select><button type="button" class="wn-breplgo">Replace</button></span></details></div></div>'
       + '<div class="wn-origline">' + origLine(j) + (gaps ? ' <button type="button" class="wn-gaps" title="Move the later weeks up so the weeks follow each other">Close week gaps</button>' : "") + "</div>"
-      + '<div class="wn-tw"><table class="wn-tbl wn-rt"><thead><tr><th><input type="checkbox" class="wn-selall" title="Tick all"' + (s.size && s.size === j.tasks.length ? " checked" : "") + ' /></th><th>Week</th><th>Task</th><th>Category</th><th>Priority</th><th>Status</th><th>Assignee</th><th><label class="wn-ttall" title="Tick or untick Task Type on every task (untick = the column stays empty, e.g. for non-technical departments)"><input type="checkbox" class="wn-devall"' + (allDev ? " checked" : "") + ' /> Task Type</label></th><th>Est.</th><th></th></tr></thead><tbody>'
+      + '<div class="wn-tw"><table class="wn-tbl wn-rt"><thead><tr><th><input type="checkbox" class="wn-selall" title="Tick all"' + (s.size && s.size === j.tasks.length ? " checked" : "") + ' /></th><th>Week</th><th>Task</th><th>Client Description</th><th>Category</th><th>Priority</th><th>Status</th><th>Assignee</th><th>Task Description</th><th><label class="wn-ttall" title="Tick or untick Task Type on every task (untick = the column stays empty, e.g. for non-technical departments)"><input type="checkbox" class="wn-devall"' + (allDev ? " checked" : "") + ' /> Task Type</label></th><th>Est.</th><th></th></tr></thead><tbody>'
       + weekRows(j, k, rowHtml)
       + "</tbody></table></div>"
       + '<button type="button" class="wn-add">+ Add a task</button>'

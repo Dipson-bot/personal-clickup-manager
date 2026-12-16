@@ -2080,8 +2080,17 @@ export async function getTaskById(token, taskId) {
 // Change a task's status (e.g. "to do" / "in progress" / "complete"). ClickUp
 // matches the status name case-insensitively against the task's list; an unknown
 // name comes back as a 4xx whose message cuPut surfaces so the caller can show it.
+// A status name that closes the task (complete / done / closed ...).
+export function isDoneStatusName(name) {
+  return ["closed", "done", "complete", "completed", "resolved", "shipped", "approved"].includes(String(name || "").toLowerCase().trim());
+}
+// Completing a task also moves its due date to the day it was completed, whatever
+// completed it (tick, auto-complete, tracker, Ranky, rules, Extra Tasks close).
 export async function setTaskStatus(token, taskId, statusName) {
-  return cuPut(token, "/task/" + encodeURIComponent(taskId), { status: statusName });
+  const path = "/task/" + encodeURIComponent(taskId);
+  if (!isDoneStatusName(statusName)) return cuPut(token, path, { status: statusName });
+  try { return await cuPut(token, path, { status: statusName, due_date: Date.now(), due_date_time: false }); }
+  catch (e) { if (e && e.status === 429) throw e; return cuPut(token, path, { status: statusName }); } // a refused date never blocks the completion
 }
 
 // Whether a task counts as "completed" for the green ✓ marker. ClickUp reports

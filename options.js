@@ -13110,7 +13110,7 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.5.7";
+const DESK_TAG = "desktop-v0.5.8";
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
 document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {

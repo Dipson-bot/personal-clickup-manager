@@ -157,7 +157,23 @@
       fr.src = SANDBOX;
       return fr;
     };
-    const safe = (html, title) => { if (SANDBOX && /<script\b/i.test(html)) return live(html, title); const fr = document.createElement("iframe"); fr.srcdoc = linkFix(html); fr.title = title; fr.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox"); return fr; }; // no scripts; its links open a tab
+    const safe = (html, title, find) => { if (SANDBOX && /<script\b/i.test(html)) return live(html, title); const fr = document.createElement("iframe"); fr.srcdoc = linkFix(html); fr.title = title; fr.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox" + (find ? " allow-same-origin" : "")); if (find) fr.onload = () => mark(fr, find); return fr; }; // no scripts (same origin only to find the task); its links open a tab
+    // Opened from a task: its row (What's Next: the ClickUp Task ID, else the name) or paragraph is scrolled to and lit up.
+    const mark = (fr, find) => {
+      let d; try { d = fr.contentDocument; } catch (e) { return; }
+      if (!d || !d.body) return;
+      const keys = [find.id && String(find.id).toLowerCase(), normTxt(find.name)].filter((k) => k && k.length >= 4);
+      const els = [...d.querySelectorAll("tr, p, li, h1, h2, h3, h4, h5, h6")];
+      let hit = null;
+      for (const k of keys) { hit = els.find((x) => x.tagName !== "TR" || !x.querySelector("th") ? normTxt(x.textContent).includes(k) : false); if (hit) break; }
+      const tt = back.querySelector(".tt"), note = document.createElement("small");
+      tt.querySelectorAll(".rp-find").forEach((x) => x.remove()); note.className = "rp-find";
+      if (!hit) { note.textContent = "· this task isn't in here"; tt.appendChild(note); return; }
+      [...(hit.tagName === "TR" ? hit.children : [hit])].forEach((c) => { c.style.background = "#fef3c7"; });
+      hit.style.outline = "2px solid #f59e0b"; hit.style.outlineOffset = "-2px";
+      hit.scrollIntoView({ block: "center", inline: "nearest" });
+      note.textContent = "· task highlighted"; tt.appendChild(note);
+    }; // no scripts; its links open a tab
     const picture = (src, title, fail) => {
       const box = document.createElement("div"); box.className = "pic";
       const img = document.createElement("img"); img.alt = title; img.referrerPolicy = "no-referrer"; img.src = src;
@@ -175,7 +191,7 @@
       }, 1000);
       return () => clearInterval(iv);
     };
-    async function sheetTab(f, gid, my, title, href) {
+    async function sheetTab(f, gid, my, title, href, find) {
       const k = f.id + "|" + gid;
       let html = cache.get(k);
       if (!html) {
@@ -186,7 +202,7 @@
         if (!r.ok) return msg(esc(r.error));
         html = keep(k, sheetPage(r.text));
       }
-      put(safe(html, title));
+      put(safe(html, title, find));
     }
     async function show(i) {
       n = Math.max(0, Math.min(list.length - 1, i));
@@ -205,7 +221,7 @@
       if (f.kind === "frame") return put(frame(f.src, title));
       if (f.kind === "b-image") return picture(href, title, () => my === token && fail("The image couldn't be shown here."));
       if (f.kind === "b-pdf") return put(frame(href, title));
-      if (f.kind === "b-html" || f.kind === "b-text") { const tx = await c.blob.text(); if (my !== token || !back.isConnected) return; return put(safe(f.kind === "b-html" ? tx : '<pre style="white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;margin:16px">' + esc(tx) + "</pre>", title)); }
+      if (f.kind === "b-html" || f.kind === "b-text") { const tx = await c.blob.text(); if (my !== token || !back.isConnected) return; return put(safe(f.kind === "b-html" ? tx : '<pre style="white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;margin:16px">' + esc(tx) + "</pre>", title, c.find)); }
       if (f.kind === "html") {
         // read with this page (the extension may read any site), shown without its scripts; links and pictures resolve against the file
         let html = cache.get("html|" + href);
@@ -215,7 +231,7 @@
           catch (e) { if (my === token && back.isConnected) fail(String((e && e.message) || e)); return; }
           if (my !== token || !back.isConnected) return;
         }
-        return put(safe('<base href="' + esc(href) + '" target="_blank">' + html, title));
+        return put(safe('<base href="' + esc(href) + '" target="_blank">' + html, title, c.find));
       }
       if (f.kind === "image") return picture(f.src, title, () => my === token && fail("The image couldn't be shown here."));
       if (f.kind === "shot") {
@@ -233,7 +249,7 @@
         // The clean copy (no Google menus) when it comes quickly; a big Doc shows Google's own preview
         // after a few seconds (it loads page by page). The button switches between the two.
         const k = f.id + "|" + f.tab;
-        const showClean = (html) => { put(safe(html, title)); mode.hidden = false; mode.textContent = "Google's view"; mode.title = "Show it in Google's own preview"; mode.onclick = showGoogle; };
+        const showClean = (html) => { put(safe(html, title, c.find)); mode.hidden = false; mode.textContent = "Google's view"; mode.title = "Show it in Google's own preview"; mode.onclick = showGoogle; };
         const showGoogle = () => { put(frame(f.src, title)); mode.hidden = !cache.get(k); mode.textContent = "Clean view"; mode.title = "Show the clean copy (no Google menus)"; mode.onclick = () => showClean(cache.get(k)); };
         if (cache.get(k)) return showClean(cache.get(k));
         msg("Loading…");
@@ -252,7 +268,7 @@
         if (tabs.length < 2 || my !== token) return;
         sel.innerHTML = tabs.map((t) => '<option value="' + esc(t.gid) + '"' + (t.gid === gid ? " selected" : "") + ">" + esc(t.name) + "</option>").join("");
         sel.hidden = false;
-        sel.onchange = () => sheetTab(f, sel.value, ++token, title, href);
+        sel.onchange = () => sheetTab(f, sel.value, ++token, title, href, c.find);
       };
       const getTabs = async () => {
         let tabs = cache.get(f.id + "|tabs");
@@ -262,7 +278,7 @@
         return { tabs: keep(f.id + "|tabs", (P().parseTabs ? P().parseTabs(r.text) : [])) };
       };
       if (f.gid) {
-        sheetTab(f, f.gid, my, title, href);
+        sheetTab(f, f.gid, my, title, href, c.find);
         getTabs().then((t) => { if (back.isConnected && t.tabs) fillTabs(t.tabs, f.gid); });
         return;
       }
@@ -274,7 +290,7 @@
       if (!t.tabs.length) return fail("Couldn't find the sheet's tabs.");
       const gid = t.tabs[0].gid;
       fillTabs(t.tabs, gid);
-      sheetTab(f, gid, my, title, href);
+      sheetTab(f, gid, my, title, href, c.find);
     }
     show(n);
     return true;
@@ -297,6 +313,21 @@
     }
     wopen.call(window, href, "_blank", "noopener"); // not readable here: Slack's own page
   }
+  const normTxt = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const taskOf = (el) => {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      if (n._cuTask && (n._cuTask.id || n._cuTask.name)) return { id: n._cuTask.local ? "" : String(n._cuTask.id || ""), name: String(n._cuTask.name || "") };
+      const id = n.dataset && n.dataset.taskId;
+      if (id && !n.classList.contains("pcm-chev")) {
+        const ch = document.querySelector('.pcm-chev[data-task-id="' + CSS.escape(id) + '"]');
+        let r = ch; while (r && !r._cuTask) r = r.parentElement;
+        return { id, name: r ? String(r._cuTask.name || "") : "" };
+      }
+    }
+    return null;
+  };
+  let lastHit = null, lastAt = 0; // what was clicked last, for buttons that open a file from code
+  document.addEventListener("click", (e) => { lastHit = e.target; lastAt = Date.now(); }, true);
   const textOf = (a) => (a.textContent || a.title || (a.querySelector("img") && a.querySelector("img").alt) || "").replace(/\s*↗\s*$/, "").trim().slice(0, 140);
   // Plain clicks on these links anywhere on this page open them here. Images next to each other
   // (a task's attachments, a comment's screenshots) open as one set: ‹ › moves between them.
@@ -309,7 +340,7 @@
     const f = fileOf(a.href);
     if (!f) return;
     e.preventDefault();
-    let list = [{ t: textOf(a), href: a.href }], at = 0;
+    let list = [{ t: textOf(a), href: a.href, find: taskOf(a) }], at = 0;
     if (isPic(f)) {
       const area = a.closest("[role=dialog], .card, section, li, .panel") || a.parentElement;
       const seen = new Set();
@@ -323,11 +354,11 @@
   window.open = function (url, ...rest) {
     try {
       const ua = navigator.userActivation, f = fileOf(url);
-      if (f && !isPic(f) && (!ua || ua.isActive) && open([{ t: "", href: String(url) }], 0)) return null;
+      if (f && !isPic(f) && (!ua || ua.isActive) && open([{ t: "", href: String(url), find: Date.now() - lastAt < 3000 && lastHit ? taskOf(lastHit) : null }], 0)) return null;
     } catch (e) {}
     return wopen.call(window, url, ...rest);
   };
   // A file kept in the extension or read from a folder: shown here when it's a picture, HTML, PDF or text.
-  const openBlob = (blob, name) => !!blob && open([{ blob, t: name || "" }], 0);
+  const openBlob = (blob, name, find) => !!blob && open([{ blob, t: name || "", find: find || (Date.now() - lastAt < 3000 && lastHit ? taskOf(lastHit) : null) }], 0);
   window.PcmViewer = { open, openBlob, fileOf };
 })();

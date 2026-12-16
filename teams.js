@@ -873,8 +873,18 @@
       if (!sel) return;
       tfOpt.client = sel.value; localStorage.setItem("teamsTraffic", JSON.stringify({ ...tfOpt, client: "" })); paint(); // the pick lasts while the page is open
     });
+    // A redraw between press and release (fresh numbers arriving) swaps the pressed button for a new
+    // one, and Chrome then reports the click on the card: remember the pressed button by its data-* so the
+    // click still reaches it, and never open the card for a press that started on a button.
+    let down = null;
+    host.addEventListener("pointerdown", (e) => {
+      const pb = e.target.closest && e.target.closest("button, a, input, select, textarea, label");
+      down = pb ? { at: Date.now(), el: pb, sel: pb.tagName === "BUTTON" ? [...pb.attributes].filter((x) => x.name.startsWith("data-")).map((x) => "[" + x.name + "=\"" + CSS.escape(x.value) + "\"]").join("") : "" } : null;
+    }, true);
     host.addEventListener("click", async (e) => {
-      const b = e.target.closest("button");
+      const fromBtn = down && Date.now() - down.at < 3000 ? down : null; down = null;
+      let b = e.target.closest("button");
+      if (!b && fromBtn) { if (fromBtn.el.isConnected) return; b = fromBtn.sel ? host.querySelector("button" + fromBtn.sel) : null; if (!b) return; } // pressed button still there = released off it: cancelled
       if (!b && !edit && !e.target.closest("a")) { const c = e.target.closest("[data-card]"); if (c) return openDetail(c.dataset.card, "all"); }
       if (!b || !host.contains(b)) return;
       const d = b.dataset, i = Number(d.i);

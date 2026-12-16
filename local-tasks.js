@@ -319,7 +319,8 @@
     closeEditor();
     // A new task starts with the team's description format, ready to fill in (same as the taskbar tracker's New task).
     const DESC0 = "Client Description: \u201c\u201d\n\nPre Description: \u201c\u201d\n\nPre File: \u201c\u201d\n\nDescription: \u201c\u201d\n\nFile: \u201c\u201d";
-    const d = d0 ? { ...d0 } : { id: uid(), name: "", md: DESC0, category: "", listId: "", listName: "", client: "", dueDateMs: 0, startDateMs: 0, estimateMs: 0, priority: "", assignees: null, parentId: "", parentName: "", applyAt: 0, ...(pre && !d0 ? { name: pre.name || "", md: pre.md || "", estimateMs: Number(pre.estimateMs) || 0, priority: pre.priority || "", ...(pre.listId ? { listId: String(pre.listId), listName: String(pre.listName || ""), client: String(pre.client || "") } : {}) } : {}) };
+    const d = d0 ? { ...d0 } : { id: uid(), name: "", md: DESC0, category: "", listId: "", listName: "", client: "", dueDateMs: 0, startDateMs: 0, estimateMs: 0, priority: "", assignees: null, parentId: "", parentName: "", applyAt: 0, ...(pre && !d0 ? { name: pre.name || "", md: pre.md ? (window.PcmDescFmt ? window.PcmDescFmt.apply(String(pre.md), {}, 1) : pre.md) : DESC0, estimateMs: Number(pre.estimateMs) || 0, priority: pre.priority || "", ...(pre.listId ? { listId: String(pre.listId), listName: String(pre.listName || ""), client: String(pre.client || "") } : {}) } : {}) };
+    if (!String(d.md || "").trim()) d.md = DESC0; // a draft or a prefill with no description still gets the format
     modal = el("div", "lt-modal");
     const dlg = el("div", "lt-dlg");
     dlg.setAttribute("role", "dialog");
@@ -648,7 +649,7 @@
     if (opt && opt.wn) {
       flash.msg = "“" + d.name + "” is now in ClickUp ✓ - adding it to What's Next… "; paint();
       const w = await wnPush(d, String(r.task.id)).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-      flash = { ...flash, at: Date.now(), msg: "“" + d.name + "” is now in ClickUp ✓ " + (w.ok ? (w.added ? "and in " + w.where + (w.rows && w.rows.length ? ", row " + w.rows.join(", ") : "") + " ✓ " : "(already in " + w.where + ") ") : "but NOT in What's Next: " + w.error + " (use 📤 Send to What's Next in its task panel) ") };
+      flash = { ...flash, at: Date.now(), msg: "“" + d.name + "” is now in ClickUp ✓ " + (w.ok ? (w.added ? "and in " + w.where + (w.rows && w.rows.length ? ", row " + w.rows.join(", ") : "") + " ✓ " : (w.fixed ? "and its row in " + w.where + " tidied (chips, Category) ✓ " : "(already in " + w.where + ") ")) : "but NOT in What's Next: " + w.error + " (use 📤 Send to What's Next in its task panel) ") };
     }
     if (r.relErr) alert(r.relErr);
     setTimeout(paint, 20500);

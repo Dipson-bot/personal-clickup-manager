@@ -174,7 +174,7 @@
         '<label class="xa-g xa-a">When <select class="xa-when"><option value="est"></option><option value="custom">At a custom time…</option></select></label>' +
         '<input class="xa-time" type="text" hidden>' +
         '<label class="xa-g xa-a">Start date <select class="xa-start"><option value="keep">Keep as it is</option><option value="today">Today</option><option value="pick">Pick a date…</option><option value="repick" hidden>Pick another date…</option></select></label>' +
-        '<label class="xa-g xa-a">Due date <select class="xa-due"><option value="today">Today</option><option value="keep">Keep as it is</option><option value="pick">Pick a date…</option><option value="repick" hidden>Pick another date…</option></select></label>' +
+        '<label class="xa-g xa-a" style="display:none">Due date <select class="xa-due"><option value="today">Today</option><option value="keep">Keep as it is</option><option value="pick">Pick a date…</option><option value="repick" hidden>Pick another date…</option></select></label>' +
         '<label class="xa-daily" title="Do it again every day, not just once"><input type="checkbox"> Every day</label>';
       stop.parentNode.after(o);
       xaWire(b, o, box);
@@ -236,7 +236,7 @@
   }
   const xaDayTxt = (v) => (v === "today" ? "today" : Number(v) > 0 ? new Date(Number(v)).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) : "");
   function xaSummary(mk, rule) {
-    const dates = (r) => [r && xaDayTxt(r.start) ? "start " + xaDayTxt(r.start) : "", r && xaDayTxt(r.due) ? "due " + xaDayTxt(r.due) : ""].filter(Boolean).join(", ");
+    const dates = (r) => [r && xaDayTxt(r.start) ? "start " + xaDayTxt(r.start) : "", ""].filter(Boolean).join(", ");
     if (mk) return "Completes itself " + acWhen() + (dates(mk) ? " - " + dates(mk) : "");
     if (rule) return (rule.action === "complete" ? "Completes itself " : "The timer stops ") + ruleWhen(rule) + (rule.action === "complete" && dates(rule) ? " - " + dates(rule) : rule.daily ? ", every day" : "");
     return "";

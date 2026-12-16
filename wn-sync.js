@@ -119,6 +119,23 @@
   const HEAD = { name: "Task", status: "Status", priority: "Priority", assignee: "Assignee", start: "Start Date", due: "Due Date", estimate: "Estimated Time", desc: "Task Description" };
   // What differs between a sheet row and its ClickUp task. Each difference says what to write either way:
   // sheet: { header: value } for the hub, cu: one change for ClickUp.
+  // How a description part reads in both places: ClickUp's [url](url) is the bare URL in the tab (team hub wnRich),
+  // and a closing quote ClickUp pulled into a link ("…png”") is not part of the address.
+  const shown = (s) => String(s || "").replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, (all, t, u) => (!t || t === u ? u : t + " " + u)).replace(/(https?:\/\/\S*?)["\u201c\u201d']+(?=\s|$)/g, "$1");
+  // Word-by-word difference of two texts: { a: [{ t, d }], b: [...] }, d = this piece isn't in the other one.
+  function diffWords(a, b) {
+    const tok = (s) => String(s || "").match(/\S+|\s+/g) || [], key = (t) => (/^\s+$/.test(t) ? " " : t);
+    const A = tok(a), B = tok(b), n = A.length, m = B.length;
+    if (n * m > 250000) return { a: [{ t: A.join(""), d: true }], b: [{ t: B.join(""), d: true }] };
+    const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = key(A[i]) === key(B[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const ra = [], rb = [], push = (r, t, d) => { const l = r[r.length - 1]; if (l && l.d === d) l.t += t; else r.push({ t, d }); };
+    let i = 0, j = 0;
+    while (i < n && j < m) { if (key(A[i]) === key(B[j])) { push(ra, A[i++], false); push(rb, B[j++], false); } else if (L[i + 1][j] >= L[i][j + 1]) push(ra, A[i++], true); else push(rb, B[j++], true); }
+    while (i < n) push(ra, A[i++], true);
+    while (j < m) push(rb, B[j++], true);
+    return { a: ra, b: rb };
+  }
   function diffRow(row, n, tab, fmt) {
     // Client Description is the team's own column: never filled or compared from ClickUp.
     const out = [], has = (k) => k !== "clientdescription" && tab.col[k] != null;
@@ -138,18 +155,20 @@
       const keys = [["cd", "Client Description", "clientdescription"], ["pd", "Pre Description", "taskdescription"], ["pf", "Pre File", "taskdescription"], ["d", "Description", "workfile"], ["f", "File", "workfile"]].filter((x) => has(x[2]));
       // ClickUp's markdown collapses runs of spaces, so whitespace alone is not a difference.
       // ClickUp's [url](url) is written into the tab as the bare URL (team hub wnRich), so it counts as the same.
-      const ws = (s) => String(s || "").replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, (all, t, u) => (!t || t === u ? u : t + " " + u)).replace(/\s+/g, " ").trim();
+      const ws = (s) => shown(s).replace(/\s+/g, " ").trim();
       const differ = keys.filter(([k]) => ws(sp[k]) !== ws(n.desc[k]));
       if (differ.length) {
         const set = {}; if (has("clientdescription")) set["Client Description"] = n.desc.cd; if (has("taskdescription")) set["Task Description"] = taskDescCell(n.desc); if (has("workfile")) set["Work File"] = workFileCell(n.desc);
         const full = { cd: has("clientdescription") ? sp.cd : n.desc.cd, pd: has("taskdescription") ? sp.pd : n.desc.pd, pf: has("taskdescription") ? sp.pf : n.desc.pf, d: has("workfile") ? sp.d : n.desc.d, f: has("workfile") ? sp.f : n.desc.f };
+        const parts = differ.map(([k, l]) => ({ label: l, sheet: sp[k] || "", cu: n.desc[k] || "" }));
         add("desc", "Description (" + differ.map((x) => x[1]).join(", ") + ")", differ.map(([k, l]) => l + ": " + (sp[k] || "(empty)")).join("\n"), differ.map(([k, l]) => l + ": " + (n.desc[k] || "(empty)")).join("\n"), set, { kind: "description", text: composeDesc(full), expected: n.descRaw });
+        out[out.length - 1].parts = parts;
       }
     }
     return out;
   }
 
-  const api = { MONTHS, ymd, msYmd, hkey, title, monday, weekLabel, weekFor, fmtEst, parseEst, parseDay, customVal, descParts, composeDesc, normTask, rowFor, readTab, diffRow, people };
+  const api = { shown, diffWords, MONTHS, ymd, msYmd, hkey, title, monday, weekLabel, weekFor, fmtEst, parseEst, parseDay, customVal, descParts, composeDesc, normTask, rowFor, readTab, diffRow, people };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.PcmWnSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

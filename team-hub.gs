@@ -116,8 +116,8 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
-const DATA_HUB_BASE = "2026-12-09c";
-const HUB_VERSION = "2026-12-11b";
+const DATA_HUB_BASE = "2026-12-16a";
+const HUB_VERSION = "2026-12-16a";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -1616,15 +1616,15 @@ function wnPlan(vals, rows, isSep) {
   const have = {}, haveId = {}, cI = col.clickuptaskid;
   for (let r = hr + 1; r < vals.length; r++) {
     const t = String(vals[r][cT] == null ? "" : vals[r][cT]).trim().toLowerCase(); if (t) have[t] = 1;
-    const id = cI != null ? String(vals[r][cI] == null ? "" : vals[r][cI]).trim() : ""; if (id) haveId[id] = 1;
+    const id = cI != null ? String(vals[r][cI] == null ? "" : vals[r][cI]).trim() : ""; if (id && !haveId[id]) haveId[id] = r + 1;
   }
-  const groups = {}, order = [];
+  const groups = {}, order = [], dupes = [];
   let skipped = 0;
   rows.forEach(function (x) {
     const t = String(x.cells.task || "").trim().toLowerCase(), id = String(x.cells["clickup task id"] || "").trim();
     // A row from ClickUp is a duplicate only when its task ID is already in the tab (weekly tasks share a name).
-    if (!t || (id ? haveId[id] : have[t])) { skipped++; return; }
-    have[t] = 1; if (id) haveId[id] = 1;
+    if (!t || (id ? haveId[id] : have[t])) { skipped++; if (id && haveId[id] > 0) dupes.push({ row: haveId[id], x: x }); return; }
+    have[t] = 1; if (id) haveId[id] = -1;
     if (!groups[x.week.start]) { groups[x.week.start] = { week: x.week, rows: [] }; order.push(x.week.start); }
     groups[x.week.start].rows.push(x);
   });
@@ -1639,7 +1639,7 @@ function wnPlan(vals, rows, isSep) {
   });
   // The label sits on its own row when the tab's first week does it that way (and in an empty tab).
   const sep = !blocks.length || !String(vals[blocks[0].row][cT] == null ? "" : vals[blocks[0].row][cT]).trim();
-  return { hr: hr, col: col, sep: sep, ops: ops, skipped: skipped, blocks: blocks.length };
+  return { hr: hr, col: col, sep: sep, ops: ops, skipped: skipped, dupes: dupes, blocks: blocks.length };
 }
 // A real fill colour, not white or a near-white the tab uses on plain rows.
 function wnColoured(c) { const m = String(c || "").toLowerCase().match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/); return !!m && [m[1], m[2], m[3]].some(function (x) { return parseInt(x, 16) < 0xf0; }); }
@@ -1729,6 +1729,30 @@ function wnFillSheet(ss, sh, q, me) {
     op.rows.forEach(function (x, i) { [col.taskdescription, col.workfile].forEach(function (j) { const v = j == null ? "" : out[(p.sep ? 1 : 0) + i][j]; if (v) wnRich(sh.getRange(firstTask + i, j + 1), v, labStyle); }); });
     ranges.push({ a: at1, n: out.length });
   };
+  // The task's row is already there but as plain text (the workbook's own ClickUp sync gets there first):
+  // give it the tab's chips and formats, and fill it in. A row that already has its chips is left alone.
+  let fixed = 0;
+  const cC = col.category;
+  if (p.dupes.length && cC != null && lastRow > p.hr + 1) {
+    const dv = sh.getRange(p.hr + 2, cC + 1, lastRow - p.hr - 1, 1).getDataValidations();
+    let vt = 0; for (let i = dv.length - 1; i >= 0 && !vt; i--) if (dv[i][0]) vt = p.hr + 2 + i;
+    p.dupes.forEach(function (d) {
+      if (!vt || (dv[d.row - p.hr - 2] && dv[d.row - p.hr - 2][0])) return;
+      const src = sh.getRange(vt, 1, 1, lastCol), dst = sh.getRange(d.row, 1, 1, lastCol), cur = vals[d.row - 1];
+      src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false); // the chips only: the row keeps its own colours
+      Object.keys(d.x.cells).forEach(function (k) {
+        const j = col[wnNorm(k)], v = d.x.cells[k];
+        if (j == null || v === "" || v == null || k === "sent status" || k === "clickup task id") return;
+        const now = String(cur[j] == null ? "" : cur[j]);
+        // descriptions: written when empty or carrying the sync's doubled quotes (""text""); anyone's own text stays
+        if (j === col.taskdescription || j === col.workfile) { if (!now.trim() || /""""|""[^"\s]|[^"\s]""|\u201c"|"\u201d/.test(now)) wnRich(sh.getRange(d.row, j + 1), v, labStyle); }
+        else if (now.trim() === "") sh.getRange(d.row, j + 1).setValue(v);
+      });
+      boolCols.forEach(function (j) { if (cur[j] === "") sh.getRange(d.row, j + 1).setValue(false); });
+      const cd = col.clientdescription; if (cd != null && /^["\u201c\u201d\s]+$/.test(String(cur[cd] == null ? "" : cur[cd]))) sh.getRange(d.row, cd + 1).setValue("");
+      fixed++;
+    });
+  }
   let added = 0;
   // New weeks after everything go first (nothing above moves), then the rest from the bottom up.
   p.ops.filter(function (o) { return o.type === "append"; }).forEach(function (o) {
@@ -1750,7 +1774,7 @@ function wnFillSheet(ss, sh, q, me) {
   });
   ranges.sort(function (a, b) { return a.a - b.a; });
   const rows = ranges.map(function (g) { return g.n > 1 ? g.a + "-" + (g.a + g.n - 1) : String(g.a); });
-  return { ok: true, added: added, skipped: p.skipped, tab: sh.getName(), account: me, rows: rows, url: ss.getUrl() + "#gid=" + sh.getSheetId() + (ranges.length ? "&range=A" + ranges[0].a : "") };
+  return { ok: true, added: added, skipped: p.skipped, fixed: fixed, tab: sh.getName(), account: me, rows: rows, url: ss.getUrl() + "#gid=" + sh.getSheetId() + (ranges.length ? "&range=A" + ranges[0].a : "") };
 }
 // Change cells of rows already in a What's Next tab, found by their ClickUp Task ID (never by row number,
 // so rows moved meanwhile are still right). q.sheet = the tab's link (#gid), q.edits = [{ id, set: { header: value } }].

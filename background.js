@@ -40,7 +40,7 @@ import {
 import { driveFree, newMoveJob, moveStep, remapSyncState, readMoved, writeMoved } from "./lib-drivemove.js"; // two Google accounts in Drive Sync
 import { runAllAccounts, runAccountLogin, readAgentRouterLogin, URLS, GITHUB_KEEP_COOKIES } from "./lib-automation.js";
 import { runTechChecks, bestGscProperty, accountForSite, normUrl as techNormUrl } from "./lib-techcheck.js";
-import { getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, fetchTeamProgress, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, taskHandover, taskTeamOwn, projectMatchesName, projectListName, setPausedClients, setExtraEvenSplit } from "./lib-clickup.js";
+import { getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, fetchTeamProgress, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, taskHandover, taskTeamOwn, projectMatchesName, projectListName, setPausedClients, setExtraEvenSplit, fileFieldLinks, isDoneStatusName } from "./lib-clickup.js";
 import { resolveRelayKey, pickProbeModel, probeRelay } from "./lib-availability.js";
 import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly, gcalConnect, gcalDisconnect, gcalRefresh, gcalDue } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
 import { tidyCollect, tidyLines, tidyResolved, tidyDayOk, tidyUrgent, tidyDateShort, tidyComments, tidyClip } from "./lib-tidy.js";
@@ -2414,6 +2414,7 @@ async function getOpenTasks(cfg, force, tag, assignee) {
       dependsOn: (Array.isArray(t.dependencies) ? t.dependencies : []).filter((d) => d && String(d.task_id) === String(t.id) && d.depends_on).map((d) => String(d.depends_on)),
       // When ClickUp last changed it (a new comment counts) - Unread comments rechecks those first.
       updatedMs: Number(t.date_updated) || 0,
+      fileLinks: fileFieldLinks(t.markdown_description || t.description || t.text_content || ""),
     };
   });
   const data = { tasks, deadlineTasks: [], trackedTasks: [] };
@@ -2619,12 +2620,12 @@ async function maybeAutoDailyUpdate() {
   if (!text) {
     const d = await getDoneToday(true).catch(() => null);
     if (!d || !d.ok) { if (next.n >= 3) await notify("daily-update", "Daily update not sent", "Couldn't read today's completed tasks from ClickUp. Open Wrap up the day and press Send.", undefined, chrome.runtime.getURL("wrapup.html")).catch(() => {}); return; }
-    if (!(d.tasks || []).some((t) => !PcmDailyUpdate.isExtra(t))) {
-      await chrome.storage.local.set({ dailyUpdateSent: { day, at: Date.now(), skipped: "nothing completed", how: "auto" } });
-      await notify("daily-update", "Daily update not sent", "No tasks were completed today, so nothing was posted in #" + DAILY_UPDATE_CHANNEL + ".", undefined, chrome.runtime.getURL("wrapup.html")).catch(() => {});
+    if (![...(d.tasks || []), ...(d.inProgress || [])].some((t) => !PcmDailyUpdate.isExtra(t))) {
+      await chrome.storage.local.set({ dailyUpdateSent: { day, at: Date.now(), skipped: "nothing completed or in progress", how: "auto" } });
+      await notify("daily-update", "Daily update not sent", "No tasks were completed or left in progress today, so nothing was posted in #" + DAILY_UPDATE_CHANNEL + ".", undefined, chrome.runtime.getURL("wrapup.html")).catch(() => {});
       return;
     }
-    text = PcmDailyUpdate.build(d.tasks || [], {});
+    text = PcmDailyUpdate.build(d.tasks || [], { inProgress: d.inProgress || [] });
   }
   const r = await sendDailyUpdate(text, "auto");
   if (r.ok) await notify("daily-update", "Daily update sent \u2713", "Posted in #" + r.channel + " at " + new Date(r.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ".", undefined, r.link).catch(() => {});
@@ -2889,7 +2890,7 @@ async function getDoneToday(force, maxAgeMs = 60000) {
   const cfg = await getClickupConfig();
   if (!cfg || !cfg.token || !cfg.teamId || cfg.userId == null) return { ok: false, reason: "not-configured" };
   const from = new Date().setHours(0, 0, 0, 0);
-  if (!force && doneTodayCache && doneTodayCache.day === from && Date.now() - doneTodayCache.at < maxAgeMs) return { ok: true, tasks: doneTodayCache.tasks };
+  if (!force && doneTodayCache && doneTodayCache.day === from && Date.now() - doneTodayCache.at < maxAgeMs) return { ok: true, tasks: doneTodayCache.tasks, inProgress: doneTodayCache.inProgress || [] };
   try {
     const rows = await fetchDoneBetween(cfg.token, cfg.teamId, cfg.userId, from, Date.now());
     // Some subtasks come back without their description: read those one by one
@@ -2908,8 +2909,15 @@ async function getDoneToday(force, maxAgeMs = 60000) {
     const settings = await getSettings();
     await annotateClients(cfg.token, { tasks: rows }, settings.cuClientLevel || "auto");
     const tasks = rows.map((r) => ({ id: r.id, name: r.name, url: r.url, parentId: r.parentId, client: r.client || "", links: r.links || [], fileLinks: r.fileLinks || [], doneAt: r.doneAt }));
-    doneTodayCache = { day: from, at: Date.now(), tasks };
-    return { ok: true, tasks };
+    // Left in progress = carried on tomorrow: listed too (my open tasks, read at most every 3 minutes anyway)
+    let inProgress = [];
+    try {
+      const o = await getOpenTasks(cfg, false);
+      inProgress = ((o && o.data && o.data.tasks) || []).filter((t) => /^in[\s-]*progress$/i.test(String(t.status || "").trim()))
+        .map((t) => ({ id: t.id, name: t.name, url: t.url, parentId: t.parentId, client: t.client || "", fileLinks: t.fileLinks || [] }));
+    } catch (e) {}
+    doneTodayCache = { day: from, at: Date.now(), tasks, inProgress };
+    return { ok: true, tasks, inProgress };
   } catch (e) {
     return { ok: false, error: String(e && e.message ? e.message : e) };
   }
@@ -4339,6 +4347,26 @@ chrome.storage.onChanged.addListener((ch, area) => {
   getSettings().then((s) => { if (petDeskOn(s) && !s.petOff) deskLink().catch(() => {}); }).catch(() => {});
 });
 // Ranky changes made in the tracker (right-click Look, its Show/Hide Ranky): into this extension's settings.
+// The Tracker changed the timer in ClickUp itself: read the running timer now and save it, so every page
+// shows it within a second instead of at the next minute's check; the full refresh follows.
+let deskTimerAt = 0;
+async function deskTimerChanged() {
+  // several changes close together (Stop then Start): one read 1.5 s after the last of them
+  const my = deskTimerAt = Date.now();
+  await new Promise((r) => setTimeout(r, 1500));
+  if (my !== deskTimerAt) return;
+  const cfg = await getClickupConfig().catch(() => null);
+  if (!cfg || !cfg.token || !cfg.teamId) return;
+  const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId).catch(() => undefined);
+  if (cur !== undefined) {
+    const st = (await getClickupState().catch(() => null)) || {};
+    const running = cur ? { taskId: String(cur.taskId), taskName: cur.taskName || cuTaskNameIn(st, String(cur.taskId)), startMs: cur.startMs, id: cur.id } : null;
+    await setClickupState({ ...st, running, activeTaskId: running ? running.taskId : null });
+    if (running) await patchStateTask(running.taskId, { status: "in progress" }).catch(() => {});
+  }
+  clearFilterCache();
+  refreshClickup({ includeTasks: true }).catch(() => {});
+}
 async function deskPetCmds(r) {
   const cs = r && Array.isArray(r.petCmds) ? r.petCmds : [];
   const patch = {};
@@ -4357,6 +4385,7 @@ async function deskPetCmds(r) {
     if (c && c.type === "rankyHush") { try { chrome.tts.stop(); } catch (e) {} } // "Ranky stop" said to the desktop Ranky
     if (c && c.type === "rankySay" && c.text) { const sayId = Number(c.id) || 0; rankySpeak(String(c.text).slice(0, 2000)).then(() => deskPost({ ext: chrome.runtime.id, saidDone: sayId }, 3000)).catch(() => {}); }
     if (c && c.type === "remAct" && /^rem-[\w-]{1,80}$/.test(String(c.id || ""))) { remAct(String(c.id), c.btn === 1 ? 1 : 0).catch(() => {}); chrome.storage.local.set({ rankyAct: { kind: "", at: Date.now() } }).catch(() => {}); } // Snooze / Done on Ranky's reminder
+    if (c && c.type === "timerChanged") deskTimerChanged().catch(() => {}); // started / stopped / completed in the Tracker
     if (c && c.type === "petCalm" && typeof c.calm === "boolean") patch.petCalm = c.calm;
     if (c && c.type === "petNotify" && typeof c.on === "boolean") patch.petNotify = c.on;
     if (c && c.type === "petVoice" && typeof c.on === "boolean") patch.rankyVoice = c.on;
@@ -7961,7 +7990,7 @@ function autoDayMs(v, hour) {
 }
 async function autoDates(cfg, key, rec) {
   if (!rec) return;
-  const start = autoDayMs(rec.start, 8), due = autoDayMs(rec.due, 17);
+  const start = autoDayMs(rec.start, 8), due = 0; // the due date becomes the completion day (setTaskStatus)
   if (!start && !due) return;
   try {
     if (start && due) await setTaskDates(cfg.token, key, start, Math.max(due, new Date(start).setHours(17, 0, 0, 0))); // due never before the start day's end
@@ -12972,7 +13001,7 @@ async function slackReportsCollect(onlyClient) {
 // newer one is sent, so the folder never holds a stale "latest". Read only: nothing
 // is changed in Slack or Google.
 // storage teamDocs { at, list: [doc (lib-teamdocs.js) + { byName, text, readAt, hash, err, file }] }
-const TEAMDOCS_MS = 3 * 3600000, TEAMDOCS_READ_MS = 12 * 3600000, TEAMDOCS_DAYS = 60, TEAMDOCS_TEXT = 60000;
+const TEAMDOCS_MS = 30 * 60000, TEAMDOCS_READ_MS = 12 * 3600000, TEAMDOCS_DAYS = 60, TEAMDOCS_TEXT = 60000;
 let teamDocsBusy = false;
 async function teamDocRead(T, d, s) {
   if (d.slack && d.slack.dl) {
@@ -12997,6 +13026,33 @@ async function teamDocRead(T, d, s) {
 }
 const teamDocHtml = (h) => String(h || "").replace(/<!--[\s\S]*?-->/g, "").replace(/<(style|script|svg|noscript|iframe|template)\b[\s\S]*?<\/\1>/gi, "")
   .replace(/<(img|link|meta|source|video|audio)\b[^>]*>/gi, "").replace(/\s(style|on\w+)\s*=\s*("[^"]*"|'[^']*')/gi, "").replace(/\s+/g, " ").slice(0, 300000);
+// The quick Slack check saw a new message naming a team doc (KPI targets, wins, strategy... in its text, file
+// names or link titles): search for it in a minute (Slack's search needs a moment to index a new message) and
+// once more 5 minutes later, so the site page shows it within minutes instead of at the next 30-minute check.
+async function teamDocsWatch(byChannel) {
+  const T = globalThis.PcmTeamDocs;
+  if (!T || !byChannel) return;
+  const g = await chrome.storage.local.get(["teamDocsSeenTs", "teamDocsDue"]);
+  const seen = Number(g.teamDocsSeenTs) || Date.now() / 1000 - 3600; // first run: only the last hour counts
+  let top = seen, hit = false;
+  for (const msgs of Object.values(byChannel)) for (const m of msgs || []) {
+    const ts = Number(m && m.ts) || 0;
+    if (ts <= seen) continue;
+    if (ts > top) top = ts;
+    const txt = [m.text, ...(m.files || []).map((f) => f && (f.name + " " + (f.title || ""))), ...(m.attachments || []).map((a) => a && (a.title || ""))].join(" ");
+    if ((m.files && m.files.length || /https?:\/\//.test(txt)) && T.kindOf(txt)) hit = true; // a shared doc, not a word in chat
+  }
+  const patch = top > seen ? { teamDocsSeenTs: top } : {};
+  if (hit && !(Array.isArray(g.teamDocsDue) && g.teamDocsDue.length)) patch.teamDocsDue = [Date.now() + 60000, Date.now() + 6 * 60000]; // a check already waiting isn't pushed back
+  if (Object.keys(patch).length) await chrome.storage.local.set(patch);
+}
+async function teamDocsDueRun() {
+  const { teamDocsDue } = await chrome.storage.local.get("teamDocsDue");
+  const due = Array.isArray(teamDocsDue) ? teamDocsDue : [];
+  if (!due.length || due[0] > Date.now() || teamDocsBusy) return;
+  await chrome.storage.local.set({ teamDocsDue: due.slice(1) });
+  await teamDocsCheck(true).catch((e) => diagLog("team docs", String(e && e.message ? e.message : e)));
+}
 async function teamDocsCheck(force) {
   const T = globalThis.PcmTeamDocs;
   if (!T || (await isHelperOnly())) return { ok: false, error: "not available" };
@@ -13053,7 +13109,7 @@ async function teamDocsCheck(force) {
           const w = await deskFiles({ op: "clientFile", client: d.client, name: (d.label + " (latest from Slack).txt"), b64: abToB64(new TextEncoder().encode(head + (r.text || "(No text to show: " + (d.slack ? "the file is saved next to this note" : "open the link above") + ")")).buffer) }, 30000);
           if (w && w.ok) d.file = "folder";
         }
-      } catch (e) { d.err = String((e && e.message) || e).slice(0, 120); d.readAt = Date.now(); }
+      } catch (e) { d.err = String((e && e.message) || e).slice(0, 120); d.readAt = Date.now() - TEAMDOCS_READ_MS + TEAMDOCS_MS; } // failed: tried again at the next check, not in 12 hours
       await new Promise((x) => setTimeout(x, 300));
     }
     await chrome.storage.local.set({ teamDocs: { at: Date.now(), list } });
@@ -13162,6 +13218,7 @@ async function slackQuickCheck(force) {
     // cnotePollChannels files client notices and tags from those channels, and reads new DMs itself
     if (changed.length) { await cnotePollChannels(changed, map, s).catch(() => null); if (chans.length) await slackMentionsUpdate(byChannel, [], map, s); }
     else await slackMentionsUpdate(byChannel, [], map, s); // also reads new DMs; notifies what's new
+    await teamDocsWatch(byChannel).catch(() => {}); // byChannel now holds the new DMs too
     return { ok: true, read: chans.length + changed.length };
   } finally { slackQuickRunning = false; }
 }
@@ -13833,6 +13890,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     }
   } else if (alarm.name === SLACK_FAST_ALARM) {
     deskPetPoll().catch(() => {});
+    teamDocsDueRun().catch(() => {});
     await slackQuickCheck().catch(() => {});
   } else if (alarm.name === OTP_ALARM) {
     otpBurst().catch(() => {});
@@ -14051,6 +14109,7 @@ async function undoAfter(pre, msg, r) {
     fields = [k === "due" ? "due" : k === "start" ? "start" : k];
     before = r && r.before;
     if (k === "status" && msg.change.value) label = "Status set to " + msg.change.value + nm;
+    if (k === "status" && isDoneStatusName(msg.change.value) && before && "dueDateMs" in before) fields.push("due"); // undo brings the old due date back too
   }
   if (!before || !fields.every((f) => ["due", "start", "estimate", "status", "priority"].includes(f))) return;
   await undoPush({ kind: "cu", label: label || undoFieldWord(fields) + " changed" + nm, ops: [{ t: "fields", taskId, name: pre.name || "", fields, before, assignee: msg.assignee || "" }] });
@@ -15610,7 +15669,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
           let r = {};
           try {
             await setTaskStatus(cfg.token, taskId, "complete");
-            await patchStateTask(taskId, { status: "complete", done: true }).catch(() => {}); // every card at once
+            await patchStateTask(taskId, { status: "complete", done: true, dueDateMs: Date.now() }).catch(() => {}); // every card at once
             const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId).catch(() => null);
             if (cur && String(cur.taskId) === taskId) await stopTimer(cfg.token, cfg.teamId).catch(() => {});
             const st = (await getClickupState().catch(() => null)) || {};
@@ -17299,7 +17358,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
               if (!before.startDateMs) { sendResponse({ ok: false, skipped: true, error: "has no start date to move" }); break; }
               body = { start_date: before.startDateMs + Math.round(Number(ch.days) || 0) * 86400000 };
             } else body = { start_date: shiftDueToDay(before.startDateMs, Number(ch.dayMs)) };
-          } else if (ch.kind === "status") body = { status: String(ch.value || "") };
+          } else if (ch.kind === "status") { body = { status: String(ch.value || "") }; if (isDoneStatusName(body.status)) { body.due_date = Date.now(); body.due_date_time = false; } }
           else if (ch.kind === "priority") body = { priority: PRIO[String(ch.value || "none").toLowerCase()] ?? null };
           else if (ch.kind === "estimate") body = { time_estimate: Math.max(0, Math.round(Number(ch.ms) || 0)) };
           else if (ch.kind === "name" && String(ch.value || "").trim()) body = { name: String(ch.value).trim().slice(0, 500) };
@@ -17311,11 +17370,13 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
             if ("startDateMs" in b) body.start_date = b.startDateMs || null;
           }
           if (!body) throw new Error("nothing to change");
-          await put(body);
+          if (ch.kind === "status" && body.due_date) { try { await put(body); } catch (e) { if (e && e.status === 429) throw e; delete body.due_date; delete body.due_date_time; await put(body); } }
+          else await put(body);
           // Every card shows the change at once (the refresh afterwards confirms).
           try {
             const f = {};
             if (body.status) { f.status = body.status; f.done = /^(complete|done|closed)$/i.test(body.status); }
+            if (body.due_date) f.dueDateMs = body.due_date;
             if ("time_estimate" in body) f.estimateMs = Number(body.time_estimate) || 0;
             if ("priority" in body) { const nm = Object.keys(PRIO).find((k) => PRIO[k] === body.priority); f.priority = nm && nm !== "none" ? nm : ""; }
             if (Object.keys(f).length) await patchStateTask(taskId, f);

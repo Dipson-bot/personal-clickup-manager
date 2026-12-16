@@ -1,5 +1,27 @@
 # Changelog
 
+## v4.7.2
+
+- Teams: pressing a button and sliding off before letting go cancels it again (only a button swapped by fresh numbers mid-click still gets the click).
+- Tracker Start, Stop and Complete close together are all picked up (the extension reads once, just after the last one).
+- Team docs shared in Slack: only a message with a file or link counts, and a check already waiting is not pushed back by newer messages.
+- Bulk complete: if ClickUp refuses the new due date, the task is still completed.
+- What’s Next check: click “Differs from What’s Next” to see ClickUp and the sheet’s row side by side, with the differing words highlighted (green only in ClickUp, red only in the sheet). A closing quote that ClickUp pulled into a link no longer counts as a difference.
+- File reader: a What’s Next sheet, Doc or report opened from a task now scrolls to that task and highlights it (What’s Next finds it by its ClickUp Task ID, else its name); the top bar says when the task isn’t in there.
+- What's Next: when a new task's row is already in the tab as plain text (added by the workbook's own ClickUp sync a moment earlier), New task › ClickUp + What's Next now gives that row the tab's chips (Category, Priority, Assignee, Status), fills the Category you picked and rewrites its descriptions cleanly instead of skipping it. Needs the team hub and Google data hubs updated (2026-12-16a).
+- New task: the description always starts with the team format (Client Description, Pre Description, Pre File, Description, File), also when the task is started from a client, a site page or a saved draft; text passed in goes into Pre Description and its links into File.
+- What's Next: each task is one row in the sheet's order (Week, Task, Client Description, Category, Priority, Status, Assignee, Task Description, Task Type, Est.), and the table scrolls sideways instead of squeezing.
+- Site monitor: the KPI targets tab shows whenever a KPI doc was sent, even when it can't be read or isn't a target table yet, and says why; a doc that couldn't be read is tried again within 30 minutes.
+- Site monitor: a KPI targets, wins or strategy doc sent in Slack now shows on the site page within a few minutes (it was every 3 hours); an open site page updates by itself.
+- Starting, stopping or completing a task in the ClickUp Tracker (or its Ranky) now shows in the extension within a second or two instead of after a minute or more.
+- Task lists: a green edge on a task row now only means done. Your team's clients are shown by the green client pill alone.
+- Teams: clicking In-house (or Not on this team) opens that section instead of sometimes opening the whole team page when the numbers were refreshing at that moment.
+- Completing a task now sets its due date to the day it was completed, whichever way it was completed (tick, auto-complete, taskbar tracker, Ranky, bulk edit). If ClickUp refuses the date, the task is still completed.
+- Task lists: the Due date shows in full (Dec 18) instead of being cut to Dec …
+- Daily Tasks Update: back to Click Here (or Click Here 1, Click Here 2 … for several), with the links taken only from each task's File: field.
+- Daily Tasks Update: tasks you leave In Progress (to carry on tomorrow) are listed too, under In Progress in each project, after the completed ones.
+- Reminders: the calendar (the same one as the date at the top, with Nepali dates, holidays, leave, tasks due, reminders and meetings) now sits under New reminder, with a red ring on days whose times clash; click a day to see everything on it, jump to a reminder, or add one on that day. Reminders on picked days or set dates of the month now show in the calendar too. The page is calmer: a date badge on each upcoming reminder, Duplicate / Delete show when you point at a reminder, Past is folded, and long notes fold again.
+
 ## v4.7.1
 
 - Daily Tasks Update: each task now shows only the links from its File: field, as File: "link1, link2", instead of Click Here 1, Click Here 2 … for every link in the description (Pre File and other links are left out).

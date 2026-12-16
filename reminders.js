@@ -628,6 +628,177 @@
     return true;
   }
 
+  // ---------- Options > Reminders: the month calendar under New reminder ----------
+  // Each day shows its reminders (amber dots, warmer = busier), meetings (blue), days off (striped) and a
+  // clash mark; a click lists that day below the grid. Meetings, holidays and leave come from calendar.js.
+  const ymdOf = (ts) => { const d = new Date(ts); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
+  const hm = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  // The time reminder r rings on the day starting at dayTs, or 0. A repeating one's at is its next time, so
+  // days before it show nothing.
+  function ringsOn(r, dayTs) {
+    if (!r || r.done || r.active === false || r.paused || !(Number(r.at) > 0)) return 0;
+    const at = new Date(Number(r.at)), day = new Date(dayTs), k = ymdOf(dayTs), rep = r.repeat || "none";
+    const t = new Date(day.getFullYear(), day.getMonth(), day.getDate(), at.getHours(), at.getMinutes()).getTime();
+    if (rep === "none") return ymdOf(at.getTime()) === k ? Number(r.at) : 0;
+    if (rep === "days") return normDays(r.days).includes(k) && t >= Number(r.at) - 60000 ? t : 0;
+    if (k < ymdOf(at.getTime())) return 0;
+    const dow = day.getDay();
+    if (rep === "daily") return t;
+    if (rep === "weekdays") return dow !== 0 && dow !== 6 ? t : 0;
+    if (rep === "weekly") return dow === at.getDay() ? t : 0;
+    if (rep === "dates") return normDates(r.dates).includes(day.getDate()) ? t : 0;
+    return 0;
+  }
+  const CLASH_MS = 10 * 60000;
+  // Everything on one day: { items (time order, clash marked), off, note }.
+  function dayOf(list, dayTs) {
+    const items = [];
+    for (const r of list) { const t = ringsOn(r, dayTs); if (t) items.push({ kind: "rem", t, end: t, title: String(r.text || "Reminder"), id: r.id, daily: r.repeat === "daily" || r.repeat === "weekdays" }); }
+    const C = window.PcmCalendar;
+    let off = "", note = "";
+    try {
+      const mid = dayTs + 12 * 3600000;
+      for (const e of (C && C.eventsOn ? C.eventsOn(mid) : [])) {
+        if (!e) continue;
+        if (e.kind === "holiday") off = e.title || "Holiday";
+        else if (e.kind === "wfh") note = e.title || "Work from home";
+        else if (e.kind === "meet") { const t = e.allDay ? 0 : Number(e.startTs) || 0; items.push({ kind: "meet", t, end: Number(e.endTs) || t + 30 * 60000, title: String(e.title || "Meeting"), allDay: !!e.allDay || !t }); }
+        else {
+          const m = /^(\d{1,2}):(\d{2})/.exec(String(e.time || "")), d = new Date(dayTs);
+          const t = m ? new Date(d.getFullYear(), d.getMonth(), d.getDate(), +m[1], +m[2]).getTime() : 0;
+          items.push({ kind: "event", t, end: t ? t + 30 * 60000 : 0, title: String(e.title || "Event"), allDay: !t });
+        }
+      }
+      const lv = C && C.leaveOn ? C.leaveOn(mid) : null;
+      if (lv && !off) off = lv.half === "am" ? "On leave (morning)" : lv.half === "pm" ? "On leave (afternoon)" : "On leave";
+    } catch (e) {}
+    items.sort((a, b) => (a.allDay ? -1 : 0) - (b.allDay ? -1 : 0) || a.t - b.t);
+    const timed = items.filter((x) => !x.allDay && x.t);
+    for (let i = 0; i < timed.length; i++) for (let j = i + 1; j < timed.length; j++) {
+      const a = timed[i], b = timed[j];
+      const hit = a.kind === "rem" && b.kind === "rem" ? Math.abs(a.t - b.t) < CLASH_MS : b.t < Math.max(a.end, a.t + CLASH_MS) && a.t < Math.max(b.end, b.t + CLASH_MS);
+      if (hit) { a.clash = a.clash || b.title; b.clash = b.clash || a.title; }
+    }
+    return { items, off, note };
+  }
+  let calSel = "", calList = [], calCssOn = false;
+  function calCss() {
+    if (calCssOn) return; calCssOn = true;
+    const st = document.createElement("style");
+    st.textContent = `
+    .rm-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .rm-page .rm-new { position: static; }
+    .rm-cal.pcal-inline { width: auto; }
+    .rm-cal .pcal-day.rmclash { box-shadow: inset 0 0 0 2px rgba(220,38,38,.75); }
+    .rm-cal .rm-cl-lg { font-size: 11px; color: var(--muted); margin-top: 4px; } .rm-cal .rm-cl-lg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 2px rgba(220,38,38,.75); vertical-align: -1px; margin-right: 5px; }
+    .rm-ag { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
+    .rm-ag-h { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .rm-ag-h div { flex: 1; min-width: 0; } .rm-ag-h b { font-size: 13px; display: block; } .rm-ag-h small { color: var(--muted); font-size: 11px; }
+    .rm-ag-h button { flex: none; font: inherit; font-size: 12px; font-weight: 600; border: 0; border-radius: 7px; padding: 4px 10px; background: #f5b800; color: #111; cursor: pointer; }
+    .rm-ag-off { font-size: 12px; color: var(--red, #dc2626); margin-bottom: 4px; }
+    .rm-ag-note { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .rm-ag-i { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; padding: 5px 6px; border-radius: 7px; }
+    .rm-ag-i::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; align-self: center; }
+    .rm-ag-i.meet::before { background: #3b82f6; } .rm-ag-i.event::before { background: var(--muted); }
+    .rm-ag-i .tm { flex: none; width: 64px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+    .rm-ag-i .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .rm-ag-i.rem { cursor: pointer; } .rm-ag-i.rem:hover { background: var(--bg2); }
+    .rm-ag-i.clash { background: rgba(220,38,38,.07); }
+    .rm-ag-i .cw { display: block; font-size: 11px; color: var(--red, #dc2626); }
+    .rm-ag-empty { font-size: 12px; color: var(--muted); padding: 2px 0 4px; }
+    .rm-date { flex: none; width: 46px; text-align: center; border: 1px solid var(--border); border-radius: 9px; padding: 3px 0 4px; background: var(--bg2); cursor: pointer; line-height: 1.15; font: inherit; color: var(--text); }
+    .rm-date small { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+    .rm-date b { display: block; font-size: 17px; }
+    .rm-date:hover { border-color: var(--indigo); }
+    .rm-page .rm-item .rm-acts button:not(.main) { opacity: 0; transition: opacity .12s; }
+    .rm-page .rm-item:hover .rm-acts button, .rm-page .rm-item:focus-within .rm-acts button { opacity: 1; }
+    .rm-page .rm-item.flash { animation: rmFlash 1.6s ease-out; }
+    @keyframes rmFlash { 0%, 55% { box-shadow: 0 0 0 3px rgba(245,158,11,.65); border-color: #f5b800; } 100% { box-shadow: none; } }
+    .rm-page .rm-list h3.tg { cursor: pointer; user-select: none; }
+    .rm-page .rm-list h3.tg::before { content: "\u25B8"; font-size: 10px; }
+    .rm-page .rm-list h3.tg.open::before { content: "\u25BE"; }
+    `;
+    document.head.appendChild(st);
+  }
+  function calGo(k) { calSel = k; if (calIb) calIb.go(k); else renderCal(); }
+  // + Add on this day  // + Add on this day: the New reminder form's date moves to that day (9:00, or the next hour today).
+  function addOn(k) {
+    const [y, m, d] = k.split("-").map(Number);
+    let ts = new Date(y, m - 1, d, 9, 0).getTime();
+    if (k === ymdOf(Date.now())) { const n = new Date(); n.setMinutes(0, 0, 0); n.setHours(n.getHours() + 1); ts = Math.max(ts, n.getTime()); }
+    const form = document.querySelector("#remForm .rm-form");
+    const dt = form && form.querySelector("input[type=datetime-local]");
+    if (!dt) return;
+    dt.value = toLocalInput(ts);
+    dt.dispatchEvent(new Event("input", { bubbles: true })); dt.dispatchEvent(new Event("change", { bubbles: true }));
+    form.querySelectorAll(".rm-chip.on").forEach((c) => c.classList.remove("on"));
+    form.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const tx = form.querySelector("input[type=text]"); if (tx) tx.focus({ preventScroll: true });
+  }
+  function flashRem(id) {
+    const it = Array.from(document.querySelectorAll("#remList .rm-item")).find((x) => x.dataset.rid === String(id));
+    if (!it) return;
+    it.hidden = false; it.classList.remove("pl-hide", "flash"); void it.offsetWidth; it.classList.add("flash");
+    it.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  let calIb = null, calTries = 0;
+  // The day list under the month: everything on the picked day, clashes named, + Add on this day.
+  function agendaEl() {
+    const today = ymdOf(Date.now());
+    const [sy, sm, sd] = calSel.split("-").map(Number), sTs = new Date(sy, sm - 1, sd).getTime(), sel = dayOf(calList, sTs);
+    const ag = el("div", "rm-ag"), ah = el("div", "rm-ag-h"), at = el("div");
+    let bs = ""; try { bs = window.PcmCalendar && window.PcmCalendar.bsLabel ? window.PcmCalendar.bsLabel(new Date(sTs)) : ""; } catch (e) {}
+    at.append(el("b", "", calSel === today ? "Today" : new Date(sTs).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })));
+    const n = sel.items.filter((x) => x.kind === "rem").length;
+    at.appendChild(el("small", "", (n ? n + " reminder" + (n === 1 ? "" : "s") : "No reminders") + (bs ? " \u00b7 " + bs : "")));
+    ah.appendChild(at);
+    if (calSel >= today) { const add = el("button", "", "+ Add on this day"); add.type = "button"; add.title = "Set the New reminder date to this day"; add.onclick = (e) => { e.stopPropagation(); addOn(calSel); }; ah.appendChild(add); }
+    ag.appendChild(ah);
+    if (sel.off) ag.appendChild(el("div", "rm-ag-off", sel.off));
+    if (sel.note) ag.appendChild(el("div", "rm-ag-note", sel.note));
+    if (!sel.items.length) ag.appendChild(el("div", "rm-ag-empty", calSel < today ? "Nothing left on this day." : "Nothing planned on this day."));
+    for (const it of sel.items) {
+      const row = el("div", "rm-ag-i " + it.kind + (it.clash ? " clash" : ""));
+      row.appendChild(el("span", "tm", it.allDay ? "All day" : hm(it.t)));
+      const tx = el("span", "tx", it.title);
+      if (it.clash) tx.appendChild(el("span", "cw", "Clashes with " + it.clash));
+      row.appendChild(tx);
+      if (it.kind === "rem") { row.title = "Show this reminder in the list"; row.onclick = (e) => { e.stopPropagation(); flashRem(it.id); }; }
+      ag.appendChild(row);
+    }
+    return ag;
+  }
+  // The month is the extension's own calendar (calendar.js: Nepali dates, holidays, leave, festivals, tasks due,
+  // reminders and meetings); this adds a red ring on days whose times clash and the day list under it.
+  function renderCal(list) {
+    const box = document.getElementById("remCal");
+    if (!box) return;
+    if (list) calList = list;
+    calCss();
+    const C = window.PcmCalendar;
+    if (!C || !C.mount) { if (++calTries < 20) setTimeout(() => renderCal(), 250); return; }
+    if (!calSel) calSel = ymdOf(Date.now());
+    calIb = C.mount(box, {
+      sel: calSel,
+      onDay: (k) => { calSel = k; },
+      decorate: (b, k, ts) => {
+        if (!dayOf(calList, ts).items.some((x) => x.clash)) return;
+        b.classList.add("rmclash");
+        b.title += "\n\u26A0 Times clash - click to see";
+      },
+      after: (pop) => {
+        const lg = el("div", "rm-cl-lg"); lg.appendChild(el("i")); lg.append("Red ring: times clash (two reminders within 10 minutes, or one during a meeting)");
+        pop.append(lg, agendaEl());
+      },
+    });
+  }
+  // Meetings, holidays and leave load in calendar.js a moment later and change on their own.
+  try {
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area === "local" && (ch.companyCalendar || ch.gcalEvents || ch.meetMine || ch.settings)) setTimeout(() => { if (document.getElementById("remCal")) renderCal(); }, 400);
+    });
+  } catch (e) {}
+
   // ---------- Options > Reminders ----------
   // options.html?rem=<id>#reminders (clicking a reminder that has files) highlights it.
   let focusId = "";
@@ -645,6 +816,7 @@
       const h = el("h3", "", title + " (" + rows.length + ")");
       if (isPast && rows.length) {
         const clr = el("button", "", "Clear past"); clr.type = "button";
+        clr.addEventListener("click", (e) => e.stopPropagation());
         clr.onclick = async () => { const all = await getAll(); const kept = all.filter((r) => r && r.active !== false && !r.done); await setAll(kept); await dropUnusedFiles(all.filter((r) => !kept.includes(r)), kept); };
         h.appendChild(clr);
       }
@@ -653,14 +825,32 @@
       const listEl = el("div");
       listEl.dataset.long = "rem-" + (isPast ? "past" : "up");
       box.appendChild(listEl);
+      if (isPast) {
+        // Past is folded until opened (kept open or shut across visits)
+        let pastOpen = false; try { pastOpen = localStorage.getItem("remPastOpen") === "1"; } catch (e) {}
+        h.classList.add("tg"); h.classList.toggle("open", pastOpen); listEl.hidden = !pastOpen || !rows.length;
+        h.title = "Show or hide reminders that already went off";
+        h.onclick = () => { pastOpen = !pastOpen; h.classList.toggle("open", pastOpen); listEl.hidden = !pastOpen; try { localStorage.setItem("remPastOpen", pastOpen ? "1" : "0"); } catch (e) {} };
+      }
       if (!rows.length) { box.appendChild(el("div", "rm-empty", isPast ? "Nothing yet." : "No reminders yet. Save one under New reminder (or with ⏰ next to the bell) and it shows here.")); return; }
       for (const r of rows) {
         const it = el("div", "rm-item" + (isPast ? " past" : ""));
+        it.dataset.rid = String(r.id || "");
+        // Upcoming: a date badge (Today / Tmrw / weekday, day, month) - the line below then needs only the time
+        let badge = null;
+        if (!isPast && Number(r.at) > 0) {
+          const d = new Date(Number(r.at)), k = ymdOf(d.getTime());
+          badge = el("button", "rm-date"); badge.type = "button";
+          badge.append(el("small", "", k === ymdOf(Date.now()) ? "Today" : k === ymdOf(Date.now() + 86400000) ? "Tmrw" : d.toLocaleDateString(undefined, { weekday: "short" })),
+            el("b", "", String(d.getDate())), el("small", "", d.toLocaleDateString(undefined, { month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "2-digit" } : {}) })));
+          badge.title = "Show this day in the calendar";
+          badge.onclick = () => { calGo(k); const cb = document.getElementById("remCal"); if (cb) cb.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+        }
         const t = el("div", "rm-t");
         t.appendChild(el("div", "", r.text || "Reminder"));
         const sub = el("div", "rm-sub");
         if (Array.isArray(r.to) && r.to.length) sub.appendChild(el("span", "rm-to", "\u2192 " + (r.forMe === false ? "" : "you, ") + r.to.map((p) => p.name).join(", ")));
-        sub.appendChild(el("span", "", (isPast ? (r.done ? "Done · " : "Shown · ") : "") + whenLabel(isPast ? (r.firedAt || r.at) : r.at)));
+        sub.appendChild(el("span", "", isPast ? (r.done ? "Done · " : "Shown · ") + whenLabel(r.firedAt || r.at) : hm(r.at)));
         if (r.repeat && r.repeat !== "none") sub.appendChild(el("span", "", "↻ " + (r.repeat === "dates" ? datesLabel(r.dates) + " of the month" : r.repeat === "days" ? daysLabel(r.days) : (REPEAT[r.repeat] || r.repeat))));
         if (r.sound && r.sound !== "normal") sub.appendChild(el("span", "", "\uD83D\uDD14 " + (SOUNDS[r.sound] || r.sound)));
         if (r.paused && !isPast) { sub.appendChild(el("span", "rm-paused", "\u23F8 Paused")); it.classList.add("paused"); }
@@ -678,7 +868,8 @@
           const more = el("button", "rm-more", "Show more"); more.type = "button"; more.hidden = true;
           more.onclick = () => { const open = nb.classList.toggle("fold"); more.textContent = open ? "Show more" : "Show less"; };
           t.appendChild(more);
-          requestAnimationFrame(() => { more.hidden = nb.scrollHeight <= nb.clientHeight + 4; if (more.hidden) nb.classList.remove("fold"); });
+          const measure = () => { if (!nb.clientHeight) return false; more.hidden = nb.scrollHeight <= nb.clientHeight + 4; if (more.hidden) nb.classList.remove("fold"); return true; };
+          requestAnimationFrame(() => { if (measure() || typeof ResizeObserver !== "function") return; const ro = new ResizeObserver(() => { if (measure()) ro.disconnect(); }); ro.observe(nb); });
         }
         if (Array.isArray(r.files) && r.files.length) {
           const fb = el("div", "rm-files");
@@ -745,6 +936,7 @@
           tb.onclick = (e) => { e.stopPropagation(); teamPanel(it, r, onTeam); };
           acts.append(tb);
         }
+        if (badge) it.append(badge);
         it.append(t, acts);
         listEl.appendChild(it);
       }
@@ -759,6 +951,7 @@
     section("Upcoming", up, false);
     section("Past", past, true);
     listBox.appendChild(box);
+    renderCal(list);
     renderInbox();
   }
 

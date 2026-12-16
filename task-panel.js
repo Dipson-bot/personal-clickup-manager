@@ -182,6 +182,14 @@
   .pcm-wncmp li.warn, .pcm-wncmp-warn { color: #b45309; }
   .pcm-wnstat.ok { color: #15803d; border-color: rgba(22,163,74,.35); background: rgba(22,163,74,.08); }
   .pcm-wnstat.warn { color: #b45309; border-color: rgba(217,119,6,.4); background: rgba(217,119,6,.08); }
+  .pcm-wnstat.click { cursor: pointer; } .pcm-wnstat.click:hover { background: rgba(217,119,6,.16); }
+  .pcm-cmp h5 { margin: 10px 0 4px; font-size: 12px; } .pcm-cmp .why { margin-bottom: 4px; }
+  .pcm-cmp-g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pcm-cmp-b { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; background: var(--card, #fff); }
+  .pcm-cmp-b > b { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 3px; white-space: normal; }
+  .pcm-cmp-b mark { border-radius: 3px; padding: 0 1px; color: inherit; }
+  .pcm-cmp-b.cu mark { background: rgba(22,163,74,.28); } .pcm-cmp-b.sh mark { background: rgba(239,68,68,.25); }
+  .pcm-cmp-b .em { color: var(--muted); font-style: italic; }
   .pcm-wnstat.only { color: var(--indigo); border-color: rgba(99,102,241,.35); background: rgba(99,102,241,.07); }
   .pcm-ai-out { white-space: pre-wrap; line-height: 1.55; padding: 8px 10px; border-radius: 6px; background: var(--card); border: 1px solid var(--border); max-height: 280px; overflow: auto; overflow-anchor: none; }
   /* While a panel is open, stop the browser's scroll anchoring: as a streamed
@@ -459,12 +467,40 @@
   }
   // ⚠ Differs → 📤 Update What's Next: each differing field as "sheet now → ClickUp", then one write
   // (WN_CELLS, matched by the row's ClickUp Task ID) to the tab Send to What's Next uses.
+  // Click on "Differs from What's Next": ClickUp and the sheet's row side by side, the words that differ lit up.
+  function wnDiffInto(box, w, r, st) {
+    const W = window.PcmWnSync; if (!W || !W.diffWords) return;
+    if (!box.hidden && box.dataset.cmp === "1") { box.hidden = true; box.textContent = ""; box.dataset.cmp = ""; return; }
+    box.hidden = false; box.dataset.done = ""; box.dataset.cmp = "1"; box.textContent = "";
+    const wrap = el("div", "pcm-cmp");
+    wrap.appendChild(el("div", "why", "Row " + r.row.n + " of " + r.name + " vs this task in ClickUp. Highlighted words are the difference: green = only in ClickUp, red = only in the sheet. Fix the side that's wrong (📤 Update What's Next copies ClickUp's version into the row)."));
+    const dv = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : String(v == null ? "" : v));
+    const side = (cls, head, parts) => {
+      const b = el("div", "pcm-cmp-b " + cls); b.appendChild(el("b", "", head));
+      if (!parts.some((p) => p.t.trim())) b.appendChild(el("span", "em", "(empty)"));
+      else parts.forEach((p) => b.appendChild(p.d && p.t.trim() ? el("mark", "", p.t) : document.createTextNode(p.t)));
+      return b;
+    };
+    const pair = (label, cu, sh) => {
+      const dw = W.diffWords(W.shown(cu), W.shown(sh));
+      wrap.appendChild(el("h5", "", label));
+      const g = el("div", "pcm-cmp-g"); g.append(side("cu", "In ClickUp", dw.a), side("sh", "In What's Next (row " + r.row.n + ")", dw.b)); wrap.appendChild(g);
+    };
+    for (const x of r.diffs) {
+      if (x.parts && x.parts.length) x.parts.forEach((p) => pair(p.label, p.cu, p.sheet));
+      else pair(x.label, dv(x.cuVal), dv(x.sheetVal));
+    }
+    const acts = el("div", "pcm-wnacts"), no = el("button", "pcm-btn", "Close"); no.type = "button";
+    no.onclick = (e) => { e.stopPropagation(); box.hidden = true; box.textContent = ""; box.dataset.cmp = ""; };
+    acts.appendChild(no); wrap.appendChild(acts); box.appendChild(wrap);
+    try { box.scrollIntoView({ block: "nearest" }); } catch (e) {}
+  }
   async function wnUpdateInto(box, d, w, r, st, up) {
     const dest = w.useTest && w.test ? w.test : w.orig, where = w.useTest && w.test ? "the test copy" : "the original tab";
-    box.hidden = false; box.dataset.done = ""; box.textContent = "";
+    box.hidden = false; box.dataset.done = ""; box.dataset.cmp = ""; box.textContent = "";
     box.appendChild(el("div", "why", "Writes ClickUp's version into row " + r.row.n + " of " + r.name + " (" + where + "). Only these cells change:"));
     const t = el("table", ""), set = {};
-    const show = (v) => { v = String(v == null ? "" : v); if (/^d{4}-d{2}-d{2}$/.test(v)) v = new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); return v.length > 400 ? v.slice(0, 400) + "…" : v; };
+    const show = (v) => { v = String(v == null ? "" : v); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) v = new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); return v.length > 400 ? v.slice(0, 400) + "…" : v; };
     for (const x of r.diffs) {
       Object.assign(set, x.sheet);
       const tr = el("tr", ""); tr.appendChild(el("td", "", x.label));
@@ -539,8 +575,11 @@
         if (!r.diffs) { st.textContent = "✓ In What's Next (" + where + ")"; st.title = "Couldn't compare the details just now."; return; }
         if (!r.diffs.length) { st.textContent = "✓ In sync with What's Next (" + where + ")"; st.title = "The row in " + r.name + " matches this task."; return; }
         st.textContent = "⚠ Differs from What's Next (" + where + "): " + r.diffs.map((x) => x.label).join(", ");
+        st.classList.add("click"); st.tabIndex = 0; st.setAttribute("role", "button");
+        st.onclick = (e) => { e.stopPropagation(); wnDiffInto(box, w, r, st); };
+        st.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); st.click(); } };
         const dv = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : v);
-        st.title = r.diffs.map((x) => x.label + ": ClickUp " + (dv(x.cuVal) || "(empty)") + " · sheet " + (x.sheetVal || "(empty)")).join("\n") + "\nUpdate What's Next writes ClickUp's version into that row.";
+        st.title = r.diffs.map((x) => x.label + ": ClickUp " + (dv(x.cuVal) || "(empty)") + " · sheet " + (x.sheetVal || "(empty)")).join("\n") + "\nClick to see both side by side. Update What's Next writes ClickUp's version into that row.";
         // One click: write ClickUp's version into that row (by its ClickUp Task ID), after showing what changes.
         if (r.row.id) {
           const up = el("button", "pcm-link", "📤 Update What's Next"); up.type = "button";

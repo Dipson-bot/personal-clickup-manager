@@ -1,5 +1,11 @@
 # ClickUp Tracker changelog
 
+## 0.5.8
+
+- Start, Stop and Complete here show in the extension straight away.
+- Completing a task here also sets its due date to the day it was completed, like the extension does.
+- Linux: Ranky's Open the dashboard also finds Chromium, Edge and Brave (including Snap and Flatpak), not only Google Chrome.
+
 ## 0.5.7
 
 - Ranky's chat no longer flickers or seems to open twice when you click Ranky (Windows, Mac and Linux).

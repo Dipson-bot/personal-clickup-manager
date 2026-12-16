@@ -936,7 +936,7 @@ async function filesOp(m) {
     if (!/^https:\/\/\S+$/i.test(url)) return { ok: false, error: "only https links" };
     const want = String(m.email || "").toLowerCase(), p = chromeProfiles().find((x) => x.email.toLowerCase() === want || x.dir === m.dir);
     if (!p) return { ok: false, why: "noprofile", error: "No Chrome profile signed in as " + want + " on this computer" };
-    const exe = chromeExe();
+    const exe = chromeExe(true);
     if (!exe) return { ok: false, why: "nochrome", error: "Chrome wasn't found" };
     const args = ["--profile-directory=" + p.dir, url];
     require("child_process").spawn(exe.cmd, exe.pre.concat(args), { detached: true, stdio: "ignore" }).unref();
@@ -957,14 +957,17 @@ function chromeProfiles() {
     return Object.keys(cache).map((dir) => ({ dir, name: String(cache[dir].name || dir), email: String(cache[dir].user_name || "") }));
   } catch (e) { return []; }
 }
-function chromeExe() {
+function chromeExe(onlyChrome) { // onlyChrome: Chrome's own profiles are wanted (not Chromium / Edge / Brave)
   if (process.platform === "darwin") return { cmd: "open", pre: ["-na", "Google Chrome", "--args"] };
   if (process.platform === "win32") {
     const c = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean).map((b) => path.join(b, "Google", "Chrome", "Application", "chrome.exe")).find((f) => fs.existsSync(f));
     return c ? { cmd: c, pre: [] } : null;
   }
-  const c = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/opt/google/chrome/chrome"].find((f) => fs.existsSync(f));
-  return c ? { cmd: c, pre: [] } : null;
+  // Linux: Chrome, then Chromium / Edge / Brave (distro, Snap), then Flatpak (Fedora's software centre)
+  const c = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/opt/google/chrome/chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium", "/usr/bin/microsoft-edge", "/usr/bin/brave-browser"].slice(0, onlyChrome ? 3 : 8).find((f) => fs.existsSync(f));
+  if (c) return { cmd: c, pre: [] };
+  const fp = ["com.google.Chrome", "org.chromium.Chromium", "com.brave.Browser", "com.microsoft.Edge"].slice(0, onlyChrome ? 1 : 4).find((id) => fs.existsSync("/var/lib/flatpak/app/" + id) || fs.existsSync(path.join(require("os").homedir(), ".local/share/flatpak/app", id)));
+  return fp ? { cmd: "flatpak", pre: ["run", fp] } : null;
 }
 
 let linking = false;
@@ -1859,6 +1862,7 @@ async function doAction(a) {
       await cu.stopTimer();
       await cu.setStatus(run.taskId, "to do").catch(() => {});
       lastStopped = state.task && state.task.isExtra ? lastStopped : { id: run.taskId, name: run.taskName };
+      petCmdPush({ type: "timerChanged" }); // the extension's waiting check answers now, so its pages update in a second
     } else if (a.type === "cheat") {
       const c = String(a.cmd || "").trim().toLowerCase();
       if (!/^\/automation(\s+(on|off))?$/.test(c) || !extAuto.tab) throw new Error("Unknown command"); // only for someone whose extension has that tab on
@@ -1888,6 +1892,7 @@ async function doAction(a) {
       if (a.type === "doneToday") { const d = new Date(); d.setHours(17, 0, 0, 0); await cu.setDue(run.taskId, d.getTime()); }
       await cu.setStatus(run.taskId, "complete");
       if (resumeTask && resumeTask.id === run.taskId) resumeTask = null;
+      petCmdPush({ type: "timerChanged" });
     } else if (a.type === "start" || a.type === "extra" || a.type === "resume") {
       const target = a.type === "extra" ? state.extra && state.extra.id : a.type === "resume" ? state.last && state.last.id : a.taskId;
       if (!target) throw new Error(a.type === "extra" ? "No Extra Task found for you." : "Nothing to start.");
@@ -1911,6 +1916,7 @@ async function doAction(a) {
       await cu.setStatus(target, "in progress").catch(() => {});
       await cu.startTimer(target, a.note || "");
       if (a.type === "resume") resumeTask = null;
+      petCmdPush({ type: "timerChanged" });
     } else if (a.type === "comment") {
       await cu.comment(a.taskId, a.text, a.files);
       commentsAt = 0;
@@ -1927,6 +1933,7 @@ async function doAction(a) {
         if (run) { await cu.stopTimer().catch(() => {}); await cu.setStatus(run.taskId, "to do").catch(() => {}); }
         await cu.setStatus(t.id, "in progress").catch(() => {});
         await cu.startTimer(t.id, "");
+        petCmdPush({ type: "timerChanged" });
       }
       await refresh();
       return { ok: true, task: t };

@@ -276,7 +276,7 @@
   .cu-task.cu-ho:not(.cu-done) { background: color-mix(in srgb, var(--ho) 9%, transparent); box-shadow: inset 3px 0 0 var(--ho); border-radius: 6px; }
   .cu-task.cu-ho:not(.cu-done) .nm { opacity: .78; }
   .cu-client.cu-ho-pill { background: color-mix(in srgb, var(--ho) 16%, transparent); border-color: color-mix(in srgb, var(--ho) 55%, transparent); color: var(--text); cursor: help; }
-  .cu-task.cu-own:not(.cu-done) { box-shadow: inset 3px 0 0 #16a34a; border-radius: 6px; }
+  /* my team's client: only the green client pill marks it - a green row edge means done */
   .cu-client.cu-own-pill { background: color-mix(in srgb, #16a34a 16%, transparent); border-color: color-mix(in srgb, #16a34a 55%, transparent); color: var(--text); cursor: help; }
   .cu-task.cu-done .nm { opacity: .62; }
   .cu-task.cu-done .nm .tick { display: none; }
@@ -365,7 +365,7 @@
 
   .cu-task .estpairs { min-width: 4.4em; justify-content: flex-end; }
   /* Columns that line up: fixed widths right of the name (also with a guess). */
-  .cu-task .cu-due { width: 50px; box-sizing: border-box; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+  .cu-task .cu-due { width: 50px; box-sizing: border-box; text-align: center; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; padding-right: 2px; }
   .cu-task .estpairs { flex: 0 0 auto; width: 118px; box-sizing: border-box; overflow: hidden; }
   .cu-task .estpairs > * { white-space: nowrap; }
   /* the previous rows, kept while a new filter's tasks load (no blank flash) */
@@ -515,7 +515,7 @@
   /* ---- v3.4 row layout: fixed client / due / status / time columns; the
      title takes whatever is left (ellipsis). ---- */
   .cu-task .cu-client { flex: 0 0 auto; width: 84px; max-width: 120px; text-align: center; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cu-task .cu-due { flex: 0 0 auto; width: 44px; max-width: 70px; text-align: center; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+  .cu-task .cu-due { flex: 0 0 auto; width: 44px; max-width: 70px; text-align: center; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; padding-right: 2px; }
   .cu-task .cu-wait { display: none; }
   .cu-tasklist:has(.cu-wait.on) .cu-wait { display: inline-flex; flex: 0 0 auto; width: 18px; }
   .cu-task .cu-wait.on { align-items: center; gap: 4px; font-size: 11px; font-weight: 700;  cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }

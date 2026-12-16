@@ -39,19 +39,20 @@ function openToday() {
 }
 // ---- Daily Tasks Update (replaces the old Done / Next / Blocked standup) ----
 // Every task closed today (ClickUp's own done date, any project, subtasks too),
-// grouped by project, each with its File: links as File: "a.com, b.com" (other
+// grouped by project, each with its File: links as Click Here 1, Click Here 2 ... (other
 // links in the description are left out). The box stays editable; Copy turns them into real links (rich text) so Slack shows the words.
 let doneRows = null; // null = still loading
+let progRows = []; // my tasks left in progress (carried on tomorrow)
 let doneErr = "";
 async function loadDone(force) {
   let r = null;
   try { r = await chrome.runtime.sendMessage({ type: "CLICKUP_DONE_TODAY", force: !!force }); } catch (e) { r = null; }
-  if (r && r.ok) { doneRows = r.tasks || []; doneErr = ""; }
+  if (r && r.ok) { doneRows = r.tasks || []; progRows = r.inProgress || []; doneErr = ""; }
   else { doneErr = (r && (r.error || r.reason)) || "couldn't reach the extension"; if (!doneRows) doneRows = []; }
   render();
 }
 function buildStandup() {
-  return window.PcmDailyUpdate.build(doneRows, { error: doneErr });
+  return window.PcmDailyUpdate.build(doneRows, { error: doneErr, inProgress: progRows });
 }
 // Rich-text copy: <url|label> becomes a real link, leading spaces survive.
 const escHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));

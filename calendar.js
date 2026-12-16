@@ -249,9 +249,11 @@
       else if (rep === "daily") hit = true;
       else if (rep === "weekdays") hit = dow !== 0 && dow !== 6;
       else if (rep === "weekly") hit = dow === at.getDay();
+      else if (rep === "days") hit = (Array.isArray(r.days) ? r.days : []).map(String).includes(k);
+      else if (rep === "dates") hit = (Array.isArray(r.dates) ? r.dates : []).map(Number).includes(day.getDate());
       if (!hit) continue;
       if ((REM_SKIP[r.id] || []).some((x) => (x === "holiday" ? isDayOff : isWfh)(day.getTime()))) continue;
-      out.push({ time: at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), mins: at.getHours() * 60 + at.getMinutes(), text: String(r.text || "Reminder") });
+      out.push({ id: r.id, time: at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), mins: at.getHours() * 60 + at.getMinutes(), text: String(r.text || "Reminder") });
     }
     return out.sort((a, b) => a.mins - b.mins);
   }
@@ -289,6 +291,7 @@
         openAll = { at: Date.now(), tasks: r.data.tasks };
         try { const blob = { at: openAll.at, tasks: r.data.tasks }; if (JSON.stringify(blob).length < 3000000) await chrome.storage.local.set({ insOpenCache: blob }); } catch (e) {}
         if (pop) paintMonth();
+        repaintInline();
       }
     } catch (e) {}
   }
@@ -413,6 +416,8 @@
     .pcal-day .n.late { background: var(--amber, #d97706); }
     /* The day the date sits on while a due date is being set (both themes, and
        over a holiday or weekend tint, so the chosen day is never in doubt). */
+    .pcal-pop.pcal-inline { position: static; z-index: auto; width: auto; max-height: none; overflow: visible; box-shadow: none; }
+    .pcal-inline .pcal-day.isel { outline: 2px solid var(--indigo, #6366f1); outline-offset: 1px; }
     .pcal-day.sel, html[data-theme="dark"] .pcal-day.sel { background: var(--indigo, #6366f1); border-color: var(--indigo, #6366f1); box-shadow: 0 0 0 2px rgba(99,102,241,.35); }
     .pcal-day.sel .ad, .pcal-day.sel .bsd, .pcal-day.sel .rm,
     html[data-theme="dark"] .pcal-day.sel .ad, html[data-theme="dark"] .pcal-day.sel .bsd, html[data-theme="dark"] .pcal-day.sel .rm { color: #fff; }
@@ -455,6 +460,7 @@
   document.head.appendChild(css);
 
   let pop = null, view = null, picker = null;
+  let inline = null; // the page calendar being drawn / used right now (see mount)
   let picks = new Set(), pickMode = false; // days picked to list together (kept while moving between months)
   let rangeCb = null; // open(anchor, { onRange, onDays }): who gets the picked days (else the Tasks list)
   let jump = null; // the month / year chooser: { y } (AD or BS year) while open
@@ -462,6 +468,7 @@
   // Closing without a day being chosen tells whoever opened it for picking that
   // nothing was picked, so it can put its chip back.
   const close = () => {
+    if (inline) return; // a calendar inside a page never closes
     const p = picker;
     picker = null;
     if (pop) { pop.remove(); pop = null; }
@@ -623,6 +630,7 @@
       const weekend = d.getDay() === 0 || d.getDay() === 6;
       b.dataset.k = k;
       if (k === todayK) b.classList.add("today");
+      if (inline && inline.sel === k) b.classList.add("isel");
       if (picker && picker.sel === k && !(picker.multi && picker.picks.size)) b.classList.add("sel");
       if (picker && picker.multi) {
         b.classList.add("mt");
@@ -669,7 +677,9 @@
         if (on) b.classList.add("pick");
         if (pickMode) { b.classList.add("mt"); b.appendChild(el("span", "tk", on ? "\u2713" : "")); }
       }
-      b.onclick = picker
+      b.onclick = inline
+        ? ((ib) => (e) => { e.stopPropagation(); ib.sel = k; if (ib.onDay) ib.onDay(k, ts); ib.paint(); })(inline)
+        : picker
         ? (e) => {
             e.stopPropagation();
             // Several days: the tick box, Ctrl/Cmd+click, or any click once a day
@@ -693,6 +703,7 @@
             if (pickMode) { if (picks.has(k)) picks.delete(k); else picks.add(k); paintMonth(); return; } // picking: tick / untick
             close(); sendDay(ts);
           };
+      if (inline && inline.decorate) { try { inline.decorate(b, k, ts); } catch (x) {} }
       grid.appendChild(b);
     }
     pop.appendChild(grid);
@@ -702,7 +713,7 @@
     //  - "Pick days" ticks any days, in any months (the ticks stay while moving);
     //  - "List all of <month>".
     // One read from ClickUp for the span (up to ~3 months), filtered to the days.
-    if (!picker && (rangeCb || typeof window.pcmPickRange === "function")) {
+    if (!picker && !inline && (rangeCb || typeof window.pcmPickRange === "function")) {
       let from = "", to = "", moved = false, removing = false;
       const span = () => (from <= to ? [from, to] : [to, from]);
       const paintRng = () => {
@@ -791,6 +802,7 @@
     const lg = el("div", "pcal-legend");
     lg.innerHTML = '<span>\u23F0 Reminder</span><span><i class="lg-we"></i>Weekend</span><span><i class="lg-hol"></i>Holiday</span><span><i class="lg-wfh"></i>Work from home</span><span><i style="background:rgba(139,92,246,.7)"></i>My leave</span><span><i style="background:#d97706;border-radius:50%"></i>Festival</span><span><i style="background:var(--indigo,#6366f1)"></i>Tasks due</span><span>\uD83D\uDCC5 Meeting</span>';
     pop.appendChild(lg);
+    if (inline) { if (inline.after) { try { inline.after(pop); } catch (x) {} } return; } // a page calendar: what the page adds, not the pop-up's extras
     // Google Calendar, for anyone who connected it before: its status, Refresh and Disconnect.
     if (!picker) {
       const gw = el("div", "pcal-gcal"), ask = (type) => new Promise((ok) => { try { chrome.runtime.sendMessage({ type }, (r) => { void chrome.runtime.lastError; ok(r || null); }); } catch (x) { ok(null); } });
@@ -1056,6 +1068,7 @@
     } catch (e) {}
     paintChip();
     if (pop) paintMonth();
+    repaintInline();
   }
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.teamsShared || ch.pcmTeams)) meetNow(true); if (area === "local" && (ch.companyCalendar || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.clickupState || ch.reminders || ch.insOpenCache || (ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)))) load(); }); } catch (e) {}
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.calMode && (ch.calMode.newValue === "bs" || ch.calMode.newValue === "ad")) calMode = ch.calMode.newValue; }); } catch (e) {}
@@ -1137,5 +1150,39 @@
       return native ? native.call(this) : undefined;
     };
   } catch (e) {}
-  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load };
+  // ---- the same month inside a page (Options › Reminders) ----
+  // paintMonth draws into `pop` from `view` (and its buttons change those): a page calendar swaps its own in
+  // while it is drawn and while an event inside it runs, then the pop-up's are put back, so both work side by side.
+  // opts: { sel: "YYYY-MM-DD" (marked day), onDay(k, ts) (a day clicked), decorate(cell, k, ts), after(box) (added under the legend) }
+  const inlines = [];
+  function swapIn(ib) {
+    const s = { pop, view, picker, rangeCb, jump, pickMode, picks, inline };
+    pop = ib.box; view = ib.view; picker = null; rangeCb = null; jump = ib.jump; pickMode = false; picks = new Set(); inline = ib;
+    return s;
+  }
+  function swapOut(ib, s) { ib.view = view; ib.jump = jump; ({ pop, view, picker, rangeCb, jump, pickMode, picks, inline } = s); }
+  function mount(box, opts) {
+    const o = opts || {};
+    let ib = inlines.find((x) => x.box === box);
+    if (!ib) {
+      ib = { box, view: monthOf(Date.now()), jump: null, sel: ymd(Date.now()) };
+      ib.paint = () => { if (inline === ib) { paintMonth(); return; } const s = swapIn(ib); try { paintMonth(); } finally { swapOut(ib, s); } };
+      ib.go = (k) => { ib.sel = k; ib.view = monthOf(parseYmd(k)); ib.paint(); };
+      box.classList.add("pcal-pop", "pcal-inline");
+      // its buttons run with its own month in place; put back once the event is over
+      for (const ev of ["click", "keydown", "change", "input"]) box.addEventListener(ev, () => {
+        if (inline === ib) return;
+        const s = swapIn(ib);
+        setTimeout(() => { if (inline === ib) swapOut(ib, s); }, 0);
+      }, true);
+      inlines.push(ib);
+      freshOpen();
+    }
+    if (o.sel) ib.sel = o.sel;
+    ib.onDay = o.onDay; ib.decorate = o.decorate; ib.after = o.after;
+    ib.paint();
+    return ib;
+  }
+  function repaintInline() { for (const ib of inlines) if (ib.box.isConnected) ib.paint(); }
+  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount };
 })();
