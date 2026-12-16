@@ -7,7 +7,7 @@
   "notifyNonce": "p2rtq7nt",
   "notifiedAllAt": 1797402514672,
   "sitesAt": 1790937886566,
-  "updatedAt": 1797402514672,
+  "updatedAt": 1797409836179,
   "latest": "4.7.2",
   "zip": "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/v4.7.2/personal-clickup-manager-v4.7.2.zip",
   "url": "https://github.com/Dipson-bot/personal-clickup-manager/releases/tag/v4.7.2",
@@ -44,8 +44,8 @@
       "to": "2026-12-16",
       "kind": "event",
       "title": "RankMeTop biweekly meeting",
-      "time": "14:30",
-      "note": "Agenda as posted in #team-meeting",
+      "time": "15:15",
+      "note": "Biweekly strategy meeting, 3:15 PM (Team A, as posted in Slack)",
       "remind": [
         15
       ],
