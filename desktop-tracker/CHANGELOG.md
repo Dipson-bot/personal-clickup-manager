@@ -1,5 +1,9 @@
 # ClickUp Tracker changelog
 
+## 0.6.0
+
+- Ranky only catches the mouse where it is drawn (itself, its bubble, its timer): the empty space around it lets clicks through to the window behind (Windows and Mac).
+
 ## 0.5.9
 
 - Extra Task names like Daily Extra Tracking or Extra Time Tracking are recognised, so Start Extra Task finds them.

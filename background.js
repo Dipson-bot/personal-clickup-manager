@@ -4,6 +4,7 @@
 // trigger, the toolbar badge, and all messages from popup.js / options.js.
 // -----------------------------------------------------------------------------
 
+import "./lib-render.js"; // globalThis.PcmRender (Rendering check: page groups, section reader, issue rules)
 import "./lib-meetings.js"; // globalThis.PcmMeetings (team meetings from Slack)
 import "./lib-slackwatch.js"; // globalThis.PcmSlackWatch (Ranky watching Slack)
 import "./ranky-cmd.js"; // globalThis.PcmRankyCmd (Ranky's plain-word commands: the desktop chat and Hi Ranky)
@@ -7996,13 +7997,16 @@ function autoDayMs(v, hour) {
 }
 async function autoDates(cfg, key, rec) {
   if (!rec) return;
-  const start = autoDayMs(rec.start, 8), due = 0; // the due date becomes the completion day (setTaskStatus)
-  if (!start && !due) return;
-  try {
-    if (start && due) await setTaskDates(cfg.token, key, start, Math.max(due, new Date(start).setHours(17, 0, 0, 0))); // due never before the start day's end
-    else if (due) await setTaskDueDate(cfg.token, key, due, true);
-    else await setTaskStartDate(cfg.token, key, start);
-  } catch (e) { diagLog("auto-complete", "dates: " + String(e && e.message ? e.message : e)); }
+  const start = autoDayMs(rec.start, 8);
+  if (!start) return;
+  try { await setTaskStartDate(cfg.token, key, start); } catch (e) { diagLog("auto-complete", "dates: " + String(e && e.message ? e.message : e)); }
+}
+// The due date auto-complete gives the task, passed to setTaskStatus with the completion: "today" (or no pick) =
+// the completion day, "keep" = false (left as it is), a picked day = that day at 17:00, never before the start day's end.
+function autoDue(rec) {
+  if (!rec || rec.due === "keep") return rec ? false : undefined;
+  const due = autoDayMs(rec.due, 17), start = autoDayMs(rec.start, 8);
+  return due && rec.due !== "today" ? Math.max(due, start ? new Date(start).setHours(17, 0, 0, 0) : 0) : undefined;
 }
 async function maybeAutoStop(cfg, entry, progress, key, today) {
   const { autoStopTasks: rules } = await chrome.storage.local.get("autoStopTasks").catch(() => ({}));
@@ -8032,7 +8036,7 @@ async function maybeAutoStop(cfg, entry, progress, key, today) {
     if (rule.status) await setTaskStatus(cfg.token, key, rule.status);
     else if (rule.action === "complete") {
       if (await fileLinkMissing(cfg, key)) { cuStoppedToDo(cfg, key, 0); await notify("filegate-" + key, "Stopped, not completed", FILE_GATE_MSG(name0), "danger", taskUrlFor(key)); }
-      else { await autoDates(cfg, key, rule); await setTaskStatus(cfg.token, key, "complete"); }
+      else { await autoDates(cfg, key, rule); await setTaskStatus(cfg.token, key, "complete", autoDue(rule)); }
     }
     else if (!rule.keep) cuStoppedToDo(cfg, key, 0);
     const doneLike = rule.action === "complete" || /^(closed|done)$/.test(String(rule.statusType || ""));
@@ -8270,7 +8274,7 @@ async function maybeNotifyRunningTask(cfg) {
           catch (e) { await notify("held-fail-" + key, "💬 Waiting comment not posted", "“" + name0 + "” was completed at its estimate, but its waiting comment couldn't be posted (" + String(e && e.message ? e.message : e) + "). It's still in the task's ▸ details - press Send now there.", "danger", task.url); }
         }
         await autoDates(cfg, key, acMarked && acMarked[key]);
-        await setTaskStatus(cfg.token, key, "complete");
+        await setTaskStatus(cfg.token, key, "complete", autoDue(acMarked && acMarked[key]));
         const st = (await getClickupState().catch(() => null)) || {};
         if (String(st.activeTaskId || "") === key) await setClickupState({ ...st, activeTaskId: null });
         const left = { ...acMarked }; delete left[key]; // done: no longer marked
@@ -10290,7 +10294,7 @@ async function techPage(url) {
   // something scrolls into view) never finishes. A tiny low-quality capture makes Chrome draw one.
   const pump = async () => { await cmd("Page.setWebLifecycleState", { state: "active" }, 10000).catch(() => {}); await cmd("Page.captureScreenshot", { format: "jpeg", quality: 5, clip: { x: 0, y: 0, width: 8, height: 8, scale: 1 } }, 10000).catch(() => {}); };
   await chrome.debugger.sendCommand(t, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
-  return { ev, shot, close, pump };
+  return { ev, shot, close, pump, cmd, tabId: tab.id };
 }
 // pagespeed.web.dev for one form factor: its Core Web Vitals and Metrics views, as the
 // earlier tool cropped them. Public page, so this profile takes it. fromUrl = the mobile
@@ -10321,6 +10325,335 @@ async function techPsiShot(target, strat, cfg, fromUrl) {
     const href = await pg.ev("location.href").catch(() => url);
     return cwv && metrics ? { ok: true, cwv, metrics, url: String(href || url), noData, scores } : { ok: false, error: "the screenshot failed" };
   } finally { await pg.close(); }
+}
+// ---- Rendering check (lib-render.js; Export report ▾ › Rendering check) ----
+// Each picked page is opened three times, one after another, in a background tab under the debugger:
+// JavaScript on (scrolled top to bottom like a visitor), JavaScript off, and Google-style (one tall window,
+// never scrolled). Optionally Google's own Rich Results Test screenshot too. Every section is compared
+// across the views; each issue gets a side-by-side crop. The Word file is built on the page (render-check.js).
+const RENDER_W = 1440, RENDER_GW = 1024, RENDER_STRIP = 3000, RENDER_COLW = 1100;
+// One window of its own for the whole check, minimized (nothing on screen, nothing flickers; the pictures are taken at a
+// fixed emulated width, so the window's size never matters), one tab attached
+// once: every view and Google's test reuse it, so Chrome's "started debugging" bar comes up once, not per view.
+async function renderTab(job) {
+  const win = await chrome.windows.create({ url: "about:blank", focused: false, type: "normal", state: "minimized" });
+  const tabId = win.tabs && win.tabs[0] ? win.tabs[0].id : (await chrome.tabs.create({ windowId: win.id, url: "about:blank", active: true })).id;
+  const t = { tabId };
+  let attached = false, closed = false;
+  const close = async () => {
+    if (closed) return; closed = true;
+    techPagesOpen.delete(close);
+    if (attached) await chrome.debugger.detach(t).catch(() => {});
+    await chrome.windows.remove(win.id).catch(() => {});
+  };
+  techPagesOpen.add(close);
+  try { await chrome.debugger.attach(t, "1.3"); attached = true; } catch (e) { await close(); throw e; }
+  const cmd = (m, p, ms) => Promise.race([chrome.debugger.sendCommand(t, m, p), new Promise((_, no) => setTimeout(() => no(new Error("the page stopped answering (" + m + ")")), ms || 30000))]);
+  const ev = async (expr) => { const r = await cmd("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }, 45000); return r && r.result ? r.result.value : null; };
+  // the window is minimized: a tiny capture each second keeps the page drawing (lazy images, animations)
+  const pump = async () => { await cmd("Page.setWebLifecycleState", { state: "active" }, 10000).catch(() => {}); await cmd("Page.captureScreenshot", { format: "jpeg", quality: 5, clip: { x: 0, y: 0, width: 8, height: 8, scale: 1 } }, 10000).catch(() => {}); };
+  const wait = async (s) => { for (let i = 0; i < s; i++) { if (job && job.cancelled) throw new Error("Cancelled"); await pump(); await sleepMs(1000); } };
+  const load = async (url, secs) => {
+    await cmd("Page.navigate", { url }, 60000);
+    for (const until = Date.now() + (secs || 60) * 1000; Date.now() < until;) { if (job && job.cancelled) throw new Error("Cancelled"); await sleepMs(1000); if ((await ev("document.readyState").catch(() => "")) === "complete") break; }
+  };
+  return { tabId, windowId: win.id, cmd, ev, pump, wait, load, close };
+}
+async function renderView(tb, url, mode, job) {
+  const { cmd, ev, wait } = tb;
+  const w = mode === "gb" ? RENDER_GW : RENDER_W;
+  await cmd("Emulation.setScriptExecutionDisabled", { value: mode === "off" }); // before the page loads, so no script runs
+  await cmd("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: false });
+  await cmd("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+  await tb.load("about:blank", 5);
+  await tb.load(url, 60);
+  await wait(mode === "off" ? 2 : 5);
+  if (mode === "on") {
+    const h = Number(await ev("document.documentElement.scrollHeight")) || 3000;
+    for (let i = 1; i <= 8; i++) { await ev("window.scrollTo(0," + Math.round((h * i) / 8) + ")"); await tb.pump(); await sleepMs(700); }
+    await wait(2); await ev("window.scrollTo(0,0)"); await wait(2);
+  }
+  if (mode === "gb") { // Google draws the page in one tall window and never scrolls
+    const h = Math.min(Number(await ev("document.documentElement.scrollHeight")) || 900, 16000);
+    await cmd("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+    await wait(4);
+  }
+  const view = await ev(globalThis.PcmRender.LOCATE_JS);
+  if (!view || !Array.isArray(view.sections)) throw new Error("the page couldn't be read");
+  const H = Math.min(view.docH, 30000), strips = [];
+  for (let y = 0; y < H; y += RENDER_STRIP) {
+    await tb.pump();
+    const h = Math.min(RENDER_STRIP, H - y);
+    const r = await cmd("Page.captureScreenshot", { format: "jpeg", quality: 90, captureBeyondViewport: mode !== "gb", fromSurface: true, clip: { x: 0, y, width: view.vw, height: h, scale: 1 } }, 60000);
+    if (r && r.data) strips.push({ y, h, b64: r.data });
+  }
+  await cmd("Emulation.setScriptExecutionDisabled", { value: false }).catch(() => {});
+  return { view, strips };
+}
+// Google's Rich Results Test (Desktop agent) for one address: its screenshot, as the PNG Google gives. If Google asks
+// "I'm not a robot", its window comes forward for the person to answer; nothing here answers it.
+async function rrtShot(tb, target, job, say) {
+  const { cmd, ev } = tb;
+  await cmd("Emulation.setScriptExecutionDisabled", { value: false }).catch(() => {});
+  await cmd("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await tb.load("https://search.google.com/test/rich-results", 60);
+  await cmd("Page.setWebLifecycleState", { state: "active" }).catch(() => {}); // keeps its timers running in the minimized window
+  const IN = "input[aria-label='Enter a URL to test'], input[type='url']";
+  // The smallest visible element whose own text matches (so the button itself, not a box round it), clicked by script.
+  const clickText = (re, roles) => ev("(() => { const re = new RegExp(" + JSON.stringify(re) + ", 'i'); const els = [...document.querySelectorAll(" + JSON.stringify(roles || "button,[role=button],[role=option],[role=menuitem],[role=listbox],[role=tab],li,span,div") + ")].filter((e) => e.offsetParent !== null && re.test((e.innerText || '').trim())); if (!els.length) return false; els.sort((a, b) => a.offsetWidth * a.offsetHeight - b.offsetWidth * b.offsetHeight); const e = els[0]; e.scrollIntoView({ block: 'center' }); (e.closest('button,[role=button],[role=option],[role=menuitem],[role=listbox]') || e).click(); return true; })()").catch(() => false);
+  const key = async (k, code, text) => { await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, ...(text ? { text } : {}) }); await cmd("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: k, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code }); };
+  const STATE = "(() => { const t = (document.body.innerText || '').toLowerCase(); if (/view tested page/.test(t)) return 'done'; if ([...document.querySelectorAll('iframe[src*=\"recaptcha/api2/bframe\"], iframe[src*=\"recaptcha/enterprise/bframe\"], iframe[title*=\"challenge\"]')].some((f) => { const r = f.getBoundingClientRect(), cs = getComputedStyle(f); return r.width > 100 && r.height > 100 && r.bottom > 0 && r.top < innerHeight && cs.visibility !== 'hidden' && cs.opacity !== '0'; })) return 'robot'; if (/went wrong|unable to test|try again later|quota/.test(t)) return 'error'; if (/testing url|running test|fetching|crawling|analyzing|testing\\.\\.\\./.test(t) || document.querySelector('[role=progressbar]')) return 'loading'; return 'unknown'; })()";
+  let ready = false;
+  for (let i = 0; i < 40 && !ready; i++) { if (job.cancelled) throw new Error("Cancelled"); await sleepMs(1000); ready = !!(await ev("!!document.querySelector(" + JSON.stringify(IN) + ")").catch(() => false)); }
+  if (!ready) return { ok: false, error: "the Rich Results Test page didn't open" };
+  await ev("(() => { const i = document.querySelector(" + JSON.stringify(IN) + "); i.scrollIntoView({ block: 'center' }); i.focus(); i.select(); return true; })()");
+  await cmd("Input.insertText", { text: target });
+  await sleepMs(800);
+  // User agent: Desktop (open the agent list by its text, then pick the desktop item)
+  // The agent list only opens for real mouse events, so these are real clicks at the element's centre.
+  const centre = (re, roles) => ev("(() => { const re = new RegExp(" + JSON.stringify(re) + ", 'i'); const els = [...document.querySelectorAll(" + JSON.stringify(roles || "[role=listbox],[aria-haspopup],[role=button],[role=option],li,span,div") + ")].filter((e) => { const r = e.getBoundingClientRect(); return e.offsetParent !== null && r.width > 4 && r.height > 4 && re.test((e.innerText || '').trim()); }); if (!els.length) return null; els.sort((a, b) => a.offsetWidth * a.offsetHeight - b.offsetWidth * b.offsetHeight); els[0].scrollIntoView({ block: 'center' }); const r = els[0].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()").catch(() => null);
+  const mouse = async (p) => { await cmd("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y }); for (const type of ["mousePressed", "mouseReleased"]) await cmd("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, button: "left", clickCount: 1 }); };
+  const AGENT = "^Google(bot| Inspection Tool) (smartphone|desktop)$";
+  const agentNow = async () => String(await ev("(() => { const lb = document.querySelector('[role=listbox][aria-label=\"User agent options\"]'); const o = lb && lb.querySelector('[role=option][aria-selected=true]'); if (o) return o.innerText.trim(); const x = [...document.querySelectorAll('[role=listbox],[aria-haspopup],[role=button],div,span')].filter((e) => e.offsetParent !== null && /^Google(bot| Inspection Tool) (smartphone|desktop)$/i.test((e.innerText || '').trim())); return x.length ? x[0].innerText : ''; })()").catch(() => ""));
+  let desktop = /desktop/i.test(await agentNow());
+  for (let tries = 0; tries < 3 && !desktop; tries++) {
+    const dd = (await centre(".", "[role=listbox][aria-label='User agent options']")) || (await centre(AGENT));
+    if (!dd) break;
+    await mouse(dd); await sleepMs(1200);
+    const opt = (await centre("desktop$", "[role=listbox][aria-label='User agent options'] [role=option]")) || (await centre("^Google(bot| Inspection Tool) desktop$", "[role=option],[role=menuitem],li,span"));
+    if (opt) await mouse(opt); else { await key("ArrowDown", 40); await sleepMs(300); await key("Enter", 13, "\r"); }
+    await sleepMs(1200);
+    desktop = /desktop/i.test(await agentNow());
+  }
+  if (!desktop) await clickText(AGENT); // close the list if it is still open
+  const started = async () => { for (let i = 0; i < 6; i++) { await sleepMs(1000); const s = await ev(STATE).catch(() => "unknown"); if (s !== "unknown") return true; if (!/\/test\/rich-results\/?$/.test(String(await ev("location.pathname").catch(() => "")))) return true; } return false; };
+  await clickText("^TEST URL$", "button,[role=button],span");
+  if (!(await started())) { // the button didn't take: Enter in the address box does the same
+    await ev("(() => { const i = document.querySelector(" + JSON.stringify(IN) + "); if (i) i.focus(); return true; })()");
+    await key("Enter", 13, "\r");
+    if (!(await started())) return { ok: false, error: "the TEST URL button didn't start the test" };
+  }
+  let state = "unknown", shown = false;
+  for (const t0 = Date.now(); Date.now() - t0 < 240000;) {
+    if (job.cancelled) throw new Error("Cancelled");
+    await sleepMs(2000);
+    state = await ev(STATE).catch(() => "unknown");
+    if (state === "done" || state === "error") break;
+    if (state === "robot" && !shown) {
+      shown = true;
+      say("run", "Google is asking to confirm you're not a robot - answer it in the Rich Results Test window, then the check carries on");
+      await chrome.windows.update(tb.windowId, { focused: true, state: "normal" }).catch(() => {});
+    }
+    if (shown && state !== "robot") { shown = false; await chrome.windows.update(tb.windowId, { state: "minimized" }).catch(() => {}); } // answered: out of the way again
+  }
+  if (state !== "done") return { ok: false, error: state === "error" ? "Google couldn't test the page (try again later)" : "the test didn't finish within 4 minutes" };
+  await sleepMs(2500);
+  await clickText("^VIEW TESTED PAGE$", "button,[role=button],span,a");
+  await sleepMs(2500);
+  await clickText("^SCREENSHOT$", "[role=tab],button,[role=button],span");
+  let png = null;
+  for (let i = 0; i < 30 && !png; i++) { await sleepMs(1000); png = await ev("(() => { const i = document.querySelector(\"div.Fmvsad div.vfDAXc img, img[src^='data:image/png;base64']\"); return i && i.src.includes('base64,') ? i.src.split('base64,')[1] : null; })()").catch(() => null); }
+  if (!png) return { ok: false, error: "Google's screenshot didn't show" };
+  return { ok: true, png, url: String((await ev("location.href").catch(() => "")) || ""), desktop };
+}
+const renderBlob = (b64, type) => { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], { type }); };
+// One column of a crop: rows y0..y1 (CSS px) out of a view's strips, a red box round the section.
+async function renderStripCanvas(strips, vw, a, b) {
+  const cv = new OffscreenCanvas(vw, b - a), x = cv.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, vw, b - a);
+  for (const s of strips) if (s.y < b && s.y + s.h > a) { const bm = await createImageBitmap(renderBlob(s.b64, "image/jpeg")); x.drawImage(bm, 0, s.y - a); bm.close(); }
+  return cv;
+}
+async function renderColFromStrips(strips, vw, y0, y1, box) {
+  const a = Math.max(0, Math.floor(y0)), b = Math.max(a + 20, Math.ceil(y1));
+  return renderFit(await renderStripCanvas(strips, vw, a, b), box ? { x: box.x, y: box.y - a, w: box.w, h: box.h } : null);
+}
+// Rows of brightness of a picture squeezed to RENDER_SIGW px wide: what a section is matched on in Google's screenshot.
+const RENDER_SIGW = 256, RENDER_BANDS = 32;
+function renderSig(src, sw, sh) {
+  const h = Math.max(1, Math.round(sh * RENDER_SIGW / sw));
+  const cv = new OffscreenCanvas(RENDER_SIGW, h), x = cv.getContext("2d", { willReadFrequently: true });
+  x.drawImage(src, 0, 0, sw, sh, 0, 0, RENDER_SIGW, h);
+  const d = x.getImageData(0, 0, RENDER_SIGW, h).data, gray = new Float32Array(RENDER_SIGW * h);
+  for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  return { sig: globalThis.PcmRender.rowSig(gray, RENDER_SIGW, h, RENDER_BANDS), h };
+}
+async function renderColFromImage(bm, y0, y1, box) {
+  const a = Math.max(0, Math.floor(y0)), b = Math.min(bm.height, Math.max(a + 20, Math.ceil(y1)));
+  const cv = new OffscreenCanvas(bm.width, b - a);
+  cv.getContext("2d").drawImage(bm, 0, a, bm.width, b - a, 0, 0, bm.width, b - a);
+  return renderFit(cv, box ? { x: 0, y: box.y0 - a, w: bm.width, h: box.y1 - box.y0 } : null);
+}
+// Scaled to the column width (never taller than 2600 px), the section boxed in red.
+function renderFit(src, box) {
+  let s = RENDER_COLW / src.width;
+  if (src.height * s > 2600) s = 2600 / src.height;
+  const w = Math.round(src.width * s), h = Math.max(1, Math.round(src.height * s));
+  const cv = new OffscreenCanvas(w, h), x = cv.getContext("2d");
+  x.imageSmoothingQuality = "high";
+  x.drawImage(src, 0, 0, w, h);
+  if (box) { x.strokeStyle = "rgb(220,30,30)"; x.lineWidth = 6; x.strokeRect(Math.max(3, box.x * s + 3), Math.max(3, box.y * s), Math.min(w - 6, box.w * s - 6), Math.max(10, Math.min(h - 3, box.h * s))); }
+  return cv;
+}
+function renderNote(text) {
+  const cv = new OffscreenCanvas(RENDER_COLW, 260), x = cv.getContext("2d");
+  x.fillStyle = "#f0f0f0"; x.fillRect(0, 0, RENDER_COLW, 260);
+  x.fillStyle = "#5a5a5a"; x.font = "bold 34px Arial, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(text, RENDER_COLW / 2, 130);
+  return cv;
+}
+async function renderCompose(cols, labels) {
+  const head = 60, gap = 30, H = Math.max(...cols.map((c) => c.height)) + head;
+  const cv = new OffscreenCanvas(3 * RENDER_COLW + 2 * gap, H), x = cv.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, H);
+  cols.forEach((c, i) => {
+    const left = i * (RENDER_COLW + gap);
+    x.fillStyle = "rgb(31,77,43)"; x.fillRect(left, 0, RENDER_COLW, head - 8);
+    x.fillStyle = "#fff"; x.font = "bold 30px Arial, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(labels[i], left + RENDER_COLW / 2, (head - 8) / 2);
+    x.drawImage(c, left + Math.round((RENDER_COLW - c.width) / 2), head);
+  });
+  const blob = await cv.convertToBlob({ type: "image/jpeg", quality: 0.92 });
+  return { blob, w: cv.width, h: H };
+}
+// Where a section missing in one view would sit: between its neighbours that are drawn there.
+function renderGap(view, onSecs, idx) {
+  const find = (s) => s && view.sections.find((x) => x.key === s.key && x.tag === s.tag && x.h > 2);
+  let p = null, n = null;
+  for (let i = idx - 1; i >= 0 && !p; i--) p = find(onSecs[i]);
+  for (let i = idx + 1; i < onSecs.length && !n; i++) n = find(onSecs[i]);
+  const y0 = p ? p.y + p.h : view.top || 0, y1 = n ? n.y : y0 + 40; // a missing first section: under the site header
+  return { x: 0, y: y0 - 10, w: view.vw, h: Math.max(40, y1 - y0 + 20) };
+}
+// The finished checks: a record per job in IndexedDB (pictures as Blobs), read by render-check.js for the Word file.
+function renderDb() { return new Promise((res, rej) => { const r = indexedDB.open("pcm-render", 1); r.onupgradeneeded = () => r.result.createObjectStore("jobs"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function renderSave(id, val) {
+  const db = await renderDb();
+  try {
+    await new Promise((res, rej) => {
+      const tx = db.transaction("jobs", "readwrite"), st = tx.objectStore("jobs");
+      st.put({ ...val, at: Date.now() }, id);
+      const all = st.openCursor(); all.onsuccess = () => { const c = all.result; if (!c) return; if (Date.now() - ((c.value && c.value.at) || 0) > 7 * 86400000) c.delete(); c.continue(); };
+      tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error);
+    });
+  } finally { db.close(); }
+}
+// The homepage's links (those in the header / menu marked) and the sitemap's pages: at most 8 small requests, one at a time.
+async function renderFind(raw) {
+  const home = techNormUrl(raw);
+  if (!/^https?:\/\//.test(home)) return { ok: false, error: "Type the site's homepage address." };
+  const get = async (u, ms) => {
+    const c = new AbortController(), to = setTimeout(() => c.abort(), ms || 20000);
+    try { const r = await fetch(u, { signal: c.signal, credentials: "omit", cache: "no-store" }); return r.ok ? { url: r.url, text: await r.text() } : null; } catch (e) { return null; } finally { clearTimeout(to); }
+  };
+  const h = await get(home);
+  if (!h) return { ok: false, error: "The homepage didn't load (" + home + ")." };
+  const abs = (u) => { try { const x = new URL(u.replace(/&amp;/g, "&"), h.url); x.hash = ""; return /^https?:$/.test(x.protocol) ? x.href : ""; } catch (e) { return ""; } };
+  const linksOf = (html) => [...html.matchAll(/<a\b[^>]*?href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map((m) => ({ url: abs(m[1]), text: m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) })).filter((l) => l.url);
+  const nav = new Set(linksOf((h.text.match(/<(nav|header)\b[\s\S]*?<\/\1>/gi) || []).join(" ")).map((l) => l.url));
+  const links = linksOf(h.text).map((l) => ({ ...l, nav: nav.has(l.url) }));
+  const origin = new URL(h.url).origin;
+  let requests = 1;
+  const robots = await get(origin + "/robots.txt", 10000); requests++;
+  let maps = robots ? [...robots.text.matchAll(/^\s*sitemap:\s*(\S+)/gim)].map((m) => m[1]) : [];
+  if (!maps.length) maps = [origin + "/sitemap_index.xml", origin + "/sitemap.xml"];
+  const locs = (xml) => [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/gi)].map((m) => m[1].replace(/&amp;/g, "&"));
+  const rank = (u) => (/page/i.test(u) ? 0 : /location|service|area/i.test(u) ? 1 : /post/i.test(u) ? 2 : /product[-_]?cat|category/i.test(u) ? 4 : /product/i.test(u) ? 3 : 5);
+  const sitemap = [];
+  for (const sm of maps.slice(0, 2)) {
+    if (sitemap.length) break;
+    await sleepMs(400);
+    const x = await get(sm, 15000); requests++;
+    if (!x || !/<(urlset|sitemapindex)/i.test(x.text)) continue;
+    if (/<sitemapindex/i.test(x.text)) {
+      for (const k of locs(x.text).filter((u) => !/author|tag|format|attachment|wpforms|elementor/i.test(u)).sort((a, b) => rank(a) - rank(b)).slice(0, 4)) {
+        await sleepMs(400);
+        const y = await get(k, 15000); requests++;
+        if (y) locs(y.text).slice(0, 400).forEach((u) => sitemap.push({ url: u, src: k.split("/").pop() }));
+      }
+    } else locs(x.text).slice(0, 600).forEach((u) => sitemap.push({ url: u, src: sm.split("/").pop() }));
+  }
+  return { ok: true, home: h.url, links, sitemap, requests };
+}
+async function runRenderJob(job) {
+  techJobsRunning++;
+  if (!techAlive) techAlive = setInterval(() => { chrome.runtime.getPlatformInfo().catch(() => {}); }, 20000);
+  const step = (label) => { if (job.cancelled) throw new Error("Cancelled"); const s = { label, st: "run", note: "" }; job.steps.push(s); techJobSave(job); return (st, note) => { s.st = st; s.note = note || ""; techJobSave(job); }; };
+  const R = globalThis.PcmRender, meta = { site: job.site, url: job.url, at: Date.now(), rrt: !!job.rrt, ai: job.ai || "", pages: [] }, images = {};
+  let found = 0, tb = null;
+  try {
+    tb = await renderTab(job);
+    for (const [pi, pg] of job.pages.entries()) {
+      const done = step(pg.name + ": JavaScript on, off and Google-style views");
+      const res = {};
+      try {
+        for (const mode of ["on", "off", "gb"]) {
+          done("run", mode === "on" ? "JavaScript on (scrolling through)" : mode === "off" ? "JavaScript off" : "Google-style (one tall window, no scrolling)");
+          res[mode] = await renderView(tb, pg.url, mode, job);
+          await sleepMs(1500); // gentle on the site: one load at a time, a pause between
+        }
+      } catch (e) {
+        if (job.cancelled) throw e;
+        done("bad", String((e && e.message) || e));
+        meta.pages.push({ ...pg, error: String((e && e.message) || e), issues: [], notes: [] });
+        continue;
+      }
+      let rrt = null;
+      if (job.rrt) {
+        const d2 = step(pg.name + ": Google's Rich Results Test (Desktop)");
+        rrt = await rrtShot(tb, pg.url, job, d2).catch((e) => { if (job.cancelled) throw e; return { ok: false, error: String((e && e.message) || e) }; });
+        if (rrt.ok && !rrt.desktop) { d2("bad", "Google tested with the smartphone agent (Desktop couldn't be chosen), so its screenshot isn't put next to the desktop views - the Google-style view is used, and the test link is in the report"); rrt = { ...rrt, png: null }; }
+        else d2(rrt.ok ? "ok" : "bad", rrt.ok ? "screenshot taken (Desktop)" : rrt.error + " - the Google-style view is used instead");
+      }
+      done("run", "comparing the sections");
+      const r = R.findIssues({ on: res.on.view, off: res.off.view, g: res.gb.view }, pg.url);
+      const gbBm = rrt && rrt.ok && rrt.png ? await createImageBitmap(renderBlob(rrt.png, "image/png")).catch(() => null) : null;
+      const gbLabel = gbBm ? "Googlebot (Rich Results Test)" : "Google-style (no scrolling)";
+      const shot = gbBm ? renderSig(gbBm, gbBm.width, gbBm.height) : null;
+      const onSecs = res.on.view.sections;
+      for (const [n, it] of r.issues.entries()) {
+        if (job.cancelled) throw new Error("Cancelled");
+        const idx = onSecs.findIndex((s) => s.key === it.key);
+        const col = async (m) => {
+          const v = res[m].view, b = it.box[m] && it.box[m].h > 2 ? it.box[m] : renderGap(v, onSecs, idx);
+          return renderColFromStrips(res[m].strips, v.vw, b.y - 40, b.y + b.h + 40, b);
+        };
+        let gcol, gHead = gbLabel;
+        // Google's screenshot is laid out differently (other heights), so the section is found there by its picture.
+        let g = null;
+        if (shot && it.box.gb && it.box.gb.h > 20) {
+          const gb = it.box.gb, a = Math.max(0, gb.y), tpl = renderSig(await renderStripCanvas(res.gb.strips, res.gb.view.vw, a, a + gb.h), res.gb.view.vw, gb.h);
+          const m = R.findInShot(tpl.sig, tpl.h, shot.sig, shot.h, RENDER_BANDS), k = gbBm.width / RENDER_SIGW;
+          if (m) g = { y0: Math.round(m.y * k), y1: Math.round((m.y + tpl.h) * k) };
+        }
+        if (g) gcol = await renderColFromImage(gbBm, g.y0 - 40, g.y1 + 40, g);
+        else { gcol = await col("gb"); if (gbBm) { gHead = "Google-style (not in Google's screenshot)"; it.gbNote = "This section couldn't be matched for certain in Google's own screenshot (the screenshot ends above it, or Google draws it differently), so the Google column is the Google-style render made here. Google's full screenshot is behind the Rich Results Test link."; } }
+        const pic = await renderCompose([await col("on"), await col("off"), gcol], ["JavaScript ON", "JavaScript OFF", gHead]);
+        const k = "p" + pi + "_i" + n;
+        images[k] = pic;
+        it.img = k;
+        delete it.box;
+      }
+      if (gbBm) gbBm.close();
+      found += r.issues.length;
+      meta.pages.push({ ...pg, finalUrl: res.on.view.url, title: res.on.view.title, rrtUrl: rrt && rrt.ok ? rrt.url : "", gbSource: gbLabel, plugin: r.plugin, issues: r.issues, notes: r.notes });
+      done("ok", r.issues.length ? r.issues.length + (r.issues.length === 1 ? " issue" : " issues") + " (" + ["High", "Medium", "Low"].map((s) => r.issues.filter((x) => x.sev === s).length + " " + s.toLowerCase()).join(", ") + ")" : "no rendering issues found");
+    }
+    const sv = step("Saving the report");
+    await renderSave(job.id, { meta, images });
+    sv("ok", "ready: Download Word file");
+    job.download = true;
+    job.state = job.steps.some((x) => x.st === "bad") && !meta.pages.some((p) => !p.error) ? "failed" : "done";
+  } catch (e) {
+    job.state = "failed";
+    if (!job.cancelled) job.steps.push({ label: "Stopped: " + String((e && e.message) || e), st: "bad", note: "" });
+  } finally {
+    techLive.delete(job.id);
+    job.end = job.end || Date.now();
+    await techJobSave(job);
+    if (--techJobsRunning <= 0 && techAlive) { clearInterval(techAlive); techAlive = null; techJobsRunning = 0; }
+    if (tb) await tb.close();
+    if (!job.cancelled) await notify("tech-job-" + job.id, (job.download ? "Rendering check ready" : "Rendering check didn't finish") + " - " + (job.site || job.domain),
+      job.download ? found + (found === 1 ? " issue" : " issues") + " on " + job.pages.length + (job.pages.length === 1 ? " page" : " pages") + ". Download the Word file from the Reports card." : "See the Reports card for what went wrong.").catch(() => {});
+  }
 }
 // Search Console › Settings › Crawl stats for one property: the top (health score) and the
 // breakdown (OK 200 / 301 / 404 %), cropped, with the score and those percentages as text.
@@ -14532,7 +14865,9 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         if (!cfg || !cfg.token || !cfg.teamId || cfg.userId == null) { sendResponse({ ok: false, reason: "not-configured" }); break; }
         const ids = [...new Set((msg.userIds || []).map(String))].sort(), from = Number(msg.from) || 0, to = Number(msg.to) || 0;
         const projects = [...new Set((msg.projects || []).map((p) => String(p).trim()).filter(Boolean))].sort();
-        const admin = cfg.adminToken && String(cfg.adminToken).trim();
+        // A full Teams read is more than a minute's worth of requests: it waits its turn (patient lane) instead of
+        // failing after 20 s, and the period-before read for the trends goes behind everything else (background lane).
+        const lane = msg.bg ? bgToken : patientToken, admin0 = cfg.adminToken && String(cfg.adminToken).trim(), admin = admin0 ? lane(admin0) : admin0, tok = lane(cfg.token);
         const key = "v8|" + ids.join(",") + "|" + projects.join(",") + "|" + from + "|" + to;
         const g = await chrome.storage.local.get(["teamProgress", "teamLists"]);
         const kept = g.teamProgress && g.teamProgress.v === 5 ? g.teamProgress.by || {} : {};
@@ -14546,10 +14881,10 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         try {
           // The workspace's lists (kept a day) -> each project's list ids, by name.
           let lists = g.teamLists && Date.now() - g.teamLists.at < 864e5 ? g.teamLists.lists : null;
-          if (projects.length && !lists) { lists = await listAllLists(admin || cfg.token, cfg.teamId); await chrome.storage.local.set({ teamLists: { at: Date.now(), lists } }); }
+          if (projects.length && !lists) { lists = await listAllLists(admin || tok, cfg.teamId); await chrome.storage.local.set({ teamLists: { at: Date.now(), lists } }); }
           const projLists = {}, listNames = {};
           for (const p of projects) { const tg = projectListName(p), ls = lists || [], own = ls.filter((l) => projectMatchesName(tg, l.name, true)), got = own.length ? own : ls.filter((l) => teamProjectHas(tg, [l.name])); projLists[p] = got.map((l) => l.id); for (const l of got) listNames[l.id] = l.name; }
-          const r = await fetchTeamProgress(cfg.token, admin, cfg.teamId, ids, from, to, cfg.userId, Object.values(projLists).flat());
+          const r = await fetchTeamProgress(tok, admin, cfg.teamId, ids, from, to, cfg.userId, Object.values(projLists).flat());
           const out = { key, at: Date.now(), tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, admin: !!admin, me: String(cfg.userId) };
           const by = { ...kept, [key]: out };
           for (const k of Object.keys(by).sort((a, b) => by[a].at - by[b].at).slice(0, Math.max(0, Object.keys(by).length - 6))) delete by[k];
@@ -16325,6 +16660,22 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         sendResponse({ ok: true, id: job.id });
         break;
       }
+      case "RENDER_FIND": { sendResponse(await renderFind(String(msg.url || "")).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "RENDER_JOB_START": { // Export report ▾ › Rendering check: the picked pages, one at a time (shares the reports queue and card)
+        const u = techNormUrl(String(msg.url || "")), host = techDomainOf(u);
+        const pages = (Array.isArray(msg.pages) ? msg.pages : []).map((p) => ({ url: String((p && p.url) || ""), cat: String((p && p.cat) || "other").slice(0, 20), name: String((p && p.name) || "").slice(0, 80) }))
+          .filter((p) => /^https?:\/\//.test(p.url) && techDomainOf(p.url) === host).slice(0, 15);
+        if (!host || !pages.length) { sendResponse({ ok: false, error: "Pick at least one page of this site." }); break; }
+        pages.forEach((p) => { if (!p.name) { try { p.name = new URL(p.url).pathname; } catch (e) { p.name = p.url; } } });
+        const job = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), site: String(msg.site || "").slice(0, 120), url: u, domain: host, kinds: ["render"], pages, rrt: msg.rrt !== false, ai: String(msg.ai || "").slice(0, 120), steps: [], links: [], state: "running", at: Date.now() };
+        techLive.set(job.id, job);
+        await techJobSave(job);
+        if (techQueued++ > 0) { job.steps.push({ label: "Waiting for the report before it to finish", st: "run", note: "" }); await techJobSave(job); }
+        techQueue = techQueue.then(() => { if (job.cancelled) return; if (job.steps.length && /^Waiting for the report/.test(job.steps[0].label)) job.steps.shift(); return runRenderJob(job); })
+          .catch((e) => diagLog("render", "job: " + ((e && e.message) || e))).finally(() => { techQueued--; });
+        sendResponse({ ok: true, id: job.id });
+        break;
+      }
       case "LEADS_TO_DOC": { // Leads report into someone's own reports doc (a new tab under the client's)
         const { myReportsDoc } = await chrome.storage.local.get("myReportsDoc");
         if (!myReportsDoc) { sendResponse({ ok: false, error: "No reports doc is linked." }); break; }
@@ -16542,7 +16893,9 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         break;
       }
       // Export report ▾ › What's Next: the tab is filled / a Drive audit file read by the data hub whose account can open it.
-      case "WN_FILL": { sendResponse(await hubCall("wnFill", { sheet: String(msg.sheet || ""), rows: Array.isArray(msg.rows) ? msg.rows.slice(0, 500) : [], out: ["write", "copy", "tabs"].includes(msg.out) ? msg.out : "tabs", staging: String(msg.staging || ""), copy: String(msg.copy || ""), client: String(msg.client || "").slice(0, 90) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_FILL": { sendResponse(await hubCall("wnFill", { sheet: String(msg.sheet || ""), rows: Array.isArray(msg.rows) ? msg.rows.slice(0, 500) : [], out: ["write", "copy", "tabs"].includes(msg.out) ? msg.out : "tabs", staging: String(msg.staging || ""), copy: String(msg.copy || ""), client: String(msg.client || "").slice(0, 90), mine: !!msg.mine, fillId: String(msg.fillId || "").slice(0, 40) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_UNFILL": { sendResponse(await hubCall("wnUnfill", { book: String(msg.book || ""), gid: msg.gid == null ? "" : String(msg.gid), fillId: String(msg.fillId || "") }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_STAGING": { sendResponse(await hubCall(msg.put ? "wnStagingPut" : "wnStaging", msg.put ? { ...(msg.link != null ? { link: String(msg.link) } : {}), ...(typeof msg.team === "boolean" ? { team: msg.team } : {}) } : {}, false, 30000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_FILE": { sendResponse(await hubCall("wnFile", { link: String(msg.link || "") }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_TABS": { sendResponse(await hubCall("wnClients", { sheet: String(msg.sheet || ""), tabsOnly: true }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_TASK_ROW": case "WN_CU_TASKS": { sendResponse(await wnCuTasks(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }

@@ -2636,7 +2636,7 @@
       const now = Date.now(), ids = [];
       for (const row of document.querySelectorAll(".cu-task")) {
         const t = row._cuTask;
-        if (!t || t.done || t.id == null || t.local || /^rev-/.test(String(t.id)) || stTone(t.status) === "t-bad") continue;
+        if (!t || t.done || t.id == null || t.local || row.classList.contains("cu-ro") || /^rev-/.test(String(t.id)) || stTone(t.status) === "t-bad") continue;
         const id = String(t.id), f = warnFound[id];
         // (checked under older rules = not checked: asked again once)
         if ((f && (f.r || 1) >= 5 && now - (f.at || 0) < 6 * 3600000) || now - (asked[id] || 0) < 30 * 60000 || ids.includes(id)) continue;
@@ -2674,7 +2674,7 @@
     askHolds();
     for (const row of document.querySelectorAll(".cu-task")) {
       const t = row._cuTask, wrap = row.querySelector(".nmwrap");
-      if (!wrap) continue;
+      if (!wrap || row.classList.contains("cu-ro")) continue; // Teams view-only rows: no hold checks for other people's tasks
       markWarn(row, wrap, t);
       let c = wrap.querySelector(".cu-stopst");
       const bad = !!(t && !t.done && t.status && stTone(t.status) === "t-bad");

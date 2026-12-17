@@ -550,7 +550,7 @@
   function decorate(row) {
     const t = row && row._cuTask;
     const wrap = row && row.querySelector(".nmwrap");
-    if (!t || t.id == null || !wrap || /^rev-/.test(String(t.id))) return;
+    if (!t || t.id == null || !wrap || row.classList.contains("cu-ro") || /^rev-/.test(String(t.id))) return;
     const id = String(t.id);
     autoColor(t);
     // "Done early" marks a task finished ahead of its week; once it's completed in

@@ -16,8 +16,8 @@
 
   const css = document.createElement("style");
   css.textContent = `
-  .cu-task .cu-who .av { cursor: pointer; }
-  .cu-task .cu-who:hover .av { box-shadow: 0 0 0 1.5px var(--accent, #7c3aed); }
+  .cu-task:not(.cu-ro) .cu-who .av { cursor: pointer; }
+  .cu-task:not(.cu-ro) .cu-who:hover .av { box-shadow: 0 0 0 1.5px var(--accent, #7c3aed); }
   .asg-pop { position: fixed; z-index: 1300; min-width: 220px; max-width: 300px; padding: 6px; border: 1px solid var(--border, #d4d4d8); border-radius: 10px; background: var(--card, #fff); color: var(--text, #111); box-shadow: 0 10px 28px rgba(0,0,0,.18); font-size: 12px; }
   .asg-pop .asg-h { padding: 3px 6px 6px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #71717a); }
   .asg-pop .asg-r { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 7px; }
@@ -359,7 +359,7 @@
     if (!slot) { if (pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest(".pcal-pop"))) close(); return; }
     const row = slot.closest(".cu-task");
     const t = row && row._cuTask;
-    if (!t || t.id == null || t.local || /^rev-/.test(String(t.id))) return;
+    if (!t || t.id == null || t.local || row.classList.contains("cu-ro") || /^rev-/.test(String(t.id))) return;
     e.preventDefault();
     e.stopPropagation();
     if (pop && pop._slot === slot) { close(); return; }

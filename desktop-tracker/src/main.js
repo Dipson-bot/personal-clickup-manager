@@ -1071,6 +1071,9 @@ function petShow(from) {
     webPreferences: { preload: path.join(__dirname, "pet-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   petWin.setAlwaysOnTop(true, "floating");
   petWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); // Mac: keep the app out of the Dock
+  // Clicks go through the empty parts of Ranky's box to whatever is behind it; pet.html switches them back on while
+  // the pointer is over Ranky, its bubble or its timer (Linux can't forward the pointer, so there the box stays clickable).
+  if (PET_PASS) petWin.setIgnoreMouseEvents(true, { forward: true });
   petWin.loadFile(path.join(__dirname, "pet.html"));
   petWin.webContents.on("did-finish-load", () => { if (petWin && !petWin.isDestroyed()) { petWin.webContents.setZoomFactor(petScale()); petWin.webContents.send("pet-ronly", rankyOnlyOn()); } });
   // Linux compositors need a moment after load before a transparent window is shown
@@ -1600,6 +1603,11 @@ function petVisitEnd() {
 ipcMain.handle("pet-seen", () => {
   if (!petVisitFrom || petVisitT) return;
   petVisitT = setInterval(() => { if (!petChatOpen) petVisitEnd(); }, 1500); // a chat opened there: back once it closes
+});
+const PET_PASS = process.platform !== "linux";
+ipcMain.on("pet-solid", (e, on) => {
+  if (!PET_PASS || !petWin || petWin.isDestroyed() || e.sender !== petWin.webContents) return;
+  if (on) petWin.setIgnoreMouseEvents(false); else petWin.setIgnoreMouseEvents(true, { forward: true });
 });
 ipcMain.handle("pet-drag", (e, phase, x, y) => {
   if (!petWin || petWin.isDestroyed()) return;

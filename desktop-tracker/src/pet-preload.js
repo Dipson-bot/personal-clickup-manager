@@ -32,4 +32,5 @@ contextBridge.exposeInMainWorld("ranky", {
   trkMenu: () => ipcRenderer.invoke("pet-trkmenu"),
   act: (type) => ipcRenderer.invoke("pet-act", String(type)), // Stop / Done from the timer under Ranky
   onRankyOnly: (cb) => ipcRenderer.on("pet-ronly", (e, v) => cb(!!v)),
+  solid: (on) => ipcRenderer.send("pet-solid", !!on), // catch clicks (over Ranky) or let them through (empty parts)
 });

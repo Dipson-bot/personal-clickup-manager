@@ -675,6 +675,7 @@
             '    if (q.action === "techLeadsTab") return out(techLeadsTab(q, null, true));',
             '    if (q.action === "techFindInitial") return out(techFindInitial(q, null, true));',
             '    if (q.action === "wnFillHere") return out(wnFillHere(q));',
+            '    if (q.action === "wnUnfillHere") return out(wnUnfillHere(q));',
             '    if (q.action === "wnFileHere") return out(wnFileHere(q));',
             '    if (q.action === "wnClientsHere") return out(wnClientsHere(q));',
             '    if (q.action === "wnCellsHere") return out(wnCellsHere(q));',

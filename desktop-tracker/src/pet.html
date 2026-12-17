@@ -322,4 +322,18 @@
       else if (st === "bye") { show(text); if (!pet.calm) trick("wave"); end(3500); }
     });
   })();
+  // Only what is drawn catches the mouse: the empty parts of Ranky's box let clicks through to the window behind.
+  (() => {
+    let solid = false;
+    const hit = (x, y) => {
+      const el = document.elementFromPoint(x, y);
+      if (!el || el === document.body || el === document.documentElement) return false;
+      if (el.tagName.toLowerCase() === "svg" && el.parentElement === me) return false; // inside Ranky's picture box but on no shape
+      return getComputedStyle(el).pointerEvents !== "none" && getComputedStyle(el).visibility !== "hidden";
+    };
+    const set = (on) => { if (on !== solid) { solid = on; window.ranky.solid(on); } };
+    addEventListener("mousemove", (e) => set(e.buttons ? solid || hit(e.clientX, e.clientY) : hit(e.clientX, e.clientY)));
+    addEventListener("mouseleave", (e) => { if (!e.buttons) set(false); });
+    addEventListener("mouseup", (e) => set(hit(e.clientX, e.clientY)));
+  })();
 </script></body></html>

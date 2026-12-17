@@ -243,6 +243,7 @@
     win: { title: "Technical Win [Monthly Report]", hint: "Today's screenshots next to the Initial Technical Stats ones, in a copy of that Doc" },
     leads: { title: "Leads report [Monthly Report]", hint: "The organic leads report from this client's recipe, as Word files" },
   };
+  const JOB_TITLE = { ...TECH_KINDS, render: { title: "Rendering check" } };
   const send = (msg) => chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
   const siteDomain = (u) => { try { return new URL(/^https?:/i.test(u) ? u : "https://" + u).hostname.replace(/^www\./, "").toLowerCase(); } catch (e) { return ""; } };
   function menu(btn, c) {
@@ -260,6 +261,7 @@
       + '<label class="rx-lines"><input type="checkbox" checked /> Add the one-line summaries (e.g. "Overall, the mobile PageSpeed score rose from 56 / 100 to 94 / 100.")</label></div>';
     m.innerHTML = Object.entries(TECH_KINDS).map(([k, v]) => '<label class="rx-pick"><input type="checkbox" value="' + k + '" /><span><b>' + esc(v.title) + "</b><small>" + esc(v.hint) + "</small></span></label>" + (k === "win" ? iniBox : "")).join("")
       + '<button type="button" class="rx-wn"><b>What\x27s Next tasks from the technical audit…</b><small>Opens the What\x27s Next page for this client: one task per audit finding, reviewed, then into the workbook\x27s What\x27s Next tab</small></button>'
+      + '<button type="button" class="rx-wn rx-render"><b>Rendering check (JavaScript on / off / Google)…</b><small>Pick pages (one of each kind, suggested for you), then get a Word file of the sections that are missing, faded or empty for Google, with side-by-side screenshots and fixes</small></button>'
       + '<div class="rx-go"><a href="#" class="rx-myfiles">⚙ My files</a><span class="rx-dest"></span><button type="button" class="primary" disabled>Export selected</button></div>'
       + '<div class="rx-my" hidden><small>Keep your own files? The checklist then goes into a tab in your sheet and the Leads report into a new tab under the client\'s tab in your doc. Initial Technical Stats and Technical Win are always their own docs in the reports folder, made the way the team\'s Python tool makes them. Your own tabs are never changed. Share them with <b class="rx-hubacct">the team hub\'s Google account</b> (Editor).</small>'
       + '<label>My reports doc <input type="url" class="rx-mydoc" placeholder="https://docs.google.com/document/d/…" /></label>'
@@ -268,7 +270,8 @@
     btn.parentElement.appendChild(m);
     const off = (e) => { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener("mousedown", off, true); } };
     document.addEventListener("mousedown", off, true);
-    m.querySelector(".rx-wn").onclick = () => { m.remove(); document.removeEventListener("mousedown", off, true); if (window.PcmWhatsNext) window.PcmWhatsNext.open(c.site); };
+    m.querySelector(".rx-render").onclick = () => { m.remove(); document.removeEventListener("mousedown", off, true); if (window.PcmRenderCheck) window.PcmRenderCheck.open(c.site); };
+    m.querySelector(".rx-wn:not(.rx-render)").onclick = () => { m.remove(); document.removeEventListener("mousedown", off, true); if (window.PcmWhatsNext) window.PcmWhatsNext.open(c.site); };
     const go = m.querySelector(".rx-go button"), hint = m.querySelector(".rx-dest"), ini = m.querySelector(".rx-initial");
     // My files: someone's own reports doc / checklist sheet (this computer only).
     const myBox = m.querySelector(".rx-my"), dest = () => chrome.storage.local.get(["myReportsDoc", "myChecklistSheet"]).then((g) => {
@@ -366,14 +369,27 @@
     if (!jobsEl) { jobsEl = document.createElement("div"); jobsEl.className = "rx-jobs"; document.body.appendChild(jobsEl); }
     const ic = (st) => (st === "run" ? '<i class="sm-spin"></i>' : st === "ok" ? "✓" : st === "skip" ? "–" : "✕");
     jobsEl.innerHTML = '<div class="rx-jobs-h"><b>Reports</b><button type="button" class="rx-jobs-min" title="Fold">' + (jobsEl.classList.contains("min") ? "▴" : "▾") + "</button></div>"
-      + jobs.map((j) => '<div class="rx-job ' + j.state + '"><div class="rx-job-t"><b>' + esc(j.site || j.domain) + "</b> <small>" + esc(j.kinds.map((k) => (TECH_KINDS[k] || {}).title || k).join(" + ")) + "</small>"
+      + jobs.map((j) => '<div class="rx-job ' + j.state + '"><div class="rx-job-t"><b>' + esc(j.site || j.domain) + "</b> <small>" + esc(j.kinds.map((k) => (JOB_TITLE[k] || {}).title || k).join(" + ")) + "</small>"
         + (j.state === "running" ? '<button type="button" class="rx-job-cancel" data-id="' + esc(j.id) + '" title="Stop this report">Cancel</button>' : '<button type="button" class="rx-job-x" data-id="' + esc(j.id) + '" title="Remove from this list">✕</button>') + "</div>"
-        + (j.state !== "running" && j.steps.some((x) => x.st === "bad") ? '<button type="button" class="rx-job-retry" data-id="' + esc(j.id) + '" title="Run only the parts that failed again (the rest is kept)">↻ Retry</button>' : "")
+        + (j.download ? '<div class="rx-job-dlrow"><button type="button" class="primary rx-job-dl" data-id="' + esc(j.id) + '" title="The report as a Word file (landscape), with the side-by-side screenshots">⬇ Download Word file</button><button type="button" class="rx-job-folder" data-id="' + esc(j.id) + '" title="Open the folder with the downloaded Word file selected">📂 Show in folder</button></div><small class="rx-job-dlmsg" hidden></small>' : "")
+        + (j.state !== "running" && !j.kinds.includes("render") && j.steps.some((x) => x.st === "bad") ? '<button type="button" class="rx-job-retry" data-id="' + esc(j.id) + '" title="Run only the parts that failed again (the rest is kept)">↻ Retry</button>' : "")
+        + (j.state !== "running" && j.kinds.includes("render") && Array.isArray(j.pages) && j.steps.some((x) => x.st === "bad") ? '<button type="button" class="rx-render-retry" data-id="' + esc(j.id) + '" title="Run the Rendering check again for the pages where something failed (this report stays until the new one is made)">↻ Retry</button>' : "")
         + j.steps.map((x) => '<div class="rx-step ' + x.st + '"><span>' + ic(x.st) + "</span>" + esc(x.label) + (x.note ? ' <small>- ' + esc(x.note) + "</small>" : "")
+          + (x.st === "bad" && j.state !== "running" && j.kinds.includes("render") && renderPageOf(j, x) ? ' <button type="button" class="rx-render-retry" data-id="' + esc(j.id) + '" data-page="' + esc(renderPageOf(j, x).url) + '" title="Run this page again">↻</button>' : "")
           + (x.st === "bad" && x.part && (j.state !== "running" ? !j.cancelled : (j.retryable || []).includes(x.part)) ? ' <button type="button" class="rx-step-retry" data-id="' + esc(j.id) + '" data-part="' + esc(x.part) + '" data-live="' + (j.state === "running" ? "1" : "") + '" title="Try only this section again">↻</button>' : "") + "</div>").join("")
         + j.links.map((l) => '<a class="rx-job-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + " ↗</a>").join("")
         + (j.state === "running" ? '<div class="rx-job-run">Running in the background - keep working; you\'ll get a notification.</div>' : "") + "</div>").join("");
     jobsEl.querySelector(".rx-jobs-min").onclick = () => { jobsEl.classList.toggle("min"); jobsPaint(list); };
+    jobsEl.querySelectorAll(".rx-job-dl").forEach((x) => { x.onclick = async () => {
+      x.disabled = true; const was = x.textContent; x.textContent = "Building the Word file…";
+      try { await window.PcmRenderCheck.download(x.dataset.id); x.textContent = was; } catch (e) { x.textContent = String((e && e.message) || e); }
+      x.disabled = false;
+    }; });
+    jobsEl.querySelectorAll(".rx-job-folder").forEach((x) => { x.onclick = async () => {
+      const r = await window.PcmRenderCheck.showFile(x.dataset.id).catch(() => "");
+      const note = x.closest(".rx-job").querySelector(".rx-job-dlmsg");
+      if (note) { note.hidden = r === "shown"; note.textContent = r === "not-downloaded" ? "Download the Word file first; your downloads folder was opened." : r === "moved" ? "The file was moved or deleted; your downloads folder was opened." : ""; }
+    }; });
     jobsEl.querySelectorAll(".rx-job-x").forEach((x) => { x.onclick = () => send({ type: "TECH_JOB_HIDE", id: x.dataset.id }); });
     jobsEl.querySelectorAll(".rx-step-retry").forEach((x) => { x.onclick = async () => {
       x.disabled = true;
@@ -382,6 +398,17 @@
       if (!j) return;
       const r = await send({ type: "TECH_JOB_START", kinds: j.kinds, url: j.url, site: j.site, initialDoc: j.initialDoc || "", lines: j.lines !== false, retry: true, retryOf: j.id, only: x.dataset.part });
       if (r && r.ok) send({ type: "TECH_JOB_HIDE", id: j.id }); else x.disabled = false;
+    }; });
+    // Rendering check again: one page (a step's ↻) or every page that had a failed step (the job's Retry; all of them
+    // when the failure isn't tied to a page). The old report is only taken off the list when every page runs again.
+    jobsEl.querySelectorAll(".rx-render-retry").forEach((x) => { x.onclick = async () => {
+      const j = jobs.find((y) => y.id === x.dataset.id); if (!j) return;
+      const bad = j.steps.filter((y) => y.st === "bad").map((y) => renderPageOf(j, y));
+      const pages = x.dataset.page ? j.pages.filter((p) => p.url === x.dataset.page) : bad.every(Boolean) ? j.pages.filter((p) => bad.includes(p)) : j.pages;
+      if (!pages.length) return;
+      x.disabled = true; const was = x.textContent; x.textContent = x.dataset.page ? "…" : "Starting…";
+      const r = await send({ type: "RENDER_JOB_START", url: j.url, site: j.site, pages, rrt: j.rrt !== false, ai: j.ai || "" });
+      if (r && r.ok) { if (pages.length === j.pages.length) send({ type: "TECH_JOB_HIDE", id: j.id }); else x.textContent = "✓"; } else { x.disabled = false; x.textContent = was; }
     }; });
     jobsEl.querySelectorAll(".rx-job-cancel").forEach((x) => { x.onclick = async () => { x.disabled = true; x.textContent = "Cancelling…"; const r = await send({ type: "TECH_JOB_CANCEL", id: x.dataset.id }); if (!r || !r.ok) { x.disabled = false; x.textContent = "Cancel"; } }; });
     jobsEl.querySelectorAll(".rx-job-retry").forEach((x) => { x.onclick = async () => {
@@ -392,6 +419,8 @@
       if (r && r.ok) send({ type: "TECH_JOB_HIDE", id: j.id }); else { x.disabled = false; x.textContent = "↻ Retry"; }
     }; });
   }
+  // The page a Rendering check step is about: its label starts with the page's name ("Homepage (/): …").
+  function renderPageOf(j, step) { return (j.pages || []).find((p) => String(step.label || "").startsWith(p.name + ":")) || null; }
   function jobsShow() { if (jobsEl) jobsEl.classList.remove("min"); chrome.storage.local.get("techJobs").then((g) => jobsPaint(g.techJobs)).catch(() => {}); }
   try {
     chrome.storage.local.get("techJobs").then((g) => jobsPaint(g.techJobs)).catch(() => {});

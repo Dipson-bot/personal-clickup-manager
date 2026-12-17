@@ -212,6 +212,32 @@
   g.PcmAi = {
     readFile, filesNote,
     native: () => native,
+    // For a feature that lets you pick its AI: what this computer has (never the key itself).
+    async choices(opts) {
+      let own = null;
+      try {
+        const o = (await chrome.storage.local.get("aiOwn")).aiOwn;
+        if (o && o.key && o.base) {
+          let host = "your provider"; try { host = new URL(o.base).hostname.replace(/^((api|integrate)\.)+/, ""); } catch (e) {}
+          own = { on: !!o.on, host, models: [...new Set([o.model, o.modelWrite].filter(Boolean))] };
+        }
+      } catch (e) {}
+      let chromeAi = "unavailable";
+      try { if (native) chromeAi = await native.availability(opts || {}); } catch (e) {}
+      return { chrome: chromeAi, own };
+    },
+    // "chrome" = Chrome's built-in AI; "own:<model>" = your General › AI provider with that model; anything else = the usual choice.
+    async session(choice, opts) {
+      choice = String(choice || "");
+      if (choice === "chrome") { if (!native) throw new Error("Chrome's built-in AI isn't available here."); return native.create(opts); }
+      if (choice.startsWith("own:")) {
+        const o = (await chrome.storage.local.get("aiOwn")).aiOwn;
+        if (!o || !o.key || !o.base) throw new Error("No AI key is set in General › AI.");
+        const m = choice.slice(4) || o.model;
+        return OwnSession.make({ ...o, model: m, modelWrite: m, modelPic: m }, opts);
+      }
+      return Shim.create(opts);
+    },
     async models(c) {
       const res = await fetch(base(c) + "/models", { headers: { Authorization: "Bearer " + c.key } });
       if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "The key was refused (" + res.status + ")." : "The provider answered " + res.status + ".");

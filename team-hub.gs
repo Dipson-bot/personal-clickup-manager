@@ -116,8 +116,8 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
-const DATA_HUB_BASE = "2026-12-16b";
-const HUB_VERSION = "2026-12-16b";
+const DATA_HUB_BASE = "2026-12-17b";
+const HUB_VERSION = "2026-12-17b";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -161,6 +161,8 @@ function doPost(e) {
       case "techLeadsTab": return out(techLeadsTab(q, meRow, owner));
       case "techFindInitial": return out(techFindInitial(q, meRow, owner));
       case "wnFill": return out(wnFill(q, meRow, owner));
+      case "wnUnfill": return out(wnUnfill(q, meRow, owner));
+      case "wnStaging": return out(wnStagingGet(q, meRow, owner));
       case "wnFile": return out(wnFile(q, meRow, owner));
       case "wnClients": return out(wnClients(q, meRow, owner));
       case "wnCells": return out(wnCells(q, meRow, owner));
@@ -189,6 +191,7 @@ function doPost(e) {
         case "cnotePost": return out(cnotePost(q));
         case "deliveredSave": return out(deliveredSave(q, meRow, owner));
         case "wnTabsPut": return out(wnTabsPut(q, meRow, owner));
+        case "wnStagingPut": return out(wnStagingPut(q, meRow, owner));
         case "schemaSrcPut": return out(schemaSrcPut(q, meRow, owner));
         case "psiPut": return out(psiPut(q, meRow, owner));
         case "nudge": return out(nudge(q));
@@ -1449,14 +1452,33 @@ function wnRoute(action, q) {
     catch (e) { errs.push((hubs[i].account || "a data hub") + ": " + e.message); }
   }
   try {
-    const r = action === "wnFillHere" ? wnFillHere(q) : action === "wnClientsHere" ? wnClientsHere(q) : action === "wnCellsHere" ? wnCellsHere(q) : wnFileHere(q);
+    const r = action === "wnFillHere" ? wnFillHere(q) : action === "wnUnfillHere" ? wnUnfillHere(q) : action === "wnClientsHere" ? wnClientsHere(q) : action === "wnCellsHere" ? wnCellsHere(q) : wnFileHere(q);
     if (r.ok) return r;
     errs.push(r.error);
   } catch (e) { errs.push(Session.getEffectiveUser().getEmail() + ": " + e.message); }
   const old = errs.some(function (e) { return /unknown action/i.test(e); });
   return { ok: false, error: errs.join("; ") + (old ? " - update the data hubs (Admin › Google data hubs › Copy updated script, New version)" : "") };
 }
-function wnFill(q, meRow, owner) { if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" }; return wnRoute("wnFillHere", q); }
+// q.mine: the staging workbook is the person's own (wnStaging): the client's tab from last time is used again
+// (even if renamed), and a workbook or tab made by this fill is remembered for next time.
+function wnFill(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const k = q.mine && String(q.out || "tabs") === "tabs" ? wnStagingKey(meRow, owner) : "", ck = wnTabKey(q.client);
+  const d = k ? js(bigPropGet("WN_STAGING"), {}) : null, u = d && d.users && d.users[k];
+  if (u && u.link && q.staging && techDocId(u.link) === techDocId(q.staging) && u.tabs && u.tabs[ck]) q.stagingGid = u.tabs[ck];
+  const r = wnRoute("wnFillHere", q);
+  if (k && r && r.ok && r.where === "staging" && r.staging && r.gid != null) {
+    // shortcut: read-modify-write without the hub lock; two fills by the same person at the same second could lose one tab id.
+    const d2 = js(bigPropGet("WN_STAGING"), {}); d2.users = d2.users || {};
+    const me = d2.users[k] = d2.users[k] || { link: "", tabs: {} };
+    if (!me.link || techDocId(me.link) !== techDocId(r.staging)) { me.link = r.staging; me.tabs = {}; }
+    me.tabs = me.tabs || {}; me.tabs[ck] = String(r.gid); me.by = String((meRow && meRow.name) || (owner ? "admin" : "")).slice(0, 80); me.at = now();
+    bigPropSet("WN_STAGING", JSON.stringify(d2));
+  }
+  return r;
+}
+// Take back a fill: the rows it marked (row metadata pcmFill = its id) are deleted, except rows already in ClickUp.
+function wnUnfill(q, meRow, owner) { if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" }; return wnRoute("wnUnfillHere", q); }
 function wnCells(q, meRow, owner) { if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" }; return wnRoute("wnCellsHere", q); }
 function wnFile(q, meRow, owner) { if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" }; return wnRoute("wnFileHere", q); }
 // Each client's What's Next tabs, saved once by anyone on the team and seen by everyone:
@@ -1481,6 +1503,32 @@ function wnTabsPut(q, meRow, owner) {
   if (s.length > 200000) return { ok: false, error: "Too many clients (over 200 KB)." };
   bigPropSet("WN_TABS", s);
   return { ok: true, tabs: d };
+}
+// Each person's own What's Next staging workbook (and which tab each client went to), and a team default anyone
+// may choose to use: WN_STAGING { users: { [who]: { link, tabs: { [client key]: gid }, by, at } }, team: { link, by, at } }.
+function wnStagingKey(meRow, owner) { return meRow && meRow.cuUserId ? "c:" + String(meRow.cuUserId) : meRow && meRow.install ? "u:" + String(meRow.install) : owner ? "owner" : ""; }
+function wnStagingGet(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const d = js(bigPropGet("WN_STAGING"), {}), k = wnStagingKey(meRow, owner);
+  return { ok: true, mine: (k && d.users && d.users[k]) || null, team: d.team || null };
+}
+function wnStagingPut(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const k = wnStagingKey(meRow, owner), who = String((meRow && meRow.name) || (owner ? "admin" : "")).slice(0, 80);
+  if (!k) return { ok: false, error: "no user" };
+  const d = js(bigPropGet("WN_STAGING"), {}); d.users = d.users || {};
+  const u = d.users[k] = d.users[k] || { link: "", tabs: {} };
+  if (q.link != null) {
+    const l = String(q.link).trim().slice(0, 500);
+    if (l && !WN_SHEET_LINK.test(l)) return { ok: false, error: "not a Google Sheets link" };
+    if (!l || !u.link || techDocId(l) !== techDocId(u.link)) u.tabs = {}; // another workbook: its tabs are found again by name
+    u.link = l;
+  }
+  u.by = who; u.at = now();
+  if (q.team === true) { if (!u.link) return { ok: false, error: "set your staging workbook first" }; d.team = { link: u.link, by: who, at: now() }; }
+  if (q.team === false && d.team && (d.team.by === who || owner)) delete d.team;
+  bigPropSet("WN_STAGING", JSON.stringify(d));
+  return { ok: true, mine: u, team: d.team || null };
 }
 // Each client site's schema sources (where each page's schema is printed from: a theme file, a WPCode
 // snippet, a page widget), pasted once by anyone on the team and seen by everyone, for edits and handovers:
@@ -1569,9 +1617,16 @@ function wnFileHere(q) {
   if (!id) return { ok: false, error: "that isn't a Drive file link" };
   let f; try { f = DriveApp.getFileById(id); } catch (e) { return { ok: false, error: me + " can't open that file" }; }
   if (f.getMimeType() === MimeType.GOOGLE_SHEETS) {
-    const sh = SpreadsheetApp.openById(id).getSheets().filter(function (x) { return x.getName().trim().toLowerCase() === "findings"; })[0];
-    if (!sh) return { ok: false, error: "that Google Sheet has no Findings tab" };
-    return { ok: true, name: f.getName(), table: sh.getDataRange().getDisplayValues(), account: me };
+    // A strategy tab (a header row with Task(s) and Department: the link's own #gid tab, else a tab named like "strategy"),
+    // or an audit's Findings tab.
+    const all = SpreadsheetApp.openById(id).getSheets(), gid = (s.match(/[#&?]gid=(\d+)/) || [])[1];
+    const isStrat = function (v) { for (let i = 0; i < Math.min(v.length, 6); i++) { const h = v[i].map(wnNorm); if (h.indexOf("task") >= 0 && h.indexOf("department") >= 0) return true; } return false; };
+    const own = gid != null ? all.filter(function (x) { return String(x.getSheetId()) === gid; })[0] : null;
+    if (own) { const v = own.getDataRange().getDisplayValues(); if (isStrat(v)) return { ok: true, name: f.getName(), strategy: v, tab: own.getName(), account: me }; }
+    const sh = all.filter(function (x) { return x.getName().trim().toLowerCase() === "findings"; })[0];
+    if (sh) return { ok: true, name: f.getName(), table: sh.getDataRange().getDisplayValues(), account: me };
+    for (const x of all) if (/strateg/i.test(x.getName())) { const v = x.getDataRange().getDisplayValues(); if (isStrat(v)) return { ok: true, name: f.getName(), strategy: v, tab: x.getName(), account: me }; }
+    return { ok: false, error: "that Google Sheet has no strategy tab (Tasks and Department columns) and no Findings tab - open the strategy tab and copy its link (ending in #gid=…)" };
   }
   if (f.getSize() > 20 * 1048576) return { ok: false, error: f.getName() + " is over 20 MB" };
   return { ok: true, name: f.getName(), mime: f.getMimeType(), b64: Utilities.base64Encode(f.getBlob().getBytes()), account: me };
@@ -1710,7 +1765,8 @@ function wnFillHere(q) {
   if (q.staging) { try { st = SpreadsheetApp.openById(techDocId(q.staging)); } catch (e) { return { ok: false, error: me + " can't open the staging workbook" }; } }
   if (!st) { st = SpreadsheetApp.create("What's Next staging"); made = true; }
   const name = String(q.client || osh.getName()).replace(/[\[\]*?:\/\\]/g, " ").trim().slice(0, 90) || "Client";
-  let tsh = wnTabFor(st, name);
+  let tsh = q.stagingGid ? st.getSheets().filter(function (s) { return String(s.getSheetId()) === String(q.stagingGid); })[0] || null : null;
+  if (!tsh) tsh = wnTabFor(st, name);
   // The staging tab mirrors the original's columns; when the original's columns changed it is made again.
   if (tsh && wnHeader(tsh) !== wnHeader(osh)) { tsh.setName((tsh.getName() + " (old " + Utilities.formatDate(new Date(), "GMT", "yyyy-MM-dd HH:mm") + ")").slice(0, 99)); note = "The original's columns changed, so " + name + "'s tab was made again (the old one is kept as (old …))."; tsh = null; }
   if (!tsh) {
@@ -1740,6 +1796,9 @@ function wnFillSheet(ss, sh, q, me) {
   const boolCols = tpl ? vals[tpl - 1].map(function (v, j) { return typeof v === "boolean" ? j : -1; }).filter(function (j) { return j >= 0; }) : [];
   const day = function (s) { const a = String(s).split("-").map(Number); return new Date(a[0], a[1] - 1, a[2]); };
   const ranges = []; // where the new rows ended up, to tell the user what to copy
+  let marked = 0; // rows tagged with this fill's id, so it can be taken back
+  // Only the newest fill of a tab can be taken back: older marks are cleared so they never reach Google's per-sheet metadata limit.
+  if (q.fillId) { try { sh.createDeveloperMetadataFinder().withKey("pcmFill").find().forEach(function (m) { if (m.getValue() !== String(q.fillId)) m.remove(); }); } catch (e) {} }
   const labStyle = wnLabelStyles(sh, p.hr, col, vals.length);
   // The chips' options, read from the template row: Category, Priority, Status, Assignee...
   const tplDv = tpl ? sh.getRange(tpl, 1, 1, lastCol).getDataValidations()[0] : [], chipOpts = {}, unmatched = [];
@@ -1770,6 +1829,7 @@ function wnFillSheet(ss, sh, q, me) {
     if (sendRule) sh.getRange(firstTask, col.action + 1, op.rows.length, 1).setDataValidation(sendRule);
     if (p.sep && lab) sh.getRange(lab, 1, 1, lastCol).copyTo(sh.getRange(at1, 1, 1, lastCol), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
     sh.getRange(at1, 1, out.length, lastCol).setValues(out);
+    if (q.fillId) for (let i = 0; i < out.length; i++) { try { sh.getRange((at1 + i) + ":" + (at1 + i)).addDeveloperMetadata("pcmFill", String(q.fillId)); marked++; } catch (e) {} }
     op.rows.forEach(function (x, i) { [col.taskdescription, col.workfile].forEach(function (j) { const v = j == null ? "" : out[(p.sep ? 1 : 0) + i][j]; if (v) wnRich(sh.getRange(firstTask + i, j + 1), v, labStyle); }); });
     ranges.push({ a: at1, n: out.length });
   };
@@ -1819,7 +1879,7 @@ function wnFillSheet(ss, sh, q, me) {
   });
   ranges.sort(function (a, b) { return a.a - b.a; });
   const rows = ranges.map(function (g) { return g.n > 1 ? g.a + "-" + (g.a + g.n - 1) : String(g.a); });
-  return { ok: true, added: added, skipped: p.skipped, fixed: fixed, unmatched: unmatched.slice(0, 50), tab: sh.getName(), account: me, rows: rows, url: ss.getUrl() + "#gid=" + sh.getSheetId() + (ranges.length ? "&range=A" + ranges[0].a : "") };
+  return { ok: true, added: added, skipped: p.skipped, fixed: fixed, unmatched: unmatched.slice(0, 50), tab: sh.getName(), gid: sh.getSheetId(), book: ss.getUrl(), marked: marked, account: me, rows: rows, url: ss.getUrl() + "#gid=" + sh.getSheetId() + (ranges.length ? "&range=A" + ranges[0].a : "") };
 }
 // Change cells of rows already in a What's Next tab, found by their ClickUp Task ID (never by row number,
 // so rows moved meanwhile are still right). q.sheet = the tab's link (#gid), q.edits = [{ id, set: { header: value } }].
@@ -1849,6 +1909,30 @@ function wnRich(range, text, st) {
   const url = /https?:\/\/[^\s"<>]+/g;
   while ((m = url.exec(s))) b.setLinkUrl(m.index, m.index + m[0].length, m[0]);
   range.setRichTextValue(b.build());
+}
+// q: { book, gid, fillId }. Deletes the rows that fill wrote (bottom up), keeping any row that has a ClickUp Task ID.
+function wnUnfillHere(q) {
+  const me = Session.getEffectiveUser().getEmail(), fid = String(q.fillId || "");
+  if (!fid) return { ok: false, error: "no fill id" };
+  let ss; try { ss = SpreadsheetApp.openById(techDocId(q.book)); } catch (e) { return { ok: false, error: me + " can't open the sheet" }; }
+  const bySheet = {};
+  ss.createDeveloperMetadataFinder().withKey("pcmFill").withValue(fid).find().forEach(function (m) {
+    const loc = m.getLocation(); if (loc.getLocationType() !== SpreadsheetApp.DeveloperMetadataLocationType.ROW) return;
+    const g = loc.getRow(), sh = g.getSheet(); if (q.gid != null && q.gid !== "" && String(sh.getSheetId()) !== String(q.gid)) return;
+    const id = sh.getSheetId(); (bySheet[id] = bySheet[id] || { sh: sh, rows: [] }).rows.push(g.getRow());
+  });
+  let removed = 0; const kept = [];
+  Object.keys(bySheet).forEach(function (id) {
+    const sh = bySheet[id].sh, v = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), Math.max(sh.getLastColumn(), 1)).getDisplayValues();
+    let hr = -1; for (let i = 0; i < Math.min(v.length, 8) && hr < 0; i++) if (v[i].some(function (c) { return wnNorm(c) === "task"; })) hr = i;
+    const idc = hr < 0 ? -1 : v[hr].findIndex(function (c) { return wnNorm(c) === "clickuptaskid"; }), tc = hr < 0 ? -1 : v[hr].findIndex(function (c) { return wnNorm(c) === "task"; });
+    bySheet[id].rows.sort(function (a, b) { return b - a; }).forEach(function (r) {
+      const row = v[r - 1] || [];
+      if (idc >= 0 && String(row[idc] || "").trim()) { kept.push(String(tc >= 0 ? row[tc] : "row " + r)); return; } // in ClickUp already: delete it there first
+      sh.deleteRow(r); removed++;
+    });
+  });
+  return { ok: true, removed: removed, kept: kept.slice(0, 50), account: me };
 }
 function wnCellsHere(q) {
   const me = Session.getEffectiveUser().getEmail(), id = techDocId(q.sheet), gid = (String(q.sheet || "").match(/[#&?]gid=(\d+)/) || [])[1];

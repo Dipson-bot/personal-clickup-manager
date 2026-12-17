@@ -2086,10 +2086,12 @@ export function isDoneStatusName(name) {
 }
 // Completing a task also moves its due date to the day it was completed, whatever
 // completed it (tick, auto-complete, tracker, Ranky, rules, Extra Tasks close).
-export async function setTaskStatus(token, taskId, statusName) {
+// dueMs: auto-complete's own pick - a day (ms) to use instead, or false = keep the task's due date.
+export async function setTaskStatus(token, taskId, statusName, dueMs) {
   const path = "/task/" + encodeURIComponent(taskId);
-  if (!isDoneStatusName(statusName)) return cuPut(token, path, { status: statusName });
-  try { return await cuPut(token, path, { status: statusName, due_date: Date.now(), due_date_time: false }); }
+  if (!isDoneStatusName(statusName) || dueMs === false) return cuPut(token, path, { status: statusName });
+  const due = Number(dueMs) > 0 ? Number(dueMs) : Date.now();
+  try { return await cuPut(token, path, { status: statusName, due_date: due, due_date_time: Number(dueMs) > 0 }); }
   catch (e) { if (e && e.status === 429) throw e; return cuPut(token, path, { status: statusName }); } // a refused date never blocks the completion
 }
 
