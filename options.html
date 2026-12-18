@@ -4110,15 +4110,21 @@
         <input type="url" id="aiBase" placeholder="https://example.com/v1" spellcheck="false" /></div>
       <div class="ai-row"><label for="aiKey">API key</label><input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="Paste your key" /><button type="button" class="secondary" id="aiKeyShow">Show</button></div>
       <div class="ai-row"><span class="ai-lbl"></span><button type="button" class="secondary" id="aiLoad">Load models</button><button type="button" class="secondary" id="aiAuto" title="Picks a fast model for everyday work, a smarter one for writing and one that can see pictures, from the loaded list">✨ Pick for me</button></div>
-      <div class="ai-row"><label for="aiModel">Everyday</label><input type="text" id="aiModel" list="aiModels" spellcheck="false" placeholder="Fast: Ranky's chat, notices, quick checks" /></div>
-      <div class="ai-row"><label for="aiModelWrite">Writing</label><input type="text" id="aiModelWrite" list="aiModels" spellcheck="false" placeholder="Smarter: Descriptions, What's Next, Ask AI (empty = Everyday)" /></div>
-      <div class="ai-row"><label for="aiModelPic">Pictures</label><input type="text" id="aiModelPic" list="aiModels" spellcheck="false" placeholder="Sees images: Ask AI with screenshots (empty = Writing)" /><datalist id="aiModels"></datalist></div>
+      <div class="ai-row"><label for="aiModel">Everyday</label><input type="text" id="aiModel" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Fast: Ranky's chat, notices, quick checks" /></div>
+      <div class="ai-row"><label for="aiModelWrite">Writing</label><input type="text" id="aiModelWrite" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Smarter: Descriptions, What's Next, Ask AI (empty = Everyday)" /></div>
+      <div class="ai-row"><label for="aiModelPic">Pictures</label><input type="text" id="aiModelPic" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Sees images: Ask AI with screenshots (empty = Writing)" /><datalist id="aiModels"></datalist></div>
       <div class="ai-row"><button type="button" id="aiSave">Save</button><button type="button" class="secondary" id="aiTest">▶ Test</button><span class="hint" id="aiMsg" aria-live="polite"></span></div>
       <p class="hint">Your key stays on this computer: it isn't synced to Drive and isn't in backups. What you ask the AI about (task names, descriptions, comments) is sent to this provider. If the provider fails, Chrome's built-in AI answers instead when this Chrome has it.</p>
     </div>
     <style>.ai-pick { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0; } .ai-pick label { font-weight: 400; display: inline-flex; gap: 6px; align-items: center; margin: 0; }
       .ai-own { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; } .ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; font-size: 12.5px; }
-      .ai-row > label, .ai-lbl { min-width: 64px; margin: 0; } .ai-row select { flex: 1; width: auto; min-width: 200px; margin: 0; } .ai-row input[type=url], .ai-row input[type=password], .ai-row input[type=text] { flex: 1; min-width: 200px; } #aiMsg.err { color: var(--danger, #dc2626); } #aiMsg.ok { color: var(--ok, #16a34a); }</style>
+      .ai-row > label, .ai-lbl { min-width: 64px; margin: 0; } .ai-row select { flex: 1; width: auto; min-width: 200px; margin: 0; } .ai-row input[type=url], .ai-row input[type=password], .ai-row input[type=text] { flex: 1; min-width: 200px; } #aiMsg.err { color: var(--danger, #dc2626); } #aiMsg.ok { color: var(--ok, #16a34a); }
+      .ai-mdl { padding-right: 26px !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 10px center !important; cursor: pointer; }
+      .ai-mdlwrap { position: relative; flex: 1; min-width: 200px; display: flex; } .ai-mdlwrap .ai-mdl { flex: 1; min-width: 0; }
+      .ai-mdllist { position: absolute; z-index: 50; top: calc(100% + 2px); left: 0; right: 0; max-height: 260px; overflow-y: auto; background: var(--card, #fff); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 4px 0; }
+      .ai-mdllist button { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit; padding: 5px 10px; font-size: 12.5px; border-radius: 0; box-shadow: none; margin: 0; cursor: pointer; }
+      .ai-mdllist button:hover, .ai-mdllist button.on { background: var(--bg2, rgba(127,127,127,.15)); }
+      .ai-mdllist small { display: block; padding: 6px 10px; color: var(--muted); }</style>
   </div>
 
   <div class="card" id="generalCard">

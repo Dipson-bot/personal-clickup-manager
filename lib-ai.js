@@ -60,7 +60,7 @@
       const res = await fetch(base(c) + "/chat/completions", { method: "POST", signal: j.signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + c.key }, body: JSON.stringify(body) });
       if (!res.ok) {
         let why = ""; try { why = (await res.text()).slice(0, 300); } catch (e) {}
-        const err = new Error(res.status === 401 || res.status === 403 ? "Your AI key was refused (" + res.status + "). Check it in General › AI." : res.status === 429 ? "Your AI provider says: too many requests for now (429)." : res.status === 404 ? "Your AI provider doesn't know the model \"" + c.model + "\" (404)." : "Your AI provider answered " + res.status + ". " + why);
+        const err = new Error(res.status === 401 || res.status === 403 ? "Your AI key was refused (" + res.status + "). Check it in General › AI." : res.status === 429 ? "Your AI provider says: too many requests for now (429)." : res.status === 404 ? "Your AI provider doesn't know the model \"" + c.model + "\" (404)." : res.status === 503 || res.status === 502 || /overloaded|max_wait|capacity/i.test(why) ? "The model " + c.model + " is busy at the provider right now (" + res.status + "). Try again in a minute or pick another model." : "Your AI provider answered " + res.status + ". " + why);
         err.status = res.status; throw err;
       }
       return { res, done: j.done };
@@ -121,7 +121,7 @@
     constructor(c, opts, history) { this.c = c; this.opts = opts || {}; this.history = history || []; this.inputQuota = 100000; this.inputUsage = 0; this.fallback = null; }
     static async make(c, opts) { const s = new OwnSession(pickModel(c, opts), opts); if (opts && opts.initialPrompts) s.history = await toMsgs(opts.initialPrompts, "system"); return s; }
     async viaChrome(fn) {
-      if (!native) return null;
+      if (!native || this.opts.pcmNoChrome) return null;
       try { if ((await native.availability(this.opts)) === "unavailable") return null; this.fallback = this.fallback || (await native.create(this.opts)); return await fn(this.fallback); } catch (e) { return null; }
     }
     async prompt(input, o) {

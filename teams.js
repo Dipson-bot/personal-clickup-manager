@@ -174,11 +174,12 @@
       s.trackedKnown = !!tracked;
       s.tracked = people.reduce((a, p) => a + p.tracked, 0);
       s.target = people.reduce((a, p) => a + p.target, 0);
-      // People not on this team with tasks in it (another team's, or no team's), and client tasks with nobody on them.
-      const ext = new Map();
-      for (const t of mine) { if (!t.who.length) ext.set(NONE, "Unassigned"); t.who.forEach((u, i) => { if (!tm.members.includes(u) && !ext.has(u)) ext.set(u, (t.people || [])[i] || ""); }); }
+      // People not on this team with tasks in its own clients' lists (another team's, or no team's), and client tasks with
+      // nobody on them. Sharing a task with a member elsewhere (another team's client, an internal list) doesn't list them.
+      const ext = new Map(), inClients = new Set(projects.flatMap((pj) => pj.tasks.map((t) => t.id)));
+      for (const t of mine.filter((x) => inClients.has(x.id))) { if (!t.who.length) ext.set(NONE, "Unassigned"); t.who.forEach((u, i) => { if (!tm.members.includes(u) && !ext.has(u)) ext.set(u, (t.people || [])[i] || ""); }); }
       const extPeople = [...ext].map(([uid, name]) => {
-        const ps = blank(); for (const t of mine) if (ofPerson(t, uid)) addTask(ps, t, now);
+        const ps = blank(); for (const t of mine) if (inClients.has(t.id) && ofPerson(t, uid)) addTask(ps, t, now);
         const home = teams.find((o) => o.id !== tm.id && (o.members || []).includes(uid));
         return { uid, name, ext: true, home: home ? home.name : "", ...ps, trackedKnown: false };
       }).sort((a, b) => (a.uid === NONE) - (b.uid === NONE) || b.due - a.due);
@@ -1172,6 +1173,9 @@
   #insTeamView .td-row:first-child { border-top: 0; }
   #insTeamView .td-rolist { padding: 0 10px; }
   #insTeamView .td-rolist .cu-task:last-child { border-bottom: 0; }
+  /* narrow window: the name keeps room and wraps under itself instead of shrinking to a few letters */
+  #insTeamView .td-rolist .nmwrap { flex-wrap: wrap; row-gap: 4px; }
+  #insTeamView .td-rolist .nmwrap .nm { flex: 1 1 180px; min-width: 180px; }
   #insTeamView .cu-ro .td-st { flex: 0 0 auto; font-size: 10.5px; padding: 0 6px; border-radius: 999px; background: var(--bg2); color: var(--muted); text-transform: capitalize; white-space: nowrap; }
   #insTeamView .cu-ro .ro-tick { color: var(--green); font-weight: 700; margin-right: 4px; }
   #insTeamView .cu-ro .ro-desc { display: none; flex-basis: 100%; white-space: pre-wrap; font-size: 12px; color: var(--muted); padding: 0 0 4px 22px; }

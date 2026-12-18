@@ -100,6 +100,8 @@
     const plugin = /seraph[-_]accel|data-lzl-|o\/js-lzl/.test(html) ? "Seraphinite Accelerator" : /rocket-lazyload|data-rocket-|rocketlazyloadscript/.test(html) ? "WP Rocket"
       : /data-lazyloaded|litespeed/i.test(html) ? "LiteSpeed Cache" : /perfmatters/.test(html) ? "Perfmatters" : /smush/i.test(html) ? "Smush" : /lazysizes|class="[^"]*\blazyload\b/.test(html) ? "a lazy-load script" : "";
     const noscriptHide = [...document.querySelectorAll("noscript")].some((n) => /display\s*:\s*none/i.test(n.textContent || ""));
+    const noscriptRule = (() => { for (const n of document.querySelectorAll("noscript")) { const m = (n.textContent || "").match(/[^{}<>]*\{[^}]*display\s*:\s*none[^}]*\}/i); if (m) return m[0].trim().slice(0, 120); } return ""; })();
+    const opacityRule = (() => { for (const st of document.querySelectorAll("style")) { const m = (st.textContent || "").match(/[^{}]*\.lzl[^{}]*\{[^}]*opacity\s*:\s*0?\.0\d[^}]*\}/); if (m) return m[0].trim().slice(0, 120); } return ""; })();
     const delayJs = /type=["'](o\/js-lzl|rocketlazyloadscript|litespeed\/javascript)["']|data-pmdelayedscript/.test(html);
     const seen = new Set(), out = [];
     for (const h of document.querySelectorAll("h1,h2,h3")) {
@@ -125,10 +127,17 @@
         h1: h.tagName === "H1" || !!s.querySelector("h1"),
         tel: ((s.querySelector('a[href^="tel:"]') || {}).textContent || "").replace(/\s+/g, " ").trim().slice(0, 30),
         widget: (() => { const c = s.innerHTML; return /trustindex|ti-widget/i.test(c) ? "Trustindex" : /elfsight|eapps-google-reviews/i.test(c) ? "Elfsight" : /\b(grw|rplg|wp-gr)[-_]/i.test(c) ? "Google Reviews" : /sbr[-_]|sb-reviews/i.test(c) ? "Smash Balloon Reviews" : /reviews-widget|google-reviews|wpreviews|brb[-_]/i.test(c) ? "a reviews widget" : ""; })(),
+        bgSelf: s.matches(".lzl,[data-lzl-bg],[data-bg],[data-background],[data-lazy-background]"),
+        bgInner: s.querySelectorAll("[data-lzl-bg],[data-bg],[data-background],[data-lazy-background]").length,
+        phImgs: [...s.querySelectorAll("img")].filter((i) => /^data:/.test(i.getAttribute("src") || "") || i.hasAttribute("data-lzl-src") || i.hasAttribute("data-lazy-src") || (i.hasAttribute("data-src") && !i.getAttribute("src"))).length,
+        lightText: (() => { const m = (getComputedStyle(h).color.match(/[\d.]+/g) || []).map(Number); return m.length >= 3 && 0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2] > 200; })(),
+        pics: [...s.querySelectorAll("img")].map((im, n) => ({ n, b: im.getBoundingClientRect() })).filter((o) => o.b.width >= 120 && o.b.height >= 80).slice(0, 8)
+          .map((o) => ({ n: o.n, x: Math.round(o.b.left + scrollX - r.x), y: Math.round(o.b.top + scrollY - r.y), w: Math.round(o.b.width), h: Math.round(o.b.height) })),
+        hb: (() => { const b = h.getBoundingClientRect(); return { x: Math.round(b.left + scrollX - r.x), y: Math.round(b.top + scrollY - r.y), w: Math.round(b.width), h: Math.round(b.height) }; })(),
         lzl: !!(s.closest(".lzl") || s.querySelector(".lzl,[data-lzl-src],[data-lzl-bg]")), anim: !!(s.matches('.elementor-invisible,[data-settings*="animation"]') || s.querySelector('.elementor-invisible,[data-settings*="_animation"],[data-settings*="animation"]')) });
     }
     const top = Math.max(0, ...[...document.querySelectorAll('header,[data-elementor-type="header"],#masthead,.site-header')].map((e) => { const b = e.getBoundingClientRect(); return b.height > 0 && b.height < 600 && b.top + scrollY < 200 ? Math.round(b.bottom + scrollY) : 0; }));
-    return { url: location.href, title: document.title, vw, vh, top, docH: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), plugin, noscriptHide, delayJs, sections: out.sort((a, b) => a.y - b.y) };
+    return { url: location.href, title: document.title, vw, vh, top, docH: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), plugin, noscriptHide, noscriptRule, opacityRule, delayJs, sections: out.sort((a, b) => a.y - b.y) };
   }
   const LOCATE_JS = "(" + locate.toString() + ")()";
 
@@ -141,25 +150,9 @@
     : s.maps ? "the map section " + quote(s.key) : "the section " + quote(s.key);
   const counts = (v) => !v || v.h <= 2 ? "nothing" : v.visEls + " of " + v.textEls + " text items" + (v.imgs ? " and " + v.imgsShown + " of " + v.imgs + " images" : "");
   const where = (s) => s.sel ? " (selector " + s.sel + ")" : "";
-  const offWhy = (P, G, s, f) => !f || f.h <= 2
-    ? "With JavaScript off the whole section is missing" + (G.noscriptHide && s.lzl ? ": " + P + "'s noscript style hides its lazy blocks until the script runs" : s.lzl ? ": it is a " + P + " lazy block and only a script adds its content" : ": only a script adds it to the page")
-    : "With JavaScript off only " + counts(f) + " are visible" + (s.lzl ? " (" + P + " lazy block" + (G.noscriptHide ? ", hidden by its noscript style" : "") + ")" : "");
-  const exclude = (P, G, s) => "Exclude this section" + where(s) + " from " + P + "'s lazy loading" + (G.noscriptHide ? " (or remove its noscript hiding rule)" : "");
-  const extra = (s, i) => (s.h1 || i === 0 ? " Content at the top of the page should never be lazy loaded, so the H1 is in the first HTML." : "")
-    + (s.widget ? " The review texts come from " + s.widget + "'s script, so also put two or three review quotes in the section as plain text, or use the widget's HTML output if it has one." : "")
-    + (s.tel ? " Keep the phone number as a plain tel: link in the HTML." : "");
   const CAUSE = {
-    lazyhide: (P, G, s, gs, f, i) => ["Google's render shows " + counts(gs) + " of " + kindOf(s, i) + ", against " + counts(s) + " for a visitor: " + P + " marks it as lazy, so a script draws it only when it scrolls into view, and Google's renderer does not scroll. " + offWhy(P, G, s, f) + ".",
-      exclude(P, G, s) + " so the block and its images are in the first paint." + extra(s, i)],
-    anim: (P, G, s, gs, f, i) => ["Google's render catches " + kindOf(s, i) + " " + (gs && gs.op < 0.6 ? "faded to about " + Math.round(gs.op * 100) + "%" : "with only " + counts(gs) + " showing") + ": an entrance animation (Elementor Motion Effects) starts it hidden and only finishes when it scrolls into view, and Google's render does not scroll." + (G.noscriptHide && s.lzl ? " " + offWhy(P, G, s, f) + "." : ""),
-      "Remove the entrance animation from this section" + where(s) + " (Advanced › Motion Effects › Entrance Animation: None)" + (s.lzl ? " and exclude it from " + P + "'s lazy loading" : "") + "." + extra(s, i)],
-    nojs: (P, G, s, gs, f, i) => ["Google is fine here: its render shows " + counts(gs) + ". " + offWhy(P, G, s, f) + ", so crawlers that don't run JavaScript (many AI and SEO crawlers) miss " + kindOf(s, i) + ".",
-      exclude(P, G, s) + " so it is in the page HTML for every crawler." + extra(s, i)],
-    jsonly: (P, G, s, gs, f, i) => ["Google's render shows " + counts(gs) + " of " + kindOf(s, i) + " and with JavaScript off it is " + (!f || f.h <= 2 ? "missing" : "down to " + counts(f)) + ": only a script draws it.",
-      "Render this section" + where(s) + " in the page HTML so it doesn't depend on a script, or exclude it from script delay and lazy loading." + extra(s, i)],
-    lazyimg: (P, G, s, gs, f, i) => ["Google's render shows " + (gs ? gs.imgsShown : 0) + " of " + s.imgs + " images in " + kindOf(s, i) + " (a visitor sees " + s.imgsShown + "): " + P + " keeps the real file in a data attribute and a placeholder in src until a script swaps it, which Google's render doesn't wait for.",
-      "Turn off " + P + "'s image lazy loading for this section" + where(s) + " and use the browser's own loading=\"lazy\" with the real image address in src."],
-    lazybg: (P, G, s, gs, f, i) => ["The background image of " + kindOf(s, i) + " is lazy loaded by " + P + " and only applied by a script, so Google's render shows the section without it.", "Turn off background lazy loading for this section" + where(s) + " and give it a fallback colour."],
+    anim: (P, G, s, gs, f, i) => ["Google's render catches " + kindOf(s, i) + " " + (gs && gs.op < 0.6 ? "faded to about " + Math.round(gs.op * 100) + "%" : "with only " + counts(gs) + " showing") + ": an entrance animation (Elementor Motion Effects) starts it hidden and only finishes when it scrolls into view, and Google's render does not scroll.",
+      "Remove the entrance animation from this section" + where(s) + " (Advanced › Motion Effects › Entrance Animation: None)."],
     map: (P, G, s, gs, f, i) => ["The map in " + kindOf(s, i) + " is an embed that needs JavaScript" + (f && f.h > 2 ? "" : ", and with JavaScript off the section is missing") + ".", "Use native lazy loading for the images; optionally a static map image linking to Google Maps. Make sure the LocalBusiness schema carries the address and geo."],
     readmore: (P, G, s, gs, f, i) => ["A read-more script collapses the text of " + kindOf(s, i) + (G.delayJs ? " and " + P + " delays the scripts" : "") + ", so Google's render shows it cut off. The full text is still in the page HTML.",
       "Show the text in this section" + where(s) + " without a collapse, or exclude the read-more script (and jQuery) from script delay."],
@@ -169,59 +162,123 @@
       "Give the hero image" + where(s) + " explicit width and height and object-fit: cover in the critical CSS, so it can't grow before the scripts run."],
   };
   const SEV = { High: 3, Medium: 2, Low: 1 };
-  function viewText(s, name) {
-    if (!s || s.h <= 2) return "Missing: the section isn't drawn.";
-    const parts = [];
-    const ratio = s.textEls ? s.visEls / s.textEls : 1;
-    parts.push(s.op < 0.5 ? "Faded (about " + Math.round(s.op * 100) + "% visible)." : ratio < 0.5 ? "Mostly hidden: " + s.visEls + " of " + s.textEls + " text items show." : ratio < 0.9 ? "Partly hidden: " + s.visEls + " of " + s.textEls + " text items show." : "Text shows.");
-    if (s.imgs) parts.push(s.imgsShown === s.imgs ? "All " + s.imgs + " images show." : s.imgsShown + " of " + s.imgs + " images show.");
-    if (s.loader) parts.push("A loading icon is showing.");
-    if (s.collapsed) parts.push("Text is collapsed.");
-    if (s.maps) parts.push("Has a map embed.");
-    return (name ? name + ": " : "") + parts.join(" ");
+  const pct = (x) => Math.round(x * 100);
+  // What a view shows. The JavaScript ON view is the visitor's page: it is described, never judged (slides a carousel
+  // keeps to the side are by design). The other views are compared with it.
+  function onText(s) {
+    if (!s || s.h <= 2) return "Not drawn.";
+    const p = [(s.visEls > 1 ? (s.imgsShown ? "Heading, text" : "Heading and text") : "Heading") + (s.imgsShown ? " and " + s.imgsShown + (s.imgsShown === 1 ? " image" : " images") : "") + " show."];
+    if (s.loader) p.push("A loading icon is showing.");
+    if (s.maps) p.push("Has a map.");
+    return p.join(" ");
   }
+  function cmpText(v, base) {
+    if (!v || v.h <= 2) return "Missing: the section isn't drawn.";
+    const p = [], r = v.visEls / Math.max(1, base ? base.visEls : v.visEls);
+    p.push(v.op < 0.5 ? "Faded (about " + pct(v.op) + "% visible)." : r >= 0.85 ? "Text shows as for a visitor." : v.visEls === 0 ? "No text shows." : "Only " + v.visEls + " of the " + (base ? base.visEls : v.textEls) + " text items a visitor sees show.");
+    if (base && base.imgsShown) p.push(v.imgsShown >= base.imgsShown ? "Images show." : v.imgsShown ? v.imgsShown + " of the " + base.imgsShown + " images a visitor sees show." : "No images show.");
+    if (v.loader && !(base && base.loader)) p.push("A loading icon is showing.");
+    if (v.collapsed && !(base && base.collapsed)) p.push("Text is collapsed (read more).");
+    return p.join(" ");
+  }
+  // gp: where the section is in Google's own screenshot, and how much of it is blank there and for a visitor.
+  const gBlank = (gp) => !!gp && gp.state === "ok" && gp.blank > 0.45 && gp.blank - gp.onBlank > 0.3;
+  const gPics = (gp) => (gp && gp.state === "ok" && gp.pics) || [];
+  const gLow = (gp) => !!(gp && gp.state === "ok" && gp.lowContrast);
+  const gAny = (gp) => gBlank(gp) || gPics(gp).length > 0 || gLow(gp);
+  // gp.pics: photos that are a flat area in Google's screenshot (white = washed out, else a solid block of colour).
+  function picText(gp) {
+    const p = gPics(gp), all = gp.picsAll || p.length, white = p.filter((x) => x.white).length;
+    const what = white === p.length ? "washed out (almost white)" : white ? "washed out or a flat block of colour" : "a flat block of colour";
+    return (all === 1 ? "The photo is " : p.length === all ? "The " + all + " photos are " : p.length + " of the " + all + " photos are ") + what + " where a visitor sees " + (all === 1 ? "it" : "them") + ".";
+  }
+  function shotText(gp) {
+    if (!gp || gp.state === "none") return "Not found in Google's screenshot.";
+    if (gp.state === "below") return "Below where Google's screenshot stops.";
+    const p = [];
+    if (gLow(gp)) p.push("The section shows, but its white heading sits on a light background and is hard to read.");
+    if (gPics(gp).length) p.push(picText(gp) + (gLow(gp) ? "" : " Text shows."));
+    if (!p.length && gBlank(gp)) p.push("Most of the section (about " + pct(gp.blank) + "%) is blank where a visitor sees content.");
+    return p.join(" ") || "The section shows.";
+  }
+  const viewText = (s, base) => (base ? cmpText(s, base) : onText(s));
   const match = (list, s, i) => (list || []).find((x) => x.key === s.key && x.tag === s.tag) || null;
-  // views: { on, off, g } from locate(); requested: the address asked for.
-  function findIssues(views, requested) {
-    const { on, off, g } = views, G = { ...(on || {}), noscriptHide: !!((off && off.noscriptHide) || (on && on.noscriptHide)), delayJs: !!(on && on.delayJs) };
+  // Cause and fix from this section's own markup: what is lazy (its container's background, a block's background,
+  // its images, or a script-drawn widget), what Google's screenshot shows, and what the page's rules do with JavaScript off.
+  function lazyText(P, G, s, mk, gp, gs, f, i, gBad, offHidden) {
+    const ser = /Seraphinite/.test(P), one = mk.phImgs === 1, lazy = mk.bgSelf || mk.bgInner > 0 || mk.phImgs > 0;
+    const why = [], fix = [];
+    if (gp && gp.state === "ok" && gBad && (gLow(gp) || gPics(gp).length)) why.push("In Google's own screenshot of " + (s.widget ? "the reviews section" : "the section") + " \u201c" + s.key + "\u201d: " + [gLow(gp) ? "the white heading sits on a light background and is hard to read, because the background image behind it hadn't loaded" : "", gPics(gp).length ? picText(gp).replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "") + (mk.phImgs ? ", because " + (gPics(gp).length === 1 ? "it was" : "they were") + " still the lazy-load placeholder" : "") : ""].filter(Boolean).join("; ") + ".");
+    else if (gp && gp.state === "ok") why.push(gBad ? "In Google's own screenshot most of " + kindOf(s, i) + " (about " + pct(gp.blank) + "%) is blank where a visitor sees content" + (mk.bgSelf && s.lightText ? ": its text is white and the background it sits on hadn't loaded" : !mk.bgSelf && mk.phImgs ? (one ? ": the photo was still a placeholder" : ": the photos were still placeholders") : "") + "." : "Google's own screenshot shows this section.");
+    else if (gp && gp.state === "below") why.push("This section is below where Google's screenshot stops, so Google's view of it can't be checked there.");
+    else if (gp) why.push("This section couldn't be found in Google's screenshot.");
+    else why.push(gBad ? "In a Google-style render here (one tall window, no scrolling, like Google's renderer) " + (gs && gs.h > 2 ? "only " + counts(gs) + " show" : "it isn't drawn") + ", against " + counts(s) + " for a visitor." : "A Google-style render here (one tall window, no scrolling) shows it.");
+    if (mk.bgSelf) why.push("The section's own container has its background image lazy loaded by " + P + (ser ? " (class 'lzl', attribute data-lzl-bg)" : "") + ".");
+    else if (mk.bgInner) why.push((mk.bgInner === 1 ? "A block inside it has" : mk.bgInner + " blocks inside it have") + " a background image lazy loaded by " + P + (ser ? " (data-lzl-bg)" : "") + ".");
+    if (mk.phImgs && ((gBad && (!gp || gPics(gp).length > 0 || gBlank(gp))) || !(mk.bgSelf || mk.bgInner))) why.push((one ? "Its image is" : "Its " + mk.phImgs + " images are") + " lazy loaded by " + P + ": src holds a blank placeholder and a script swaps in the real file" + (G.opRule ? ", and the page's style \u2018" + G.opRule + "\u2019 keeps " + (one ? "it" : "them") + " almost invisible until then" : "") + ".");
+    if (!lazy && mk.lzl) why.push("It is marked as a " + P + " lazy block, drawn only when a script runs.");
+    else if (!lazy) why.push(s.widget ? "Its content is drawn by " + s.widget + "'s script." : "Only a script adds this content to the page.");
+    if (offHidden) why.push(G.nsRule && (mk.bgSelf || mk.bgInner || mk.lzl) ? "With JavaScript off, the noscript rule \u2018" + G.nsRule + "\u2019 hides every element with that class, so " + (mk.bgSelf ? "the whole section goes" + (s.h1 ? ", H1 included" : "") : "the block goes") + "; crawlers that don't run JavaScript (many AI and SEO crawlers) don't see it." : "With JavaScript off " + (!f || f.h <= 2 ? "the section is missing" : "only " + counts(f) + " show") + ", so crawlers that don't run JavaScript (many AI and SEO crawlers) miss it.");
+    if (mk.bgSelf) fix.push("Exclude this container" + where(s) + " from " + P + "'s background lazy loading" + (s.h1 || i === 0 ? "; it is at the top of the page and shouldn't be lazy loaded at all" : "") + (s.lightText ? ", and give it a dark fallback background colour so the white text stays readable if the image is late" : "") + ".");
+    else if (mk.bgInner) fix.push("Exclude the block with the lazy background in this section" + where(s) + " from " + P + "'s background lazy loading and give it a fallback background colour.");
+    if (mk.phImgs && ((gBad && (!gp || gPics(gp).length > 0 || gBlank(gp))) || !(mk.bgSelf || mk.bgInner))) fix.push("Exclude " + (one ? "this image" : "these images") + " from " + P + "'s image lazy loading (or use the browser's own loading=\"lazy\" with the real file in src).");
+    if (!lazy && mk.lzl) fix.push("Exclude this section" + where(s) + " from " + P + "'s lazy loading.");
+    else if (!lazy) fix.push(s.widget ? "Output " + s.widget + "'s content in the page HTML (its HTML or server-side option if it has one), or add two or three review quotes as plain text." : "Put this section's content" + where(s) + " in the page HTML so it doesn't depend on a script.");
+    else if (s.widget && offHidden) fix.push("The review texts come from " + s.widget + "'s script, so also put two or three quotes in the section as plain text.");
+    return [why.join(" "), fix.join(" ")];
+  }
+  // views: { on, off, g } from locate(); requested: the address asked for; gpix (when Google's own screenshot was
+  // taken): per section key, where it is in that screenshot { state: ok | below | none, blank, onBlank }.
+  function findIssues(views, requested, gpix) {
+    const { on, off, g } = views;
+    const G = { noscriptHide: !!((off && off.noscriptHide) || (on && on.noscriptHide)), delayJs: !!(on && on.delayJs), nsRule: (off && off.noscriptRule) || (on && on.noscriptRule) || "", opRule: (off && off.opacityRule) || (on && on.opacityRule) || "" };
     const P = (on && on.plugin) || (off && off.plugin) || "the lazy-load script";
     const out = [];
     (on ? on.sections : []).forEach((s, i) => {
-      const f = match(off && off.sections, s, i), gs = match(g && g.sections, s, i);
+      const f = match(off && off.sections, s, i), gs = match(g && g.sections, s, i), gp = gpix ? gpix[s.key] || { state: "none" } : null;
+      const mk = f || s; // the raw markup (before any script) is what the JavaScript-off view reads
       const text = s.chars > 40 || s.textEls > 3, big = s.h > 30 && (s.chars > 20 || s.imgsShown > 0);
       const offHidden = big && (!f || f.h <= 2 || (f.chars < s.chars * 0.3 && f.imgsShown < Math.max(1, s.imgsShown * 0.5)));
       const gFaded = gs && gs.h > 2 && gs.textEls > 1 && (gs.op < 0.6 || gs.visEls / gs.textEls < 0.6) && (s.textEls ? s.visEls / s.textEls : 1) >= 0.8;
       const gHidden = big && (!gs || gs.h <= 2);
-      const gImgs = gs && gs.lazyImgs > 0 && s.imgsShown - gs.imgsShown >= Math.max(1, Math.ceil(s.imgsShown * 0.3)); // Google shows fewer images than a visitor
-      const gLess = gs && gs.h > 2 && s.chars > 60 && gs.chars < s.chars * 0.5; // Google shows much less text than a visitor
-      const gBad = gFaded || gHidden || gImgs || gLess;
+      const gImgs = gs && gs.lazyImgs > 0 && s.imgsShown - gs.imgsShown >= Math.max(1, Math.ceil(s.imgsShown * 0.3));
+      const gLess = gs && gs.h > 2 && s.chars > 60 && gs.chars < s.chars * 0.5;
+      // Google's own screenshot decides when there is one; the Google-style render here only when there isn't.
+      const gBad = gp ? big && gAny(gp) : !!(gFaded || gHidden || gImgs || gLess);
       const headOnly = s.chars <= s.key.length + 60 && s.h > 100 && s.imgsShown === 0 && (!f || f.chars <= f.key.length + 60) && (!gs || gs.chars <= gs.key.length + 60);
       const loader = s.loader || (f && f.loader) || (gs && gs.loader);
-      const jsBuilt = loader && (headOnly || offHidden || (gs && gs.chars < s.chars * 0.5)); // a loading icon where the items should be
-      const empty = headOnly && s.textEls <= 2 && s.h > 200 && !s.lzl && !s.anim; // a tall section with only its heading in every view
-      const overflow = i === 0 && gs && gs.h > 2500 && gs.h > s.h * 2;
-      let cause = "", sev = "";
-      if (jsBuilt) { cause = "jsbuilt"; sev = "High"; }
-      else if (overflow) { cause = "overflow"; sev = "High"; }
-      else if ((gFaded || gHidden) && (s.anim || (f && f.anim))) { cause = "anim"; sev = text ? "High" : "Medium"; }
-      else if ((gHidden || gLess) && (s.lzl || G.noscriptHide)) { cause = "lazyhide"; sev = text ? "High" : "Medium"; }
-      else if (gImgs) { cause = "lazyimg"; sev = "Medium"; }
-      else if (gHidden || gLess) { cause = "jsonly"; sev = text ? "High" : "Medium"; }
-      else if (offHidden) { cause = "nojs"; sev = text || s.h1 ? "Medium" : "Low"; } // Google sees it: never High
-      else if (empty) { cause = "jsbuilt"; sev = "High"; }
-      else if (gs && gs.bgPending > 0) { cause = "lazybg"; sev = "Low"; }
-      else if (s.maps && (gBad || offHidden)) { cause = "map"; sev = "Low"; }
-      else if (gs && gs.collapsed && !s.collapsed) { cause = "readmore"; sev = "Low"; }
+      const jsBuilt = loader && (headOnly || offHidden || (gs && gs.chars < s.chars * 0.5));
+      const empty = headOnly && s.textEls <= 2 && s.h > 200 && !s.lzl && !s.anim;
+      const overflow = !gp && i === 0 && gs && gs.h > 2500 && gs.h > s.h * 2;
+      const lazy = mk.bgSelf || mk.bgInner > 0 || mk.phImgs > 0 || mk.lzl;
+      const imagesOnly = (!mk.bgSelf && !mk.bgInner && mk.phImgs > 0) || (!!gp && gPics(gp).length > 0 && !gLow(gp) && !gBlank(gp));
+      let cause = "", sev = "", why = "", fix = "";
+      if (jsBuilt) cause = "jsbuilt", sev = "High";
+      else if (overflow) cause = "overflow", sev = "High";
+      else if (gBad && (s.anim || (f && f.anim)) && !lazy) cause = "anim", sev = text ? "High" : "Medium";
+      else if (gBad) { cause = imagesOnly ? "lazyimg" : "lazyhide"; sev = s.h1 ? "High" : "Medium"; [why, fix] = lazyText(P, G, s, mk, gp, gs, f, i, true, offHidden); }
+      else if (offHidden) { cause = "nojs"; sev = s.h1 ? "High" : imagesOnly && !text ? "Low" : "Medium"; [why, fix] = lazyText(P, G, s, mk, gp, gs, f, i, false, true); }
+      else if (empty) cause = "jsbuilt", sev = "High";
+      else if (s.maps && offHidden) cause = "map", sev = "Low";
+      else if (!gp && gs && gs.collapsed && !s.collapsed) cause = "readmore", sev = "Low";
       if (!cause) return;
-      const [why, fix] = CAUSE[cause](P, G, s, gs, f, i);
-      out.push({ key: s.key, title: s.key || "Section " + (i + 1), cause, sev, why, fix, seen: { on: viewText(s), off: viewText(f), gb: viewText(gs) }, box: { on: s, off: f, gb: gs } });
+      if (!why) [why, fix] = CAUSE[cause](P, G, s, gs, f, i);
+      out.push({ key: s.key, title: s.key || "Section " + (i + 1), cause, sev, why, fix, gState: gp ? gp.state : "render",
+        seen: { on: onText(s), off: cmpText(f, s), gb: gp ? shotText(gp) : "Google-style render here: " + cmpText(gs, s) }, box: { on: s, off: f, gb: gs } });
     });
     const notes = [];
     try {
       const a = new URL(requested), b = new URL(on.url);
       if (a.host === b.host && (a.pathname.replace(/\/$/, "") !== b.pathname.replace(/\/$/, "") || /[?&]ab=/.test(b.search))) notes.push("With JavaScript on, the page moves to " + b.pathname + b.search + " (a script such as an A/B test). Check that the script leaves Google's own testing tools on the page Google indexes.");
     } catch (e) {}
-    return { issues: out.sort((x, y) => SEV[y.sev] - SEV[x.sev]), notes, plugin: (on && on.plugin) || "" };
+    return { issues: out.sort((x, y) => SEV[y.sev] - SEV[x.sev]), notes, plugin: (on && on.plugin) || "", rules: { noscript: G.nsRule, opacity: G.opRule } };
+  }
+  // Rows of a grey picture that are flat (no detail): how much of a crop is blank.
+  function blankRows(gray, w, h) {
+    if (!h) return 0;
+    let n = 0;
+    for (let y = 0; y < h; y++) { let m = 0; for (let x = 0; x < w; x++) m += gray[y * w + x]; m /= w; let v = 0; for (let x = 0; x < w; x++) { const d = gray[y * w + x] - m; v += d * d; } if (v / w < 25) n++; }
+    return n / h;
   }
 
   // sig: a grey picture squeezed to bands: for each row, the mean of each band of columns. Both pictures are the
@@ -235,23 +292,24 @@
     }
     return out;
   }
-  function findInShot(tpl, tplH, img, imgH, bands) {
-    const n = tplH * bands;
+  function findInShot(tpl, tplH, img, imgH, bands, lo, hi) {
+    const n = tplH * bands, near = lo != null;
     if (tplH < 8 || imgH < tplH) return null;
     let m = 0; for (let i = 0; i < n; i++) m += tpl[i]; m /= n;
     let tv = 0; const tc = new Float32Array(n); for (let i = 0; i < n; i++) { tc[i] = tpl[i] - m; tv += tc[i] * tc[i]; }
     if (tv / n < 30) return null; // a near-blank section has nothing to match on
-    const score = new Float32Array(imgH - tplH + 1);
-    for (let y = 0; y <= imgH - tplH; y++) {
+    const score = new Float32Array(imgH - tplH + 1).fill(-1), y0 = near ? Math.max(0, Math.floor(lo)) : 0, y1 = near ? Math.min(imgH - tplH, Math.ceil(hi)) : imgH - tplH;
+    if (y1 < y0) return null;
+    for (let y = y0; y <= y1; y++) {
       const o = y * bands; let im = 0; for (let i = 0; i < n; i++) im += img[o + i]; im /= n;
       let c = 0, iv = 0; for (let i = 0; i < n; i++) { const d = img[o + i] - im; c += d * tc[i]; iv += d * d; }
       score[y] = iv > 0 ? c / Math.sqrt(iv * tv) : 0;
     }
-    let best = 0; for (let y = 1; y < score.length; y++) if (score[y] > score[best]) best = y;
-    let other = -1; for (let y = 0; y < score.length; y++) if (Math.abs(y - best) > Math.max(6, tplH / 2) && score[y] > other) other = score[y];
-    if (score[best] < 0.6 || score[best] - other < 0.1) return null;
+    let best = y0; for (let y = y0 + 1; y <= y1; y++) if (score[y] > score[best]) best = y;
+    let other = -1; for (let y = y0; y <= y1; y++) if (Math.abs(y - best) > Math.max(6, tplH / 2) && score[y] > other) other = score[y];
+    if (score[best] < 0.6 || score[best] - other < (near ? 0.05 : 0.1)) return null;
     return { y: best, score: Math.round(score[best] * 100) / 100, other: Math.round(other * 100) / 100 };
   }
 
-  g.PcmRender = { CATS, classify, candidates, recommend, aiPrompt, aiApply, locate, LOCATE_JS, findIssues, viewText, rowSig, findInShot, SEV };
+  g.PcmRender = { CATS, classify, candidates, recommend, aiPrompt, aiApply, locate, LOCATE_JS, findIssues, viewText, onText, cmpText, shotText, picText, blankRows, rowSig, findInShot, SEV };
 })();

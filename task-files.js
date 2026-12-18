@@ -396,7 +396,7 @@
     const btn = (label, title, fn, pri) => { const b = document.createElement("button"); b.type = "button"; b.className = "tf-btn" + (pri ? " pri" : ""); b.textContent = label; b.title = title; b.onclick = fn; return b; };
     const line = document.createElement("span");
     if (!s) {
-      line.innerHTML = "\uD83D\uDD04 <b>Slack channels \u2192 clients</b>" + '<span class="hint"> - Copy for AI, Explain and Plan with AI look in the client\u2019s Slack channel for files and messages about the task. Only what a brief needs is fetched, and only its text is kept (cleaned up by itself). It uses the Slack sign-in already in this Chrome (no password). First open <b>app.slack.com</b> in a tab and sign in.</span>';
+      line.innerHTML = "\uD83D\uDD04 <b>Slack channels \u2192 clients</b>" + '<span class="hint"> - Copy for AI, Explain and Plan with AI look in the client\u2019s Slack channel for files and messages about the task. Only what a brief needs is fetched, and only its text is kept (cleaned up by itself). It uses the Slack sign-in already in this Chrome (no password): sign in once at <b>app.slack.com</b>, then press Connect Slack.</span>';
       head.append(line, btn("Connect Slack", "Reads the sign-in from your open Slack tab (app.slack.com)", async (e) => {
         e.target.disabled = true; e.target.textContent = "Connecting\u2026";
         const r = await chrome.runtime.sendMessage({ type: "SLACK_CONNECT" }).catch((x) => ({ ok: false, error: String(x && x.message || x) }));

@@ -12757,9 +12757,37 @@ if ($("showPet")) {
     $("aiLoad").onclick = async () => {
       const c = cur(); if (!c.key) return msgAi("Paste your API key first.", "err");
       msgAi("Loading models…");
-      try { const ms = await window.PcmAi.models(c); $("aiModels").innerHTML = ms.map((m) => '<option value="' + escapeHtml(m) + '"></option>').join(""); msgAi(ms.length + " models. Click the Model box and type to search.", "ok"); $("aiModel").focus(); }
+      try { const ms = await window.PcmAi.models(c); $("aiModels").innerHTML = ms.map((m) => '<option value="' + escapeHtml(m) + '"></option>').join(""); msgAi(ms.length + " models. Click a model box to pick one, or type to search.", "ok"); }
       catch (e) { msgAi("Couldn't load the models: " + (e.message || e), "err"); }
     };
+    // Each model box opens the full loaded list (loading it first if needed); typing narrows it; ↑ ↓ Enter work.
+    let mdlOpen = null;
+    const mdlClose = () => { if (mdlOpen) { mdlOpen.list.remove(); mdlOpen = null; } };
+    const mdlShow = async (inp, typed) => {
+      if (!$("aiModels").options.length && cur().key && !mdlShow.loading) { mdlShow.loading = true; try { await $("aiLoad").onclick(); } finally { mdlShow.loading = false; } }
+      if (document.activeElement !== inp && !typed) return;
+      const q = typed ? inp.value.trim().toLowerCase() : "", all = [...$("aiModels").options].map((o) => o.value), ids = all.filter((m) => !q || m.toLowerCase().includes(q));
+      if (!mdlOpen || mdlOpen.inp !== inp) { mdlClose(); const list = document.createElement("div"); list.className = "ai-mdllist"; inp.parentElement.appendChild(list); mdlOpen = { inp, list, i: -1 }; }
+      mdlOpen.i = -1;
+      mdlOpen.list.innerHTML = all.length ? (ids.length ? ids.slice(0, 300).map((m) => '<button type="button" data-m="' + escapeHtml(m) + '"' + (m === inp.value.trim() ? ' class="on"' : "") + ">" + escapeHtml(m) + "</button>").join("") : "<small>No model matches. Clear the box to see all " + all.length + ".</small>") : "<small>Paste your API key above, then the list loads here.</small>";
+      mdlOpen.list.onmousedown = (e) => { const b = e.target.closest("button[data-m]"); if (!b) return; e.preventDefault(); inp.value = b.dataset.m; mdlClose(); inp.dispatchEvent(new Event("change", { bubbles: true })); };
+      const on = mdlOpen.list.querySelector("button.on"); if (on) on.scrollIntoView({ block: "nearest" });
+    };
+    for (const id of ["aiModel", "aiModelWrite", "aiModelPic"]) {
+      const inp = $(id), wrap = document.createElement("span"); wrap.className = "ai-mdlwrap";
+      inp.parentElement.insertBefore(wrap, inp); wrap.appendChild(inp);
+      inp.addEventListener("focus", () => mdlShow(inp, false));
+      inp.addEventListener("click", () => { if (!mdlOpen || mdlOpen.inp !== inp) mdlShow(inp, false); });
+      inp.addEventListener("input", () => mdlShow(inp, true));
+      inp.addEventListener("blur", () => setTimeout(() => { if (mdlOpen && mdlOpen.inp === inp && document.activeElement !== inp) mdlClose(); }, 150));
+      inp.addEventListener("keydown", (e) => {
+        if (!mdlOpen || mdlOpen.inp !== inp) return;
+        const bs = [...mdlOpen.list.querySelectorAll("button[data-m]")];
+        if (e.key === "Escape") { mdlClose(); return; }
+        if ((e.key === "ArrowDown" || e.key === "ArrowUp") && bs.length) { e.preventDefault(); mdlOpen.i = (mdlOpen.i + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length; bs.forEach((b, k) => b.classList.toggle("on", k === mdlOpen.i)); bs[mdlOpen.i].scrollIntoView({ block: "nearest" }); }
+        if (e.key === "Enter" && mdlOpen.i >= 0 && bs[mdlOpen.i]) { e.preventDefault(); inp.value = bs[mdlOpen.i].dataset.m; mdlClose(); }
+      });
+    }
     $("aiSave").onclick = async () => { const c = cur(); if (await save(true)) msgAi("Saved. Everyday: " + c.model + " · Writing: " + (c.modelWrite || c.model) + " · Pictures: " + (c.modelPic || c.modelWrite || c.model), "ok"); };
     // ✨ Pick for me: from the loaded list, by what the names say (fast "flash" / "lightning" / small for everyday,
     // big "large" / "pro" / "ultra" for writing, "vl" / "vision" / Gemma for pictures). Models that think aloud, previews
@@ -12773,7 +12801,7 @@ if ($("showPet")) {
       ids = ids.filter((id) => !SKIP.test(id));
       if (!ids.length) return msgAi("Load the models first.", "err");
       const fast = best(ids, [/flash/i, /lightning/i, /mini|small|haiku|8b\b|12b/i, /./]);
-      const write = best(ids, [/mistral-large|kimi.*pro|llama.*(405|70)b|qwen.*(72|235)b|deepseek.*v\d/i, /large|pro\b|ultra|super(?!-vl)|120b|405b|70b/i]) || fast;
+      const write = best(ids, [/nemotron-3-ultra/i, /mistral-large|kimi.*pro|llama.*(405|70)b|qwen.*(72|235)b|deepseek.*v\d/i, /large|pro\b|ultra|super(?!-vl)|120b|405b|70b/i]) || fast;
       const pic = best(ids, [/super-vl|[-_]vl[-_]|vision|pixtral|llava/i, /gemma-3-(27|12)b/i, /gemma-3/i]);
       $("aiModel").value = fast; $("aiModelWrite").value = write === fast ? "" : write; $("aiModelPic").value = pic;
       msgAi("Picked - check them, ▶ Test, then Save.", "ok");

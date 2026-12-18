@@ -10416,6 +10416,24 @@ async function rrtShot(tb, target, job, say) {
   const AGENT = "^Google(bot| Inspection Tool) (smartphone|desktop)$";
   const agentNow = async () => String(await ev("(() => { const lb = document.querySelector('[role=listbox][aria-label=\"User agent options\"]'); const o = lb && lb.querySelector('[role=option][aria-selected=true]'); if (o) return o.innerText.trim(); const x = [...document.querySelectorAll('[role=listbox],[aria-haspopup],[role=button],div,span')].filter((e) => e.offsetParent !== null && /^Google(bot| Inspection Tool) (smartphone|desktop)$/i.test((e.innerText || '').trim())); return x.length ? x[0].innerText : ''; })()").catch(() => ""));
   let desktop = /desktop/i.test(await agentNow());
+  // The window is minimized, so the menu never finishes drawing and real clicks miss its Desktop item. Clicks sent by
+  // script don't need it drawn: one opens the list, the next picks Desktop (checked against Google's page 2026-12-18).
+  const AGENT_JS = (step) => "(" + String(function (step) {
+    const lb = document.querySelector('[role=listbox][aria-label="User agent options"]');
+    if (!lb) return "none";
+    const fire = (el) => { const r = el.getBoundingClientRect(); for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) el.dispatchEvent(new (t.indexOf("pointer") === 0 ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, view: window, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, button: 0, buttons: /down$/.test(t) ? 1 : 0 })); };
+    if (step === "open") { if (lb.getAttribute("aria-expanded") !== "true") fire(lb); return lb.getAttribute("aria-expanded") || ""; }
+    const o = [...lb.querySelectorAll("[role=option]")].find((x) => /desktop/i.test(x.innerText || ""));
+    if (o) fire(o);
+    return o ? "picked" : "no-option";
+  }) + ")(" + JSON.stringify(step) + ")";
+  for (let tries = 0; tries < 4 && !desktop; tries++) {
+    await ev(AGENT_JS("open")).catch(() => "");
+    for (let i = 0; i < 2; i++) { await tb.pump(); await sleepMs(500); }
+    await ev(AGENT_JS("pick")).catch(() => "");
+    for (let i = 0; i < 2; i++) { await tb.pump(); await sleepMs(500); }
+    desktop = /desktop/i.test(await agentNow());
+  }
   for (let tries = 0; tries < 3 && !desktop; tries++) {
     const dd = (await centre(".", "[role=listbox][aria-label='User agent options']")) || (await centre(AGENT));
     if (!dd) break;
@@ -10573,6 +10591,60 @@ async function renderFind(raw) {
   }
   return { ok: true, home: h.url, links, sitemap, requests };
 }
+// How much of a picture is blank (flat rows), measured on a 128 px wide copy.
+function renderBlank(src, y, h) {
+  const w = 128, hh = Math.max(1, Math.min(2000, Math.round(h * w / src.width)));
+  const cv = new OffscreenCanvas(w, hh), x = cv.getContext("2d", { willReadFrequently: true });
+  x.drawImage(src, 0, y, src.width, h, 0, 0, w, hh);
+  const d = x.getImageData(0, 0, w, hh).data, gray = new Float32Array(w * hh);
+  for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  return globalThis.PcmRender.blankRows(gray, w, hh);
+}
+// Mean and spread of the grey level of a box of a picture (a 48 px wide copy, 10% in from each edge).
+function renderTone(src, x, y, w, h) {
+  const ix = x + w * 0.1, iy = y + h * 0.1, iw = w * 0.8, ih = h * 0.8;
+  if (iw < 8 || ih < 8 || ix < 0 || iy < 0 || ix + iw > src.width + 1 || iy + ih > src.height + 1) return null;
+  const cw = 48, ch = Math.max(4, Math.round(ih * cw / iw)), cv = new OffscreenCanvas(cw, ch), c = cv.getContext("2d", { willReadFrequently: true });
+  c.drawImage(src, ix, iy, iw, ih, 0, 0, cw, ch);
+  const d = c.getImageData(0, 0, cw, ch).data; let m = 0, v = 0; const n = cw * ch, g = new Float32Array(n);
+  for (let i = 0; i < n; i++) { g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; m += g[i]; }
+  m /= n; for (let i = 0; i < n; i++) v += (g[i] - m) * (g[i] - m);
+  return { mean: m, sd: Math.sqrt(v / n) };
+}
+// Where each section is in Google's own screenshot. Google draws the page at the same width as the Google-style render
+// here, so a section starts near the same height; its picture is looked for only near there, and every section found
+// moves the guess for the ones under it. Past the end of the screenshot is "below" (Google's screenshot stops).
+async function renderPlace(bm, res, onSecs) {
+  const R = globalThis.PcmRender, shot = renderSig(bm, bm.width, bm.height), gv = res.gb.view, k = bm.width / gv.vw, toSig = RENDER_SIGW / bm.width, out = {};
+  let shift = 0;
+  for (const s of onSecs) {
+    const gb = gv.sections.find((x) => x.key === s.key && x.tag === s.tag && x.h > 2);
+    if (!gb) { out[s.key] = { state: "none" }; continue; }
+    let y0 = Math.round(gb.y * k + shift), h = Math.max(20, Math.round(gb.h * k)), how = "position";
+    if (y0 >= bm.height - 30) { out[s.key] = { state: "below" }; continue; }
+    if (gb.h > 20) {
+      const tpl = renderSig(await renderStripCanvas(res.gb.strips, gv.vw, gb.y, gb.y + gb.h), gv.vw, gb.h), c = y0 * toSig, win = 700 * k * toSig;
+      const m = R.findInShot(tpl.sig, tpl.h, shot.sig, shot.h, RENDER_BANDS, c - win, c + win);
+      if (m) { y0 = Math.round(m.y / toSig); shift = y0 - gb.y * k; how = "picture"; }
+    }
+    if (y0 + h > bm.height) { if (bm.height - y0 < h * 0.3) { out[s.key] = { state: "below" }; continue; } h = bm.height - y0; }
+    const onCv = s.h > 2 ? await renderStripCanvas(res.on.strips, res.on.view.vw, s.y, s.y + s.h) : null;
+    // Each photo of the section, at its place in Google's screenshot (Google-style render here = same width and layout):
+    // flat there but not for a visitor = blank, washed out or a solid block. White heading text over a light area = hard to read.
+    const pics = [], k2 = k;
+    for (const p of gb.pics || []) {
+      const t = renderTone(bm, p.x * k2, y0 + p.y * k2, p.w * k2, p.h * k2), op = (s.pics || []).find((q) => q.n === p.n), o = op && onCv ? renderTone(onCv, op.x, op.y, op.w, op.h) : null;
+      if (t && o && t.sd < 7 && o.sd >= 15) pics.push({ white: t.mean > 225 });
+    }
+    let lowContrast = false;
+    if (gb.lightText && gb.hb && s.hb && onCv) {
+      const t = renderTone(bm, gb.hb.x * k2, y0 + gb.hb.y * k2, gb.hb.w * k2, gb.hb.h * k2), o = renderTone(onCv, s.hb.x, s.hb.y, s.hb.w, s.hb.h);
+      lowContrast = !!(t && o && t.mean > 195 && o.mean < 170);
+    }
+    out[s.key] = { state: "ok", y0, h, how, blank: renderBlank(bm, y0, h), onBlank: onCv ? renderBlank(onCv, 0, onCv.height) : 1, pics, picsAll: (gb.pics || []).filter((p) => (s.pics || []).some((q) => q.n === p.n)).length, lowContrast };
+  }
+  return out;
+}
 async function runRenderJob(job) {
   techJobsRunning++;
   if (!techAlive) techAlive = setInterval(() => { chrome.runtime.getPlatformInfo().catch(() => {}); }, 20000);
@@ -10604,11 +10676,11 @@ async function runRenderJob(job) {
         else d2(rrt.ok ? "ok" : "bad", rrt.ok ? "screenshot taken (Desktop)" : rrt.error + " - the Google-style view is used instead");
       }
       done("run", "comparing the sections");
-      const r = R.findIssues({ on: res.on.view, off: res.off.view, g: res.gb.view }, pg.url);
       const gbBm = rrt && rrt.ok && rrt.png ? await createImageBitmap(renderBlob(rrt.png, "image/png")).catch(() => null) : null;
-      const gbLabel = gbBm ? "Googlebot (Rich Results Test)" : "Google-style (no scrolling)";
-      const shot = gbBm ? renderSig(gbBm, gbBm.width, gbBm.height) : null;
+      const gbLabel = gbBm ? "Googlebot (Rich Results Test)" : "Google-style render here (no scrolling)";
       const onSecs = res.on.view.sections;
+      const gpix = gbBm ? await renderPlace(gbBm, res, onSecs) : null;
+      const r = R.findIssues({ on: res.on.view, off: res.off.view, g: res.gb.view }, pg.url, gpix);
       for (const [n, it] of r.issues.entries()) {
         if (job.cancelled) throw new Error("Cancelled");
         const idx = onSecs.findIndex((s) => s.key === it.key);
@@ -10616,16 +10688,14 @@ async function runRenderJob(job) {
           const v = res[m].view, b = it.box[m] && it.box[m].h > 2 ? it.box[m] : renderGap(v, onSecs, idx);
           return renderColFromStrips(res[m].strips, v.vw, b.y - 40, b.y + b.h + 40, b);
         };
-        let gcol, gHead = gbLabel;
-        // Google's screenshot is laid out differently (other heights), so the section is found there by its picture.
-        let g = null;
-        if (shot && it.box.gb && it.box.gb.h > 20) {
-          const gb = it.box.gb, a = Math.max(0, gb.y), tpl = renderSig(await renderStripCanvas(res.gb.strips, res.gb.view.vw, a, a + gb.h), res.gb.view.vw, gb.h);
-          const m = R.findInShot(tpl.sig, tpl.h, shot.sig, shot.h, RENDER_BANDS), k = gbBm.width / RENDER_SIGW;
-          if (m) g = { y0: Math.round(m.y * k), y1: Math.round((m.y + tpl.h) * k) };
-        }
-        if (g) gcol = await renderColFromImage(gbBm, g.y0 - 40, g.y1 + 40, g);
-        else { gcol = await col("gb"); if (gbBm) { gHead = "Google-style (not in Google's screenshot)"; it.gbNote = "This section couldn't be matched for certain in Google's own screenshot (the screenshot ends above it, or Google draws it differently), so the Google column is the Google-style render made here. Google's full screenshot is behind the Rich Results Test link."; } }
+        // Google's column is only ever Google's own screenshot when there is one: where the section isn't in it, a note says so.
+        const gp = gpix && gpix[it.key];
+        let gcol;
+        if (gp && gp.state === "ok") gcol = await renderColFromImage(gbBm, gp.y0 - 40, gp.y0 + gp.h + 40, { y0: gp.y0, y1: gp.y0 + gp.h });
+        else if (gp) gcol = renderNote(gp.state === "below" ? "Below where Google's screenshot stops" : "Not found in Google's screenshot");
+        else gcol = await col("gb");
+        if (gp && gp.state === "ok" && gp.how === "position") it.gbNote = "Google draws this section differently from the other views, so it is placed in Google's screenshot by the sections around it.";
+        const gHead = gbLabel;
         const pic = await renderCompose([await col("on"), await col("off"), gcol], ["JavaScript ON", "JavaScript OFF", gHead]);
         const k = "p" + pi + "_i" + n;
         images[k] = pic;
@@ -10634,7 +10704,7 @@ async function runRenderJob(job) {
       }
       if (gbBm) gbBm.close();
       found += r.issues.length;
-      meta.pages.push({ ...pg, finalUrl: res.on.view.url, title: res.on.view.title, rrtUrl: rrt && rrt.ok ? rrt.url : "", gbSource: gbLabel, plugin: r.plugin, issues: r.issues, notes: r.notes });
+      meta.pages.push({ ...pg, finalUrl: res.on.view.url, title: res.on.view.title, rrtUrl: rrt && rrt.ok ? rrt.url : "", gbSource: gbLabel, plugin: r.plugin, rules: r.rules, issues: r.issues, notes: r.notes });
       done("ok", r.issues.length ? r.issues.length + (r.issues.length === 1 ? " issue" : " issues") + " (" + ["High", "Medium", "Low"].map((s) => r.issues.filter((x) => x.sev === s).length + " " + s.toLowerCase()).join(", ") + ")" : "no rendering issues found");
     }
     const sv = step("Saving the report");
@@ -12275,13 +12345,24 @@ async function slackFetchInTab(tab, url) {
   return blob;
 }
 async function slackConnect(teamId) {
-  const tab = await slackTab();
-  if (!tab) return { ok: false, error: "Slack isn't open in this Chrome. Open Slack in a tab (app.slack.com), sign in and let it load, then press Connect Slack again." };
-  let raw = null;
-  try { const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => { try { return localStorage.getItem("localConfig_v2"); } catch (e) { return null; } } }); raw = r && r.result; } catch (e) {}
-  let cfg = null; try { cfg = JSON.parse(raw || "null"); } catch (e) {}
-  const teams = Object.values((cfg && cfg.teams) || {}).filter((t) => t && t.token && t.id);
-  if (!teams.length) return { ok: false, error: "Couldn't find a Slack sign-in in that tab. Sign in to Slack in Chrome (app.slack.com), let it load, then press Connect again." };
+  // No Slack tab open (most people use the Slack app, or the tab is in another window or still loading): open
+  // app.slack.com in a hidden tab, wait for Slack to load its sign-in, then close it again.
+  let tab = await slackTab(), own = null;
+  if (!tab) tab = own = await chrome.tabs.create({ url: "https://app.slack.com/client", active: false, pinned: true }).catch(() => null);
+  if (!tab) return { ok: false, error: "Couldn't open Slack in this Chrome. Open Slack, sign in, then press Connect Slack again." };
+  let cfg = null, teams = [];
+  try {
+    for (let i = 0; i < 25 && !teams.length; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 1000));
+      // the open Slack tab gives nothing (asleep, signed out, another workspace page): use a fresh hidden one instead
+      if (i === 5 && !own) { const t = await chrome.tabs.create({ url: "https://app.slack.com/client", active: false, pinned: true }).catch(() => null); if (t) tab = own = t; }
+      let raw = null;
+      try { const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => { try { return location.host === "app.slack.com" ? localStorage.getItem("localConfig_v2") : null; } catch (e) { return null; } } }); raw = r && r.result; } catch (e) {}
+      try { cfg = JSON.parse(raw || "null"); } catch (e) { cfg = null; }
+      teams = Object.values((cfg && cfg.teams) || {}).filter((t) => t && t.token && t.id);
+    }
+  } finally { if (own) chrome.tabs.remove(own.id).catch(() => {}); }
+  if (!teams.length) return { ok: false, error: "You're not signed in to Slack in this Chrome. Open Slack, sign in and let it load, then press Connect Slack again." };
   const t = teams.find((x) => x.id === teamId) || teams.find((x) => x.id === (cfg && cfg.lastActiveTeamId)) || teams[0];
   let domain = "slack.com";
   try { if (t.url) domain = new URL(t.url).host; } catch (e) {}

@@ -116,8 +116,15 @@
   // The best model for this job (sorting a page list into JSON, then short factual summaries): a strong general
   // instruct model. Thinking / reasoning models are slow here and tend to wrap the JSON in their thoughts; small,
   // picture, code and maths models are skipped.
-  const BEST = [/deepseek-v3/, /kimi-k2-instruct/, /qwen3-235b-a22b/, /llama-3\.3-nemotron-super/, /llama-4-maverick/, /llama-3\.1-405b-instruct/, /llama-3\.3-70b-instruct/, /mistral-(large|medium)/, /gpt-oss-120b/, /minimax/, /qwen3/, /llama/];
+  // Tried on real report facts (Dec 2026, NVIDIA): nemotron-3-ultra stays with the facts in about 20 s; kimi-k3 is as good but
+  // often takes over a minute (the summary gives up at 60 s); minimax-m3 and nemotron-3.5-super sometimes add claims.
+  const BEST = [/nemotron-3-ultra/, /minimax-m\d/, /kimi-k\d/, /deepseek-v3/, /kimi-k2-instruct/, /qwen3-235b-a22b/, /llama-3\.3-nemotron-super/, /llama-4-maverick/, /llama-3\.1-405b-instruct/, /llama-3\.3-70b-instruct/, /mistral-(large|medium)/, /gpt-oss-120b/, /minimax/, /qwen3/, /llama/];
   const NOT_BEST = /(^|[^a-z])r1([^a-z0-9]|$)|think|reason|vision|[-_/]vl[-_]|nano|mini([^a-z]|$)|[^0-9](1|3|7|8|9)b([^a-z0-9]|$)|coder|math|guard|embed/;
+  function rankModels(list) {
+    const ok = list.filter((m) => !NOT_BEST.test(m.toLowerCase())), out = [];
+    for (const re of BEST) for (const m of ok.filter((x) => re.test(x.toLowerCase())).sort((x, y) => y.localeCompare(x, undefined, { numeric: true }))) if (!out.includes(m)) out.push(m);
+    return out;
+  }
   function bestModel(list) {
     const ok = list.filter((m) => !NOT_BEST.test(m.toLowerCase()));
     for (const re of BEST) { const hit = ok.filter((m) => re.test(m.toLowerCase())).sort((x, y) => y.localeCompare(x, undefined, { numeric: true }))[0]; if (hit) return hit; }
@@ -199,26 +206,50 @@
   // When Google draws every section, a summary that says Google can't see or index the page is wrong.
   const GOOGLE_HURT = /google(?:'s)?\s+(?:can'?t|cannot|may not|might not|doesn'?t|does not|fails?|struggles?|misses|won'?t)|ability to (?:fully )?(?:understand|index|crawl)|(?:affects?|impacts?|hurts?|harms?|limits?) (?:google|indexing|rankings?|how google)|not (?:be )?indexed/i;
   const googleOk = (p) => (p.issues || []).every((x) => x.cause === "nojs");
+  // The plain facts, when the AI is off or said something the facts don't support: Google's problems first, named only
+  // where Google's screenshot (or the Google-style render) shows them, then what crawlers without JavaScript miss.
   const factSummary = (p) => {
-    const t = (p.issues || []).slice(0, 3).map((x) => "\u201c" + x.title + "\u201d").join(", ") + ((p.issues || []).length > 3 ? " and " + (p.issues.length - 3) + " more" : "");
-    return googleOk(p) ? "Google draws every section of this page. With JavaScript off, " + t + " " + (p.issues.length === 1 ? "is" : "are") + " missing or mostly hidden, so crawlers that don't run JavaScript (many AI and SEO crawlers) miss " + (p.issues.length === 1 ? "it" : "them") + "."
-      : "Google's render of this page is affected in " + t + "; the table below lists what each view shows and the fix for each section.";
+    const all = p.issues || [], names = (l) => l.slice(0, 3).map((x) => "\u201c" + x.title + "\u201d").join(", ") + (l.length > 3 ? " and " + (l.length - 3) + " more" : "");
+    const g = all.filter((x) => x.cause !== "nojs"), off = all.filter((x) => x.cause === "nojs"), unseen = off.filter((x) => x.gState === "below" || x.gState === "none").length;
+    const src = /Rich Results/.test(p.gbSource || "") ? "Google's own screenshot" : "the Google-style render";
+    const out = [];
+    if (g.length) out.push("In " + src + ", " + names(g) + (g.length === 1 ? " doesn't" : " don't") + " show as a visitor sees " + (g.length === 1 ? "it" : "them") + ".");
+    if (off.length) out.push((g.length || unseen === off.length ? "" : "Google's render shows " + (unseen ? "the others" : off.length === 1 ? "this section" : "these sections") + ". ") + "With JavaScript off, " + names(off) + " " + (off.length === 1 ? "is" : "are") + " missing or mostly hidden, so crawlers that don't run JavaScript (many AI and SEO crawlers) miss " + (off.length === 1 ? "it" : "them") + "." + (unseen ? " " + unseen + (unseen === 1 ? " of them is" : " of them are") + " below where Google's screenshot stops, so Google's view there couldn't be checked." : ""));
+    return out.join(" ") + " The table below lists what each view shows and the fix for each section.";
   };
   async function aiSummaries(meta) {
     const todo = meta.pages.filter((p) => !p.error && (p.issues || []).length && !p.overview);
     if (!todo.length) return;
-    const opts = { expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }], pcmTask: "write" };
-    const s = await aiSession(meta.ai || "auto", opts);
+    // Chrome's built-in model (tried Dec 2026 on real report facts) turns facts around (which view shows what, which
+    // sections crawlers miss), so on it the summary is the plain facts. Your own key's model writes it.
+    // The models tried, in order: the one picked, then the best others on the same key (nemotron-3-ultra, minimax-m3,
+    // kimi-k3...), three at most. One that errors, times out or says something the facts don't support hands over to
+    // the next; Chrome's built-in AI is never the fallback; when all fail the summary is the plain facts.
+    let own = String(meta.ai || "").startsWith("own:"), first = own ? String(meta.ai).slice(4) : "";
+    if (!own && meta.ai !== "chrome" && meta.ai !== "none" && window.PcmAi && window.PcmAi.choices) { const c = await window.PcmAi.choices({}).catch(() => null); own = !!(c && c.own && c.own.on); }
+    if (!own) { for (const p of todo) p.overview = factSummary(p); return; }
+    let ranked = [];
+    try { ranked = rankModels(await window.PcmAi.models((await chrome.storage.local.get("aiOwn")).aiOwn)); } catch (e) {}
+    const tries = [...new Set([first, ...ranked].filter(Boolean))].slice(0, 3);
+    if (!tries.length) tries.push(""); // the key's own model from General › AI
+    const opts = { expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }], pcmTask: "write", pcmNoChrome: true };
+    const sessions = {}, dead = new Set();
+    const sess = async (m) => (sessions[m] = sessions[m] || (await aiSession("own:" + m, opts)));
     try {
       for (const p of todo) {
-        const facts = p.issues.map((x) => "- " + x.title + " (" + x.sev + "): " + (x.cause === "nojs" ? "GOOGLE SEES IT; only crawlers without JavaScript miss it." : "Google's view is affected.") + " JavaScript on: " + x.seen.on + " JavaScript off: " + x.seen.off + " Google: " + x.seen.gb + " Cause: " + x.why).join("\n");
+        const facts = p.issues.map((x) => "- " + x.title + " (" + x.sev + "): " + (x.cause === "nojs" && (x.gState === "below" || x.gState === "none") ? "NOT IN GOOGLE'S SCREENSHOT (it stops above); crawlers without JavaScript miss it." : x.cause === "nojs" ? "GOOGLE SEES IT; only crawlers without JavaScript miss it." : "Google's view is affected.") + " JavaScript on: " + x.seen.on + " JavaScript off: " + x.seen.off + " Google: " + x.seen.gb + " Cause: " + x.why).join("\n");
         const ask = "Write a 2-3 sentence plain-English summary of the rendering problems on this web page, for an SEO report. Use ONLY the facts below: no new numbers, tools or claims. Say which problems matter most for Google first. Where a fact says GOOGLE SEES IT, never say Google misses it: say crawlers that don't run JavaScript miss it. Do not use the words client or customer. No headings, no lists.\n\nPage: " + p.url + (p.plugin ? "\nLazy-load plugin on the site: " + p.plugin : "") + "\n" + facts;
-        const out = await Promise.race([s.clone ? (await s.clone()).prompt(ask) : s.prompt(ask), new Promise((ok) => setTimeout(() => ok(""), 60000))]).catch(() => "");
-        const t = String(out || "").replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^\s*(summary|here is[^:]*):\s*/i, "").replace(/[*#_`]+/g, "").replace(/\s+/g, " ").trim(); // plain sentences in Word, whatever the model adds
-        if (t && t.length <= 700 && !/\b(client|customer)s?\b/i.test(t) && !(googleOk(p) && GOOGLE_HURT.test(t))) p.overview = t;
-        else p.overview = factSummary(p); // the model said something the facts don't support: the plain facts instead
+        const clean = (out) => String(out || "").replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^\s*(summary|here is[^:]*):\s*/i, "").replace(/[*#_`]+/g, "").replace(/\s*[\u2014\u2013]\s*/g, ", ").replace(/\s+/g, " ").trim(); // plain sentences in Word, whatever the model adds
+        const fits = (t) => t && t.length <= 900 && !/\b(client|customer)s?\b/i.test(t) && !(googleOk(p) && GOOGLE_HURT.test(t));
+        p.overview = "";
+        for (const m of tries.filter((x) => !dead.has(x))) {
+          const t = clean(await Promise.race([sess(m).then((s) => (s.clone ? s.clone().then((c) => c.prompt(ask)) : s.prompt(ask))), new Promise((ok) => setTimeout(() => ok(""), 90000))]).catch(() => ""));
+          if (fits(t)) { p.overview = t; p.aiModel = m; tries.splice(0, tries.length, m, ...tries.filter((x) => x !== m)); break; } // the one that answered goes first for the next page
+          if (!t) dead.add(m); // no answer (error, busy, over 90 s): not asked again for the other pages
+        }
+        if (!p.overview) p.overview = factSummary(p); // every model failed or said something the facts don't support: the plain facts
       }
-    } finally { try { s.destroy(); } catch (e) {} }
+    } finally { for (const s of Object.values(sessions)) try { s.destroy(); } catch (e) {} }
   }
   async function docxBlob(meta, images) {
     for (const im of Object.values(images)) if (im && im.blob && !im.bytes) im.bytes = new Uint8Array(await im.blob.arrayBuffer());
@@ -247,8 +278,10 @@
     kids.push(table([3600, 1300, 1300, 1300, 1300], ["Page", "High", "Medium", "Low", "Issues"], meta.pages.map((p) => { const s = (p.issues || []).map((x) => x.sev); return [p.name, String(s.filter((x) => x === "High").length), String(s.filter((x) => x === "Medium").length), String(s.filter((x) => x === "Low").length), p.error ? "not checked" : String(s.length)]; })));
     const plugin = meta.pages.map((p) => p.plugin).find(Boolean);
     const anim = all.some((x) => x.cause === "anim"), lazy = all.some((x) => /^lazy/.test(x.cause)), nojs = all.some((x) => x.cause === "nojs");
-    if (plugin && !lazy && nojs) kids.push(para([run("One root cause behind most issues: ", { bold: true }), run(plugin + " lazy loads these sections and its noscript rule hides them until a script runs. Google runs the scripts and draws them, but crawlers that don't run JavaScript (many AI and SEO crawlers) get blank sections. Fixing this setting once fixes the rows on every page.")], { spacing: { before: 160, after: 80 } }));
-    if (plugin && lazy) kids.push(para([run("One root cause behind most issues: ", { bold: true }), run(plugin + " lazy loads sections, images and backgrounds and only draws them by script, and Google's renderer does not scroll." + (anim ? " Elementor entrance animations add the faded look in Google's render." : "") + " Fixing these settings once fixes most rows on every page.")], { spacing: { before: 160, after: 80 } }));
+    const rules = meta.pages.map((p) => p.rules || {}).find((r) => r.noscript || r.opacity) || {}, why = all.map((x) => x.why).join(" ");
+    const parts = [/background image lazy loaded/.test(why) && "lazy loads section backgrounds", /src holds a blank placeholder/.test(why) && "lazy loads content images"].filter(Boolean);
+    if (plugin && !lazy && nojs && parts.length) kids.push(para([run("One root cause behind most issues: ", { bold: true }), run(plugin + " " + parts.join(" and ") + (rules.noscript ? ", and adds a noscript rule (" + rules.noscript + ") that hides every lazy element when JavaScript is off" : "") + (rules.opacity ? "; until a script swaps them in, its style (" + rules.opacity + ") keeps lazy images almost invisible" : "") + ". All the content is in the page HTML; these are display problems. Changing this setting once fixes the rows on every page.")], { spacing: { before: 160, after: 80 } }));
+    if (plugin && lazy && parts.length) kids.push(para([run("One root cause behind most issues: ", { bold: true }), run(plugin + " " + parts.join(" and ") + " and only draws them by script, which Google's renderer often captures before it finishes" + (rules.noscript ? "; with JavaScript off its noscript rule (" + rules.noscript + ") hides every lazy element" : "") + "." + (anim ? " Elementor entrance animations add the faded look in Google's render." : "") + " Fixing these settings once fixes most rows on every page.")], { spacing: { before: 160, after: 80 } }));
     meta.pages.forEach((p, pi) => {
       kids.push(brk());
       kids.push(h((pi + 1) + ". " + p.name, D.HeadingLevel.HEADING_1));

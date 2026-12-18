@@ -244,6 +244,10 @@
     leads: { title: "Leads report [Monthly Report]", hint: "The organic leads report from this client's recipe, as Word files" },
   };
   const JOB_TITLE = { ...TECH_KINDS, render: { title: "Rendering check" } };
+  // When a report was started (a job id starts with Date.now() in base 36), so two runs of the same report can be told apart.
+  const jobWhen = (j) => { const t = Number(j.at) || parseInt(String(j.id || "").slice(0, 8), 36); if (!(t > 1.6e12 && t < 4e12)) return "";
+    const d = new Date(t), today = d.toDateString() === new Date().toDateString();
+    return ' <small class="rx-job-when" title="Started ' + esc(d.toLocaleString()) + '">' + esc((today ? "" : d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", ") + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + "</small>"; };
   const send = (msg) => chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
   const siteDomain = (u) => { try { return new URL(/^https?:/i.test(u) ? u : "https://" + u).hostname.replace(/^www\./, "").toLowerCase(); } catch (e) { return ""; } };
   function menu(btn, c) {
@@ -369,7 +373,7 @@
     if (!jobsEl) { jobsEl = document.createElement("div"); jobsEl.className = "rx-jobs"; document.body.appendChild(jobsEl); }
     const ic = (st) => (st === "run" ? '<i class="sm-spin"></i>' : st === "ok" ? "✓" : st === "skip" ? "–" : "✕");
     jobsEl.innerHTML = '<div class="rx-jobs-h"><b>Reports</b><button type="button" class="rx-jobs-min" title="Fold">' + (jobsEl.classList.contains("min") ? "▴" : "▾") + "</button></div>"
-      + jobs.map((j) => '<div class="rx-job ' + j.state + '"><div class="rx-job-t"><b>' + esc(j.site || j.domain) + "</b> <small>" + esc(j.kinds.map((k) => (JOB_TITLE[k] || {}).title || k).join(" + ")) + "</small>"
+      + jobs.map((j) => '<div class="rx-job ' + j.state + '"><div class="rx-job-t"><b>' + esc(j.site || j.domain) + "</b> <small>" + esc(j.kinds.map((k) => (JOB_TITLE[k] || {}).title || k).join(" + ")) + "</small>" + jobWhen(j)
         + (j.state === "running" ? '<button type="button" class="rx-job-cancel" data-id="' + esc(j.id) + '" title="Stop this report">Cancel</button>' : '<button type="button" class="rx-job-x" data-id="' + esc(j.id) + '" title="Remove from this list">✕</button>') + "</div>"
         + (j.download ? '<div class="rx-job-dlrow"><button type="button" class="primary rx-job-dl" data-id="' + esc(j.id) + '" title="The report as a Word file (landscape), with the side-by-side screenshots">⬇ Download Word file</button><button type="button" class="rx-job-folder" data-id="' + esc(j.id) + '" title="Open the folder with the downloaded Word file selected">📂 Show in folder</button></div><small class="rx-job-dlmsg" hidden></small>' : "")
         + (j.state !== "running" && !j.kinds.includes("render") && j.steps.some((x) => x.st === "bad") ? '<button type="button" class="rx-job-retry" data-id="' + esc(j.id) + '" title="Run only the parts that failed again (the rest is kept)">↻ Retry</button>' : "")
