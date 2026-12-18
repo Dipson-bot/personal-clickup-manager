@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.7.6
+
+- Ranky, your own looks: adding a sheet of looks no longer fails with "quota exceeded" when Chrome already holds a lot of the extension's data (the extension may now use more than 10 MB of this computer's storage, and each look takes about a quarter less room).
+
 ## v4.7.5
 
 - Ranky: ＋ My own look in Ranky's look picker (🎨). Add up to 20 looks: attach a picture (PNG, GIF, WebP, JPEG or SVG, up to 1 MB each) or paste SVG code, and click one for Ranky to wear. Tick Change with my day and the looks step up as today's tracked time grows: the first at the start, the last when you reach your target (each look shows when it starts; ◀ moves one earlier, ✕ removes it). It stays in this Chrome only: it isn't synced to Drive, backups or the team hub. Remove all mine brings back plain Ranky. A pasted SVG is shown as a picture, so code inside it never runs.

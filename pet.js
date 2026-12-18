@@ -851,7 +851,8 @@
     const tail = findTail(lays, S);
     if (chroma) for (const L of lays) for (const c of [L.body, L.aura]) { const x = c.getContext("2d"), d = x.getImageData(0, 0, S, S); for (let i = 0; i < d.data.length; i += 4) if (d.data[i + 3] && keyA(d.data, i) < 0.999) despill(d.data, i); x.putImageData(d, 0, 0); }
     for (const L of lays) { const body = L.body, aura = L.aura, all = cv(S, S), ax = all.getContext("2d"); ax.drawImage(aura, 0, 0); ax.drawImage(body, 0, 0);
-      out.push({ src: all.toDataURL("image/webp", 0.95), body: body.toDataURL("image/webp", 0.95), aura: aura.toDataURL("image/webp", 0.9), tail: L.tail || null }); }
+      const th = cv(256, 256); th.getContext("2d").drawImage(all, 0, 0, 256, 256); // the combined picture is only a thumbnail: Ranky draws the body and aura layers
+      out.push({ src: th.toDataURL("image/webp", 0.9), body: body.toDataURL("image/webp", 0.95), aura: aura.toDataURL("image/webp", 0.9), tail: L.tail || null }); }
     return out;
   }
   // After the cut: small see-through holes inside the body (a white highlight in the hair, a white strip on the tail, both
