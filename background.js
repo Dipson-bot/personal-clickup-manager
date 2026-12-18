@@ -4314,13 +4314,18 @@ async function deskPet(s) {
   if (s.petOff) return { on: false };
   // also sent while the desktop Ranky is off (on: false): the tracker keeps the picture, so the Ranky face on its strip can call Ranky out at once
   const A = globalThis.PcmRankyArt;
-  const g0 = await chrome.storage.local.get(["clickupState", "rankyAct", "rankyColor", "rankyMood", "rankyFeel"]);
+  const g0 = await chrome.storage.local.get(["clickupState", "rankyAct", "rankyColor", "rankyMood", "rankyFeel", "petOwnLook"]);
   const st = g0.clickupState || {}, ra = g0.rankyAct || {};
-  const av = A.costumeFor(s);
+  // your own look (＋ My own): the same picture, eyes and moods as the sidebar, from its small copy
+  const oi = s.petLook === "own" ? A.ownIdx(g0.petOwnLook || {}, st) : -1, oIt = oi >= 0 ? A.ownList(g0.petOwnLook)[oi] : null;
+  const ownOk = (x) => x && A.ownSvg(x, "alert").length < 59000; // the Tracker cuts pictures over 60,000 characters: show plain Ranky instead of a broken one
+  const own0 = oIt && /^data:image\//.test(String(oIt.small || "")) ? Object.assign({}, oIt, { src: oIt.small, body: oIt.smallBody || "", aura: oIt.smallAura || "" }) : null; // the tail is already small
+  const own = ownOk(own0) ? own0 : null;
+  const av = own ? "ranky" : A.costumeFor(s);
   const hm = (ms) => { const m = Math.round((Number(ms) || 0) / 60000); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
   const tg = Number(st.targetMs) || Number(st.estimateMs) || 0;
   const run = st.running && st.running.taskId ? String(st.running.taskName || "a task").slice(0, 80) : "";
-  const line = "Today: " + hm(st.spentMs) + (tg ? " of " + hm(tg) : "") + (av !== "ranky" ? " · " + A.COSTUMES[av].name : "") + (run ? "\nTracking: " + run : "\nNo timer running");
+  const line = "Today: " + hm(st.spentMs) + (tg ? " of " + hm(tg) : "") + (own ? " · Your own look" : av !== "ranky" ? " · " + A.COSTUMES[av].name : "") + (run ? "\nTracking: " + run : "\nNo timer running");
   // state: what Ranky keeps doing (over its estimate / working / idle); act: a one-off reaction (played once per "actAt").
   const over = ra.kind === "over" && run && ra.taskId && String(st.running.taskId) === ra.taskId;
   const fresh = ra.at && Date.now() - ra.at < 90000;
@@ -4331,15 +4336,16 @@ async function deskPet(s) {
   const mood = over && feel !== "party" ? "angry" : feel ? feel : rm.mood && Date.now() - Number(rm.at) < 15 * 60000 && /^(happy|worried|alert|sleepy|party|anxious|sad|angry|annoyed|tired|relax)$/.test(rm.mood) ? rm.mood : (hh >= 19 || hh < 8 || dd === 0 || dd === 6) ? "sleepy" : hh >= 17 ? "tired" : "happy";
   const nl = (x) => (s.petLogo === false ? x.replace(/<g class="rk-logo">[\s\S]*?<\/g>/, "") : x); // General › Features: no RankMeTop logo
   looks.forEach((l) => { l.svg = nl(l.svg); });
+  if (own) { const t = nl(A.ownSvg(own, "happy")); if (t.length < 20000) looks.push({ id: "own", name: "Mine", svg: t }); }
   // rankyOnly: on unless switched off (Ranky is the tracker on every system)
   // the faces the Tracker's "Hi Ranky" shows while listening, thinking, talking, pleased, didn't catch it
   // Ranky's voices for the desktop Ranky's right-click › Voice (English ones, as in General › Ranky talks)
   const vs = await new Promise((ok) => { try { chrome.tts.getVoices((v) => ok(v || [])); } catch (e) { ok([]); } });
   const voices = vs.filter((v) => !v.lang || /^en/i.test(v.lang)).map((v) => String(v.voiceName || "")).filter(Boolean).slice(0, 25);
   const voiceName = await rankyVoiceName(s, "");
-  const faces = { listen: nl(A.svg("alert", "", av, 0)), think: nl(A.svg("worried", "", av, 0)), talk: nl(A.svg("happy", "", av, 0)), yay: nl(A.svg("party", "", av, 0)), sad: nl(A.svg("sad", "", av, 0)) };
-  return { on: petDeskOn(s), rankyOnly: s.rankyOnly !== false, faces, voices, voiceName, voicePitch: Number(s.rankyVoicePitch) || 1.3, voiceRate: Number(s.rankyVoiceRate) || 1.05, svg: nl(A.svg(mood, "", av, 0)), svgDrag: nl(A.svg("alert", "", av, 0)), css: A.css, line, state: over ? "over" : run ? "working" : "idle",
-    act: fresh ? ra.kind : "", actAt: fresh ? ra.at : 0, actText: fresh ? ra.text : "", actUrl: fresh ? ra.url || "" : "", actRem: ra.remId && ra.at && Date.now() - ra.at < 30 * 60000 ? ra.remId : "", look: av === "ranky" ? "plain" : "c:" + av, looks,
+  const faces = own ? {} : { listen: nl(A.svg("alert", "", av, 0)), think: nl(A.svg("worried", "", av, 0)), talk: nl(A.svg("happy", "", av, 0)), yay: nl(A.svg("party", "", av, 0)), sad: nl(A.svg("sad", "", av, 0)) };
+  return { on: petDeskOn(s), rankyOnly: s.rankyOnly !== false, faces, voices, voiceName, voicePitch: Number(s.rankyVoicePitch) || 1.3, voiceRate: Number(s.rankyVoiceRate) || 1.05, svg: own ? nl(A.ownSvg(own, mood)) : nl(A.svg(mood, "", av, 0)), svgDrag: own ? "" : nl(A.svg("alert", "", av, 0)), css: A.css, line, state: over ? "over" : run ? "working" : "idle",
+    act: fresh ? ra.kind : "", actAt: fresh ? ra.at : 0, actText: fresh ? ra.text : "", actUrl: fresh ? ra.url || "" : "", actRem: ra.remId && ra.at && Date.now() - ra.at < 30 * 60000 ? ra.remId : "", look: own ? "own" : av === "ranky" ? "plain" : "c:" + av, looks,
     color: /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(g0.rankyColor || "")) ? g0.rankyColor : "", calm: !!s.petCalm, voice: !!s.rankyVoice, move: A.moveOf(av)[1], notify: s.petNotify !== false, voiceNotify: s.rankyVoiceNotify !== false }; // the palette's colour (pet.js keeps it) and Calm Ranky
 }
 // The sidebar Ranky's face or the palette changed: the desktop Ranky follows at once (not at the next minute's post).
@@ -4372,7 +4378,7 @@ async function deskPetCmds(r) {
   const cs = r && Array.isArray(r.petCmds) ? r.petCmds : [];
   const patch = {};
   for (const c of cs.slice(0, 10)) {
-    if (c && c.type === "petLook" && (c.look === "plain" || /^c:[a-z]{2,20}$/.test(String(c.look)))) patch.petLook = String(c.look);
+    if (c && c.type === "petLook" && (c.look === "plain" || c.look === "own" || /^c:[a-z]{2,20}$/.test(String(c.look)))) patch.petLook = String(c.look);
     if (c && c.type === "petDesktop" && typeof c.on === "boolean") patch.petDesktop = c.on;
     if (c && c.type === "rankyOnly" && typeof c.on === "boolean") patch.rankyOnly = c.on;
     // the Tracker's "Hi Ranky" answer, said in Ranky's own voice (General › Ranky talks: e.g. Google US English, Bright); the Tracker listens again once it's said

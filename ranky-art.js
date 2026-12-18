@@ -277,5 +277,115 @@
     "@keyframes rkFlailL{from{transform:rotate(20deg)}to{transform:rotate(115deg)}}@keyframes rkFlailR{from{transform:rotate(-20deg)}to{transform:rotate(-115deg)}}" +
     "@keyframes rkKick{from{transform:translateY(0) rotate(-14deg)}to{transform:translateY(-2px) rotate(14deg)}}@keyframes rkWag{from{transform:rotate(-16deg)}to{transform:rotate(16deg)}}" +
     "@media (prefers-reduced-motion:reduce){[class*=rk-] .fx{display:none}[class*=rk-] svg,[class*=rk-] .arm-l,[class*=rk-] .arm-r,[class*=rk-] .leg-l,[class*=rk-] .leg-r,[class*=rk-] .tail{animation:none!important}}";
-  g.PcmRankyArt = { svg, COSTUMES, costumeFor, css: css + tricks, tricks, TRICKS, moveOf };
+  // Your own look (＋ My own) as one SVG, the same for the sidebar and the desktop Ranky, so they never differ.
+  // it = { src, eyes: { lid, c, s, e: [[x, y, w, h, patch], [..]] } | null, badge: [x, y, w, h] | null, tone }, all in % of a square.
+  // Moods move the eyes and draw brows / mouth in the eye colour; the hair above the head sways; the aura flickers behind;
+  // the RankMeTop logo covers a bar-chart badge (class rk-logo, so "RankMeTop logo on Ranky" off hides it).
+  const OWN_OK = /^data:image\/(png|gif|webp|jpeg|svg\+xml)[;,]/;
+  const OWN_FACE = { brow: { worried: "M20 18.6 L26 17 M38 18.6 L32 17", anxious: "M20 18.6 L26 17 M38 18.6 L32 17", angry: "M19.6 16.4 L26.4 18.9 M38.4 16.4 L31.6 18.9", sad: "M20.4 17.4 L26 16.4 M37.6 17.4 L32 16.4", alert: "M20.5 15.6 Q23.5 14.4 26.5 15.6 M31.5 15.6 Q34.5 14.4 37.5 15.6" },
+    mouth: { happy: "M27 28.4 Q29 30 31 28.4", relax: "M27 28.4 Q29 30 31 28.4", sad: "M27 29.6 Q29 27.9 31 29.6", angry: "M26.8 29.4 Q29 28.2 31.2 29.4", annoyed: "M27.4 28.9 L30.8 28.5", anxious: "M26.6 29 q.6 -.8 1.2 0 t1.2 0 t1.2 0 t1.2 0", tired: "M27.6 29 L30.4 29", worried: "M27.4 29.3 Q29 28.4 30.6 29.3" } };
+  const ownCss = "svg.rk-osvg{overflow:visible}.rk-osvg *{transform-box:view-box}" +
+    ".rk-obody{transform-origin:50px 96px;animation:rkOBreath 2.6s ease-in-out infinite}" +
+    ".rk-ohop{transform-origin:50px 96px;animation:rkOHop 9s ease-in-out infinite}" +
+    ".rk-oaura{transform-origin:50px 80px;animation:rkOAura 1.3s ease-in-out infinite alternate}" +
+    "" +
+    ".rk-ohair{animation:rkOHair 2.8s ease-in-out infinite}" +
+    ".rk-olid{filter:blur(.5px)}.rk-oeyes{animation:rkOLook 7s ease-in-out infinite}.rk-omood{transition:transform .35s ease}" +
+    ".rk-oeye{transform-box:fill-box;transform-origin:center;animation:rkOBlink 4.5s infinite}" +
+    ".rk-m-sleepy .rk-omood{transform:scaleY(.12)}.rk-m-relax .rk-omood{transform:scaleY(.3)}.rk-m-laugh .rk-omood,.rk-m-party .rk-omood{transform:scaleY(.35)}" +
+    ".rk-m-alert .rk-omood{transform:scale(1.22)}.rk-m-anxious .rk-omood{transform:scale(.82)}.rk-m-angry .rk-omood,.rk-m-annoyed .rk-omood{transform:scaleY(.62)}" +
+    ".rk-m-sad .rk-omood,.rk-m-tired .rk-omood,.rk-m-worried .rk-omood{transform:scaleY(.75) translateY(1px)}" +
+    ".rk-m-search .rk-oeyes{animation-duration:2.4s}.rk-m-sleepy .rk-obody{animation-duration:4.5s}.rk-m-sleepy .rk-ohop{animation:none}" +
+    ".rk-m-party .rk-ohop{animation:rkODance 1.7s ease-in-out infinite}.rk-m-angry .rk-oaura,.rk-m-alert .rk-oaura{animation-duration:.5s}" +
+    ".rk-oburst{opacity:0;fill:none;stroke-width:3;transform-origin:50px 60px}" +
+    ".rk-wave .rk-ohop{animation:rkOSway 1.9s ease-in-out}" +
+    ".rk-special .rk-mv-power .rk-obody{animation:rkOPower 1.5s ease-in-out}.rk-special .rk-oeye{animation:rkOFlare 1.5s ease-in-out}" +
+    ".rk-special .rk-mv-power .rk-oburst{animation:rkOBurst 1.1s ease-out}.rk-special .rk-mv-power .rk-oburst.b2{animation-delay:.35s}.rk-special .rk-oaura{animation:rkOAura .22s ease-in-out infinite alternate}" +
+    // glow-up while a move plays: hair and body brighter, tail wags fast
+    ".rk-special .rk-ohair{filter:brightness(1.35) saturate(1.3)}.rk-special .rk-otail{animation-duration:.35s}" +
+    ".rk-otail{animation:rkOTail 1.9s ease-in-out infinite}" +
+    // moves (picked per look): jump, energy ball at the hand, orbiting orbs, sparks
+    ".rk-oball,.rk-oorbs,.rk-ospark{opacity:0}" +
+    ".rk-special .rk-mv-jump .rk-ohop{animation:rkOBigJump 1.5s ease-in-out}" +
+    ".rk-special .rk-mv-ball .rk-oball{animation:rkOBall 1.5s ease-in-out}.rk-special .rk-mv-ball .rk-oballr{animation:rkOSpin .3s linear infinite}" +
+    ".rk-special .rk-mv-orbit .rk-oorbs{animation:rkOOrbit 1.5s linear}" +
+    ".rk-special .rk-mv-sparks .rk-ospark{animation:rkOSpark .5s steps(2) 3}.rk-special .rk-mv-sparks .rk-ospark.s2{animation-delay:.12s}.rk-special .rk-mv-sparks .rk-ospark.s3{animation-delay:.25s}" +
+    ".rk-oshine{animation:rkOShine 1.2s ease-out .15s 1 both}" +
+    "@keyframes rkOTail{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(9deg)}}" +
+    "@keyframes rkOBigJump{0%,100%{transform:none}12%{transform:scale(1.08,.9)}30%{transform:translateY(-16px) scale(.94,1.07)}45%{transform:scale(1.08,.92)}55%{transform:scale(1.02,.98)}70%{transform:translateY(-10px) scale(.96,1.04)}85%{transform:scale(1.06,.94)}}" +
+    "@keyframes rkOBall{0%{opacity:0;transform:scale(.1)}20%{opacity:1;transform:scale(1)}80%{opacity:1;transform:scale(1.15)}100%{opacity:0;transform:scale(1.6)}}" +
+    "@keyframes rkOSpin{to{transform:rotate(360deg)}}" +
+    "@keyframes rkOOrbit{0%{opacity:0;transform:rotate(0)}15%,85%{opacity:1}100%{opacity:0;transform:rotate(540deg)}}" +
+    "@keyframes rkOSpark{0%{opacity:1}100%{opacity:0}}" +
+    "@keyframes rkOShine{from{transform:translateX(-30px)}to{transform:translateX(130px)}}" +
+    "@keyframes rkOBreath{0%,100%{transform:none}45%{transform:scale(1.025,.975)}70%{transform:scale(.985,1.03)}}" +
+    "@keyframes rkOHop{0%,86%,100%{transform:none}89%{transform:translateY(-9px) scale(.96,1.05)}92%{transform:scale(1.07,.93)}95%{transform:scale(.98,1.02)}}" +
+    "@keyframes rkOAura{0%{transform:none;opacity:.85}35%{transform:translateY(-1px) scale(1.03,1.05);opacity:1}70%{transform:translateY(-2px) scale(1.01,1.08);opacity:.9}100%{transform:translateY(-.5px) scale(1.04,1.03);opacity:1}}" +
+    "@keyframes rkOGlow{from{filter:brightness(1) saturate(1)}to{filter:brightness(1.12) saturate(1.2)}}" +
+    "@keyframes rkOHair{0%,100%{transform:skewX(0)}30%{transform:skewX(-2.2deg)}70%{transform:skewX(2.2deg)}}" +
+    "@keyframes rkOLook{0%,28%,100%{transform:none}34%,46%{transform:translateX(calc(var(--sx,2px) * -1))}54%,66%{transform:translateX(var(--sx,2px))}72%{transform:none}}" +
+    "@keyframes rkOBlink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}" +
+    "@keyframes rkODance{0%,100%{transform:none}15%,45%,75%{transform:translate(-5px,-6px) scale(.97,1.04)}30%,60%,90%{transform:translate(5px,0) scale(1.06,.94)}}" +
+    "@keyframes rkOSway{0%,100%{transform:none}20%,60%{transform:translateX(-6px) scale(1.02,.98)}40%,80%{transform:translateX(6px) scale(1.02,.98)}}" +
+    "@keyframes rkOPower{0%{transform:none;filter:none}35%{transform:scale(.94,1.06);filter:brightness(1.25)}55%{transform:translateY(-4px) scale(1.08);filter:brightness(1.6) saturate(1.6)}75%{transform:scale(1.03);filter:brightness(1.3)}100%{transform:none;filter:none}}" +
+    "@keyframes rkOFlare{0%,100%{transform:none;filter:none}50%{transform:scale(1.35);filter:brightness(1.8)}}" +
+    "@keyframes rkOBurst{0%{opacity:.95;transform:scale(.35)}100%{opacity:0;transform:scale(1.7)}}" +
+    "@media (prefers-reduced-motion:reduce){.rk-osvg *{animation:none!important}}";
+  // which of your looks Ranky wears: the picked one, or with Change with my day the first at 0h and the last at the day's target
+  const ownList = (o) => (o && Array.isArray(o.list) ? o.list : o && o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && OWN_OK.test(String(x.src)));
+  const ownIdx = (o, st) => { const list = ownList(o), n = list.length; if (!n) return -1; const pick = Math.min(Math.max(0, Number(o.pick) || 0), n - 1); if (!o.byDay || n < 2) return pick;
+    st = st || {}; const goal = Number(st.targetMs) || Number(st.estimateMs) || 0, f = goal ? (Number(st.spentMs) || 0) / goal : 0; return Math.min(n - 1, Math.max(0, Math.floor(f * (n - 1) + 1e-9))); };
+  const OWN_MOVES = ["power", "jump", "ball", "orbit", "sparks"];
+  const ownSvg = (it, mood, opts) => {
+    if (!it || !OWN_OK.test(String(it.src))) return "";
+    opts = opts || {};
+    const mv = OWN_MOVES.includes(it.move) ? it.move : "power";
+    const N = (v) => Math.round((Number(v) || 0) * 100) / 100, m = /^[a-z]{2,12}$/.test(String(mood || "")) ? String(mood) : "";
+    const col = (c, d) => (/^(#[0-9a-f]{3,8}|rgb\(\d{1,3},\d{1,3},\d{1,3}\))$/i.test(String(c || "")) ? String(c) : d);
+    const id = "rkO" + String(it.src.length % 1000003) + (it.src.charCodeAt(60) || 0), esc = (x) => String(x).replace(/"/g, "&quot;");
+    const E = it.eyes && Array.isArray(it.eyes.e) && it.eyes.e.length === 2 && it.eyes.e.every((q) => OWN_OK.test(String(q[4]))) ? it.eyes : null;
+    const B = Array.isArray(it.badge) && it.badge.length === 4 ? it.badge.map(N) : null, tone = col(it.tone, "#fac724"), ec = E ? col(E.c, "#ffe14d") : "#ffe14d";
+    let mx = 50, my = 40, d = 0;
+    if (E) { const a = E.e[0], b = E.e[1]; mx = (N(a[0]) + N(a[2]) / 2 + N(b[0]) + N(b[2]) / 2) / 2; my = (N(a[1]) + N(a[3]) / 2 + N(b[1]) + N(b[3]) / 2) / 2; d = N(b[0]) + N(b[2]) / 2 - N(a[0]) - N(a[2]) / 2; }
+    const hairY = E ? N(Math.min(E.e[0][1], E.e[1][1]) - d * 0.75) : 0;
+    let s = '<svg class="rk-osvg rk-mv-' + mv + (m ? " rk-m-" + m : "") + '" viewBox="0 0 100 100" aria-hidden="true"><style>' + ownCss + "</style><defs>" +
+      '<image id="' + id + '" href="' + esc(OWN_OK.test(String(it.body || "")) && OWN_OK.test(String(it.aura || "")) ? it.body : it.src) + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/>' +
+      '<radialGradient id="rkOEyeG"><stop offset=".6" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient>' +
+      '<mask id="rkOEyeM" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#rkOEyeG)"/></mask>' +
+      '<radialGradient id="' + id + 'tg"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="' + tone + '"/><stop offset="1" stop-color="' + tone + '" stop-opacity="0"/></radialGradient>' +
+      '<linearGradient id="' + id + 'sg" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>' +
+      '<mask id="' + id + 'am" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><use href="#' + id + '"/></mask>';
+    if (hairY > 4) s += '<linearGradient id="' + id + 'hg" gradientUnits="userSpaceOnUse" x1="0" y1="' + (hairY - 3) + '" x2="0" y2="' + (hairY + 3) + '"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>' +
+      '<mask id="' + id + 'hm" maskUnits="userSpaceOnUse" x="-20" y="-40" width="140" height="160"><rect x="-20" y="-40" width="140" height="160" fill="url(#' + id + 'hg)"/></mask>' +
+      '<linearGradient id="' + id + 'bg" gradientUnits="userSpaceOnUse" x1="0" y1="' + (hairY - 3) + '" x2="0" y2="' + (hairY + 3) + '"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>' +
+      '<mask id="' + id + 'bm" maskUnits="userSpaceOnUse" x="-20" y="-40" width="140" height="160"><rect x="-20" y="-40" width="140" height="160" fill="url(#' + id + 'bg)"/></mask>';
+    s += '</defs><g transform="translate(50 96) scale(1.5) translate(-50 -96)"><g class="rk-ohop"><g class="rk-obody">' +
+      '<circle class="rk-oburst" cx="50" cy="60" r="30" fill="none" opacity="0" stroke="' + tone + '"/><circle class="rk-oburst b2" cx="50" cy="60" r="30" fill="none" opacity="0" stroke="' + tone + '"/>' +
+      (OWN_OK.test(String(it.body || "")) && OWN_OK.test(String(it.aura || "")) ? '<image class="rk-oaura" href="' + esc(it.aura) + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/>' : "");
+    const TL = it.tail && Array.isArray(it.tail.box) && Array.isArray(it.tail.piv) && OWN_OK.test(String(it.tail.src)) ? it.tail : null;
+    const tailEl = TL ? '<g class="rk-otail" style="transform-origin:' + N(TL.piv[0]) + "px " + N(TL.piv[1]) + 'px"><image href="' + esc(TL.src) + '" x="' + N(TL.box[0]) + '" y="' + N(TL.box[1]) + '" width="' + N(TL.box[2]) + '" height="' + N(TL.box[3]) + '" preserveAspectRatio="none"/></g>' : "";
+    s += hairY > 4 ? '<use class="rk-oimg" href="#' + id + '" mask="url(#' + id + 'bm)"/><g class="rk-ohair" style="transform-origin:50px ' + hairY + 'px"><use class="rk-oimg" href="#' + id + '" mask="url(#' + id + 'hm)"/></g>'
+      : '<use class="rk-oimg" href="#' + id + '"/>';
+    s += tailEl;
+    if (opts.shine) s += '<g mask="url(#' + id + 'am)"><rect class="rk-oshine" x="-10" y="0" width="22" height="100" fill="url(#' + id + 'sg)" transform="skewX(-18)"/></g>';
+    if (B) s += '<g class="rk-logo" transform="translate(' + B[0] + " " + B[1] + ") scale(" + N(B[2] / 13.6) + ") translate(-22.2 -37.7)" + '"><circle cx="29" cy="44.5" r="6.4" fill="#fac724" stroke="#111" stroke-width=".7"/><path d="M31.69 40.47 L23.96 44.28 L28.89 44.84 L30.90 49.09 Z" fill="#111"/></g>';
+    if (E) {
+      const lid = col(E.lid, "#111");
+      s += E.e.map((q) => '<rect class="rk-olid" x="' + N(N(q[0]) - N(q[2]) * 0.1) + '" y="' + N(N(q[1]) - N(q[3]) * 0.1) + '" width="' + N(N(q[2]) * 1.2) + '" height="' + N(N(q[3]) * 1.2) + '" rx="' + N(N(q[2]) * 0.4) + '" fill="' + lid + '"/>').join("");
+      s += '<g class="rk-oeyes" style="--sx:' + N(Math.min(3, Number(E.s) || 0)) + 'px"><g class="rk-omood" style="transform-origin:' + N(mx) + "px " + N(my) + 'px">' +
+        E.e.map((q) => '<image class="rk-oeye" href="' + esc(q[4]) + '" x="' + N(q[0]) + '" y="' + N(q[1]) + '" width="' + N(q[2]) + '" height="' + N(q[3]) + '" preserveAspectRatio="none" mask="url(#rkOEyeM)"/>').join("") + "</g></g>";
+      const L = (p, w) => '<path d="' + p + '" stroke="' + ec + '" stroke-width="' + w + '" stroke-linecap="round" fill="none"/>';
+      const mo = m === "laugh" || m === "party" ? '<path d="M26 27.8 Q29 32 32 27.8 Z" fill="' + ec + '"/>' : m === "alert" ? '<ellipse cx="29" cy="29" rx="1.2" ry="1.5" fill="' + ec + '"/>' : OWN_FACE.mouth[m] ? L(OWN_FACE.mouth[m], 1.3) : "";
+      const br = OWN_FACE.brow[m] ? L(OWN_FACE.brow[m], m === "angry" ? 1.6 : 1.3) : "", tear = m === "sad" ? '<path d="M21.9 26.6 q.5 1.4 0 2" stroke="#8fd3ff" stroke-width=".9" fill="none" stroke-linecap="round"/>' : "";
+      const u = d / 11;
+      if (br + mo + tear) s += '<g transform="translate(' + N(mx - 29 * u) + " " + N(my - 22.5 * u) + ") scale(" + N(u) + ')" style="filter:drop-shadow(0 0 1px ' + ec + ')">' + br + mo + tear + "</g>";
+    }
+    const hx = E ? N(mx - 1.75 * d) : 28, hy = E ? N(my + 1.75 * d) : 70, hr = E ? N(Math.max(4, d * 0.55)) : 6;
+    if (mv === "ball") s += '<g class="rk-oball" style="transform-origin:' + hx + "px " + hy + 'px"><circle cx="' + hx + '" cy="' + hy + '" r="' + N(hr * 1.9) + '" fill="url(#' + id + 'tg)"/>' +
+      '<g class="rk-oballr" style="transform-origin:' + hx + "px " + hy + 'px"><circle cx="' + hx + '" cy="' + hy + '" r="' + hr + '" fill="none" stroke="#fff" stroke-width=".9" stroke-dasharray="' + N(hr * 1.2) + " " + N(hr * 0.8) + '"/><circle cx="' + hx + '" cy="' + hy + '" r="' + N(hr * 0.6) + '" fill="none" stroke="' + tone + '" stroke-width=".8" stroke-dasharray="' + N(hr * 0.7) + " " + N(hr * 0.5) + '"/></g></g>';
+    if (mv === "orbit") s += '<g transform="translate(50 58)"><g class="rk-oorbs">' + [0, 72, 144, 216, 288].map((g) => { const r2 = g * Math.PI / 180; return '<circle cx="' + N(34 * Math.cos(r2)) + '" cy="' + N(34 * Math.sin(r2)) + '" r="4" fill="url(#' + id + 'tg)"/>'; }).join("") + "</g></g>";
+    if (mv === "sparks") s += [[24, 40, "s1"], [76, 36, "s2"], [20, 70, "s3"], [80, 66, "s1"], [50, 20, "s2"], [34, 88, "s3"]].map(([x, y, c]) => '<path class="rk-ospark ' + c + '" d="M' + x + " " + y + " l-2.6 6 h3 l-2.4 6.5 l6.5 -8.2 h-3.2 l2.6 -4.3 z" + '" fill="#fff" stroke="' + tone + '" stroke-width="1.1" stroke-linejoin="round" style="filter:drop-shadow(0 0 1.5px ' + tone + ')"/>').join("");
+    return s + "</g></g></g></svg>";
+  };
+  g.PcmRankyArt = { svg, COSTUMES, costumeFor, css: css + tricks, tricks, TRICKS, moveOf, ownSvg, ownList, ownIdx, OWN_MOVES };
 })(typeof globalThis !== "undefined" ? globalThis : this);
