@@ -300,6 +300,9 @@
   .pet-card .rk-ownq { width: 100%; box-sizing: border-box; margin: 4px 0 6px; padding: 5px 9px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; font-size: 12px; }
   .pet-card .rk-ownit[hidden], .pet-card .rk-owngrp[hidden] { display: none; }
   .pet-card .rk-listname { display: inline-flex; gap: 6px; }
+  .pet-card .rk-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+  .pet-card .rk-linkimp { display: inline-flex; gap: 6px; flex: 1; min-width: 240px; }
+  .pet-card .rk-linkimp input { flex: 1; min-width: 0; }
   .pet-card .rk-had { font-style: normal; font-size: 10.5px; color: var(--muted, #71717a); }
   .pet-card .rk-owngrp .rk-setuse { display: inline-flex; align-items: center; gap: 5px; margin-left: 12px; padding: 2px 10px; border: 1px solid var(--border, #d4d4d8); border-radius: 999px; font-size: 11.5px; font-weight: 500; cursor: pointer; vertical-align: middle; }
   .pet-card .rk-owngrp .rk-setuse:has(input:checked) { border-color: var(--st-brand, #e0a800); background: color-mix(in srgb, var(--st-brand, #fac724) 16%, transparent); }
@@ -1112,6 +1115,8 @@
     return mode + moves.replace("__TICK__", () => tick) + find + '<div class="rk-ownlist">' + o.list.map((x, i) => owngrp(o.list, i) + '<div class="rk-ownit' + (i === cur ? " on" : "") + (rot && x.day ? " turn" : "") + '"' + (rot && x.day ? ' data-turn="' + (ownChainArt(o).indexOf(i) + 1) + '"' : "") + ' data-find="' + esc([x.name, x.set, x.group, x.note].filter(Boolean).join(" ").toLowerCase()) + '"><button type="button" data-ownuse="' + i + '" title="' + esc((x.name || "My look") + (x.note ? ": " + x.note : "")) + '"><img src="' + esc(x.src) + '" alt="" draggable="false" /></button><small>' + (day && ch.length > 1 && ch.includes(i) ? (ch.indexOf(i) ? "from " + (goal ? hm(goal * ch.indexOf(i) / (ch.length - 1)) : Math.round(100 * ch.indexOf(i) / (ch.length - 1)) + "%") : "start") : esc(x.group ? String(x.name || i + 1) : String(i + 1))) + "</small><span>" + (i && (o.list[i - 1].set || "") === (x.set || "") ? '<button type="button" data-ownup="' + i + '" title="Move one place earlier (switching order)">\u25C0</button>' : "") + '<button type="button" data-ownpin="' + i + '" class="' + (x.pin ? "on" : "") + '" title="' + (x.pin ? "Unpin" : "Pin to the top of this card and the desktop Look menu") + '">' + (x.pin ? "\u2605" : "\u2606") + '</button><button type="button" data-owndel="' + i + '" title="Remove this look">\u2715</button></span>' + (x.poses ? '<small class="rk-ownmv" title="' + esc(x.note || "Plays its poses") + '">Own moves</small>' : '<select data-ownmove="' + i + '" title="What this look does for its special move">' + [["power", "Power up"], ["jump", "Jump"], ["ball", "Energy ball"], ["orbit", "Orbit"], ["sparks", "Sparks"]].map(([v, t]) => '<option value="' + v + '"' + ((x.move || "power") === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>") + (day || turns ? "<label class=\"rk-ownstep\" title=\"Use this look when Ranky changes looks\"><input type=\"checkbox\" data-ownstep=\"" + i + "\"" + (x.day ? " checked" : "") + " /> " + (day ? "In my day" : "In turns") + "</label>" : "") + "</div>").join("") + "</div>"; };
   const ownForm = () => '<div class="rk-ownform"' + (ownOpen ? "" : " hidden") + '>' + ownList() + '<small>Your own looks for Ranky, as many as you like. With Drive Sync signed in they are saved to your Google Drive, so a new computer or a reinstall gets them back (removed ones stay removed). Not shared with the team hub. Use only pictures you made or have the right to use.</small>'
     + '<label class="rk-ownfile">Split a sheet of looks <input type="file" data-ownsheet multiple accept="image/png,image/gif,image/webp,image/jpeg,.zip,application/zip" /></label>' + sheetBox()
+    + '<div class="rk-share">' + (ownSet(G).list.length ? '<button type="button" data-ownexport title="Saves all your looks and saved lists in one file you can share">Export my looks</button>' : "") + '<label class="rk-ownfile">Import looks <input type="file" data-ownimport accept=".json,application/json" /></label>'
+    + (G.automationTab ? '<span class="rk-linkimp"><input type="url" data-owndrive placeholder="Google Drive link" aria-label="Google Drive link to looks" /><button type="button" data-owndrivego>Import from link</button></span>' : "") + "</div>"
     + '<label class="rk-ownfile">Attach a picture <input type="file" accept="image/png,image/gif,image/webp,image/jpeg,image/svg+xml,.svg" /></label>'
     + '<textarea rows="3" spellcheck="false" placeholder="…or paste SVG code (&lt;svg …&gt; … &lt;/svg&gt;)"></textarea>'
     + '<div class="rk-ownbtns"><span class="rk-ownmsg" aria-live="polite">' + esc(ownMsgT) + "</span>" + (ownSrc(G) ? '<button type="button" data-ownrm>Remove all mine</button>' : "") + '<button type="button" data-ownsave>Add this look</button></div></div>';
@@ -1620,7 +1625,7 @@
     of.querySelectorAll("[data-owndel]").forEach((b) => { b.onclick = ownDo((o) => { const i = Number(b.dataset.owndel); o.list.splice(i, 1); if (o.pick >= i && o.pick > 0) o.pick--; if (o.list.length < 2) o.byDay = false; }); });
     const sh = of.querySelector("[data-ownsheet]");
     // one or many sheets at once: every sheet's looks go into the same tick list
-    sh.onchange = async () => { let fls = [...sh.files]; if (!fls.length) return;
+    const takeSheets = async (fls0) => { let fls = [...fls0]; if (!fls.length) return;
       // a .zip: every picture inside is a sheet (folders and Mac "__MACOSX" copies skipped)
       if (fls.some((fl) => /\.zip$/i.test(fl.name))) {
         sheetBusy = "Opening the zip\u2026"; ownOpen = true; paintCard();
@@ -1643,6 +1648,33 @@
           catch (e) { bad.push(fl.name); } }
         sheetCuts = all; sheetPick = new Set(all.map((_, i) => i).filter((i) => !ownHas(all[i]))); if (!sheetPick.size && all.length) om("All of these looks are already added. Tick any you want to replace."); if (bad.length) om("Couldn\u2019t read " + bad.join(", ") + "."); }
       finally { sheetBusy = ""; sh.value = ""; paintCard(); } };
+    sh.onchange = () => takeSheets(sh.files);
+    // Export my looks / Import looks: one file with every look and saved list; importing adds only what you don't have
+    const ex = of.querySelector("[data-ownexport]"); if (ex) ex.onclick = () => { const o = ownSet(G), data = { pcmLooks: 1, at: Date.now(), look: { list: o.list.map((x) => Object.assign({}, x, { day: false, pin: false })), lists: o.lists, turns: o.turns, turnsMove: o.turnsMove } };
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" })); a.download = "ranky-looks.json"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); om("Saved ranky-looks.json (" + o.list.length + " looks). Share it: others use Import looks."); };
+    const takeLooks = async (txt) => { let d; try { d = JSON.parse(txt); } catch (e) { throw new Error("That isn\u2019t a looks file."); }
+      const L = d && d.pcmLooks === 1 && d.look && Array.isArray(d.look.list) ? d.look : null; if (!L) throw new Error("That isn\u2019t a looks file (use Export my looks to make one).");
+      const img = (v) => typeof v === "string" && OK_SRC.test(v), txt40 = (v) => (typeof v === "string" ? v.slice(0, 120) : undefined);
+      const clean = L.list.slice(0, 2000).filter((x) => x && img(x.src)).map((x) => { const y = { src: x.src, name: txt40(x.name), set: txt40(x.set), group: txt40(x.group), note: txt40(x.note), day: false, pin: false };
+        for (const k of ["mini", "small", "body", "aura"]) if (img(x[k])) y[k] = x[k];
+        for (const k of ["poses", "smallPoses"]) if (Array.isArray(x[k]) && x[k].every(img)) y[k] = x[k].slice(0, 8);
+        for (const k of ["eyes", "badge", "tail", "move", "tone", "bv", "eyesTried"]) if (x[k] !== undefined && JSON.stringify(x[k]).length < 2000000) y[k] = x[k];
+        return y; });
+      let added = 0, lists = 0;
+      await ownDo((o) => { for (const y of clean) if (!o.list.some((x) => (y.poses && x.poses && x.name && x.name === y.name && (!x.set || x.set === y.set)) || x.src === y.src)) { o.list.push(y); added++; }
+        for (const l of Array.isArray(L.lists) ? L.lists : []) if (l && typeof l.name === "string" && Array.isArray(l.marks) && o.lists.length < 30 && !o.lists.some((m) => m.name.toLowerCase() === l.name.toLowerCase())) { o.lists.push({ name: l.name.slice(0, 40), marks: l.marks.filter((k) => typeof k === "string").slice(0, 2000), turns: Number(l.turns) || 0, turnsMove: !!l.turnsMove, byDay: !!l.byDay }); lists++; } })();
+      om(added || lists ? "Added " + added + " look" + (added === 1 ? "" : "s") + (lists ? " and " + lists + " saved list" + (lists === 1 ? "" : "s") : "") + "." : "You already have all of these looks."); };
+    const im = of.querySelector("[data-ownimport]"); if (im) im.onchange = async () => { const fl = im.files[0]; im.value = ""; if (!fl) return; if (fl.size > 300 * 1048576) return om("That file is over 300 MB."); try { await takeLooks(await fl.text()); } catch (e) { om(String((e && e.message) || e)); } };
+    const dg = of.querySelector("[data-owndrivego]"); if (dg && G.automationTab) dg.onclick = async () => { const u = String(of.querySelector("[data-owndrive]").value || "").trim(), id = (u.match(/\/d\/([\w-]{20,})/) || u.match(/[?&]id=([\w-]{20,})/) || [])[1];
+      if (!id) return om("Paste a Google Drive file link (Share > Copy link).");
+      dg.disabled = true; om("Downloading\u2026");
+      try { const r = await fetch("https://drive.usercontent.google.com/download?id=" + encodeURIComponent(id) + "&export=download&confirm=t", { credentials: "omit" }); if (!r.ok) throw new Error("Drive said " + r.status + ".");
+        const b = await r.blob(), head = new Uint8Array(await b.slice(0, 8).arrayBuffer()), t = String.fromCharCode(...head);
+        if (/^\s*\{/.test(t)) await takeLooks(await b.text());
+        else if (t.startsWith("PK")) await takeSheets([new File([b], "looks.zip", { type: "application/zip" })]);
+        else if (t.startsWith("\x89PNG") || t.startsWith("RIFF") || t.startsWith("GIF8") || t.startsWith("\xff\xd8")) await takeSheets([new File([b], (r.headers.get("content-disposition") || "").match(/filename="?([^";]+)/)?.[1] || "looks.png", { type: b.type || "image/png" })]);
+        else throw new Error("Couldn\u2019t download it: set the file to \u201cAnyone with the link\u201d in Drive.");
+      } catch (e) { om(String((e && e.message) || e)); } finally { dg.disabled = false; } };
     of.querySelectorAll("[data-sheetpick]").forEach((b) => { b.onchange = () => { const i = Number(b.dataset.sheetpick); if (b.checked) sheetPick.add(i); else sheetPick.delete(i); paintCard(); }; });
     const shNo = of.querySelector("[data-sheetno]"); if (shNo) shNo.onclick = () => { sheetCuts = null; sheetPick.clear(); paintCard(); };
     const shAdd = of.querySelector("[data-sheetadd]");

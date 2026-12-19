@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.7.8
+
+- Ranky: Export my looks saves all your looks and saved lists in one file to share; Import looks adds the ones you don't have yet (in ＋ My own).
+
 ## v4.7.7
 
 - Teams: every task in a team's client lists counts for that team, whoever has it, including guests and people on notice who are on no team (Team C was missing their tasks, so its total fell short of the ClickUp dashboard). Only people in a ClickUp group that is no team (for example Branding) are left out, and a moment when ClickUp shares no groups no longer drops the last known groups.
