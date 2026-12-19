@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.7.9
+
+- Ranky: Get team looks (in ＋ My own) adds the looks your admin shares with the team, only the ones you don't have yet. Needs the Team hub updated to 2026-12-19b.
+- Help search: "Share new looks with your team" explains how to update the team looks file.
+
 ## v4.7.8
 
 - Ranky: Export my looks saves all your looks and saved lists in one file to share; Import looks adds the ones you don't have yet (in ＋ My own).

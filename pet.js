@@ -301,6 +301,8 @@
   .pet-card .rk-ownit[hidden], .pet-card .rk-owngrp[hidden] { display: none; }
   .pet-card .rk-listname { display: inline-flex; gap: 6px; }
   .pet-card .rk-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+  .pet-card .rk-teamhow { flex-basis: 100%; font-size: 12px; }
+  .pet-card .rk-teamhow ol { margin: 4px 0 0 18px; padding: 0; }
   .pet-card .rk-linkimp { display: inline-flex; gap: 6px; flex: 1; min-width: 240px; }
   .pet-card .rk-linkimp input { flex: 1; min-width: 0; }
   .pet-card .rk-had { font-style: normal; font-size: 10.5px; color: var(--muted, #71717a); }
@@ -502,7 +504,7 @@
   // Your own looks (＋ My own): any number of pictures in "petOwnLook" {list, byDay, pick}, this computer only. With byDay the
   // look steps up with the day: the first at 0h, the last when today's tracked time reaches the target (else the estimate).
   const OK_SRC = /^data:image\/(png|gif|webp|jpeg|svg\+xml)[;,]/;
-  let ownMsgT = "", ownMsgTo = 0, lastSwitchAt = 0;
+  let ownMsgT = "", ownMsgTo = 0, lastSwitchAt = 0, teamPackAskAt = 0;
   const moveMs = () => [900, 1500, 2500, 4000].includes(Number((G.settings || {}).petMoveMs)) ? Number(G.settings.petMoveMs) : 4000; // Move speed (Very slow unless chosen)
   const ownNowInner = () => { const o = ownSet(G), n = o.list.length, cur = ownIdx(G), tn = !o.byDay && o.turns > 0 && n > 1, marked = o.list.filter((x) => x.day).length, nm = cur >= 0 && o.list[cur] ? String(o.list[cur].name || "look " + (cur + 1)) : "", p = (o.turns || 1) * 60000, left = Math.max(1, Math.ceil((p - (Date.now() % p)) / 1000));
     return "Now: <b>" + esc(nm) + "</b> \u00b7 " + (tn ? "next switch in " + (left < 60 ? left + " sec" : Math.ceil(left / 60) + " min") : "changes as your tracked time grows") + " \u00b7 " + (marked ? marked + " looks marked" : "none marked, so all " + n + " take part"); };
@@ -1117,6 +1119,14 @@
     + '<label class="rk-ownfile">Split a sheet of looks <input type="file" data-ownsheet multiple accept="image/png,image/gif,image/webp,image/jpeg,.zip,application/zip" /></label>' + sheetBox()
     + '<div class="rk-share">' + (ownSet(G).list.length ? '<button type="button" data-ownexport title="Saves all your looks and saved lists in one file you can share">Export my looks</button>' : "") + '<label class="rk-ownfile">Import looks <input type="file" data-ownimport accept=".json,application/json" /></label>'
     + (G.automationTab ? '<span class="rk-linkimp"><input type="url" data-owndrive placeholder="Google Drive link" aria-label="Google Drive link to looks" /><button type="button" data-owndrivego>Import from link</button></span>' : "") + "</div>"
+    + (G.teamLooksPack && G.teamLooksPack.id ? '<div class="rk-share"><button type="button" data-teamlooks title="Adds the looks your team shares that you don\u2019t have yet">Get team looks</button><small>' + esc(G.teamLooksPack.name || "") + (G.teamLooksPack.at ? " \u00b7 updated " + esc(new Date(G.teamLooksPack.at).toLocaleDateString()) : "") + "</small></div>" : "")
+    + (G.automationTab ? '<div class="rk-share"><span class="rk-linkimp"><input type="url" data-teamlink placeholder="Google Drive link for your team" aria-label="Team looks link" value="' + esc(G.teamLooksPack && G.teamLooksPack.id ? "https://drive.google.com/file/d/" + G.teamLooksPack.id + "/view" : "") + '" /><button type="button" data-teamlinksave>Save for my team</button></span><details class="rk-teamhow"><summary>How to update the team looks later</summary><ol>'
+        + "<li>Ranky \u203a palette icon \u203a \uff0b My own \u203a <b>Export my looks</b> (ranky-looks.json goes to Downloads).</li>"
+        + "<li>drive.google.com: right-click your shared looks file \u203a <b>File information</b> \u203a <b>Manage versions</b> \u203a <b>Upload new version</b> \u203a pick the new ranky-looks.json \u203a Close.</li>"
+        + "<li>The link stays the same. Teammates press <b>Get team looks</b>; only new looks are added. Tell them in Slack.</li></ol></details></div>" : "")
+    + (G.automationTab ? (() => { const p = G.rankyPackFile, url = p && p.id ? "https://drive.google.com/file/d/" + p.id + "/view" : "";
+        return '<div class="rk-share"><label class="rk-ownfile">' + (url ? "Replace shared file" : "Upload a file to share") + ' <input type="file" data-packup accept=".zip,application/zip,.json,application/json,image/png,image/webp,image/jpeg,image/gif" /></label>'
+          + (url ? '<span class="rk-linkimp"><input type="text" readonly value="' + esc(url) + '" aria-label="Shared file link" /><button type="button" data-packcopy>Copy link</button></span><small>' + esc(p.name || "") + (p.at ? " \u00b7 updated " + esc(new Date(p.at).toLocaleString()) : "") + "</small>" : "") + "</div>"; })() : "")
     + '<label class="rk-ownfile">Attach a picture <input type="file" accept="image/png,image/gif,image/webp,image/jpeg,image/svg+xml,.svg" /></label>'
     + '<textarea rows="3" spellcheck="false" placeholder="…or paste SVG code (&lt;svg …&gt; … &lt;/svg&gt;)"></textarea>'
     + '<div class="rk-ownbtns"><span class="rk-ownmsg" aria-live="polite">' + esc(ownMsgT) + "</span>" + (ownSrc(G) ? '<button type="button" data-ownrm>Remove all mine</button>' : "") + '<button type="button" data-ownsave>Add this look</button></div></div>';
@@ -1625,6 +1635,7 @@
     of.querySelectorAll("[data-owndel]").forEach((b) => { b.onclick = ownDo((o) => { const i = Number(b.dataset.owndel); o.list.splice(i, 1); if (o.pick >= i && o.pick > 0) o.pick--; if (o.list.length < 2) o.byDay = false; }); });
     const sh = of.querySelector("[data-ownsheet]");
     // one or many sheets at once: every sheet's looks go into the same tick list
+    if (Date.now() - teamPackAskAt > 600000) { teamPackAskAt = Date.now(); chrome.runtime.sendMessage({ type: "LOOKS_PACK_GET" }, () => void chrome.runtime.lastError); } // the team's shared looks link, from the Team hub
     const takeSheets = async (fls0) => { let fls = [...fls0]; if (!fls.length) return;
       // a .zip: every picture inside is a sheet (folders and Mac "__MACOSX" copies skipped)
       if (fls.some((fl) => /\.zip$/i.test(fl.name))) {
@@ -1665,8 +1676,27 @@
         for (const l of Array.isArray(L.lists) ? L.lists : []) if (l && typeof l.name === "string" && Array.isArray(l.marks) && o.lists.length < 30 && !o.lists.some((m) => m.name.toLowerCase() === l.name.toLowerCase())) { o.lists.push({ name: l.name.slice(0, 40), marks: l.marks.filter((k) => typeof k === "string").slice(0, 2000), turns: Number(l.turns) || 0, turnsMove: !!l.turnsMove, byDay: !!l.byDay }); lists++; } })();
       om(added || lists ? "Added " + added + " look" + (added === 1 ? "" : "s") + (lists ? " and " + lists + " saved list" + (lists === 1 ? "" : "s") : "") + "." : "You already have all of these looks."); };
     const im = of.querySelector("[data-ownimport]"); if (im) im.onchange = async () => { const fl = im.files[0]; im.value = ""; if (!fl) return; if (fl.size > 300 * 1048576) return om("That file is over 300 MB."); try { await takeLooks(await fl.text()); } catch (e) { om(String((e && e.message) || e)); } };
-    const dg = of.querySelector("[data-owndrivego]"); if (dg && G.automationTab) dg.onclick = async () => { const u = String(of.querySelector("[data-owndrive]").value || "").trim(), id = (u.match(/\/d\/([\w-]{20,})/) || u.match(/[?&]id=([\w-]{20,})/) || [])[1];
-      if (!id) return om("Paste a Google Drive file link (Share > Copy link).");
+    // Shared file on Drive (Automation only): first upload makes an "Anyone with the link" file; Replace overwrites the same file, so the link never changes
+    const pu = of.querySelector("[data-packup]"); if (pu && G.automationTab) pu.onchange = async () => { const fl = pu.files[0]; pu.value = ""; if (!fl) return; if (fl.size > 300 * 1048576) return om("That file is over 300 MB.");
+      try { om("Uploading " + fl.name + "\u2026"); const D = await import(chrome.runtime.getURL("lib-drive.js")), tok = await D.getFileToken(true); if (!tok) throw new Error("Sign in to Google Drive to upload.");
+        const prev = G.rankyPackFile && G.rankyPackFile.id, type = fl.type || (/\.zip$/i.test(fl.name) ? "application/zip" : "application/octet-stream");
+        const send = async (id) => { const st = await fetch("https://www.googleapis.com/upload/drive/v3/files" + (id ? "/" + encodeURIComponent(id) : "") + "?uploadType=resumable&fields=id", { method: id ? "PATCH" : "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": type }, body: JSON.stringify({ name: fl.name }) });
+          if (id && (st.status === 404 || st.status === 403)) return null; if (!st.ok) throw new Error("Google Drive refused the upload (HTTP " + st.status + ").");
+          const r = await fetch(st.headers.get("Location"), { method: "PUT", headers: { "Content-Type": type }, body: fl }); if (!r.ok) throw new Error("Google Drive refused the upload (HTTP " + r.status + ")."); return (await r.json()).id; };
+        let id = prev ? await send(prev) : null, fresh = false; if (!id) { id = await send(null); fresh = true; if (!(await D.shareAnyoneWithLink(tok, id))) throw new Error("Uploaded, but Drive wouldn\u2019t share it. Set it to Anyone with the link in Drive."); }
+        await chrome.storage.local.set({ rankyPackFile: { id, name: fl.name, at: Date.now() } });
+        chrome.runtime.sendMessage({ type: "LOOKS_PACK_SET", id, name: fl.name.replace(/\.[a-z0-9]+$/i, "") }, () => void chrome.runtime.lastError);
+        om(fresh ? (prev ? "The old file was gone, so this is a NEW link: share it again." : "Uploaded. Copy the link and share it.") : "Replaced. The link stays the same: others press Import from link again to get the new looks.");
+      } catch (e) { om(String((e && e.message) || e)); } };
+    const pc = of.querySelector("[data-packcopy]"); if (pc) pc.onclick = () => { navigator.clipboard.writeText(pc.previousElementSibling.value).then(() => om("Link copied."), () => om("Couldn\u2019t copy: select the link and copy it.")); };
+    const driveId = (u) => (String(u || "").trim().match(/\/d\/([\w-]{20,})/) || String(u || "").match(/[?&]id=([\w-]{20,})/) || [])[1];
+    const tl = of.querySelector("[data-teamlooks]"); if (tl) tl.onclick = () => getDrive(G.teamLooksPack.id, tl);
+    const ts = of.querySelector("[data-teamlinksave]"); if (ts && G.automationTab) ts.onclick = async () => { const v = of.querySelector("[data-teamlink]").value.trim(), id = v ? driveId(v) : "";
+      if (v && !id) return om("Paste a Google Drive file link (Share > Copy link)."); ts.disabled = true;
+      const r = await new Promise((ok) => chrome.runtime.sendMessage({ type: "LOOKS_PACK_SET", id, name: "Team looks" }, ok)).catch(() => null); ts.disabled = false;
+      om(r && r.ok ? (id ? "Saved. Everyone on your team now sees Get team looks (set the file to Anyone with the link)." : "Removed the team link.") : "Couldn\u2019t save: " + ((r && r.error) || "the Team hub didn\u2019t answer") + "."); };
+    const dg = of.querySelector("[data-owndrivego]"); if (dg && G.automationTab) dg.onclick = () => { const id = driveId(of.querySelector("[data-owndrive]").value); if (!id) return om("Paste a Google Drive file link (Share > Copy link)."); getDrive(id, dg); };
+    async function getDrive(id, dg) {
       dg.disabled = true; om("Downloading\u2026");
       try { const r = await fetch("https://drive.usercontent.google.com/download?id=" + encodeURIComponent(id) + "&export=download&confirm=t", { credentials: "omit" }); if (!r.ok) throw new Error("Drive said " + r.status + ".");
         const b = await r.blob(), head = new Uint8Array(await b.slice(0, 8).arrayBuffer()), t = String.fromCharCode(...head);
@@ -1854,7 +1884,7 @@
     else card.hidden = true;
   });
 
-  const KEYS = ["rankyAct", "petOwnLook", "automationTab", "rankyFollow", "teamDocs", "settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "petSnooze", "meetMine", "rankyFeed", "rankySeen", "rankyFeel"];
+  const KEYS = ["rankyAct", "petOwnLook", "automationTab", "rankyPackFile", "teamLooksPack", "rankyFollow", "teamDocs", "settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "petSnooze", "meetMine", "rankyFeed", "rankySeen", "rankyFeel"];
   async function load() {
     G = await chrome.storage.local.get(KEYS).catch(() => ({}));
     const dc = doneCount(G.clickupState);

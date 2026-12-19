@@ -117,7 +117,7 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
 const DATA_HUB_BASE = "2026-12-19a";
-const HUB_VERSION = "2026-12-19a";
+const HUB_VERSION = "2026-12-19b";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -170,6 +170,7 @@ function doPost(e) {
       case "schemaSrc": return out(schemaSrcGet(q, meRow, owner));
       case "psiGet": return out(psiGet(q, meRow, owner));
       case "teams": return out(teamsGet());
+      case "looksPack": return out(owner || (meRow && userState(meRow) === "ok") ? { ok: true, pack: js(setting("LOOKS_PACK", ""), null) } : { ok: false, error: "not allowed" });
       case "reports": return out(reportsGet(q, meRow, owner));
       case "cnotes": return out(cnotes(q));
       case "users": if (admin) { const r = users(); r.youOwner = !!q._owner; return out(r); } break;
@@ -208,6 +209,8 @@ function doPost(e) {
         case "recipesSave": return out(recipesSave(q));
         case "techCfgSave": return out(techCfgSave(q));
         case "teamsPut": return out(teamsPut(q, meRow, owner));
+        case "looksPackPut": { const id = String(q.id || ""); if (id && !/^[\w-]{20,80}$/.test(id)) return out({ ok: false, error: "not a Drive file" });
+          props().setProperty("LOOKS_PACK", id ? JSON.stringify({ id: id, name: String(q.name || "").slice(0, 80), at: now() }) : ""); return out({ ok: true }); }
         case "meetPut": return out(meetPut(q, meRow, owner));
       }
       return out({ ok: false, error: "unknown action" });

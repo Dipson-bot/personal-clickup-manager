@@ -15693,6 +15693,8 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         sendResponse({ ok: true });
         break;
       }
+      case "LOOKS_PACK_GET": { const r = await hubCall("looksPack").catch(() => null); if (r && r.ok) await chrome.storage.local.set({ teamLooksPack: r.pack || null }); sendResponse(r || { ok: false }); break; }
+      case "LOOKS_PACK_SET": { const r = await hubCall("looksPackPut", { id: msg.id || "", name: msg.name || "" }, true).catch((e) => ({ ok: false, error: String(e && e.message || e) })); if (r && r.ok) await chrome.storage.local.set({ teamLooksPack: msg.id ? { id: msg.id, name: msg.name || "", at: Date.now() } : null }); sendResponse(r || { ok: false }); break; }
       case "HUB_INFO": {
         const url = await hubUrl();
         const { hubMe } = await chrome.storage.local.get("hubMe");
