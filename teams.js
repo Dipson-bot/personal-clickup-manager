@@ -142,7 +142,8 @@
     // assigned to nobody, it counts.
     const onTeam = new Set(teams.flatMap((x) => (x.members || []).map(String)));
     const outG = opt.outside; // ClickUp groups that are no team: their people's own tasks don't count; everyone else working in a team's lists does
-    const counted = (t) => !onTeam.size || !t.who.length || t.who.some((u) => onTeam.has(String(u)) || (outG && !outG.has(String(u))));
+    // every task in a team's lists counts, whoever has it (guests, people on notice), unless all its people are in an outside ClickUp group
+    const counted = (t) => !outG || !t.who.length || t.who.some((u) => onTeam.has(String(u)) || !outG.has(String(u)));
     const out = teams.map((tm) => {
       // A client list on both Team A and In-house A: a task only In-house people have is In-house's; the rest is Team A's.
       const kid = teams.find((k) => ihParent(k, teams) === tm), kidM = kid ? new Set(kid.members.map(String)) : null;

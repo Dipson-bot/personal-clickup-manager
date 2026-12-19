@@ -30,6 +30,8 @@ import {
   pullTaskFiles,
   pushBuiltinTime,
   pullBuiltinTime,
+  pushRankyLooks,
+  pullRankyLooks,
   driveQuota,
   linkifySheet,
   accountToken,
@@ -916,6 +918,45 @@ chrome.storage.onChanged.addListener((ch, area) => {
   clearTimeout(tfTimer);
   tfTimer = setTimeout(() => { syncTaskFiles().catch(() => {}); }, 5000);
 });
+// Ranky's own looks: backed up to Drive after a change, restored on a Chrome that never had any.
+// A restore writes rankyLooksChangedAt in the same set, so it isn't counted as a change here.
+let rlTimer = null, rlSyncing = null;
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area === "local" && ch.petOwnLook) deskLink(true).catch(() => {});
+  if (area !== "local" || !ch.petOwnLook || ch.rankyLooksChangedAt) return;
+  chrome.storage.local.set({ rankyLooksChangedAt: Date.now() }).catch(() => {});
+  clearTimeout(rlTimer);
+  rlTimer = setTimeout(() => { syncRankyLooks().catch(() => {}); }, 8000);
+});
+function syncRankyLooks() {
+  if (rlSyncing) return rlSyncing;
+  rlSyncing = (async () => {
+    const tok = await getValidToken(false).catch(() => null);
+    if (!tok) return { ok: false, reason: "signed-out" };
+    const { petOwnLook, rankyLooksChangedAt = 0, rankyLooksPushedAt = 0 } = await chrome.storage.local.get(["petOwnLook", "rankyLooksChangedAt", "rankyLooksPushedAt"]);
+    const list = petOwnLook && Array.isArray(petOwnLook.list) ? petOwnLook.list : [];
+    // never had any here (new computer / reinstall): bring them back; removed looks stay removed
+    if (!list.length && !rankyLooksChangedAt) {
+      const remote = await pullRankyLooks(tok).catch(() => null);
+      const look = remote && remote.look && Array.isArray(remote.look.list) ? remote.look : null;
+      if (look && look.list.length) {
+        const now = Date.now();
+        await chrome.storage.local.set({ petOwnLook: Object.assign({}, look, { at: now }), rankyLooksChangedAt: now, rankyLooksPushedAt: now });
+        return { ok: true, restored: look.list.length };
+      }
+      return { ok: true, nothing: true };
+    }
+    if ((rankyLooksPushedAt || !(petOwnLook && Array.isArray(petOwnLook.list) && petOwnLook.list.length)) && rankyLooksChangedAt <= rankyLooksPushedAt) return { ok: true, upToDate: true }; // looks that were never backed up go up once
+    const { list: l, byDay, turns, pick, turnsMove, lists, listOn } = petOwnLook || {};
+    const payload = { v: 1, at: Date.now(), look: { list: l || [], byDay: !!byDay, turns: Number(turns) || 0, turnsMove: !!turnsMove, lists: Array.isArray(lists) ? lists : [], listOn: Number.isInteger(listOn) ? listOn : -1, pick: Number(pick) || 0 } };
+    const q = await driveQuota(tok).catch(() => null);
+    if (q && q.limit && q.limit - q.usage < JSON.stringify(payload).length + 20 * 1048576) { await notifyDriveFull(q, "Ranky's looks backup is paused"); return { ok: false, reason: "drive-full" }; }
+    await pushRankyLooks(tok, payload);
+    await chrome.storage.local.set({ rankyLooksPushedAt: Date.now() });
+    return { ok: true, pushed: payload.look.list.length };
+  })().catch((e) => ({ ok: false, error: String(e && e.message ? e.message : e) })).finally(() => { rlSyncing = null; });
+  return rlSyncing;
+}
 
 // ---------- Diagnostics (Options > General > Help & diagnostics) ----------
 // The last 25 errors from the background and the pages (pcm-help.js), plus a
@@ -4062,7 +4103,8 @@ async function clickupGroups(cfg, force) {
   if (!force && fresh) return cuGroups.list || [];
   if (!cfg || !cfg.token || !cfg.teamId) return (cuGroups && cuGroups.list) || [];
   try {
-    const list = await getUserGroups(cfg.token, cfg.teamId);
+    let list = await getUserGroups(cfg.token, cfg.teamId);
+    if (!list.length && cuGroups && cuGroups.list && cuGroups.list.length) list = cuGroups.list; // ClickUp sometimes answers with no groups: keep the last ones it gave
     await chrome.storage.local.set({ cuGroups: { at: Date.now(), teamId: String(cfg.teamId), list } });
     return list;
   } catch (e) {
@@ -4314,12 +4356,14 @@ async function deskPet(s) {
   if (s.petOff) return { on: false };
   // also sent while the desktop Ranky is off (on: false): the tracker keeps the picture, so the Ranky face on its strip can call Ranky out at once
   const A = globalThis.PcmRankyArt;
-  const g0 = await chrome.storage.local.get(["clickupState", "rankyAct", "rankyColor", "rankyMood", "rankyFeel", "petOwnLook"]);
+  const g0 = await chrome.storage.local.get(["clickupState", "rankyAct", "rankyColor", "rankyMood", "rankyFeel", "petOwnLook", "deskApp"]);
   const st = g0.clickupState || {}, ra = g0.rankyAct || {};
   // your own look (＋ My own): the same picture, eyes and moods as the sidebar, from its small copy
   const oi = s.petLook === "own" ? A.ownIdx(g0.petOwnLook || {}, st) : -1, oIt = oi >= 0 ? A.ownList(g0.petOwnLook)[oi] : null;
-  const ownOk = (x) => x && A.ownSvg(x, "alert").length < 59000; // the Tracker cuts pictures over 60,000 characters: show plain Ranky instead of a broken one
-  const own0 = oIt && /^data:image\//.test(String(oIt.small || "")) ? Object.assign({}, oIt, { src: oIt.small, body: oIt.smallBody || "", aura: oIt.smallAura || "" }) : null; // the tail is already small
+  { const tm = Number((g0.petOwnLook || {}).turns) || 0; if (oi >= 0 && tm >= 0.5 && !(g0.petOwnLook || {}).byDay && cmpVersion(String((g0.deskApp || {}).version || "0"), "0.6.2") < 0) { const p = tm * 60000; const wait = p - (Date.now() % p) + 1500; chrome.alarms.create("rankyTurn", { when: Date.now() + wait }); if (wait < 45000) { clearTimeout(deskTurnT); deskTurnT = setTimeout(() => deskLink(true).catch(() => {}), wait); } } } // Take turns: the desktop Ranky changes on the minute, not at its next update
+  const hq = cmpVersion(String((g0.deskApp || {}).version || "0"), "0.6.2") >= 0; // Tracker 0.6.2+ takes pictures up to 1,500,000 characters
+  const ownOk = (x) => x && A.ownSvg(x, "alert").length < (hq ? 1400000 : 59000); // older Trackers cut pictures over 60,000 characters: show plain Ranky instead of a broken one
+  const own0 = hq && ownOk(oIt) ? oIt : oIt && /^data:image\//.test(String(oIt.small || "")) ? Object.assign({}, oIt, { src: oIt.small, body: oIt.smallBody || "", aura: oIt.smallAura || "", poses: oIt.smallPoses || null }) : null; // the tail is already small
   const own = ownOk(own0) ? own0 : null;
   const av = own ? "ranky" : A.costumeFor(s);
   const hm = (ms) => { const m = Math.round((Number(ms) || 0) / 60000); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
@@ -4339,7 +4383,18 @@ async function deskPet(s) {
   const ownAll = A.ownList(g0.petOwnLook || {});
   if (ownAll.length) { const it = ownAll[Math.max(0, A.ownIdx(g0.petOwnLook || {}, st))] || ownAll[0], full = own ? nl(A.ownSvg(own, "happy")) : "";
     const mini = /^data:image\//.test(String(it.mini || "")) && it.mini.length < 19000 ? '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + it.mini + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>' : looks[0].svg;
-    looks.push({ id: "own", name: "Mine", svg: full && full.length < 20000 ? full : mini }); } // the full picture follows with the next update once Mine is chosen
+    looks.push({ id: "own", name: "Mine", svg: full && full.length < 20000 ? full : mini });
+    ownAll.forEach((x, i) => { if ((deskBig || (x.pin && looks.length < 12)) && /^data:image\//.test(String(x.mini || "")) && x.mini.length < 19000) looks.push({ id: "pin:" + i, name: String(x.name || "Pinned").slice(0, 40), set: String(x.set || "My looks").slice(0, 40), pin: !!x.pin, svg: '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + x.mini + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>' }); }); } // the full picture follows with the next update once Mine is chosen
+  // Take turns: the Tracker gets the marked looks once (keyed) and switches them on its own clock, so both Rankys change together
+  let turn = null; const turnSvgs = {};
+  { const o = g0.petOwnLook || {}, tm = Number(o.turns) || 0, ch = A.ownChain(o);
+    if (own && hq && tm > 0 && !o.byDay && ch.length > 1 && ch.every((i) => ownOk(ownAll[i]))) {
+      const keys = []; let room = deskBig ? 30000000 : 2500000;
+      for (const i of ch.slice(0, 500)) { const x = ownAll[i], k = [x.set || "", x.name || i, String(x.src).length, s.petLogo === false ? 0 : 1].join("|"); keys.push(k);
+        if (!deskTurnHave.has(k) && room > 0) { const v = nl(A.ownSvg(x, "happy")); if (v.length <= room) { turnSvgs[k] = v; room -= v.length; } else room = 0; } }
+      turn = { ms: Math.round(tm * 60000), keys };
+      if (deskBig && keys.some((k) => !deskTurnHave.has(k) && !turnSvgs[k])) setTimeout(() => deskLink(true).catch(() => {}), 1500); // the rest in the next post (the Tracker takes 4 MB at a time)
+    } }
   // rankyOnly: on unless switched off (Ranky is the tracker on every system)
   // the faces the Tracker's "Hi Ranky" shows while listening, thinking, talking, pleased, didn't catch it
   // Ranky's voices for the desktop Ranky's right-click › Voice (English ones, as in General › Ranky talks)
@@ -4348,8 +4403,8 @@ async function deskPet(s) {
   const voiceName = await rankyVoiceName(s, "");
   const faces = own ? {} : { listen: nl(A.svg("alert", "", av, 0)), think: nl(A.svg("worried", "", av, 0)), talk: nl(A.svg("happy", "", av, 0)), yay: nl(A.svg("party", "", av, 0)), sad: nl(A.svg("sad", "", av, 0)) };
   return { on: petDeskOn(s), rankyOnly: s.rankyOnly !== false, faces, voices, voiceName, voicePitch: Number(s.rankyVoicePitch) || 1.3, voiceRate: Number(s.rankyVoiceRate) || 1.05, svg: own ? nl(A.ownSvg(own, mood)) : nl(A.svg(mood, "", av, 0)), svgDrag: own ? "" : nl(A.svg("alert", "", av, 0)), css: A.css, line, state: over ? "over" : run ? "working" : "idle",
-    act: fresh ? ra.kind : "", actAt: fresh ? ra.at : 0, actText: fresh ? ra.text : "", actUrl: fresh ? ra.url || "" : "", actRem: ra.remId && ra.at && Date.now() - ra.at < 30 * 60000 ? ra.remId : "", look: own ? "own" : av === "ranky" ? "plain" : "c:" + av, looks,
-    color: /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(g0.rankyColor || "")) ? g0.rankyColor : "", calm: !!s.petCalm, voice: !!s.rankyVoice, move: A.moveOf(av)[1], notify: s.petNotify !== false, voiceNotify: s.rankyVoiceNotify !== false }; // the palette's colour (pet.js keeps it) and Calm Ranky
+    act: fresh ? ra.kind : "", actAt: fresh ? ra.at : 0, actText: fresh ? ra.text : "", actUrl: fresh ? ra.url || "" : "", actRem: ra.remId && ra.at && Date.now() - ra.at < 30 * 60000 ? ra.remId : "", turn, turnSvgs, lookKey: own ? "own:" + oi + ":" + String((oIt && oIt.name) || "").slice(0, 40) : "", look: own ? (oi >= 0 && (ownAll[oi] || {}).pin ? "pin:" + oi : "own") : av === "ranky" ? "plain" : "c:" + av, looks,
+    color: /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(g0.rankyColor || "")) ? g0.rankyColor : "", calm: !!s.petCalm, moveEvery: Number(s.petMoveEvery) === -1 ? -1 : Math.max(0, Math.min(240, Number(s.petMoveEvery) || 0)), moveDone: s.petMoveDone !== false, moveOver: s.petMoveOver !== false, moveMs: [900, 1500, 2500, 4000].includes(Number(s.petMoveMs)) ? Number(s.petMoveMs) : 4000, voice: !!s.rankyVoice, move: own && own.note ? String(own.note).slice(0, 120) : A.moveOf(av)[1], notify: s.petNotify !== false, voiceNotify: s.rankyVoiceNotify !== false }; // the palette's colour (pet.js keeps it) and Calm Ranky
 }
 // The sidebar Ranky's face or the palette changed: the desktop Ranky follows at once (not at the next minute's post).
 chrome.storage.onChanged.addListener((ch, area) => {
@@ -4377,11 +4432,13 @@ async function deskTimerChanged() {
   clearFilterCache();
   refreshClickup({ includeTasks: true }).catch(() => {});
 }
+let deskBig = false, deskTurnHave = new Set(); // Take-turns looks the Tracker already holds (its reply says)
 async function deskPetCmds(r) {
   const cs = r && Array.isArray(r.petCmds) ? r.petCmds : [];
-  const patch = {};
+  const patch = {}; let pinPick = -1;
   for (const c of cs.slice(0, 10)) {
     if (c && c.type === "petLook" && (c.look === "plain" || c.look === "own" || /^c:[a-z]{2,20}$/.test(String(c.look)))) patch.petLook = String(c.look);
+    if (c && c.type === "petLook" && /^pin:\d{1,4}$/.test(String(c.look))) { patch.petLook = "own"; pinPick = Number(String(c.look).slice(4)); } // a pinned look picked on the desktop: wear it
     if (c && c.type === "petDesktop" && typeof c.on === "boolean") patch.petDesktop = c.on;
     if (c && c.type === "rankyOnly" && typeof c.on === "boolean") patch.rankyOnly = c.on;
     // the Tracker's "Hi Ranky" answer, said in Ranky's own voice (General › Ranky talks: e.g. Google US English, Bright); the Tracker listens again once it's said
@@ -4401,6 +4458,7 @@ async function deskPetCmds(r) {
     if (c && c.type === "petVoice" && typeof c.on === "boolean") patch.rankyVoice = c.on;
     if (c && c.type === "petVoiceNotify" && typeof c.on === "boolean") patch.rankyVoiceNotify = c.on;
   }
+  if (pinPick >= 0) { const o = (await chrome.storage.local.get("petOwnLook")).petOwnLook; if (o && Array.isArray(o.list) && o.list[pinPick]) await chrome.storage.local.set({ petOwnLook: Object.assign({}, o, { pick: pinPick, turns: 0, byDay: false, at: Date.now() }) }); }
   if (Object.keys(patch).length) { await setSettings(patch).catch(() => {}); return true; }
   return false;
 }
@@ -4644,6 +4702,7 @@ async function deskPetPoll() {
     }
   } finally { deskPetPolling = false; }
 }
+let deskTurnT = 0; // Take turns under a minute: alarms can fire up to 30 s late, so a timer too
 async function deskLink(force) {
   const s = await getSettings();
   const place = s.timerPlace || "float";
@@ -4676,6 +4735,7 @@ async function deskLink(force) {
   const notices = (await isHelperOnly()) ? undefined : (await cnoteLive().catch(() => [])).slice(0, 30);
   const pet = await deskPet(s);
   try { r = await deskPost({ show, style, anim, warnEmpty, auto, notices, pet, ext: chrome.runtime.id }); } catch (e) { r = null; }
+  if (r && Array.isArray(r.turnHave)) { deskTurnHave = new Set(r.turnHave.map(String)); if (r.big && !deskBig) { deskBig = true; if (pet && pet.turn && pet.turn.keys.some((k) => !deskTurnHave.has(k))) setTimeout(() => deskLink(true).catch(() => {}), 300); } } // a Tracker that takes big posts gets every look at once
   if (r && r.chat) deskChatLoop();
   if (r && r.app === "clickup-tracker" && (await deskPetCmds(r))) { try { r = (await deskPost({ show, style, anim, warnEmpty, pet: await deskPet(await getSettings()), ext: chrome.runtime.id })) || r; } catch (e) {} }
   if (!r || r.app !== "clickup-tracker") {
@@ -9789,6 +9849,7 @@ async function autoSyncIfSignedIn(opts) {
     await followDriveMove().catch(() => {}); // the other computer moved Drive Sync to another account
     await syncNow(opts);
     syncTaskFiles().catch(() => {}); // Task files backup / restore
+    syncRankyLooks().catch(() => {}); // Ranky's own looks backup / restore
     builtinBackup().catch(() => {}); // Built-in tracking entries: folder + Drive, both ways
     if (!(opts && opts.light)) runSyncAll(false).catch(() => {}); // Sync everything: client folders
   } catch (e) {}
@@ -14277,6 +14338,7 @@ async function wakeEnsure(s) {
 }
 setTimeout(() => wakeEnsure().catch(() => {}), 0); // the background (re)starts: Hi Ranky listens again
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === "rankyTurn") { deskLink(true).catch(() => {}); return; }
   if (alarm.name === CHECK_ALARM) wakeEnsure().catch(() => {});
   if (alarm.name === PLAIN_TIMER_ALARM) { await plainTimerDone().catch(() => {}); return; }
   if (alarm.name === SLACK_HELPER_ALARM) { await slackHelperAlarm().catch(() => {}); return; }
@@ -15756,7 +15818,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         const prevSettings = await getSettings();
         const next = await setSettings(msg.patch || {});
         if (msg.patch && ("rankyWake" in msg.patch || "rankyLang" in msg.patch)) wakeEnsure(next).catch(() => {});
-        if (msg.patch && ("petLook" in msg.patch || "petDesktop" in msg.patch || "rankyOnly" in msg.patch || "petLogo" in msg.patch || "petOff" in msg.patch || "petCalm" in msg.patch || "petNotify" in msg.patch || "rankyVoice" in msg.patch || "rankyVoiceNotify" in msg.patch)) deskLink(true).catch(() => {}); // the desktop Ranky follows at once
+        if (msg.patch && ("petLook" in msg.patch || "petDesktop" in msg.patch || "rankyOnly" in msg.patch || "petLogo" in msg.patch || "petOff" in msg.patch || "petCalm" in msg.patch || "petMoveEvery" in msg.patch || "petMoveMs" in msg.patch || "petMoveDone" in msg.patch || "petMoveOver" in msg.patch || "petNotify" in msg.patch || "rankyVoice" in msg.patch || "rankyVoiceNotify" in msg.patch)) deskLink(true).catch(() => {}); // the desktop Ranky follows at once
         if (msg.patch && "syncEverything" in msg.patch && !prevSettings.syncEverything && next.syncEverything) {
           // Everything now: push the history at once, then the files (Google may ask once).
           autoSyncIfSignedIn().catch(() => {});

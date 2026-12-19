@@ -109,50 +109,8 @@
     return '<g filter="url(#rkGlow)">' + eyes + brow + mouth + "</g>";
   }
   const BODY = "M18 40 C18 35 23 34 29 34 C35 34 40 35 40 40 L40 48 C40 52 35 54 29 54 C23 54 18 52 18 48 Z";
-  // Costume looks (picked on Ranky's card). Original designs: a hairstyle, an outfit over the body,
-  // an extra on the head, a trim colour (acc) and the eye glow.
-  const COSTUMES = {
-    shinobi: { name: "Shinobi", eye: "#fff7c2", acc: ["#ffd29a", "#f58220", "#9a4a06"],
-      hair: { style: "wild", len: 17, hi: "#fff6b0", c: "#ffd21f", ln: "#d98a00", edge: "#a86300" },
-      body: '<path d="' + BODY + '" fill="#f58220"/><path d="M18 40 C18 35 23 34 29 34 C35 34 40 35 40 40 L40 41 L18 41 Z" fill="#1d1d24"/><path d="M29 41 L29 53.5" stroke="#fff" stroke-width=".8" opacity=".7"/>',
-      top: '<path d="M10.6 9.5 Q29 2 47.4 9.5 L47 14 Q29 7.5 11 14 Z" fill="#1f2a44"/><rect x="21" y="6.6" width="16" height="6.4" rx="1.4" fill="#cfd6e2" stroke="#7f8899" stroke-width=".6"/><circle cx="22.8" cy="9.8" r=".7" fill="#7f8899"/><circle cx="35.2" cy="9.8" r=".7" fill="#7f8899"/>' +
-        '<path d="M46 11 Q53 12 57 17 M46.5 12.5 Q52 15 54.5 21" stroke="#1f2a44" stroke-width="2.2" fill="none" stroke-linecap="round"/>' },
-    blaze: { name: "Blaze Cloak", eye: "#fff2a8", acc: ["#fff3b8", "#ffc61a", "#b37700"],
-      hair: { style: "up", len: 23, hi: "#ffffff", c: "#ffe066", ln: "#e0a100", edge: "#b37700", aura: "#ffcf2e", flame: 1, bolts: 1 },
-      body: '<path d="' + BODY + '" fill="#ffd84a" stroke="#b37700" stroke-width=".6"/><path d="M20 38 Q24 42 21 46 M38 38 Q34 42 37 46 M23 51 Q29 48 35 51" stroke="#7a4a00" stroke-width="1" fill="none" stroke-linecap="round"/>' },
-    mask: { name: "Spirit Mask", eye: "#ffe082", acc: ["#9aa0aa", "#3a3d44", "#111"],
-      hair: { style: "wild", len: 18, hi: "#d9577a", c: "#8b1e3d", ln: "#4a0c1f", edge: "#2b0612" },
-      body: '<path d="' + BODY + '" fill="#141418"/><path d="M23 34.5 L29 42 L35 34.5" stroke="#fff" stroke-width="1.6" fill="none"/>',
-      head: '<path d="M29 9 C40 9 46.5 14 47 21.5 C47 29 41 35.5 29 36 Z" fill="#f4f4f6" stroke="#9aa0aa" stroke-width=".6"/><path d="M41 12 L37.5 33" stroke="#e0a100" stroke-width="1.8"/>' +
-        '<ellipse cx="34.5" cy="22.5" rx="3" ry="2.4" fill="#0a0a0a"/><ellipse cx="34.5" cy="22.5" rx="1.5" ry="1.2" fill="#ffe082"/>' },
-    blade: { name: "Blade", eye: "#ffd0a8", acc: ["#7ad1c6", "#1f8a7e", "#0b4a42"],
-      hair: { style: "wild", len: 13, hi: "#8a3a3a", c: "#4a1414", ln: "#220606", edge: "#170404" },
-      body: '<path d="' + BODY + '" fill="#1f8a7e"/><path d="M18 48 L40 48 L40 49.6 L18 49.6 Z" fill="#fff"/><path d="M20 48.8 l1.4 -1.2 1.4 1.2 -1.4 1.2 Z M25 48.8 l1.4 -1.2 1.4 1.2 -1.4 1.2 Z M30 48.8 l1.4 -1.2 1.4 1.2 -1.4 1.2 Z M35 48.8 l1.4 -1.2 1.4 1.2 -1.4 1.2 Z" fill="#1f8a7e"/><path d="M23 34.5 L29 41 L35 34.5" stroke="#0b4a42" stroke-width="1.4" fill="none"/>',
-      back: '<path d="M6 53 L16 37" stroke="#2b2b2b" stroke-width="2.2" stroke-linecap="round"/><path d="M14 40 L18 36" stroke="#c9a227" stroke-width="2.6" stroke-linecap="round"/>',
-      head: '<path d="M10.5 27 l-1.6 3 1.6 3 1.6 -3 Z M47.5 27 l-1.6 3 1.6 3 1.6 -3 Z" fill="#e0a100"/>' },
-    ranger: { name: "Ranger", eye: "#fff176", acc: ["#c8a27a", "#8a5a33", "#4a2c14"],
-      hair: { style: "wild", len: 10, hi: "#6b4a33", c: "#3b2616", ln: "#1e1209", edge: "#140b05" },
-      back: '<path d="M13 30 Q8 45 9 57 L49 57 Q50 45 45 30 Z" fill="#2e5e3a" stroke="#1d3d25" stroke-width=".8"/>',
-      body: '<path d="' + BODY + '" fill="#e9e2d0"/><path d="M19 36 L39 52 M39 36 L19 52" stroke="#6b4423" stroke-width="1.8"/><path d="M17 37 Q20 34 24 34.5 L22 44 Z M41 37 Q38 34 34 34.5 L36 44 Z" fill="#2e5e3a"/>' },
-    volt: { name: "Volt", eye: "#fff176", acc: ["#fff3b8", "#ffd21f", "#b38a00"],
-      back: '<path d="M2 44 L9 40 L7 37 L15 33 L13 38 L18 39" stroke="#b38a00" stroke-width="1" fill="#ffd21f" stroke-linejoin="round"/>',
-      body: '<path d="' + BODY + '" fill="#ffd21f"/>',
-      top: '<path d="M13 12 C8 3 7 -6 9.5 -9 C14 -4 17 4 18 9.5 Z" fill="#ffd21f" stroke="#b38a00" stroke-width=".8"/><path d="M9.6 -8.5 C9 -5 9.2 -2 10 0 C11.5 -2 11.5 -5 9.6 -8.5 Z" fill="#2aa9f2"/>' +
-        '<path d="M45 12 C50 3 51 -6 48.5 -9 C44 -4 41 4 40 9.5 Z" fill="#ffd21f" stroke="#b38a00" stroke-width=".8"/><path d="M48.4 -8.5 C49 -5 48.8 -2 48 0 C46.5 -2 46.5 -5 48.4 -8.5 Z" fill="#2aa9f2"/>',
-      head: '<ellipse cx="18.5" cy="29" rx="2.4" ry="1.5" fill="#4fc3f7" opacity=".85"/><ellipse cx="39.5" cy="29" rx="2.4" ry="1.5" fill="#4fc3f7" opacity=".85"/>' },
-    // An original sea captain: black tricorn with a little skull and a red plume, eye patch, gold hoop, striped shirt and red sash.
-    pirate: { name: "Pirate", eye: "#fff2c0", acc: ["#e8b878", "#9a6232", "#4a2c10"],
-      body: '<clipPath id="rkPirB"><path d="' + BODY + '"/></clipPath><path d="' + BODY + '" fill="#f4f4f6"/>' +
-        '<g clip-path="url(#rkPirB)" fill="#1f3a68"><rect x="17" y="36.4" width="24" height="2.2"/><rect x="17" y="40.6" width="24" height="2.2"/><rect x="17" y="44.8" width="24" height="2.2"/><rect x="17" y="51" width="24" height="3"/>' +
-        '<rect x="17" y="47.6" width="24" height="3.2" fill="#c62828"/></g><path d="M38 48.6 L42.5 53.5 L40.2 54 Z M38.4 49.4 L40.6 55.4 L38.6 55.2 Z" fill="#a51f1f"/>',
-      head: '<path d="M11.5 15.5 L20.5 19.5 M26.6 20.2 L46.5 15.2" stroke="#141416" stroke-width="1.1" stroke-linecap="round"/><ellipse cx="23.5" cy="22.6" rx="3.9" ry="3.5" fill="#141416"/><ellipse cx="22.6" cy="21.4" rx="1.2" ry=".7" fill="#fff" opacity=".25"/>' +
-        '<circle cx="48.6" cy="29.2" r="2" fill="none" stroke="#e0a100" stroke-width="1"/>',
-      top: '<path d="M6.5 11.5 Q29 4 51.5 11.5 Q46 6.5 41 6.8 Q38 -3.5 29 -3.5 Q20 -3.5 17 6.8 Q12 6.5 6.5 11.5 Z" fill="#1d1d22" stroke="#e0a100" stroke-width=".9" stroke-linejoin="round"/>' +
-        '<path d="M8.5 10.4 Q29 3.6 49.5 10.4" stroke="#e0a100" stroke-width=".7" fill="none"/>' +
-        '<circle cx="29" cy="1.6" r="2.4" fill="#f4f4f6"/><rect x="27.6" y="3.2" width="2.8" height="1.6" rx=".4" fill="#f4f4f6"/><circle cx="28.1" cy="1.5" r=".6" fill="#1d1d22"/><circle cx="29.9" cy="1.5" r=".6" fill="#1d1d22"/>' +
-        '<path d="M25.6 5.4 L32.4 7.4 M32.4 5.4 L25.6 7.4" stroke="#f4f4f6" stroke-width=".9" stroke-linecap="round"/>' +
-        '<path d="M40 5 Q48 -4 54 -2 Q49 1 46 4 Q50 4 52 6 Q46 7 41 7 Z" fill="#c62828" stroke="#7f1414" stroke-width=".5"/>' },
-  };
+  // Costume looks were removed (v4.7.7); the robot keeps its costume hooks, unused.
+  const COSTUMES = {};
   function robot(mood, wx, hs, cid) {
     const C = COSTUMES[cid];
     if (C) hs = 0; // a costume is its own look (no power-up hair on top)
@@ -191,35 +149,17 @@
   }
   // av: a costume id (COSTUMES) or "ranky" for the plain robot; hs: the power-up stage.
   // Each look's own special move (trick "special"): what it throws / swings / casts, hidden until the move plays.
-  const MOVES = { ranky: ["power", "Power up! ⚡"], volt: ["power", "Full charge! ⚡"], shinobi: ["throw", "Kunai throw! 🗡️"], blaze: ["throw", "Fireball! 🔥"],
-    ranger: ["shoot", "Bullseye! 🏹"], blade: ["slash", "Sword slash! ⚔️"], pirate: ["slash", "Cutlass swing! 🏴‍☠️"], mask: ["spell", "Spirit spell! ✨"] };
+  const MOVES = { ranky: ["power", "Power up! ⚡"] };
   const moveOf = (av) => MOVES[av] || MOVES.ranky;
   // What the look holds in its right hand during the move (drawn on top, turning with the right arm; the hand is at 44,47
   // and the arm hangs along (0.55, 0.83) from the shoulder at 40,41).
   function held(av) {
     const k = moveOf(av)[0];
-    if (av === "blade") return '<g class="fx fx-held"><path d="M45.4 48.6 Q50.6 53.4 52.4 60.4 Q49.6 54.6 44.6 49.4 Z" fill="#e9edf3" stroke="#8b93a3" stroke-width=".35"/><ellipse cx="44.9" cy="48.9" rx="1.9" ry="1" fill="#c9a23a" transform="rotate(-34 44.9 48.9)"/><path d="M42.3 44.6 L44.5 48.3" stroke="#1d1d22" stroke-width="1.6" stroke-linecap="round"/><path d="M42.6 45.2 l.9 .2 M43.3 46.4 l.9 .2 M43.9 47.5 l.9 .2" stroke="#7b1e1e" stroke-width=".4"/></g>';
-    if (av === "pirate") return '<g class="fx fx-held"><path d="M45.2 48.8 Q53.2 52.6 53.6 60.8 Q51.2 58.6 48.6 57.6 Q47.4 52.2 44.4 49.6 Z" fill="#eef0f4" stroke="#8b93a3" stroke-width=".35"/><path d="M42.8 49.8 Q43.4 46.2 47.2 47.4" stroke="#d9a520" stroke-width="1.1" fill="none" stroke-linecap="round"/><path d="M42.4 44.8 L44.6 48.6" stroke="#4a2c10" stroke-width="1.7" stroke-linecap="round"/></g>';
-    if (av === "ranger") return '<g class="fx fx-held"><path d="M50.6 43.6 Q49.6 51.4 38.6 52.6" stroke="#7a4a22" stroke-width="1.3" fill="none" stroke-linecap="round"/><path d="M50.6 43.6 L38.6 52.6" stroke="#eee" stroke-width=".35"/></g>';
-    if (av === "shinobi") return '<g class="fx fx-held fx-ready"><path d="M44.6 48.6 L49.4 55.4 L45.6 48 Z" fill="#d7dbe3" stroke="#2a2a2a" stroke-width=".3"/><path d="M43.2 46.4 L44.8 48.6" stroke="#2f2219" stroke-width="1.1" stroke-linecap="round"/></g>';
-    if (av === "blaze") return '<g class="fx fx-held fx-ready"><path d="M44.5 50 q-2.6 -3 -.4 -6.4 q.4 2 1.6 2.4 q-.2 -2.6 1.8 -4 q-.6 3 1 4.6 q1.4 1.8 -.4 3.4 q-1.6 1.2 -3.6 0 Z" fill="#ff8a1f"/><path d="M45.4 49.4 q-1.2 -1.6 .2 -3.4 q.6 1.4 1.6 1.8 q.4 1.2 -.4 1.8 q-.8 .4 -1.4 -.2 Z" fill="#ffe27a"/></g>';
-    if (k === "spell") return '<g class="fx fx-held"><circle cx="44.6" cy="48.4" r="2.6" fill="#b58cff" opacity=".55"/><circle cx="44.6" cy="48.4" r="1.3" fill="#f1e6ff"/></g>';
-    if (k === "power") return '<g class="fx fx-held"><path d="M45 46 l2.4 -2 -.6 2.6 2.4 -1" stroke="' + (av === "volt" ? "#fff176" : "#ffd84a") + '" stroke-width=".9" fill="none" stroke-linejoin="round"/></g>';
+    if (k === "power") return '<g class="fx fx-held"><path d="M45 46 l2.4 -2 -.6 2.6 2.4 -1" stroke="' + "#ffd84a" + '" stroke-width=".9" fill="none" stroke-linejoin="round"/></g>';
     return "";
   }
   function fx(av) {
-    const k = moveOf(av)[0];
-    if (k === "shoot") return '<g class="fx fx-shoot"><path d="M42 36.5 L55 36.5" stroke="#6b4423" stroke-width="1" stroke-linecap="round"/><path d="M57.5 36.5 l-3 -1.6 v3.2 Z" fill="#cfd4dc" stroke="#333" stroke-width=".3"/><path d="M42 36.5 l-1.6 -1.4 M42 36.5 l-1.6 1.4" stroke="#e85d3a" stroke-width=".9"/></g>';
-    if (k === "throw") {
-      const p = av === "blaze" ? '<circle cx="47" cy="38" r="3.2" fill="#ffb02e"/><circle cx="47.6" cy="37.6" r="1.8" fill="#fff3b0"/><path d="M44 38 q-3 -1.5 -5 0 q2 1.5 5 0" fill="#ff7a1a" opacity=".8"/>'
-        : av === "ranger" ? '<path d="M38 38 L50 38" stroke="#6b4423" stroke-width="1" stroke-linecap="round"/><path d="M52 38 l-3 -1.6 v3.2 Z" fill="#cfd4dc" stroke="#333" stroke-width=".3"/><path d="M38 38 l-1.6 -1.4 M38 38 l-1.6 1.4" stroke="#e85d3a" stroke-width=".9"/>'
-        : '<path d="M44 38 L52 37 L44 36 Z" fill="#d7dbe3" stroke="#2a2a2a" stroke-width=".35"/><rect x="40.6" y="36.5" width="3.6" height="1" rx=".3" fill="#2f2219"/><circle cx="39.8" cy="37" r=".9" fill="none" stroke="#2f2219" stroke-width=".5"/>';
-      return '<g class="fx fx-throw">' + p + "</g>";
-    }
-    if (k === "slash") return '<path class="fx fx-slash" d="M56 19.2 A27 27 0 0 1 41.9 67.9" stroke="' + (av === "pirate" ? "#f3f5f9" : "#a7f5ea") + '" stroke-width="3.4" fill="none" stroke-linecap="round" pathLength="1" filter="url(#rkGlow)"/>';
-    if (k === "spell") return '<g class="fx fx-spell"><ellipse cx="29" cy="54" rx="15" ry="3.4" fill="none" stroke="#b58cff" stroke-width="1"/><ellipse cx="29" cy="54" rx="10" ry="2.2" fill="none" stroke="#e1d0ff" stroke-width=".6" stroke-dasharray="1.5 1"/>' +
-      '<path d="M12 40 l1 2 2 1 -2 1 -1 2 -1 -2 -2 -1 2 -1 Z M46 30 l.8 1.6 1.6 .8 -1.6 .8 -.8 1.6 -.8 -1.6 -1.6 -.8 1.6 -.8 Z M29 4 l.8 1.6 1.6 .8 -1.6 .8 -.8 1.6 -.8 -1.6 -1.6 -.8 1.6 -.8 Z" fill="#d9c2ff"/></g>';
-    const c = av === "volt" ? "#fff176" : "#ffd84a";
+    const c = "#ffd84a";
     return '<g class="fx fx-power"><ellipse cx="29" cy="31" rx="24" ry="27" fill="none" stroke="' + c + '" stroke-width="2" opacity=".85"/><path d="M8 22 l4 4 -3 1 4 5 M50 20 l-4 5 3 1 -4 5" stroke="' + c + '" stroke-width="1.1" fill="none" stroke-linejoin="round"/></g>';
   }
   const svg = (mood, wx, av, hs) => '<svg viewBox="0 0 58 58" aria-hidden="true">' + robot(mood, wx, hs, av) + '<g class="fx-arm"><g transform="translate(44 47.5) scale(1.7) translate(-44 -47.5)">' + held(av) + "</g></g>" + fx(av) + "</svg>";
@@ -285,6 +225,10 @@
   const OWN_FACE = { brow: { worried: "M20 18.6 L26 17 M38 18.6 L32 17", anxious: "M20 18.6 L26 17 M38 18.6 L32 17", angry: "M19.6 16.4 L26.4 18.9 M38.4 16.4 L31.6 18.9", sad: "M20.4 17.4 L26 16.4 M37.6 17.4 L32 16.4", alert: "M20.5 15.6 Q23.5 14.4 26.5 15.6 M31.5 15.6 Q34.5 14.4 37.5 15.6" },
     mouth: { happy: "M27 28.4 Q29 30 31 28.4", relax: "M27 28.4 Q29 30 31 28.4", sad: "M27 29.6 Q29 27.9 31 29.6", angry: "M26.8 29.4 Q29 28.2 31.2 29.4", annoyed: "M27.4 28.9 L30.8 28.5", anxious: "M26.6 29 q.6 -.8 1.2 0 t1.2 0 t1.2 0 t1.2 0", tired: "M27.6 29 L30.4 29", worried: "M27.4 29.3 Q29 28.4 30.6 29.3" } };
   const ownCss = "svg.rk-osvg{overflow:visible}.rk-osvg *{transform-box:view-box}" +
+    // a look with poses: its move shows them in turn (wind-up, attack, power-up), then back to the look
+    ".rk-op{opacity:0}.rk-special .rk-mv-poses .rk-op0{animation:rkOP0 var(--rk-mvs,1.5s) linear}.rk-special .rk-op1{animation:rkOP1 var(--rk-mvs,1.5s) linear}.rk-special .rk-op2{animation:rkOP2 var(--rk-mvs,1.5s) linear}.rk-special .rk-op3{animation:rkOP3 var(--rk-mvs,1.5s) linear}" +
+    ".rk-mv-poses .rk-obody,.rk-mv-poses .rk-ohop{animation:none}body:not(.run):not(.land) #me:has(.rk-mv-poses){animation:none}" +
+    "@keyframes rkOP0{0%,100%{opacity:0}}@keyframes rkOP1{0%,26%{opacity:1}27%,100%{opacity:0}}@keyframes rkOP2{0%,26%{opacity:0}27%,59%{opacity:1}60%,100%{opacity:0}}@keyframes rkOP3{0%,59%{opacity:0}60%,99%{opacity:1}100%{opacity:0}}" +
     ".rk-obody{transform-origin:50px 96px;animation:rkOBreath 2.6s ease-in-out infinite}" +
     ".rk-ohop{transform-origin:50px 96px;animation:rkOHop 9s ease-in-out infinite}" +
     ".rk-ologo{display:none}.rk-nologo .rk-ologo{display:inline}" + // the logo drawn in your own look: covered when RankMeTop logo on Ranky is off
@@ -334,7 +278,9 @@
     "@media (prefers-reduced-motion:reduce){.rk-osvg *{animation:none!important}}";
   // which of your looks Ranky wears: the picked one, or with Change with my day the first at 0h and the last at the day's target
   const ownList = (o) => (o && Array.isArray(o.list) ? o.list : o && o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && OWN_OK.test(String(x.src)));
-  const ownIdx = (o, st) => { const list = ownList(o), n = list.length; if (!n) return -1; const pick = Math.min(Math.max(0, Number(o.pick) || 0), n - 1); const ch = ownChain(o); if (!o.byDay || ch.length < 2 || !ch.includes(pick)) return pick; // a look outside the day steps stays put
+  const ownIdx = (o, st) => { const list = ownList(o), n = list.length; if (!n) return -1; const pick = Math.min(Math.max(0, Number(o.pick) || 0), n - 1); const ch = ownChain(o);
+    if (Number(o.turns) > 0 && ch.length > 1) return ch[Math.floor(Date.now() / (Number(o.turns) * 60000)) % ch.length];
+    if (!o.byDay || ch.length < 2 || !ch.includes(pick)) return pick; // a look outside the day steps stays put
     st = st || {}; const goal = Number(st.targetMs) || Number(st.estimateMs) || 0, f = goal ? (Number(st.spentMs) || 0) / goal : 0; return ch[Math.min(ch.length - 1, Math.max(0, Math.floor(f * (ch.length - 1) + 1e-9)))]; };
   // The looks Change with my day steps through: the ones ticked Day (none ticked = all of them).
   const ownChain = (o) => { const l = ownList(o), d = l.map((x, i) => (x && x.day ? i : -1)).filter((i) => i >= 0); return d.length ? d : l.map((x, i) => i); };
@@ -342,7 +288,8 @@
   const ownSvg = (it, mood, opts) => {
     if (!it || !OWN_OK.test(String(it.src))) return "";
     opts = opts || {};
-    const mv = OWN_MOVES.includes(it.move) ? it.move : "power";
+    const PZ = Array.isArray(it.poses) && it.poses.length === 3 && it.poses.every((q) => OWN_OK.test(String(q))) ? it.poses : null;
+    const mv = PZ ? "poses" : OWN_MOVES.includes(it.move) ? it.move : "power";
     const N = (v) => Math.round((Number(v) || 0) * 100) / 100, m = /^[a-z]{2,12}$/.test(String(mood || "")) ? String(mood) : "";
     const col = (c, d) => (/^(#[0-9a-f]{3,8}|rgb\(\d{1,3},\d{1,3},\d{1,3}\))$/i.test(String(c || "")) ? String(c) : d);
     const id = "rkO" + String(it.src.length % 1000003) + (it.src.charCodeAt(60) || 0), esc = (x) => String(x).replace(/"/g, "&quot;");
@@ -368,7 +315,7 @@
     const TL = it.tail && Array.isArray(it.tail.box) && Array.isArray(it.tail.piv) && OWN_OK.test(String(it.tail.src)) ? it.tail : null;
     const tailEl = TL ? '<g class="rk-otail" style="transform-origin:' + N(TL.piv[0]) + "px " + N(TL.piv[1]) + 'px"><image href="' + esc(TL.src) + '" x="' + N(TL.box[0]) + '" y="' + N(TL.box[1]) + '" width="' + N(TL.box[2]) + '" height="' + N(TL.box[3]) + '" preserveAspectRatio="none"/></g>' : "";
     s += hairY > 4 ? '<use class="rk-oimg" href="#' + id + '" mask="url(#' + id + 'bm)"/><g class="rk-ohair" style="transform-origin:50px ' + hairY + 'px"><use class="rk-oimg" href="#' + id + '" mask="url(#' + id + 'hm)"/></g>'
-      : '<use class="rk-oimg" href="#' + id + '"/>';
+      : '<use class="rk-oimg' + (PZ ? " rk-op0" : "") + '" href="#' + id + '"/>' + (PZ ? PZ.map((q, k) => '<image class="rk-op rk-op' + (k + 1) + '" href="' + esc(q) + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/>').join("") : "");
     s += tailEl;
     if (opts.shine) s += '<g mask="url(#' + id + 'am)"><rect class="rk-oshine" x="-10" y="0" width="22" height="100" fill="url(#' + id + 'sg)" transform="skewX(-18)"/></g>';
     const LG = it.badge && Array.isArray(it.badge.logo) && it.badge.logo.length === 3 ? it.badge.logo.map(N) : null;

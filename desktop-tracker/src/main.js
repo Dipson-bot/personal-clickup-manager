@@ -735,7 +735,7 @@ function startLink() {
     }
     if (req.method !== "POST" || req.url !== "/pcm" || !fromExt) { res.writeHead(404); res.end(); return; }
     let body = "";
-    req.on("data", (c) => { body += c; if (body.length > 250000) req.destroy(); }); // room for the desktop Ranky's pictures (all its looks)
+    req.on("data", (c) => { body += c; if (body.length > 48 * 1048576) req.destroy(); }); // room for the desktop Ranky's pictures (all its looks, your own look at full quality)
     req.on("end", async () => {
       let m = {};
       try { m = JSON.parse(body); } catch (e) {}
@@ -749,7 +749,7 @@ function startLink() {
       res.end(JSON.stringify({ app: "clickup-tracker", version: app.getVersion(), signedIn: !!cu, ears: !!earsWin, rankyUp: rankyUp() && !petHidden && !(petWant && !petWant.on), // can Ranky show a notice right now
         // The timer this app sees running (so the extension shows it at once, even when it was started here or in ClickUp).
         cmds: m.auto ? extCmds.splice(0, 20) : [], // only to the main extension (it reports what is marked)
-        petCmds: /^[a-p]{32}$/.test(String(m.ext || "")) ? petCmds.splice(0, 10) : [],
+        petCmds: /^[a-p]{32}$/.test(String(m.ext || "")) ? petCmds.splice(0, 10) : [], turnHave: [...turnCache.keys()], big: true,
         chat: petChatOpen || petAsks.length > 0, asks: mainExt && m.chatPoll ? petAsks.splice(0, 3) : [], // Ranky's chat questions, answered by the extension // Ranky's look / show-hide picked here
         timer: state && state.running && state.running.taskId ? { taskId: String(state.running.taskId), taskName: String(state.running.taskName || "").slice(0, 200), startMs: Number(state.running.startMs) || 0 } : null, user: (cu && cu.username) || "", shown: isMac ? !settings.hiddenByExt : !!(win && !win.isDestroyed() && win.isVisible()), platform: process.platform, folders: true, folderFiles: true, extUpdate: true }));
     });
@@ -1032,12 +1032,13 @@ function petGenieIn(from) {
   petFly({ x: b.x, y: b.y }, petAt(from), GENIE_MS - 80, () => setTimeout(petClose, 60));
 }
 // Ranky's window; right-click › Size scales it (and its drawing, through the page zoom) - Small to Extra large.
-const PET_BASE = [180, 200], PET_SIZES = [["Small", 0.8], ["Normal", 1], ["Large", 1.25], ["Extra large", 1.5]];
-const petScale = () => { const v = Number(settings.petScale); return PET_SIZES.some((x) => x[1] === v) ? v : 1; };
+const PET_BASE = [180, 200], PET_SIZES = [["Small", 0.8], ["Normal", 1], ["Large", 1.5], ["Extra large", 2]];
+const petScale = () => { if (!settings.petScaleV2) { const up = { 1.25: 1.5, 1.5: 2 }[Number(settings.petScale)]; if (up) settings.petScale = up; settings.petScaleV2 = true; saveSettings(); } const v = Number(settings.petScale); return PET_SIZES.some((x) => x[1] === v) ? v : 1; }; // old Large 1.25 and Extra large 1.5 became 1.5 and 2
 const PET = [180, 200];
 const PILL_H = 34; // Ranky-only: room under Ranky for the timer
 function petSizeApply() { PET[0] = Math.round(PET_BASE[0] * petScale()); PET[1] = Math.round((PET_BASE[1] + (rankyOnlyOn() ? PILL_H : 0)) * petScale()); }
 function petSetSize(v) {
+  petVoiceBox = null; // a bubble's grown window is not the place to go back to
   settings.petScale = v; saveSettings();
   const old = petWin && !petWin.isDestroyed() ? petWin.getBounds() : null;
   petSizeApply();
@@ -1068,7 +1069,7 @@ function petShow(from) {
   const at = petPlace();
   petWin = new BrowserWindow({ x: at.x, y: at.y, width: PET[0], height: PET[1], frame: false, transparent: true, resizable: false, maximizable: false, fullscreenable: false,
     alwaysOnTop: true, skipTaskbar: true, show: false, hasShadow: false, title: "Ranky", backgroundColor: "#00000000",
-    webPreferences: { preload: path.join(__dirname, "pet-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    webPreferences: { preload: path.join(__dirname, "pet-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } }); // its look-switch clock must not be slowed while another window has the focus
   petWin.setAlwaysOnTop(true, "floating");
   petWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); // Mac: keep the app out of the Dock
   // Clicks go through the empty parts of Ranky's box to whatever is behind it; pet.html switches them back on while
@@ -1108,7 +1109,7 @@ function chatMake() {
 function chatPlace() {
   const b = petWin.getBounds(), wa = screen.getDisplayMatching(b).workArea;
   const x = Math.round(Math.max(wa.x, Math.min(wa.x + wa.width - CHAT[0], b.x + PET[0] / 2 - CHAT[0] / 2)));
-  let y = b.y + 84 * petScale() - CHAT[1] + 6, below = false;
+  let y = b.y + (petHeadY >= 0 ? petHeadY : 84) * petScale() - CHAT[1] - 8, below = false; // just above the head, whatever the look and size
   if (y < wa.y) { below = true; y = Math.min(b.y + PET[1] - 6, wa.y + wa.height - CHAT[1]); }
   chatWin.setBounds({ x, y: Math.round(y), width: CHAT[0], height: CHAT[1] });
   return below;
@@ -1306,16 +1307,21 @@ function petClose() {
 }
 let petOptPick = {}; // Talk / Bring notifications / Say notifications ticked here, until the extension catches up
 let petCalmPick = null; // Calm ticked here a moment ago, until the extension catches up
+const turnCache = new Map(); // Take turns: the extension's marked looks, kept here so each is sent once
 function petParse(p) {
+  if (p.turnSvgs && typeof p.turnSvgs === "object") for (const [k, v] of Object.entries(p.turnSvgs).slice(0, 60)) if (typeof v === "string" && v.length <= 1500000) turnCache.set(String(k).slice(0, 200), v);
+  const tk = p.turn && Array.isArray(p.turn.keys) ? p.turn.keys.slice(0, 500).map((k) => String(k).slice(0, 200)) : [];
+  for (const k of [...turnCache.keys()]) if (!tk.includes(k)) turnCache.delete(k);
   const s = (v, n) => String(v || "").slice(0, n);
-  return { svg: s(p.svg, 60000), svgDrag: s(p.svgDrag, 60000), css: s(p.css, 4000), line: s(p.line, 300), state: s(p.state, 20), act: s(p.act, 20), actAt: Number(p.actAt) || 0, actText: s(p.actText, 2000), actRem: /^rem-[\w-]{1,80}$/.test(String(p.actRem || "")) ? String(p.actRem) : "", actUrl: /^https:\/\/app\.clickup\.com\//.test(String(p.actUrl || "")) ? String(p.actUrl) : "", look: petPick && Date.now() - petPick.at < 120000 ? petPick.look : s(p.look, 30),
+  return { svg: s(p.svg, 1500000), svgDrag: s(p.svgDrag, 60000), css: s(p.css, 4000), line: s(p.line, 300), state: s(p.state, 20), act: s(p.act, 20), actAt: Number(p.actAt) || 0, actText: s(p.actText, 2000), actRem: /^rem-[\w-]{1,80}$/.test(String(p.actRem || "")) ? String(p.actRem) : "", actUrl: /^https:\/\/app\.clickup\.com\//.test(String(p.actUrl || "")) ? String(p.actUrl) : "", look: petPick && Date.now() - petPick.at < 120000 ? petPick.look : s(p.look, 30),
     color: /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(p.color || "")) ? String(p.color) : "", // the extension's palette colour
     calm: petCalmPick && Date.now() - petCalmPick.at < 120000 ? petCalmPick.calm : !!p.calm,
+    lookKey: s(p.lookKey, 90), turn: tk.length > 1 && Number(p.turn.ms) >= 2000 ? { ms: Math.min(3600000, Number(p.turn.ms)), keys: tk, svgs: tk.map((k) => turnCache.get(k) || "") } : null, moveEvery: Number(p.moveEvery) === -1 ? -1 : Math.max(0, Math.min(240, Number(p.moveEvery) || 0)), moveDone: p.moveDone !== false, moveOver: p.moveOver !== false, moveMs: [900, 1500, 2500, 4000].includes(Number(p.moveMs)) ? Number(p.moveMs) : 1500,
     ...Object.fromEntries(["voice", "notify", "voiceNotify"].map((k) => [k, petOptPick[k] && Date.now() - petOptPick[k].at < 120000 ? petOptPick[k].on : !!p[k]])),
     voices: (Array.isArray(p.voices) ? p.voices : []).map((v) => String(v).slice(0, 120)).filter(Boolean).slice(0, 25), voiceName: String(p.voiceName || "").slice(0, 120),
     voicePitch: Math.min(2, Math.max(0.5, Number(p.voicePitch) || 1.3)), voiceRate: Math.min(2, Math.max(0.5, Number(p.voiceRate) || 1.05)),
     faces: Object.fromEntries(["listen", "think", "talk", "yay", "sad"].map((k) => [k, s(p.faces && p.faces[k], 20000)])), // "Hi Ranky" faces for the current look
-    looks: Array.isArray(p.looks) ? p.looks.slice(0, 12).map((l) => ({ id: s(l && l.id, 30), name: s(l && l.name, 40), svg: s(l && l.svg, 20000) })) : [] };
+    looks: Array.isArray(p.looks) ? p.looks.slice(0, 500).map((l) => ({ id: s(l && l.id, 30), name: s(l && l.name, 40), set: s(l && l.set, 40), pin: !!(l && l.pin), svg: s(l && l.svg, 20000) })) : [] };
 }
 // A notice the extension handed to Ranky while Ranky can't show it (hidden a moment ago, before the extension knew):
 // the computer's own notification instead - once, and Ranky won't show that one again later (never lost, never twice).
@@ -1563,9 +1569,9 @@ function petVoiceGrow(on) {
   if (process.env.PCM_DEBUG_EARS) console.log("[grow]", on, rankyUp() && JSON.stringify(petWin.getBounds()));
   if (!rankyUp()) { petVoiceBox = null; return; }
   try {
-    if (on && !petVoiceBox) {
-      const b = petWin.getBounds(), s = petScale(), wa = screen.getDisplayMatching(b).workArea;
-      const W = Math.max(b.width, Math.round(300 * s)), extra = Math.round(150 * s);
+    if (on) {
+      const b = petVoiceBox || petWin.getBounds(), s = petScale(), wa = screen.getDisplayMatching(b).workArea;
+      const W = Math.max(b.width, Math.round(300 * s)), extra = typeof on === "number" ? Math.round(on * s) : Math.round(150 * s); // a bubble asks for just the room it lacks (page px, so times the size)
       const x = Math.min(Math.max(wa.x, Math.round(b.x - (W - b.width) / 2)), wa.x + wa.width - W), y = Math.max(wa.y, b.y - extra);
       petVoiceBox = b;
       petWin.setResizable(true); petWin.setBounds({ x, y, width: W, height: b.y + b.height - y }); petWin.setResizable(false);
@@ -1575,13 +1581,16 @@ function petVoiceGrow(on) {
     }
   } catch (e) {}
 }
-ipcMain.on("pet-voice-box", (e, on) => { if (petWin && e.sender === petWin.webContents) petVoiceGrow(!!on); });
+let petHeadY = -1; // where the character's head really is in Ranky's window (page px), measured from its picture
+ipcMain.on("pet-head", (e, y) => { if (petWin && e.sender === petWin.webContents) petHeadY = Math.max(0, Math.min(3000, Number(y) || 0)); });
+ipcMain.on("pet-voice-box", (e, on) => { if (petWin && e.sender === petWin.webContents) petVoiceGrow(typeof on === "number" ? on : !!on); });
 function earsVoiceDone() { earsCmd({ type: "mute", on: false }); if (earsWin) { earsCmd({ type: "follow", ms: 7000 }); petVoice("follow", ""); } }
 // Ranky comes to the screen you're on (the one with the mouse) for a notice, then goes back once you've seen it
 // (its bubble closed, Snooze / Done, or the chat you opened there closed). Right-click › Come to my screen for notices.
 let petVisitFrom = null, petVisitAt = 0, petVisitT = 0;
 const petVisitOn = () => settings.petVisit === true; // off unless picked: Slack can bring many notices
 function petVisit() {
+  petVoiceBox = null;
   clearInterval(petVisitT); petVisitT = 0; // a new notice: stay until this one is seen too
   if (!petVisitOn() || !rankyUp() || petDrag) return;
   petVoiceGrow(false);
@@ -1595,6 +1604,7 @@ function petVisit() {
   petWin.webContents.send("pet-trick", "jump"); // "here I am"
 }
 function petVisitEnd() {
+  petVoiceBox = null;
   clearInterval(petVisitT); petVisitT = 0;
   const at = petVisitFrom; petVisitFrom = null;
   if (!at || !rankyUp()) return;
@@ -1627,6 +1637,21 @@ function openDashboard() {
   const c = chromeExe(), run = c ? [c.cmd, c.pre.concat(url)] : process.platform === "win32" ? ["cmd", ["/c", "start", "", "chrome", url]] : ["xdg-open", [url]];
   try { cp.spawn(run[0], run[1], { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {}).unref(); } catch (e) {}
 }
+// Look menu: Ranky and its costumes, then pinned looks, then every own look in a submenu per set (a long list scrolls)
+function lookMenu() {
+  const all = (petData && petData.looks) || [], cur = String((petData && petData.lookKey) || ""), wearing = (l) => l.id.startsWith("pin:") ? petData.look === l.id || petData.look === "own" && cur.startsWith("own:" + l.id.slice(4) + ":") : petData.look === l.id;
+  const item = (l, label) => ({ label: label || l.name, type: "radio", checked: wearing(l), click: () => {
+    petPick = { look: l.id, at: Date.now() }; petData = { ...petData, look: l.id, svg: l.svg, svgDrag: "" };
+    petCmdPush({ type: "petLook", look: l.id }); // the extension picks it up within 30 s (its Ranky changes too)
+    if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petData);
+  } });
+  const base = all.filter((l) => !l.id.startsWith("pin:")), own = all.filter((l) => l.id.startsWith("pin:")), pins = own.filter((l) => l.pin);
+  const sets = [...new Set(own.map((l) => l.set || "My looks"))], m = base.map((l) => item(l));
+  if (pins.length) m.push({ type: "separator" }, ...pins.map((l) => item(l, "\u2605 " + l.name)));
+  if (sets.length > 1) m.push({ type: "separator" }, ...sets.map((st) => ({ label: st, submenu: own.filter((l) => (l.set || "My looks") === st).map((l) => item(l)) })));
+  else if (own.length > pins.length) m.push({ type: "separator" }, ...own.filter((l) => !l.pin).map((l) => item(l)));
+  return m;
+}
 // right-click › Voice: Chrome's English voices (from the extension) and the four styles of General › Ranky talks
 const VOICE_STYLES = [["Bright", 1.3, 1.05], ["Tiny robot", 1.6, 1.12], ["Friendly", 1.1, 1], ["Calm", 0.95, 0.9]];
 function voiceMenu() {
@@ -1640,11 +1665,7 @@ ipcMain.handle("pet-menu", () => {
   if (!petWin || petWin.isDestroyed()) return;
   Menu.buildFromTemplate([
     { label: "Open dashboard", enabled: !!petExt, click: openDashboard },
-    { label: "Look", enabled: !!(petData && petData.looks && petData.looks.length), submenu: ((petData && petData.looks) || []).map((l) => ({ label: l.name, type: "radio", checked: petData.look === l.id, click: () => {
-      petPick = { look: l.id, at: Date.now() }; petData = { ...petData, look: l.id, svg: l.svg, svgDrag: "" };
-      petCmdPush({ type: "petLook", look: l.id }); // the extension picks it up within 30 s (its Ranky changes too)
-      if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petData);
-    } })) },
+    { label: "Look", enabled: !!(petData && petData.looks && petData.looks.length), submenu: lookMenu() },
     { label: "Allow PC commands (lock, volume, open apps, shut down…)", type: "checkbox", checked: pcOn(), toolTip: "Ask Ranky to lock the screen, change the volume, open an app or website, close all apps, restart or shut down. Closing, restarting and shutting down always ask you to say or type yes first", click: (mi) => { settings.pcCmds = mi.checked; saveSettings(); } },
     ...(pcCount ? [{ label: "Cancel: " + pc.WHAT[pcCount.act] + " (" + Math.max(0, Math.ceil((pcCount.at - Date.now()) / 1000)) + " s)", click: () => { pcCancel(); petVoice("idle", "Okay, cancelled."); } }] : []),
     { label: "Voice", enabled: !!petExt, toolTip: "How Ranky sounds when it talks (the same as General › Ranky talks in the extension)", submenu: voiceMenu() },
@@ -1661,7 +1682,7 @@ ipcMain.handle("pet-menu", () => {
     { label: "Play", submenu: [["special", "Special move"], ["jump", "Jump"], ["wave", "Wave hi"], ["dance", "Dance"], ["", "Surprise me"]].map(([k, label]) => ({ label, click: () => { if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet-trick", k); } })) },
     { label: "Size", submenu: PET_SIZES.map(([label, v]) => ({ label, type: "radio", checked: petScale() === v, click: () => petSetSize(v) })) },
     { label: "Show taskbar tracker", type: "checkbox", checked: !rankyOnlyOn(), click: (mi) => { if (mi.checked) { settings.hiddenByExt = false; if (isMac) settings.macStrip = true; } setRankyOnly(!mi.checked); stripSync(); buildTray(); } },
-    { label: "Reset position", click: () => { settings.petBounds = null; saveSettings(); const at = petPlace(); if (petWin) petWin.setPosition(at.x, at.y); if (petChatOpen) { petChatOpen = false; chatHide(); } } },
+    { label: "Reset position", click: () => { petVoiceBox = null; settings.petBounds = null; saveSettings(); const at = petPlace(); if (petWin) petWin.setPosition(at.x, at.y); if (petChatOpen) { petChatOpen = false; chatHide(); } } },
     { type: "separator" },
     { label: "Hide Ranky", click: () => petSetShown(false) },
   ]).popup({ window: petWin });

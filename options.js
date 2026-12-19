@@ -12945,6 +12945,7 @@ const DRIVE_FILE_LABELS = {
   "daily-login-accounts.json": "Accounts, settings, site list and ClickUp connection (credentials obfuscated)",
   "daily-login-key.json": "The key used to obfuscate them",
   "pcm-task-files.json": "Task files (the text of your client files)",
+  "pcm-ranky-looks.json": "Ranky’s own looks (pictures, moves, names)",
 };
 if ($("driveWhere")) $("driveWhere").addEventListener("toggle", async () => {
   if (!$("driveWhere").open) return;
@@ -13188,7 +13189,7 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.6.1";
+const DESK_TAG = "desktop-v0.6.2";
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
 document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {

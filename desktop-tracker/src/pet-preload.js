@@ -25,7 +25,8 @@ contextBridge.exposeInMainWorld("ranky", {
   onTab: (cb) => ipcRenderer.on("pet-tab", (e, v) => cb(String(v || ""))),
   onVoice: (cb) => ipcRenderer.on("pet-voice", (e, v) => cb(v || {})), // "Hi Ranky": listening / thinking / talking
   voiceDone: () => ipcRenderer.send("pet-voice-done"),
-  voiceBox: (on) => ipcRenderer.send("pet-voice-box", !!on),
+  head: (y) => ipcRenderer.send("pet-head", Number(y) || 0),
+  voiceBox: (on) => ipcRenderer.send("pet-voice-box", typeof on === "number" ? Math.max(0, Math.min(400, on)) : !!on),
   seen: () => ipcRenderer.invoke("pet-seen"), // the notice was seen: Ranky may go back to its place
   rem: (id, btn) => ipcRenderer.invoke("pet-rem", String(id), btn === 1 ? 1 : 0), // Snooze / Done on a reminder Ranky brought
   do: (a) => ipcRenderer.invoke("pet-do", a && typeof a === "object" ? a : {}), // the tracker card in the chat

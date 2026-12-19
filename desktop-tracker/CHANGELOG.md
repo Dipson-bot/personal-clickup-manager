@@ -1,5 +1,21 @@
 # ClickUp Tracker changelog
 
+## 0.6.2
+
+- Right-click > Look lists all your own looks (pinned first, then one menu per set), not just the first few.
+- Ranky's speech bubble and chat sit just above the character's head at every size and look, the bubble only as wide as its words.
+- Ranky switches looks on time even while another window has the focus.
+- Ranky takes all your marked looks in one go and keeps up with non-stop or frequent Moves.
+- Ranky follows the extension's Move speed, and its timed Moves happen at the same moment as the extension's Ranky.
+- When your looks take turns, Ranky switches them itself, at the same moment as the extension, and plays each one's Move.
+- Ranky changes at once when you pick another of your own looks in the extension, and plays its Move.
+- Ranky follows the extension's Moves settings: moves every few minutes, and on or off when a task is done or passes its estimate.
+- Your pinned Ranky looks are in the Look menu.
+- Ranky sizes: Large is now 1.5 times and Extra large 2 times the normal size.
+- Ranky plays its moves when a task crosses its estimate.
+- Ranky in your own look is as sharp as in the extension: the Tracker takes the full-quality picture instead of a small copy.
+- Ranky switching looks each Move no longer starts the Move twice (no glitch), in step with the extension.
+
 ## 0.6.1
 
 - Ranky in your own look is no longer tinted orange or red when a task nears or passes its estimate; the warning still shows by sweating and stomping.

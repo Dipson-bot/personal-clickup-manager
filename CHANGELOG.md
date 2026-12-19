@@ -1,5 +1,42 @@
 # Changelog
 
+## v4.7.7
+
+- Teams: every task in a team's client lists counts for that team, whoever has it, including guests and people on notice who are on no team (Team C was missing their tasks, so its total fell short of the ClickUp dashboard). Only people in a ClickUp group that is no team (for example Branding) are left out, and a moment when ClickUp shares no groups no longer drops the last known groups.
+- Ranky's own looks: a sheet that lists its looks (names, groups and moves saved inside the PNG, 4 poses a row) adds each row as one named look, sorted under its group heading; its special move plays the row's poses and says what the move does, the same on the desktop Ranky.
+- Desktop Ranky in your own look is as sharp as in the extension: with ClickUp Tracker 0.6.2 or later it gets the full-quality picture instead of a small copy.
+- Ranky: new Take turns for your own looks. Ranky changes to the next ticked look every 5 to 60 minutes. Tick quickly picks a whole set (for example everyone from one sheet), only men or only women, or tick your own mix from any sets.
+- Ranky: looks from a sheet are listed under the sheet's name, and adding the same sheet again updates those looks instead of adding copies.
+- Ranky: a full-character look stays still and sharp while idle; its moves still play.
+- Ranky: Split a sheet of looks takes several sheets at once (select them all in the file picker); all their looks are listed together to tick and add.
+- Ranky: the built-in costumes (Shinobi, Blaze Cloak, Spirit Mask, Blade, Ranger, Volt, Pirate) are removed; plain Ranky and your own looks stay. Anyone wearing a costume is back to plain Ranky.
+- Ranky: your own looks are saved to your Google Drive when Drive Sync is signed in, so a new computer or a reinstall gets them back without adding them again. Looks you remove stay removed.
+- Ranky: clicking one of your own looks plays its moves at once, so you can preview it. Ctrl+click a look to tick or untick it for Change through my day or Take turns.
+- Ranky: Take turns starts at every 5 minutes and can go down to 2 or 3 minutes.
+- Ranky plays its look's moves when a task crosses its estimate, as it already does when a task is completed.
+- Ranky: Split a sheet of looks also takes .zip files: every picture inside is added as a sheet.
+- Ranky: your own looks and the sheet picker show much bigger pictures (bigger still in full screen), with each name under its picture.
+- Ranky: pin your favourite looks with the star. Pinned looks sit at the top of Ranky's card and in the desktop Ranky's Look menu: click one to wear it, Ctrl+click pinned looks to have Ranky take turns through them.
+- Ranky: new Moves settings on the look panel: play the look's moves every 5 to 60 minutes on their own, and switch off the moves when a task is done or passes its estimate. They apply to the desktop Ranky too.
+- Ranky: a search box over your own looks (name, set, men or women). A sheet without names keeps its file name as its set, so each sheet gets its own heading.
+- Ranky: picking another of your own looks changes the desktop Ranky straight away, and it plays that look's Move too.
+- Ranky: in full screen the look list scrolls again, so every look can be reached. A sheet whose file name is a random code goes under My looks.
+- Ranky: the pin, move-earlier and remove buttons under each look are bigger and easier to click, and the looks row at the top no longer gets squashed in full screen.
+- Ranky: picking or pinning a look keeps the look list where you scrolled it, and no longer drops the look's name into the chat.
+- Ranky: simpler look settings: One look, Take turns, or Through my day, each explained in one line, with a line showing the look Ranky wears now, when it switches next and how many looks are marked. Looks marked for switching get a gold mark and dashed border. Mark them by Ctrl+click, by dragging across several, or by group (set, men, women or pinned); marking from One look switches to Take turns. The desktop Ranky now changes on time when looks take turns.
+- Ranky: Take turns can switch every 30 seconds or 1 minute, and marked looks show their place in the switching order as a number.
+- Ranky: Take turns can switch right after each look's Move (then 1 second), every switch plays the new look's Move, and the desktop Ranky now switches at the same moment as the sidebar one.
+- Ranky: Move speed (Fast, Normal, Slow, Very slow) sets how quickly a look goes through its pictures, and "each Move, then 1 sec" follows it. Saved switch lists: save the looks you marked, with their timing, under a name and switch between lists. Moves played every few minutes now happen at the same moment on the desktop Ranky.
+- Ranky: tidier look settings (Saved lists, Mark a group, Move speed and Play Moves in one neat box), Play Moves can run non-stop or every 30 sec to 60 min in any mode, the "Now" line stays up to date, and the desktop Ranky gets all your marked looks at once so it stays in step.
+- Ranky: how often looks switch now has its own row, Switch looks every, shown only with Take turns; Move speed and Play Moves each say what they do.
+- Ranky: + Save as a new list makes another saved list (with a short how-to under it); the desktop Ranky's Look menu now lists every one of your looks, pinned first, then a menu per set.
+- Ranky: each set of your own looks has a Use this set tick on its heading, so you can switch between just the sets you choose.
+- Ranky saved lists: + New empty list clears every mark in one click to start a new list, the chosen list stays selected, and Save changes updates it.
+- Ranky: looks added later to a set join that set's section (no second section), and splitting a sheet again ticks only the looks you don't have yet, marking the rest already added.
+- Ranky: the quick row above the looks shows every look marked for switching, in order, not only pinned ones.
+- Ranky: switching looks each Move no longer glitches when Play Moves also runs each Move (the Move was started twice); Move speed is Very slow unless you choose another.
+- Ranky: choosing "Use a saved list..." no longer applies the first list; messages in the looks panel (a zip without pictures, a picture over 25 MB) now show; large look libraries back up to Drive, and looks never backed up before go up once.
+
 ## v4.7.6
 - Teams: drag a person to change their team. Drop them on another team's people to move them, on In-house to make them that team's in-house person, or on Not on this team to take them off (someone leaving or on notice). The ClickUp group no longer puts a person you took off back on. Saved for everyone by team hub admins (the team hub script needs updating once).
 - Ranky, your own looks: no limit on how many you add (it was 20), one at a time or from a sheet. A look you add on its own is now picked straight away.

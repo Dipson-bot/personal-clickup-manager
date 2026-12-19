@@ -449,8 +449,22 @@ async function readFile(token, name) {
   return await res.json().catch(() => null);
 }
 
+// Over about 4.5 MB Drive wants a resumable upload (simple and multipart uploads stop at 5 MB).
+async function bigUpload(token, path, method, meta, data) {
+  const r = await driveFetch(path, token, { method, headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": "application/json" }, body: JSON.stringify(meta) });
+  const loc = r.headers.get("Location"); if (!loc) throw new Error("Drive did not start the upload.");
+  const p = await fetch(loc, { method: "PUT", headers: { "Content-Type": "application/json" }, body: data });
+  if (!p.ok) throw new Error("Drive upload failed (" + p.status + ").");
+}
+
 async function writeFile(token, name, body) {
   const id = await findFileId(token, name);
+  const data = JSON.stringify(body);
+  if (data.length > 4500000) {
+    if (id) await bigUpload(token, `/upload/drive/v3/files/${id}?uploadType=resumable`, "PATCH", {}, data);
+    else await bigUpload(token, `/upload/drive/v3/files?uploadType=resumable`, "POST", { name, parents: ["appDataFolder"] }, data);
+    return id || null;
+  }
   if (id) {
     await driveFetch(`/upload/drive/v3/files/${id}?uploadType=media`, token, {
       method: "PATCH",
@@ -481,6 +495,11 @@ export async function pullTaskFiles(token) { return readFile(token, TASKFILES_FI
 const BUILTIN_FILENAME = "pcm-builtin-time.json";
 export async function pushBuiltinTime(token, payload) { return writeFile(token, BUILTIN_FILENAME, payload); }
 export async function pullBuiltinTime(token) { return readFile(token, BUILTIN_FILENAME); }
+
+// Ranky's own looks (pictures, poses, names, sets): one JSON file in the hidden app-data area.
+const RANKYLOOKS_FILENAME = "pcm-ranky-looks.json";
+export async function pushRankyLooks(token, payload) { return writeFile(token, RANKYLOOKS_FILENAME, payload); }
+export async function pullRankyLooks(token) { return readFile(token, RANKYLOOKS_FILENAME); }
 
 // True if we currently hold (or can silently get) a Google token.
 export async function isSignedIn() {

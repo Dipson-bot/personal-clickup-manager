@@ -250,6 +250,7 @@
   .pet-n { position: absolute; top: -2px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red, #dc2626); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
   .pet-n[hidden] { display: none; }
   #sideNav .pet-me.bounce { animation: petJump .6s ease-out; }
+  #sideNav .pet-row:not(.party) .pet-me:has(svg.rk-mv-poses):not(.bounce):not(.land):not([class*="rk-"]) { animation: none; } /* a full-character picture stays still while idle: a moving picture is redrawn soft */
   #sideNav .pet-row.party .pet-me { animation: petJump .7s ease-out 3; }
   .pet-row .pet-z { position: absolute; right: -4px; top: -6px; font-size: 12px; font-weight: 700; color: var(--muted, #71717a); opacity: 0; }
   .pet-row.calm .pet-me:not([class*="rk-"]) *, .pet-row.calm .pet-me:not([class*="rk-"]) { animation-play-state: paused !important; } /* Calm Ranky: still until you play with it (Light Ranky) */
@@ -295,6 +296,38 @@
   .pet-card .pick button[aria-pressed="true"] { border-color: var(--st-brand, #fac724); background: color-mix(in srgb, var(--st-brand, #fac724) 16%, transparent); }
   .pet-card .pick svg { width: 30px; height: 30px; overflow: visible; }
   .pet-card .pick .rk-ownpick { width: 34px; height: 34px; object-fit: contain; }
+  .pet-card .pick [data-pin] { position: relative; }
+  .pet-card .rk-ownq { width: 100%; box-sizing: border-box; margin: 4px 0 6px; padding: 5px 9px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; font-size: 12px; }
+  .pet-card .rk-ownit[hidden], .pet-card .rk-owngrp[hidden] { display: none; }
+  .pet-card .rk-listname { display: inline-flex; gap: 6px; }
+  .pet-card .rk-had { font-style: normal; font-size: 10.5px; color: var(--muted, #71717a); }
+  .pet-card .rk-owngrp .rk-setuse { display: inline-flex; align-items: center; gap: 5px; margin-left: 12px; padding: 2px 10px; border: 1px solid var(--border, #d4d4d8); border-radius: 999px; font-size: 11.5px; font-weight: 500; cursor: pointer; vertical-align: middle; }
+  .pet-card .rk-owngrp .rk-setuse:has(input:checked) { border-color: var(--st-brand, #e0a800); background: color-mix(in srgb, var(--st-brand, #fac724) 16%, transparent); }
+  .pet-card .rk-ctl .rk-hint { flex-basis: 100%; font-size: 11px; color: var(--muted, #71717a); margin: 0; }
+  .pet-card .rk-panel { display: grid; gap: 0; margin: 8px 0; border: 1px solid var(--border, #e4e4e7); border-radius: 10px; background: var(--card, #fff); overflow: hidden; }
+  .pet-card .rk-row { display: grid; grid-template-columns: 108px 1fr; align-items: center; gap: 10px; padding: 8px 12px; }
+  .pet-card .rk-row + .rk-row { border-top: 1px solid var(--border, #e4e4e7); }
+  .pet-card .rk-lbl { font-size: 12px; font-weight: 600; color: var(--muted, #52525b); }
+  .pet-card .rk-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+  .pet-card .pick .rk-ctl select, .pet-card .pick .rk-ctl button, .pet-card .pick .rk-ctl input[type=text] { height: 30px; box-sizing: border-box; font-size: 12.5px; padding: 0 10px; margin: 0; border: 1px solid var(--border, #d4d4d8); border-radius: 8px; background: var(--card, #fff); color: inherit; width: auto; max-width: 100%; cursor: pointer; }
+  .pet-card .pick .rk-ctl button { display: inline-flex; align-items: center; justify-content: center; line-height: 1; white-space: nowrap; }
+  .pet-card .pick .rk-ownmode label { align-content: start; } .pet-card .pick .rk-ownmode label > small { grid-column: 2; margin: 2px 0 0; }
+  .pet-card .pick .rk-ctl button.pri { background: var(--st-brand, #fac724); border-color: var(--st-brand, #fac724); color: #3a2a00; font-weight: 600; }
+  .pet-card .pick .rk-ctl button:hover { filter: brightness(.96); }
+  .pet-card .rk-chip { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border: 1px solid var(--border, #d4d4d8); border-radius: 999px; font-size: 12px; font-weight: 400; margin: 0; cursor: pointer; }
+  .pet-card .rk-chip:has(input:checked) { border-color: var(--st-brand, #e0a800); background: color-mix(in srgb, var(--st-brand, #fac724) 14%, transparent); }
+  @media (max-width: 520px) { .pet-card .rk-row { grid-template-columns: 1fr; gap: 4px; } }
+  .pet-card:not(.full) .rk-row { grid-template-columns: 1fr; gap: 4px; }
+  .pet-card.full .rk-ownmode { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .pet-card .rk-lists input { font-size: 12px; padding: 3px 7px; border: 1px solid var(--border, #e4e4e7); border-radius: 6px; }
+  .pet-card .rk-moves label { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 400; margin: 0; }
+  .pet-card .pick [data-pin].turn { border: 2px dashed var(--st-brand, #e0a800); }
+  .pet-card .pick [data-pin].turn::after, .pet-card .pick .rk-ownit.turn::after { content: attr(data-turn); position: absolute; top: 3px; right: 3px; min-width: 17px; padding: 0 3px; box-sizing: border-box; height: 17px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; background: var(--st-brand, #fac724); color: #3a2a00; }
+  .pet-card .pick .rk-ownit { position: relative; }
+  .pet-card .pick .rk-ownit.turn:not(.on) { border: 2px dashed var(--st-brand, #e0a800); }
+  .pet-card .rk-ownlist.dragging { user-select: none; cursor: copy; }
+  .pet-card .rk-ownhelp { font-size: 11.5px; line-height: 1.45; padding: 7px 9px; margin: 6px 0; border-radius: 8px; background: color-mix(in srgb, var(--st-brand, #fac724) 10%, transparent); }
+  .pet-card .rk-ownhelp .rk-ownnow { display: block; margin-top: 4px; }
+  .pet-card .pick .rk-ownit span button[data-ownpin].on { color: var(--st-brand, #e0a800); }
   .pet-card .pick .rk-ownplus { font-size: 20px; line-height: 34px; height: 34px; font-weight: 400; }
   .pet-card .rk-ownform { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
   .pet-card .rk-ownform[hidden] { display: none; }
@@ -303,20 +336,32 @@
   .pet-card .rk-ownbtns { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
   .pet-card .rk-ownbtns .rk-ownmsg { flex: 1; font-size: 11px; color: var(--danger, #dc2626); }
   .pet-card .pick .rk-ownbtns button, .pet-card .pick .rk-ownform label { flex-direction: row; padding: 4px 10px; font-size: 12px; }
-  .pet-card .rk-ownlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 4px; }
+  .pet-card .rk-ownlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+  .pet-card.full .rk-ownlist, .pet-card.full .rk-sheet .rk-ownlist { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+  .pet-card.full .pick .rk-ownit img { width: 112px; height: 112px; }
+  .pet-card.full .pick .rk-ownit { font-size: 12px; }
+  .pet-card .rk-owngrp { grid-column: 1 / -1; font-size: 11px; margin: 4px 0 0; }
+  .pet-card .rk-owntick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 4px; }
+  .pet-card .pick .rk-owntick select, .pet-card .pick .rk-owntick button { font-size: 11px; padding: 2px 6px; }
+  .pet-card .pick .rk-ownmode select, .pet-card .pick .rk-owntick select { width: auto; max-width: 100%; display: inline-block; font-size: 11px; padding: 0 2px; margin: 0 2px; }
+  .pet-card .pick .rk-ownform small.rk-ownmv { white-space: nowrap; font-size: 10px; }
   .pet-card .pick .rk-ownstep { display: flex; align-items: center; gap: 2px; font-size: 10px; }
   .pet-card .pick .rk-ownit select { width: 100%; max-width: 64px; font-size: 10px; padding: 0; border-radius: 4px; }
   .pet-card .pick .rk-ownit { display: flex; flex-direction: column; align-items: center; gap: 1px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; padding: 3px 2px; }
   .pet-card .pick .rk-ownit.on { border-color: var(--st-brand, #fac724); background: color-mix(in srgb, var(--st-brand, #fac724) 16%, transparent); }
   .pet-card .pick .rk-ownit > button { border: 0; padding: 0; background: none; }
-  .pet-card .pick .rk-ownit img { width: 40px; height: 40px; object-fit: contain; display: block; }
-  .pet-card .pick .rk-ownit span { display: flex; gap: 2px; }
-  .pet-card .pick .rk-ownit span button { border: 0; padding: 0 4px; font-size: 10px; background: none; min-width: 0; }
+  .pet-card .pick .rk-ownit img { width: 72px; height: 72px; object-fit: contain; display: block; }
+  .pet-card .pick .rk-ownit span { display: flex; gap: 4px; justify-content: center; margin: 2px 0; }
+  .pet-card .pick .rk-ownit span button { border: 1px solid var(--border, #e4e4e7); border-radius: 6px; padding: 0; width: 26px; height: 24px; font-size: 13px; line-height: 1; background: var(--card, #fff); min-width: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+  .pet-card .pick .rk-ownit span button[data-ownpin] { font-size: 17px; }
+  .pet-card .pick .rk-ownit span button:hover { border-color: var(--st-brand, #e0a800); }
+  .pet-card.full .pick .rk-ownit span button { width: 32px; height: 28px; font-size: 15px; } .pet-card.full .pick .rk-ownit span button[data-ownpin] { font-size: 20px; }
   .pet-card .pick .rk-ownday { display: flex; gap: 6px; align-items: flex-start; font-size: 11.5px; font-weight: 400; margin: 2px 0; }
   .pet-card .pick .rk-ownday input { flex: 0 0 auto; width: 14px; height: 14px; margin: 1px 0 0; }
   .pet-card .rk-sheet { display: flex; flex-direction: column; gap: 6px; border: 1px dashed var(--border, #e4e4e7); border-radius: 8px; padding: 6px; }
   .pet-card .pick .rk-sheet label.rk-ownit { cursor: pointer; font-weight: 400; margin: 0; }
-  .pet-card .pick .rk-sheet label.rk-ownit small { display: flex; align-items: center; gap: 3px; }
+  .pet-card .rk-sheet label.rk-ownit { display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .pet-card .pick .rk-sheet label.rk-ownit small, .pet-card .rk-sheet label.rk-ownit small { display: flex; align-items: center; justify-content: center; gap: 3px; flex-wrap: wrap; line-height: 1.2; }
   .pet-card .pick button[data-ownx].sure { border-color: #dc2626; color: #dc2626; }
   .pet-card .pick small { font-size: 10px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .pet-card .pick .pet-drop { display: none; }
@@ -349,6 +394,7 @@
   .pet-card.full .go { width: 44px; height: 44px; font-size: 17px; border-radius: 50%; }
   .pet-card.full .nl { padding: 4px 24px 0; margin: 0; flex-direction: row; flex-wrap: wrap; }
   .pet-card.full .nl button { font-size: 12px; }
+  .pet-card.full .pick { grid-auto-rows: max-content; align-content: start; flex: 0 1 auto; min-height: 140px; max-height: 64vh; overflow-y: auto; overscroll-behavior: contain; }
   .pet-card.full .pet-grip { display: none; } .pet-card.full .pick { padding: 12px 24px; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; } .pet-card.full .pick svg { width: 40px; height: 40px; }
   .pet-card.full .ft { padding: 6px 24px 14px; gap: 16px; } .pet-card.full .ft button { font-size: 12.5px; }
   .pet-card.full.sv .chat { padding-top: 16px; }
@@ -445,14 +491,20 @@
     const k = name || pick(Object.keys(TRICKS));
     for (const t of Object.keys(TRICKS)) me.classList.remove("rk-" + t);
     void me.offsetWidth; me.classList.add("rk-" + k);
-    clearTimeout(trickT); trickT = setTimeout(() => me.classList.remove("rk-" + k), TRICKS[k]);
+    const mv = k === "special" ? moveMs() : TRICKS[k]; me.style.setProperty("--rk-mvs", moveMs() / 1000 + "s");
+    clearTimeout(trickT); trickT = setTimeout(() => me.classList.remove("rk-" + k), mv);
     return k;
   }
 
   // Your own looks (＋ My own): any number of pictures in "petOwnLook" {list, byDay, pick}, this computer only. With byDay the
   // look steps up with the day: the first at 0h, the last when today's tracked time reaches the target (else the estimate).
   const OK_SRC = /^data:image\/(png|gif|webp|jpeg|svg\+xml)[;,]/;
-  const ownSet = (g) => { const o = (g && g.petOwnLook) || {}, list = (Array.isArray(o.list) ? o.list : o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && OK_SRC.test(String(x.src))); return { list, byDay: !!o.byDay, pick: Math.min(Math.max(0, Number(o.pick) || 0), Math.max(0, list.length - 1)) }; };
+  let ownMsgT = "", ownMsgTo = 0, lastSwitchAt = 0;
+  const moveMs = () => [900, 1500, 2500, 4000].includes(Number((G.settings || {}).petMoveMs)) ? Number(G.settings.petMoveMs) : 4000; // Move speed (Very slow unless chosen)
+  const ownNowInner = () => { const o = ownSet(G), n = o.list.length, cur = ownIdx(G), tn = !o.byDay && o.turns > 0 && n > 1, marked = o.list.filter((x) => x.day).length, nm = cur >= 0 && o.list[cur] ? String(o.list[cur].name || "look " + (cur + 1)) : "", p = (o.turns || 1) * 60000, left = Math.max(1, Math.ceil((p - (Date.now() % p)) / 1000));
+    return "Now: <b>" + esc(nm) + "</b> \u00b7 " + (tn ? "next switch in " + (left < 60 ? left + " sec" : Math.ceil(left / 60) + " min") : "changes as your tracked time grows") + " \u00b7 " + (marked ? marked + " looks marked" : "none marked, so all " + n + " take part"); };
+  const ownKey = (x) => (x.set || "") + "|" + (x.name || "");
+  const ownSet = (g) => { const o = (g && g.petOwnLook) || {}, list = (Array.isArray(o.list) ? o.list : o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && OK_SRC.test(String(x.src))); return { list, byDay: !!o.byDay, turnsMove: !!o.turnsMove, lists: Array.isArray(o.lists) ? o.lists.slice(0, 30) : [], listOn: Number.isInteger(o.listOn) && o.listOn >= 0 && Array.isArray(o.lists) && o.listOn < Math.min(30, o.lists.length) ? o.listOn : -1, turns: Math.max(0, Math.min(240, Number(o.turns) || 0)), pick: Math.min(Math.max(0, Number(o.pick) || 0), Math.max(0, list.length - 1)) }; };
   const dayGoal = (g) => { const st = (g && g.clickupState) || {}; return Number(st.targetMs) || Number(st.estimateMs) || 0; };
   const ownIdx = (g) => ownIdxArt((g && g.petOwnLook) || {}, g && g.clickupState);
   const ownSrc = (g) => { const i = ownIdx(g); return i < 0 ? "" : String(ownSet(g).list[i].src); };
@@ -698,7 +750,7 @@
   const hm = (ms) => { const m = Math.round(ms / 60000); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + (m % 60) + "m"; };
   let idleLine = "", idleMood = "";
   let sentMood = "", sentAt = 0;
-  let G = {}, nudges = [], mood = "", partyUntil = 0, lastDone = null, shownKey = "", line = "", lineUntil = 0;
+  let G = {}, nudges = [], mood = "", partyUntil = 0, lastOver = 0, lastDone = null, shownKey = "", line = "", lineUntil = 0;
   const goto = (a) => {
     if (!a) return;
     if (a.url) { window.open(a.url, "_blank", "noopener"); return; }
@@ -728,10 +780,17 @@
   const lookNow = () => { const c = avOf(G); return c === "own" ? "own" : c === "ranky" ? "plain" : "c:" + c; };
   // ＋ My own look: attach a picture (PNG, GIF, WebP, JPEG or SVG) or paste SVG code. 1 MB at most.
   const OWN_MAX = 1048576;
+  // one section per set (its men, then its women): a look added later joins its set instead of starting a second section
+  const ownGroup = (o) => { const pk = o.list[o.pick], sets = [...new Set(o.list.map((x) => x.set || ""))], out = [];
+    for (const k of sets) { const xs = o.list.filter((x) => (x.set || "") === k); for (const g of [...new Set(xs.map((x) => x.group || ""))]) out.push(...xs.filter((x) => (x.group || "") === g)); }
+    o.list = out; if (pk) o.pick = Math.max(0, out.indexOf(pk)); };
+  // a look from a sheet that is already in your looks (same name in the same set, or the same picture)
+  const ownHas = (c) => ownSet(G).list.some((x) => (c.poses && x.poses && x.name && x.name === c.name && (!x.set || x.set === c.set)) || x.src === c.src);
   async function putOwn(o) {
+    ownGroup(o);
     if (!o.list.length) { await chrome.storage.local.remove("petOwnLook"); G.petOwnLook = null; setLook("plain"); ownOpen = true; paintCard(); return; }
     if (o.list.reduce((a, x) => a + x.src.length, 0) > OWN_MAX * 5) throw new Error("Your looks together are over about 4 MB. Use smaller pictures (WebP or PNG under 300 KB each).");
-    const v = { list: o.list, byDay: !!o.byDay, pick: o.pick, at: Date.now() };
+    const v = { list: o.list, byDay: !!o.byDay, turns: Number(o.turns) || 0, turnsMove: !!o.turnsMove && Number(o.turns) > 0, lists: o.lists || [], listOn: Number.isInteger(o.listOn) ? o.listOn : -1, pick: o.pick, at: Date.now() };
     await chrome.storage.local.set({ petOwnLook: v });
     G.petOwnLook = v; setLook("own"); ownOpen = true; paintCard(); // the picker shows the new list
   }
@@ -969,27 +1028,93 @@
       L.tail = { src: c.toDataURL("image/webp", 0.92), box: [pc(x0), pc(y0), pc(w), pc(h)], piv: [pc(px), pc(py)] }; });
     return true;
   }
-  window.PcmRankySheet = { sliceSheet };
+  // A sheet that lists its own looks: a "pcm-looks" note inside the PNG gives the grid (4 cells a row, each row one look:
+  // the look, then the 3 poses its move plays) and each row's name, group and what its move does. No guessing where looks are.
+  function sheetList(src) {
+    try {
+      if (!/^data:image\/png;base64,/.test(src)) return null;
+      const bin = atob(src.slice(src.indexOf(",") + 1)), u32 = (i) => ((bin.charCodeAt(i) << 24) >>> 0) + (bin.charCodeAt(i + 1) << 16) + (bin.charCodeAt(i + 2) << 8) + bin.charCodeAt(i + 3);
+      let p = 8, meta = null;
+      while (p + 12 <= bin.length && !meta) { const n = u32(p), t = bin.slice(p + 4, p + 8); if (t === "IEND") break;
+        if (t === "tEXt") { const d = bin.slice(p + 8, p + 8 + n), z = d.indexOf("\0"); if (d.slice(0, z) === "pcm-looks") meta = JSON.parse(d.slice(z + 1)); }
+        p += 12 + n; }
+      if (!meta || Math.round(meta.cols) !== 4 || !(meta.cell >= 64 && meta.cell <= 2048) || !Array.isArray(meta.looks)) return null;
+      const looks = meta.looks.slice(0, 200).map((l) => ({ name: String(l.name || "").slice(0, 40), group: String(l.group || "").slice(0, 20), note: String(l.move || "").slice(0, 120), y: Math.round(Number(l.y)) })).filter((l) => l.y >= 0);
+      return looks.length ? { cols: 4, cell: Math.round(meta.cell), looks, title: String(meta.title || "").replace(/\s*anime avatars\s*$/i, "").slice(0, 40) } : null;
+    } catch (e) { return null; } }
+  async function cutPoses(src, meta) {
+    const img = new Image(); img.src = src; await img.decode();
+    const S = 384, N = S * S, R = 3, c = document.createElement("canvas"); c.width = c.height = S;
+    const x = c.getContext("2d", { willReadFrequently: true }); x.imageSmoothingQuality = "high";
+    const out = [];
+    for (const l of meta.looks) {
+      if (l.y + meta.cell > img.naturalHeight || meta.cols * meta.cell > img.naturalWidth) continue;
+      const pics = [];
+      for (let i = 0; i < meta.cols; i++) {
+        x.clearRect(0, 0, S, S); x.drawImage(img, i * meta.cell, l.y, meta.cell, meta.cell, 0, 0, S, S);
+        const d = x.getImageData(0, 0, S, S), A = d.data, bg = new Uint8Array(N), nh = new Uint8Array(N), near = new Uint8Array(N);
+        for (let q = 0; q < N; q++) { const p = q * 4; if (A[p + 1] > 200 && A[p + 1] - Math.max(A[p], A[p + 2]) > 170) bg[q] = 1; }
+        // only pixels within 3 px of the screen are keyed (edges mixed with it); further in the picture stays solid, green hair too
+        for (let y = 0; y < S; y++) for (let X = 0; X < S; X++) { let f = 0; for (let k = -R; k <= R && !f; k++) { const Z = X + k; if (Z >= 0 && Z < S && bg[y * S + Z]) f = 1; } nh[y * S + X] = f; }
+        for (let y = 0; y < S; y++) for (let X = 0; X < S; X++) { let f = 0; for (let k = -R; k <= R && !f; k++) { const Z = y + k; if (Z >= 0 && Z < S && nh[Z * S + X]) f = 1; } near[y * S + X] = f; }
+        for (let q = 0; q < N; q++) { const p = q * 4; if (bg[q]) { A[p + 3] = 0; continue; } if (!near[q]) continue;
+          const r = A[p], g = A[p + 1], b = A[p + 2], al = Math.max(0, Math.min(1, 1 - (g - Math.max(r, b) - 20) / 180));
+          if (al < 0.03) { A[p + 3] = 0; continue; }
+          A[p] = Math.min(255, Math.round(r / al)); A[p + 2] = Math.min(255, Math.round(b / al));
+          A[p + 1] = Math.min(Math.max(0, Math.round((g - (1 - al) * 255) / al)), Math.max(A[p], A[p + 2])); A[p + 3] = Math.round(al * 255); }
+        x.putImageData(d, 0, 0); pics.push(c.toDataURL("image/webp", 0.85));
+      }
+      // the desktop Ranky gets a small copy of the look and its poses (the Tracker takes pictures up to 60,000 characters)
+      let small = "", smallPoses = [];
+      for (const [px, q] of [[200, 0.75], [160, 0.7], [128, 0.65]]) { small = await smallOf(pics[0], px, q); smallPoses = []; for (const s of pics.slice(1)) smallPoses.push(await smallOf(s, px, q));
+        if (small.length + smallPoses.reduce((a, s) => a + s.length, 0) < 44000) break; }
+      out.push({ src: pics[0], poses: pics.slice(1, 4), set: meta.title || "", name: l.name, group: l.group, note: l.note, mini: await smallOf(pics[0], 128, 0.7), small, smallPoses });
+    }
+    return out;
+  }
+  window.PcmRankySheet = { sliceSheet, sheetList, cutPoses };
   let ownOpen = false; // the My own form stays open while you add several looks
-  let sheetCuts = null, sheetPick = new Set(), sheetBusy = ""; // Split a sheet: the looks found, which are ticked
+  let drag = null, dragDone = false, dragUpOn = false, ownQ = "", sheetCuts = null, sheetPick = new Set(), sheetBusy = ""; // Split a sheet: the looks found, which are ticked
   const sheetBox = () => sheetBusy ? '<div class="rk-sheet"><small>' + esc(sheetBusy) + "</small></div>" : !sheetCuts ? "" : '<div class="rk-sheet"><small>' + (sheetCuts.length ? sheetCuts.length + " looks found, in order (row by row, left to right). Tick the ones to add:" : "No looks found. The sheet needs a plain light background with space between the looks.") + '</small><div class="rk-ownlist">'
-    + sheetCuts.map((c, i) => '<label class="rk-ownit' + (sheetPick.has(i) ? " on" : "") + '"><img src="' + esc(c.src) + '" alt="" /><small><input type="checkbox" data-sheetpick="' + i + '"' + (sheetPick.has(i) ? " checked" : "") + " /> " + (i + 1) + "</small></label>").join("")
+    + sheetCuts.map((c, i) => '<label class="rk-ownit' + (sheetPick.has(i) ? " on" : "") + '"><img src="' + esc(c.src) + '" alt="" /><small><input type="checkbox" data-sheetpick="' + i + '"' + (sheetPick.has(i) ? " checked" : "") + " /> " + (c.name ? esc(c.name) : i + 1) + (ownHas(c) ? ' <em class="rk-had">already added</em>' : "") + "</small></label>").join("")
     + '</div><div class="rk-ownbtns"><button type="button" data-sheetno>Cancel</button>' + (sheetCuts.length ? '<button type="button" data-sheetadd>Add ticked (' + sheetPick.size + ")</button>" : "") + "</div></div>";
   const svgSrc = (code) => { const t = String(code || "").trim().replace(/^<\?xml[^>]*>\s*/i, ""); if (!/^<svg[\s>]/i.test(t) || !/<\/svg>\s*$/i.test(t)) throw new Error("Paste SVG code that starts with <svg and ends with </svg>."); if (t.length > OWN_MAX) throw new Error("That code is over 1 MB."); return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(t); };
-  const ownPick = () => (ownSrc(G) ? '<button type="button" data-look="own" title="Your own look' + (ownSet(G).byDay ? "s (they change with your day)" : "") + '" aria-pressed="' + (lookNow() === "own") + '"><img class="rk-ownpick" src="' + esc(ownSrc(G)) + '" alt="" /><small>Mine</small></button><button type="button" data-ownx title="Remove all your own looks (asks once more)"><b class="rk-ownplus">\u2715</b><small>Remove</small></button>' : "")
+  // pinned looks: one click wears it, Ctrl+click adds/removes it from the looks Ranky takes turns through
+  const pinPicks = () => { const o = ownSet(G), cur = avOf(G) === "own" ? ownIdx(G) : -1, rot = o.byDay || o.turns > 0;
+    const chain = rot ? ownChainArt(o).filter((i) => o.list[i]) : [], show = chain.concat(o.list.map((x, i) => i).filter((i) => o.list[i].pin && !chain.includes(i))); // every marked look (in switching order), then pinned ones
+    return show.map((i) => { const x = o.list[i]; return '<button type="button" data-pin="' + i + '" class="' + (rot && x.day ? "turn" : "") + '"' + (rot && x.day ? ' data-turn="' + (ownChainArt(o).indexOf(i) + 1) + '"' : "") + ' title="' + esc((x.name || "Pinned look") + " - click to wear, Ctrl+click to mark or unmark it for switching") + '" aria-pressed="' + (i === cur) + '"><img class="rk-ownpick" src="' + esc(x.mini || x.src) + '" alt="" /><small>' + esc(String(x.name || "Pinned").split(" ")[0].slice(0, 12)) + "</small></button>"; }).join(""); };
+  const ownPick = () => pinPicks() + (ownSrc(G) ? '<button type="button" data-look="own" title="Your own look' + (ownSet(G).byDay ? "s (they change with your day)" : "") + '" aria-pressed="' + (lookNow() === "own") + '"><img class="rk-ownpick" src="' + esc(ownSrc(G)) + '" alt="" /><small>Mine</small></button><button type="button" data-ownx title="Remove all your own looks (asks once more)"><b class="rk-ownplus">\u2715</b><small>Remove</small></button>' : "")
     + '<button type="button" data-ownadd title="Use your own pictures or SVG for Ranky (stays on this computer)"><b class="rk-ownplus">＋</b><small>My own</small></button>';
   // The list of your looks: Stay on one look / Change through my day, then the looks: click one to wear it, ◀ earlier, ✕ remove, In my day.
   const ownList = () => { const o = ownSet(G), n = o.list.length, goal = dayGoal(G), cur = ownIdx(G), ch = ownChainArt(o); if (!n) return "";
-    const day = !!o.byDay && n > 1, tgt = goal ? hm(goal) + " target" : "day's target";
+    const owngrp = (l, i) => { const x = l[i], p = l[i - 1] || {}, sc = !!x.set && x.set !== (p.set || ""), gc = !!x.group && (sc || x.group !== p.group); const inSet = sc && l.length > 1 && l.some((y) => (y.set || "") !== (x.set || "")) ? l.filter((y) => (y.set || "") === (x.set || "")) : null;
+      return sc || gc ? '<b class="rk-owngrp">' + esc([sc ? x.set : "", gc ? x.group : ""].filter(Boolean).join(" \u00b7 ")) + (inSet ? '<label class="rk-setuse" title="Mark every look in this set, so it takes part in Take turns or Through my day"><input type="checkbox" data-ownsetuse="' + esc(x.set || "") + '"' + (inSet.every((y) => y.day) ? " checked" : "") + " /> Use this set</label>" : "") + "</b>" : ""; };
+    const day = !!o.byDay && n > 1, turns = !day && Number(o.turns) > 0 && n > 1, tgt = goal ? hm(goal) + " target" : "day's target";
+    const rot = day || turns, marked = o.list.filter((x) => x.day).length, nowName = cur >= 0 && o.list[cur] ? String(o.list[cur].name || "look " + (cur + 1)) : "";
+    const tsel = '<select data-ownturns aria-label="Minutes between looks">' + [["move", "each Move, then 1 sec"], [0.5, "30 sec"], [1, "1 min"], [2, "2 min"], [3, "3 min"], [5, "5 min"], [10, "10 min"], [15, "15 min"], [30, "30 min"], [60, "60 min"]].map(([m, t]) => '<option value="' + m + '"' + ((m === "move" ? o.turnsMove : !o.turnsMove && Math.abs((Number(o.turns) || 5) - m) < 1e-6) ? " selected" : "") + ">" + t + "</option>").join("") + "</select>";
+    const two = "Add 2 or more looks first.";
     const mode = '<div class="rk-ownmode" role="radiogroup" aria-label="How Ranky uses your looks">'
-      + '<label><input type="radio" name="rkownmode" data-ownmode="stay"' + (day ? "" : " checked") + ' /> <b>Stay on one look</b><small>Click a look below: Ranky wears it all day.</small></label>'
-      + '<label' + (n < 2 ? ' class="off"' : "") + '><input type="radio" name="rkownmode" data-ownmode="day"' + (day ? " checked" : "") + (n < 2 ? " disabled" : "") + ' /> <b>Change through my day</b><small>' + (n < 2 ? "Add 2 or more looks first." : "Tick <i>In my day</i> on the looks to use, in order (◀ moves one earlier). Ranky starts on the first and reaches the last at your " + esc(tgt) + ", as your tracked time grows. None ticked = all of them.") + '</small></label></div>';
-    return mode + '<div class="rk-ownlist">' + o.list.map((x, i) => '<div class="rk-ownit' + (i === cur ? " on" : "") + '"><button type="button" data-ownuse="' + i + '" title="' + esc(x.name || "My look") + '"><img src="' + esc(x.src) + '" alt="" /></button><small>' + (day && ch.length > 1 && ch.includes(i) ? (ch.indexOf(i) ? "from " + (goal ? hm(goal * ch.indexOf(i) / (ch.length - 1)) : Math.round(100 * ch.indexOf(i) / (ch.length - 1)) + "%") : "start") : esc(String(i + 1))) + "</small><span>" + (i ? '<button type="button" data-ownup="' + i + '" title="Earlier in the day">\u25C0</button>' : "") + '<button type="button" data-owndel="' + i + '" title="Remove this look">\u2715</button></span><select data-ownmove="' + i + '" title="What this look does for its special move">' + [["power", "Power up"], ["jump", "Jump"], ["ball", "Energy ball"], ["orbit", "Orbit"], ["sparks", "Sparks"]].map(([v, t]) => '<option value="' + v + '"' + ((x.move || "power") === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>" + (day ? "<label class=\"rk-ownstep\" title=\"Use this look in Change through my day\"><input type=\"checkbox\" data-ownstep=\"" + i + "\"" + (x.day ? " checked" : "") + " /> In my day</label>" : "") + "</div>").join("") + "</div>"; };
-  const ownForm = () => '<div class="rk-ownform"' + (ownOpen ? "" : " hidden") + '>' + ownList() + '<small>Your own looks for Ranky, as many as you like. They stay in this Chrome only: it isn\u2019t synced to Drive, backups or the team hub. Use only pictures you made or have the right to use.</small>'
-    + '<label class="rk-ownfile">Split a sheet of looks <input type="file" data-ownsheet accept="image/png,image/gif,image/webp,image/jpeg" /></label>' + sheetBox()
+      + '<label><input type="radio" name="rkownmode" data-ownmode="stay"' + (rot ? "" : " checked") + ' /> <b>One look</b><small>Ranky wears the look you click.</small></label>'
+      + '<label' + (n < 2 ? ' class="off"' : "") + '><input type="radio" name="rkownmode" data-ownmode="turns"' + (turns ? " checked" : "") + (n < 2 ? " disabled" : "") + ' /> <b>Take turns</b><small>' + (n < 2 ? two : "Ranky switches between your marked looks in their number order. Choose how often in <i>Switch looks every</i> below.") + "</small></label>"
+      + '<label' + (n < 2 ? ' class="off"' : "") + '><input type="radio" name="rkownmode" data-ownmode="day"' + (day ? " checked" : "") + (n < 2 ? " disabled" : "") + ' /> <b>Through my day</b><small>' + (n < 2 ? two : "Ranky moves through your marked looks in number order as your tracked time grows: the first at the start of the day, the last at your " + esc(tgt) + ". \u25C0 moves a look earlier.") + "</small></label></div>"
+      + (n > 1 ? '<div class="rk-ownhelp"><b>Mark the looks to switch between:</b> Ctrl+click a look, or hold the mouse on a look and drag across others, or mark a whole group below. Marked looks get a gold number: the order Ranky switches in (\u25C0 moves a look one place earlier). A plain click wears just that one look.'
+        + (rot ? '<span class="rk-ownnow">' + ownNowInner() + "</span>" : "") + "</div>" : "");
+    const st = G.settings || {}, every = Number(st.petMoveEvery) || 0;
+    const spd = '<select data-movespeed aria-label="Move speed">' + [[900, "Fast"], [1500, "Normal"], [2500, "Slow"], [4000, "Very slow"]].map(([v, t]) => '<option value="' + v + '"' + (moveMs() === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>";
+    const row = (lbl, ctl) => '<div class="rk-row"><span class="rk-lbl">' + lbl + '</span><div class="rk-ctl">' + ctl + "</div></div>";
+    const lon = o.listOn >= 0 && o.lists[o.listOn] ? o.listOn : -1;
+    const lists = n > 1 ? row("Saved lists", '<select data-ownlist aria-label="Saved switch lists"><option value="">' + (o.lists.length ? "Use a saved list\u2026" : "None saved yet") + "</option>" + o.lists.map((l, k) => '<option value="' + k + '"' + (k === lon ? " selected" : "") + ">" + esc(l.name) + " (" + l.marks.length + ")</option>").join("") + '</select><button type="button" class="pri" data-ownlistnew title="Clears every mark, so you can mark this list\u2019s looks from scratch">+ New empty list</button><button type="button" data-ownlistsave>Save marks as a new list</button>' + (lon >= 0 ? '<button type="button" data-ownlistupd>Save changes to \u201c' + esc(o.lists[lon].name) + '\u201d</button><button type="button" data-ownlistdel>Delete \u201c' + esc(o.lists[lon].name) + "\u201d</button>" : "") + '<span class="rk-listname" hidden><input type="text" data-ownlistname maxlength="40" placeholder="Name, e.g. Naruto men" aria-label="List name" /><button type="button" class="pri" data-ownlistok>Save</button></span><small class="rk-hint">' + (lon >= 0 ? "Using <b>" + esc(o.lists[lon].name) + "</b>. Change its marks, then Save changes. " : "") + "<b>+ New empty list</b> clears all marks: then mark the looks you want (Ctrl+click, drag, or Use this set) and press Save.</small>") : "";
+    const chip = (k, t) => '<label class="rk-chip"><input type="checkbox" data-moveopt="' + k + '"' + (st[k] !== false ? " checked" : "") + " /> " + t + "</label>";
+    const moves = '<div class="rk-panel">' + lists + "__TICK__" + (turns ? row("Switch looks every", tsel + '<small class="rk-hint">How long each marked look stays before the next one comes in.</small>') : "") + row("Move speed", spd + '<small class="rk-hint">How fast a look plays its pictures during a Move.</small>') + row("Play Moves", '<select data-moveevery aria-label="Play moves">' + [[0, "only when something happens"], [-1, "non-stop: each Move, then 1 sec"], [0.5, "every 30 sec"], [1, "every 1 min"], [2, "every 2 min"], [3, "every 3 min"], [5, "every 5 min"], [10, "every 10 min"], [15, "every 15 min"], [30, "every 30 min"], [60, "every 60 min"]].map(([v, t]) => '<option value="' + v + '"' + (every === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>" + chip("petMoveDone", "when a task is done") + chip("petMoveOver", "when a task passes its estimate") + '<small class="rk-hint">Plays the current look\u2019s Move. It does not change the look.</small>') + "</div>";
+    const sets = [...new Set(o.list.map((x) => x.set || ""))];
+    const tick = n > 1 ? row("Mark a group", '<select data-owntickset aria-label="Which looks"><option value="*">All sets</option>' + sets.map((s) => '<option value="' + esc(s) + '">' + esc(s || "My other looks") + "</option>").join("") + '</select><select data-owntickwho aria-label="Who"><option value="*">Everyone</option><option>Men</option><option>Women</option><option value="pin">Pinned \u2605</option></select><button type="button" class="pri" data-owntick>Mark these</button><button type="button" data-owntickno>Clear marks</button>') : "";
+    const find = o.list.length > 6 ? '<input type="search" class="rk-ownq" data-ownq placeholder="Search your looks (name, set, men, women)" aria-label="Search your looks" value="' + esc(ownQ) + '" />' : "";
+    return mode + moves.replace("__TICK__", () => tick) + find + '<div class="rk-ownlist">' + o.list.map((x, i) => owngrp(o.list, i) + '<div class="rk-ownit' + (i === cur ? " on" : "") + (rot && x.day ? " turn" : "") + '"' + (rot && x.day ? ' data-turn="' + (ownChainArt(o).indexOf(i) + 1) + '"' : "") + ' data-find="' + esc([x.name, x.set, x.group, x.note].filter(Boolean).join(" ").toLowerCase()) + '"><button type="button" data-ownuse="' + i + '" title="' + esc((x.name || "My look") + (x.note ? ": " + x.note : "")) + '"><img src="' + esc(x.src) + '" alt="" draggable="false" /></button><small>' + (day && ch.length > 1 && ch.includes(i) ? (ch.indexOf(i) ? "from " + (goal ? hm(goal * ch.indexOf(i) / (ch.length - 1)) : Math.round(100 * ch.indexOf(i) / (ch.length - 1)) + "%") : "start") : esc(x.group ? String(x.name || i + 1) : String(i + 1))) + "</small><span>" + (i && (o.list[i - 1].set || "") === (x.set || "") ? '<button type="button" data-ownup="' + i + '" title="Move one place earlier (switching order)">\u25C0</button>' : "") + '<button type="button" data-ownpin="' + i + '" class="' + (x.pin ? "on" : "") + '" title="' + (x.pin ? "Unpin" : "Pin to the top of this card and the desktop Look menu") + '">' + (x.pin ? "\u2605" : "\u2606") + '</button><button type="button" data-owndel="' + i + '" title="Remove this look">\u2715</button></span>' + (x.poses ? '<small class="rk-ownmv" title="' + esc(x.note || "Plays its poses") + '">Own moves</small>' : '<select data-ownmove="' + i + '" title="What this look does for its special move">' + [["power", "Power up"], ["jump", "Jump"], ["ball", "Energy ball"], ["orbit", "Orbit"], ["sparks", "Sparks"]].map(([v, t]) => '<option value="' + v + '"' + ((x.move || "power") === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>") + (day || turns ? "<label class=\"rk-ownstep\" title=\"Use this look when Ranky changes looks\"><input type=\"checkbox\" data-ownstep=\"" + i + "\"" + (x.day ? " checked" : "") + " /> " + (day ? "In my day" : "In turns") + "</label>" : "") + "</div>").join("") + "</div>"; };
+  const ownForm = () => '<div class="rk-ownform"' + (ownOpen ? "" : " hidden") + '>' + ownList() + '<small>Your own looks for Ranky, as many as you like. With Drive Sync signed in they are saved to your Google Drive, so a new computer or a reinstall gets them back (removed ones stay removed). Not shared with the team hub. Use only pictures you made or have the right to use.</small>'
+    + '<label class="rk-ownfile">Split a sheet of looks <input type="file" data-ownsheet multiple accept="image/png,image/gif,image/webp,image/jpeg,.zip,application/zip" /></label>' + sheetBox()
     + '<label class="rk-ownfile">Attach a picture <input type="file" accept="image/png,image/gif,image/webp,image/jpeg,image/svg+xml,.svg" /></label>'
     + '<textarea rows="3" spellcheck="false" placeholder="…or paste SVG code (&lt;svg …&gt; … &lt;/svg&gt;)"></textarea>'
-    + '<div class="rk-ownbtns"><span class="rk-ownmsg" aria-live="polite"></span>' + (ownSrc(G) ? '<button type="button" data-ownrm>Remove all mine</button>' : "") + '<button type="button" data-ownsave>Add this look</button></div></div>';
+    + '<div class="rk-ownbtns"><span class="rk-ownmsg" aria-live="polite">' + esc(ownMsgT) + "</span>" + (ownSrc(G) ? '<button type="button" data-ownrm>Remove all mine</button>' : "") + '<button type="button" data-ownsave>Add this look</button></div></div>';
   const costumePicks = () => Object.keys(COSTUMES).map((k) => '<button type="button" data-look="c:' + k + '" title="' + esc(COSTUMES[k].name) + '" aria-pressed="' + (lookNow() === "c:" + k) + '">' + svg("happy", "", k, 0) + "<small>" + esc(COSTUMES[k].name) + "</small></button>").join("");
   function paint() {
     const now = Date.now(), off = !!(G.settings && G.settings.petOff);
@@ -1424,7 +1549,9 @@
     paintChat();
   }
   let lookOpen = false; // the look picker stays folded until 🎨 is pressed
-  function paintCard() {
+  // a repaint (another look picked, a pin) keeps the look list where it was scrolled
+  function paintCard() { const pk0 = card.querySelector(".pick"), keep = [card.scrollTop, pk0 ? pk0.scrollTop : 0]; paintCard0(); card.scrollTop = keep[0]; const pk1 = card.querySelector(".pick"); if (pk1) pk1.scrollTop = keep[1]; }
+  function paintCard0() {
     card.innerHTML = '<button type="button" class="pet-grip" title="Drag to make the chat bigger (double-click: normal size)" aria-label="Resize the chat"></button>' + '<div class="pc-hd"><span class="pc-av" aria-hidden="true">' + svg("happy", "", avOf(G), 0) + '</span><div class="pc-tt"><h4>Ranky</h4><small>Your work helper</small></div><span class="pc-hb">' +
       '<button type="button" data-looks title="Change my look" aria-label="Change my look" aria-pressed="' + lookOpen + '">' + ICON.look + "</button>" +
       '<button type="button" data-new title="New chat" aria-label="New chat">' + ICON.plus + "</button>" +
@@ -1469,29 +1596,88 @@
       const files = atts; atts = []; paintAtts();
       ask(q, undefined, files);
     };
+    card.querySelectorAll("[data-pin]").forEach((b) => { b.onclick = async (e) => { const i = Number(b.dataset.pin), o = ownSet(G), x = o.list[i]; if (!x) return;
+      if (e.ctrlKey || e.metaKey) { x.day = !x.day; if (!o.byDay && !(o.turns > 0)) o.turns = 5; const ch = ownChainArt(o); if (!ch.includes(o.pick)) o.pick = ch[0]; await putOwn(o).catch(() => {}); return; }
+      o.pick = i; o.turns = 0; if (!ownChainArt(o).includes(i)) o.byDay = false; await putOwn(o).catch(() => {}); setTimeout(() => trick("special"), 350); }; });
     card.querySelectorAll("[data-look]").forEach((b) => { b.onclick = () => { setLook(b.dataset.look); card.querySelectorAll("[data-look]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.look === lookNow()))); }; });
-    const of = card.querySelector(".rk-ownform"), om = (t) => { of.querySelector(".rk-ownmsg").textContent = t; };
+    const of = card.querySelector(".rk-ownform"), om = (t) => { ownMsgT = String(t || ""); const m = card.querySelector(".rk-ownform .rk-ownmsg"); if (m) m.textContent = ownMsgT; clearTimeout(ownMsgTo); ownMsgTo = setTimeout(() => { ownMsgT = ""; }, 15000); }; // the form is redrawn often: keep the message across redraws
     card.querySelector("[data-ownadd]").onclick = () => { ownOpen = of.hidden; of.hidden = !of.hidden; };
     const ownDo = (fn) => async () => { try { const o = ownSet(G); fn(o); await putOwn(o); } catch (e) { om(String((e && e.message) || e)); } };
-    of.querySelectorAll("[data-ownuse]").forEach((b) => { b.onclick = ownDo((o) => { o.pick = Number(b.dataset.ownuse); if (!ownChainArt(o).includes(o.pick)) o.byDay = false; }); }); // a look outside the day steps is worn as it is
+    of.querySelectorAll("[data-ownuse]").forEach((b) => { b.onclick = async (e) => { const i = Number(b.dataset.ownuse);
+      if (dragDone) { dragDone = false; return; } // the end of a drag-select, not a click
+      if (e.ctrlKey || e.metaKey) return ownDo((o) => { if (o.list[i]) o.list[i].day = !o.list[i].day; if (!o.byDay && !(Number(o.turns) > 0)) o.turns = 5; const ch = ownChainArt(o); if (o.byDay && !ch.includes(Number(o.pick) || 0)) o.pick = ch[0]; })();
+      await ownDo((o) => { o.pick = i; o.turns = 0; if (!ownChainArt(o).includes(o.pick)) o.byDay = false; })(); setTimeout(() => trick("special"), 350); }; }); // a look outside the day steps is worn as it is
+    const ol = of.querySelector(".rk-ownlist");
+    if (ol) {
+      ol.onpointerdown = (e) => { const b = e.target.closest("[data-ownuse]"); if (!b || e.button !== 0 || e.ctrlKey || e.metaKey) return; const i = +b.dataset.ownuse, x = ownSet(G).list[i]; if (x) drag = { set: !x.day, hit: new Set([i]), moved: false }; };
+      ol.onpointerover = (e) => { if (!drag) return; const b = e.target.closest("[data-ownuse]"); if (!b) return; const i = +b.dataset.ownuse; if (drag.hit.has(i)) return; drag.hit.add(i); drag.moved = true; ol.classList.add("dragging");
+        for (const j of drag.hit) { const it = ol.querySelector('[data-ownuse="' + j + '"]'); if (it) it.closest(".rk-ownit").classList.toggle("turn", drag.set); } };
+      if (!dragUpOn) dragUpOn = true, window.addEventListener("pointerup", () => { const d = drag; drag = null; document.querySelectorAll(".rk-ownlist.dragging").forEach((l) => l.classList.remove("dragging")); if (!d || !d.moved) return; dragDone = true; setTimeout(() => { dragDone = false; }, 400);
+        ownDo((o) => { for (const j of d.hit) if (o.list[j]) o.list[j].day = d.set; if (!o.byDay && !(Number(o.turns) > 0)) o.turns = 5; const ch = ownChainArt(o); if (o.byDay && !ch.includes(Number(o.pick) || 0)) o.pick = ch[0]; })(); }, { once: false });
+    }
     of.querySelectorAll("[data-ownstep]").forEach((c) => { c.onchange = ownDo((o) => { o.list[+c.dataset.ownstep].day = c.checked; }); });
     of.querySelectorAll("[data-ownup]").forEach((b) => { b.onclick = ownDo((o) => { const i = Number(b.dataset.ownup); [o.list[i - 1], o.list[i]] = [o.list[i], o.list[i - 1]]; if (o.pick === i) o.pick = i - 1; else if (o.pick === i - 1) o.pick = i; }); });
     of.querySelectorAll("[data-owndel]").forEach((b) => { b.onclick = ownDo((o) => { const i = Number(b.dataset.owndel); o.list.splice(i, 1); if (o.pick >= i && o.pick > 0) o.pick--; if (o.list.length < 2) o.byDay = false; }); });
     const sh = of.querySelector("[data-ownsheet]");
-    sh.onchange = async () => { const fl = sh.files[0]; if (!fl) return;
-      if (fl.size > 25 * 1048576) return om("That sheet is over 25 MB.");
-      sheetBusy = "Finding the looks on the sheet\u2026"; sheetCuts = null; ownOpen = true; paintCard();
-      try { const src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Couldn\u2019t read that file.")); r.readAsDataURL(fl); });
-        sheetCuts = await sliceSheet(src); sheetPick = new Set(sheetCuts.map((_, i) => i)); }
-      catch (e) { sheetCuts = []; } finally { sheetBusy = ""; paintCard(); } };
+    // one or many sheets at once: every sheet's looks go into the same tick list
+    sh.onchange = async () => { let fls = [...sh.files]; if (!fls.length) return;
+      // a .zip: every picture inside is a sheet (folders and Mac "__MACOSX" copies skipped)
+      if (fls.some((fl) => /\.zip$/i.test(fl.name))) {
+        sheetBusy = "Opening the zip\u2026"; ownOpen = true; paintCard();
+        try { const unzip = (await import(chrome.runtime.getURL("lib-unzip.js"))).unzip, TYPE = { png: "image/png", gif: "image/gif", webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg" }, out = [];
+          for (const fl of fls) {
+            if (!/\.zip$/i.test(fl.name)) { out.push(fl); continue; }
+            if (fl.size > 300 * 1048576) throw new Error(fl.name + " is over 300 MB.");
+            for (const e of await unzip(await fl.arrayBuffer())) { const ext = (e.path.match(/\.([a-z]+)$/i) || [])[1]; if (!ext || !TYPE[ext.toLowerCase()] || /(^|\/)(__MACOSX|\.)/.test(e.path)) continue;
+              out.push(new File([e.data], e.path.split("/").pop(), { type: TYPE[ext.toLowerCase()] })); } }
+          fls = out.sort((a, b) => a.name.localeCompare(b.name)); }
+        catch (e) { sheetBusy = ""; paintCard(); return om(String((e && e.message) || e)); }
+        if (!fls.length) { sheetBusy = ""; sh.value = ""; paintCard(); return om("No pictures in that zip."); } }
+      const big = fls.find((fl) => fl.size > 25 * 1048576); if (big) { sheetBusy = ""; sh.value = ""; paintCard(); return om(big.name + " is over 25 MB."); }
+      sheetCuts = null; ownOpen = true; const all = [], bad = [];
+      try { for (const [k, fl] of fls.entries()) {
+          sheetBusy = "Finding the looks" + (fls.length > 1 ? " on sheet " + (k + 1) + " of " + fls.length : " on the sheet") + "\u2026"; paintCard();
+          try { const src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Couldn\u2019t read that file.")); r.readAsDataURL(fl); });
+            const meta = sheetList(src), set = fl.name.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").replace(/\s*anime avatars\s*$/i, "").trim().slice(0, 40), set0 = /\d{6}|[0-9a-f]{8}|^(image|img|screenshot|untitled|download)\b/i.test(set) || !/[a-z]{3}/i.test(set) ? "My looks" : set;
+            all.push(...(meta ? await cutPoses(src, meta) : (await sliceSheet(src)).map((c, k) => Object.assign(c, { set: set0.charAt(0).toUpperCase() + set0.slice(1), name: set0 + " " + (k + 1) })))); }
+          catch (e) { bad.push(fl.name); } }
+        sheetCuts = all; sheetPick = new Set(all.map((_, i) => i).filter((i) => !ownHas(all[i]))); if (!sheetPick.size && all.length) om("All of these looks are already added. Tick any you want to replace."); if (bad.length) om("Couldn\u2019t read " + bad.join(", ") + "."); }
+      finally { sheetBusy = ""; sh.value = ""; paintCard(); } };
     of.querySelectorAll("[data-sheetpick]").forEach((b) => { b.onchange = () => { const i = Number(b.dataset.sheetpick); if (b.checked) sheetPick.add(i); else sheetPick.delete(i); paintCard(); }; });
     const shNo = of.querySelector("[data-sheetno]"); if (shNo) shNo.onclick = () => { sheetCuts = null; sheetPick.clear(); paintCard(); };
     const shAdd = of.querySelector("[data-sheetadd]");
     if (shAdd) shAdd.onclick = ownDo((o) => {
-      const add = [...sheetPick].sort((a, c) => a - c).map((i) => ({ src: sheetCuts[i].src, body: sheetCuts[i].body, aura: sheetCuts[i].aura, tail: sheetCuts[i].tail || null, name: "Sheet look " + (i + 1) })); // eyes: fillEyes after saving
+      const add = [...sheetPick].sort((a, c) => a - c).map((i) => { const c = sheetCuts[i]; // eyes: fillEyes after saving; a look with poses keeps its own face (no eyes, badge or tail)
+        return c.poses ? { src: c.src, poses: c.poses, set: c.set, name: c.name || "Look " + (i + 1), group: c.group, note: c.note, mini: c.mini, small: c.small, smallPoses: c.smallPoses, eyes: null, eyesTried: 1, badge: null, tone: "#fac724", bv: 29 }
+          : { src: c.src, body: c.body, aura: c.aura, tail: c.tail || null, set: c.set || "", name: c.name || "Sheet look " + (i + 1) }; });
       if (!add.length) throw new Error("Tick at least one look.");
-      o.list.push(...add); o.pick = o.list.length - add.length; sheetCuts = null; sheetPick.clear(); });
-    of.querySelectorAll("[data-ownmode]").forEach((r) => { r.onchange = ownDo((o) => { o.byDay = r.dataset.ownmode === "day"; const ch = ownChainArt(o); if (o.byDay && !ch.includes(Number(o.pick) || 0)) o.pick = ch[0]; }); });
+      const fresh = []; for (const a of add) { const j = a.poses ? o.list.findIndex((x) => x.poses && x.name === a.name && (!x.set || x.set === a.set)) : -1; if (j >= 0) o.list[j] = Object.assign({}, o.list[j], a); else fresh.push(a); }
+      o.list.push(...fresh); if (fresh.length) o.pick = o.list.length - fresh.length; sheetCuts = null; sheetPick.clear(); });
+    of.querySelectorAll("[data-ownmode]").forEach((r) => { r.onchange = ownDo((o) => { o.byDay = r.dataset.ownmode === "day"; o.turns = r.dataset.ownmode === "turns" ? 5 : 0; o.turnsMove = false; const ch = ownChainArt(o); if (o.byDay && !ch.includes(Number(o.pick) || 0)) o.pick = ch[0]; }); });
+    const ot = of.querySelector("[data-ownturns]"); if (ot) ot.onchange = ownDo((o) => { o.turnsMove = ot.value === "move"; o.turns = o.turnsMove ? (moveMs() + 1000) / 60000 : Number(ot.value) || 5; });
+    const tk = of.querySelector("[data-owntick]");
+    if (tk) tk.onclick = ownDo((o) => { const s = of.querySelector("[data-owntickset]").value, w = of.querySelector("[data-owntickwho]").value; let k = 0;
+      o.list.forEach((x) => { x.day = (s === "*" || (x.set || "") === s) && (w === "*" || (w === "pin" ? !!x.pin : x.group === w)); if (x.day) k++; });
+      if (!k) throw new Error("No looks match that."); if (!o.byDay && !(Number(o.turns) > 0)) o.turns = 5; const ch = ownChainArt(o); if (o.byDay && !ch.includes(Number(o.pick) || 0)) o.pick = ch[0]; });
+    of.querySelectorAll("[data-ownsetuse]").forEach((cb) => { cb.onchange = ownDo((o) => { const st = cb.dataset.ownsetuse; o.list.forEach((x) => { if ((x.set || "") === st) x.day = cb.checked; }); if (cb.checked && !o.byDay && !(Number(o.turns) > 0)) o.turns = 5; const ch = ownChainArt(o); if (o.byDay && !ch.includes(Number(o.pick) || 0)) o.pick = ch[0]; }); });
+    const tn = of.querySelector("[data-owntickno]"); if (tn) tn.onclick = ownDo((o) => { o.list.forEach((x) => { x.day = false; }); });
+    const setOpt = (p0) => { G.settings = { ...(G.settings || {}), ...p0 }; const S0 = G.settings, patch = { petMoveEvery: Number(S0.petMoveEvery) || 0, petMoveDone: S0.petMoveDone !== false, petMoveOver: S0.petMoveOver !== false }; try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch }, () => void chrome.runtime.lastError); } catch (e) {} };
+    const ms0 = of.querySelector("[data-movespeed]"); if (ms0) ms0.onchange = async () => { const v = Number(ms0.value) || 4000; G.settings = { ...(G.settings || {}), petMoveMs: v }; try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { petMoveMs: v } }, () => void chrome.runtime.lastError); } catch (e) {} const o = ownSet(G); if (o.turnsMove) { o.turns = (v + 1000) / 60000; await putOwn(o).catch(() => {}); } trick("special"); };
+    const ls = of.querySelector("[data-ownlist]"), lsn = of.querySelector(".rk-listname");
+    if (ls) ls.onchange = ownDo((o) => { const l = ls.value === "" ? null : o.lists[Number(ls.value)]; if (!l) { o.listOn = -1; return; } o.listOn = Number(ls.value); const m = new Set(l.marks); o.list.forEach((x) => { x.day = m.has(ownKey(x)); }); o.byDay = !!l.byDay; o.turnsMove = !!l.turnsMove; o.turns = l.byDay ? 0 : o.turnsMove ? (moveMs() + 1000) / 60000 : Number(l.turns) || 5; if (!o.list.some((x) => x.day)) throw new Error("None of that list's looks are here any more."); });
+    const lsv = of.querySelector("[data-ownlistsave]"); if (lsv) lsv.onclick = () => { lsn.hidden = !lsn.hidden; if (!lsn.hidden) lsn.querySelector("input").focus(); };
+    const lok = of.querySelector("[data-ownlistok]"); if (lok) lok.onclick = ownDo((o) => { const nm = String(of.querySelector("[data-ownlistname]").value || "").trim().slice(0, 40); if (!nm) throw new Error("Give the list a name."); const marks = o.list.filter((x) => x.day).map(ownKey); if (!marks.length) throw new Error("Mark some looks first."); const l = { name: nm, marks, turns: o.turns, turnsMove: o.turnsMove, byDay: o.byDay }; const k = o.lists.findIndex((x) => x.name.toLowerCase() === nm.toLowerCase()); if (k >= 0) o.lists[k] = l; else o.lists.push(l); o.listOn = k >= 0 ? k : o.lists.length - 1; });
+    const lnew = of.querySelector("[data-ownlistnew]"); if (lnew) lnew.onclick = async () => { await ownDo((o) => { o.list.forEach((x) => { x.day = false; }); o.listOn = -1; })(); const f2 = card.querySelector(".rk-listname"); if (f2) { f2.hidden = false; const ip = f2.querySelector("input"); if (ip) ip.focus(); } };
+    const lupd = of.querySelector("[data-ownlistupd]"); if (lupd) lupd.onclick = ownDo((o) => { const l = o.lists[o.listOn]; if (!l) throw new Error("Choose a list first."); const marks = o.list.filter((x) => x.day).map(ownKey); if (!marks.length) throw new Error("Mark some looks first."); o.lists[o.listOn] = { name: l.name, marks, turns: o.turns, turnsMove: o.turnsMove, byDay: o.byDay }; });
+    const ldel = of.querySelector("[data-ownlistdel]"); if (ldel) ldel.onclick = ownDo((o) => { const k = o.listOn; if (!o.lists[k]) throw new Error("Choose the list to delete in the box first."); o.lists.splice(k, 1); o.listOn = -1; });
+    const me2 = of.querySelector("[data-moveevery]"); if (me2) me2.onchange = () => setOpt({ petMoveEvery: Number(me2.value) || 0 });
+    of.querySelectorAll("[data-moveopt]").forEach((c) => { c.onchange = () => setOpt({ [c.dataset.moveopt]: c.checked }); });
+    const oq = of.querySelector("[data-ownq]");
+    const ownFilter = () => { const w = ownQ.toLowerCase().split(/\s+/).filter(Boolean), list = of.querySelector(".rk-ownlist"); if (!list) return;
+      for (const it of list.querySelectorAll(".rk-ownit")) it.hidden = !w.every((t) => (it.dataset.find || "").includes(t));
+      for (const h of list.querySelectorAll(".rk-owngrp")) { let e = h.nextElementSibling, any = false; while (e && !e.classList.contains("rk-owngrp")) { if (!e.hidden) { any = true; break; } e = e.nextElementSibling; } h.hidden = !any; } };
+    if (oq) { oq.oninput = () => { ownQ = oq.value; ownFilter(); }; ownFilter(); }
+    of.querySelectorAll("[data-ownpin]").forEach((b) => { b.onclick = ownDo((o) => { const x = o.list[Number(b.dataset.ownpin)]; if (x) x.pin = !x.pin; }); });
     of.querySelectorAll("[data-ownmove]").forEach((sel) => { sel.onchange = ownDo((o) => { const x = o.list[Number(sel.dataset.ownmove)]; if (x) x.move = sel.value; }); });
     of.querySelector("[data-ownsave]").onclick = async () => {
       try {
@@ -1606,8 +1792,9 @@
     };
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
   });
-  me.ondblclick = () => { const k = trick(); say({ jump: "Boing! 🦘", wave: "Hi there! 👋", dance: "Dance break! 🕺", special: window.PcmRankyArt.moveOf(avOf(G))[1] }[k], 3000); };
-  me.addEventListener("click", (e) => { if (e.detail === 3) { trick("special"); say(window.PcmRankyArt.moveOf(avOf(G))[1], 3000); } }); // triple-click: the look's own move, every time
+  const moveLine = () => { const it = avOf(G) === "own" ? ownCur(G) : null; return it && it.note ? String(it.note) : window.PcmRankyArt.moveOf(avOf(G))[1]; };
+  me.ondblclick = () => { const k = trick(); say({ jump: "Boing! 🦘", wave: "Hi there! 👋", dance: "Dance break! 🕺", special: moveLine() }[k], 3000); };
+  me.addEventListener("click", (e) => { if (e.detail === 3) { trick("special"); say(moveLine(), 3000); } }); // triple-click: the look's own move, every time
   me.onclick = (e) => {
     if (dragged || (e && e.detail === 3)) return; // the end of a drag isn't a click
     me.classList.remove("bounce"); void me.offsetWidth; me.classList.add("bounce");
@@ -1635,17 +1822,23 @@
     else card.hidden = true;
   });
 
-  const KEYS = ["petOwnLook", "automationTab", "rankyFollow", "teamDocs", "settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "petSnooze", "meetMine", "rankyFeed", "rankySeen", "rankyFeel"];
+  const KEYS = ["rankyAct", "petOwnLook", "automationTab", "rankyFollow", "teamDocs", "settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "petSnooze", "meetMine", "rankyFeed", "rankySeen", "rankyFeel"];
   async function load() {
     G = await chrome.storage.local.get(KEYS).catch(() => ({}));
     const dc = doneCount(G.clickupState);
-    if (lastDone != null && dc > lastDone) { partyUntil = Date.now() + 4000; say(pick(LINES.party), 4000); setTimeout(() => trick("special"), 300); setTimeout(paint, 4100); }
+    if (lastDone != null && dc > lastDone) { partyUntil = Date.now() + 4000; say(pick(LINES.party), 4000); if ((G.settings || {}).petMoveDone !== false) setTimeout(() => trick("special"), 300); setTimeout(paint, 4100); }
     lastDone = dc;
+    const ra = G.rankyAct || {}; if (ra.kind === "over" && Number(ra.at) > lastOver) { if (lastOver && (G.settings || {}).petMoveOver !== false) setTimeout(() => trick("special"), 300); lastOver = Number(ra.at); } // a task crossed its estimate: its Move
     paint();
     fillEyes();
   }
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && KEYS.some((k) => ch[k])) load(); });
   setInterval(paint, 30000); // minutes to a meeting, work hours
+  let turnIdx = -2; // Take turns (as short as 30 sec): repaint the moment the next look is due, not at the 30 s paint
+  setInterval(() => { if (avOf(G) !== "own") return; const o = ownSet(G); if (!(Number(o.turns) > 0) || o.byDay) { turnIdx = -2; return; } const k = ownIdx(G); const nw = card.querySelector(".rk-ownnow"); if (nw) { const h = ownNowInner(); if (nw.innerHTML !== h) nw.innerHTML = h; }
+    if (turnIdx !== -2 && k !== turnIdx) { card.querySelectorAll(".rk-ownit").forEach((it) => { const b = it.querySelector("[data-ownuse]"); it.classList.toggle("on", !!b && +b.dataset.ownuse === k); }); card.querySelectorAll("[data-pin]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.pin === k))); paint(); lastSwitchAt = Date.now(); if (!(G.settings || {}).petCalm) setTimeout(() => trick("special"), 50); } turnIdx = k; }, 100); // each switch plays the new look's Move
+  let autoMoveAt = 0; // Moves › Play its moves every N minutes (0 = off)
+  setInterval(() => { const st = G.settings || {}, e = Number(st.petMoveEvery) || 0, m = e === -1 ? (moveMs() + 1000) / 60000 : e, slot = m > 0 ? Math.floor(Date.now() / (m * 60000)) : 0; const ow = ownSet(G); if (!m || st.petCalm || document.hidden || (avOf(G) === "own" && ow.turnsMove && ow.turns > 0 && !ow.byDay)) { autoMoveAt = slot; return; } if (slot !== autoMoveAt) { if (autoMoveAt) setTimeout(() => { if (Date.now() - lastSwitchAt > 1500) trick("special"); }, 300); autoMoveAt = slot; } }, 200); // a look switch on the same moment already plays the Move // switching each Move already plays it: a second start would restart it mid-Move
   document.body.appendChild(root);
   nav.appendChild(row);
   // Any search (Ctrl K, the search bar, Ranky's Ask): the big Ranky joins it, unless the pet is hidden.

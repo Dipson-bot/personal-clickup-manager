@@ -66,7 +66,7 @@
     let what = "", verb = "Changed";
     if (op.mode === "sub") {
       const ks = Object.keys(op.sub);
-      if (op.key === "settings") return "Setting changed" + (ks.length === 1 ? " (" + ks[0] + ")" : "");
+      if (op.key === "settings") { const NICE = { petMoveMs: "Ranky move speed", petMoveEvery: "Ranky moves every", petMoveDone: "Ranky move when a task is done", petMoveOver: "Ranky move past the estimate", petLook: "Ranky look" }; return "Setting changed" + (ks.length === 1 ? " (" + (NICE[ks[0]] || ks[0]) + ")" : ""); }
       // Keyed by task id: the task's name from its row when the value has none.
       what = ks.length === 1 ? nameIn(op.sub[ks[0]]) || nameIn(op._new && op._new[ks[0]]) || taskName(ks[0]) : ks.length + " tasks";
       if (ks.length === 1) verb = (op.gone || []).includes(ks[0]) ? "Added" : !(op._new && ks[0] in op._new) ? "Removed" : "Changed";
