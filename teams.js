@@ -141,7 +141,8 @@
     // teams' work: it isn't counted (shown as "not counted" instead). Shared with a team member, or
     // assigned to nobody, it counts.
     const onTeam = new Set(teams.flatMap((x) => (x.members || []).map(String)));
-    const counted = (t) => !onTeam.size || !t.who.length || t.who.some((u) => onTeam.has(String(u)));
+    const outG = opt.outside; // ClickUp groups that are no team: their people's own tasks don't count; everyone else working in a team's lists does
+    const counted = (t) => !onTeam.size || !t.who.length || t.who.some((u) => onTeam.has(String(u)) || (outG && !outG.has(String(u))));
     const out = teams.map((tm) => {
       // A client list on both Team A and In-house A: a task only In-house people have is In-house's; the rest is Team A's.
       const kid = teams.find((k) => ihParent(k, teams) === tm), kidM = kid ? new Set(kid.members.map(String)) : null;
@@ -189,7 +190,42 @@
     out.forEach((t) => { t.share = totalEst ? t.est / totalEst : 0; });
     return { teams: out, totalEst, workdays: days };
   }
-  globalThis.PcmTeamsCalc = { ofPerson, periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate };
+  // A team's people = the team list + the ClickUp user group with its name ("Team C"; "Global" = "Global pool"), so someone
+  // added in ClickUp counts without editing the list. People in a group that matches no team are "outside" (not counted).
+  function withGroups(teams, groups) {
+    if (!Array.isArray(groups) || !groups.length) return { teams, outside: null };
+    const listed = new Set(teams.flatMap((x) => (x.members || []).map(String)));
+    const used = new Set();
+    const eff = teams.map((tm) => {
+      const g = groups.find((x) => key(x.name) === key(tm.name)) || groups.find((x) => key(tm.name).length >= 4 && key(x.name).startsWith(key(tm.name)));
+      if (!g) return tm;
+      used.add(g);
+      const off = new Set((tm.out || []).map(String)); // dragged to "Not on this team"
+      const add = g.users.map((u) => String(u.id)).filter((id) => !listed.has(id) && !off.has(id));
+      return add.length ? { ...tm, members: tm.members.concat(add) } : tm;
+    });
+    const onTeam = new Set(eff.flatMap((x) => x.members.map(String)));
+    const outside = new Set(groups.filter((g) => !used.has(g)).flatMap((g) => g.users.map((u) => String(u.id))).filter((id) => !onTeam.has(id)));
+    return { teams: eff, outside };
+  }
+  // Returns the new team list, or null when nothing changes. Leaving a team also puts them on its "out" list
+  // (so its ClickUp group can't add them back); joining one takes them off it.
+  function movePerson(list, uid, from, to, kind) {
+    uid = String(uid);
+    const L = list.map((x) => ({ ...x, members: (x.members || []).map(String), out: (x.out || []).map(String) }));
+    const T = L.find((x) => String(x.id) === String(to)); if (!T) return null;
+    const F = from ? L.find((x) => String(x.id) === String(from)) : null;
+    if (kind === "out") {
+      if (String(from) !== String(to) && !T.members.includes(uid)) return null; // only this team's own people
+      if (T.out.includes(uid) && !T.members.includes(uid)) return null;
+      T.members = T.members.filter((u) => u !== uid); T.out.push(uid); return L;
+    }
+    if (F === T) return null;
+    if (F) { F.members = F.members.filter((u) => u !== uid); if (!F.out.includes(uid)) F.out.push(uid); }
+    T.out = T.out.filter((u) => u !== uid); if (!T.members.includes(uid)) T.members.push(uid);
+    return L;
+  }
+  globalThis.PcmTeamsCalc = { movePerson, withGroups, ofPerson, periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate };
   if (typeof document === "undefined") return; // node test
 
   // ---- page ----
@@ -212,6 +248,7 @@
   let host = null, teams = null, period = localStorage.getItem("teamsPeriod") || "week", data = null, busy = false, err = "";
   let ihOpen = {}; try { ihOpen = JSON.parse(localStorage.getItem("teamsIhOpen") || "{}") || {}; } catch (e) {} // a team's In-house section shown
   let extOpen = {}; try { extOpen = JSON.parse(localStorage.getItem("teamsExtOpen") || "{}") || {}; } catch (e) {} // "Not on this team" shown, per team
+  let moveMsg = "", dragP = null;
   let edit = null, open = {}, saveMsg = "", paste = null, prevData = null, drill = null, detail = null;
   let sortBy = {}, tables = {}, summaryText = "", exportRows = [], copyMsg = "", warnMsg = "", teamsNow = [], smSites = [], baseline = {};
   const traffic = { loading: false, loadingM: false, by: {}, mon: {} };
@@ -220,7 +257,10 @@
   let shared = { source: "local", by: "", at: 0 }, hubAdmin = false;
   if (!PERIODS.some((p) => p[0] === period)) period = "week";
 
+  let cuGroups = null;
+  const eff = () => withGroups(teams || [], cuGroups);
   async function loadTeams(force) {
+    ask({ type: "CU_GROUPS" }, 30000).then((r) => { const was = JSON.stringify(cuGroups); if (r && r.ok) cuGroups = r.groups || []; if (JSON.stringify(cuGroups) !== was && teams && teams.length) { data = null; prevData = null; fetchData(false); } }).catch(() => {});
     const [g, hub, info] = await Promise.all([chrome.storage.local.get("pcmTeams"), ask({ type: "TEAMS_SHARED", force: !!force }, 30000), ask({ type: "HUB_INFO" }, 15000)]);
     hubAdmin = !!(info && info.ok && (info.adminKey || (info.me && (info.me.role === "admin" || info.me.role === "owner"))));
     try { localStorage.setItem("teamsHubAdmin", hubAdmin ? "1" : ""); } catch (e) {}
@@ -230,7 +270,21 @@
     teams.forEach(norm);
     if (settle(teams) && shared.source === "local") chrome.storage.local.set({ pcmTeams: { teams, at: Date.now() } });
   }
-  function norm(t) { t.members = t.members || []; t.pending = t.pending || []; t.projects = t.projects || []; return t; }
+  const cleanTeam = (t) => ({ id: t.id, name: String(t.name || "").trim() || "Team", color: t.color, members: [...new Set(t.members.map(String))], pending: t.pending || [], projects: [...new Set((t.projects || []).map((p) => String(p).trim()).filter(Boolean))], out: [...new Set((t.out || []).map(String))] });
+  let hubKeepsOut = true;
+  // Saves the team list (this browser, and the team hub for its admins). true, or the message to show.
+  async function persistTeams(clean) {
+    await chrome.storage.local.set({ pcmTeams: { teams: clean, at: Date.now() } });
+    if (hubAdmin) {
+      const r = await ask({ type: "TEAMS_SHARED", put: true, teams: clean }, 60000);
+      if (!(r && r.ok)) return "Saved in this browser only - the team hub said: " + ((r && r.error) || "no answer") + (/unknown action/i.test((r && r.error) || "") ? " (update the team hub script)" : "");
+      hubKeepsOut = !clean.some((x) => x.out.length) || (Array.isArray(r.teams) && r.teams.some((x) => Array.isArray(x.out)));
+      shared = { source: "hub", by: r.by || "", at: r.at || Date.now() };
+    }
+    teams = clean.map(norm);
+    return true;
+  }
+  function norm(t) { t.out = t.out || []; t.members = t.members || []; t.pending = t.pending || []; t.projects = t.projects || []; return t; }
   // Names typed or pasted before the member list was there: match them now. True when any moved.
   function settle(list) {
     const all = roster();
@@ -240,7 +294,7 @@
     return moved;
   }
   async function fetchData(force) {
-    const ids = [...new Set(teams.flatMap((t) => t.members.map(String)))];
+    const ids = [...new Set(eff().teams.flatMap((t) => t.members.map(String)))];
     const projects = [...new Set(teams.flatMap((t) => t.projects || []))];
     if (!ids.length && !projects.length) { data = null; return paint(); }
     const r = periodRange(period, Date.now()), pr = prevRange(period, Date.now()), want = period;
@@ -269,14 +323,16 @@
 
   function viewHtml() {
     const r = periodRange(period, Date.now());
-    const st = teamStats(teams, data, { from: r.from, to: r.to, now: Date.now(), targetMs: targetMs(), isOff });
+    const E = eff(), st = teamStats(E.teams, data, { from: r.from, to: r.to, now: Date.now(), targetMs: targetMs(), isOff, outside: E.outside });
     const pr = prevRange(period, Date.now());
-    const pst = prevData && pr ? teamStats(teams, prevData, { from: pr.from, to: pr.to, now: Date.now(), targetMs: targetMs(), isOff }) : null;
+    const pst = prevData && pr ? teamStats(E.teams, prevData, { from: pr.from, to: pr.to, now: Date.now(), targetMs: targetMs(), isOff, outside: E.outside }) : null;
     const fmtD = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: period === "month" || period === "all" ? undefined : "short", month: "short", day: "numeric" });
     // 6. Per-person numbers and tracked time: only for an Admin token holder or a hub admin.
     const seePeople = canSeePeople();
     const trend = (now, before, has) => { if (!pst || !has) return ""; const d = now - before; return d === 0 ? '<span class="tm-tr" title="Same as the period before">=</span>' : '<span class="tm-tr ' + (d > 0 ? "up" : "dn") + '" title="' + (d > 0 ? "Up " : "Down ") + Math.abs(d) + ' points on the period before">' + (d > 0 ? "▲" : "▼") + Math.abs(d) + "</span>"; };
     teamsNow = st.teams;
+    const canDrag = !edit && !(shared.source === "hub" && !hubAdmin);
+    const dg = (uid, from) => (canDrag ? ' draggable="true" data-dragp="' + esc(uid) + '" data-from="' + esc(from) + '" title="Drag to another team, In-house or Not on this team"' : "");
     // "In-house A": the company's own work done by Team A people, shown inside Team A's card in its own
     // section and kept out of Team A's numbers (a team of its own in the data, so it is counted apart).
     const ihKid = new Map(), ihKids = new Set();
@@ -284,10 +340,10 @@
     const ihHtml = (t) => {
       const k = ihKid.get(t.id); if (!k) return "";
       const isOn = !!ihOpen[t.id];
-      return '<button type="button" class="tm-exth" data-ihopen="' + esc(t.id) + '" aria-expanded="' + isOn + '" title="Our own company\'s work (' + esc(k.projects.map((pj) => pj.name).join(", ") || "no projects") + ') that only In-house people have. Not counted in this team\'s numbers; everyone else\'s tasks in those lists count for the team as usual. Click to show or hide.">' + (isOn ? "▾" : "▸") + " In-house · " + k.members.length + " · " + k.done + "/" + k.due + " done</button>" + (!isOn ? "" :
+      return '<div class="tm-dz" data-drop="in" data-tid="' + esc(k.id) + '"><button type="button" class="tm-exth" data-ihopen="' + esc(t.id) + '" aria-expanded="' + isOn + '" title="Our own company\'s work (' + esc(k.projects.map((pj) => pj.name).join(", ") || "no projects") + ') that only In-house people have. Not counted in this team\'s numbers; everyone else\'s tasks in those lists count for the team as usual. Click to show or hide.">' + (isOn ? "▾" : "▸") + " In-house · " + k.members.length + " · " + k.done + "/" + k.due + " done</button>" + (!isOn ? "" :
         (k.projects.length ? '<div class="tm-prj"><span class="tm-pl">Projects</span>' + k.projects.map((pj) => '<span class="tm-pj' + (!pj.found ? " nf" : pj.late ? " late" : pj.due && pj.done === pj.due ? " ok" : "") + '">' + esc(pj.name) + " " + pj.done + "/" + pj.due + "</span>").join("") + "</div>" : "") +
-        k.people.map((pp) => '<div class="tm-p"><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(k.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + esc(nameOf(pp.uid)) + "</button>" + bar(pct(pp.done, pp.due), t.color) +
-          '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>").join(""));
+        k.people.map((pp) => '<div class="tm-p"' + dg(pp.uid, k.id) + '><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(k.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + esc(nameOf(pp.uid)) + "</button>" + bar(pct(pp.done, pp.due), t.color) +
+          '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>").join("")) + "</div>";
     };
     if (detail) { const dt = st.teams.find((x) => x.id === detail.tid); if (dt) return detailHtml(dt, pst && pst.teams.find((x) => x.id === dt.id), trend, r); detail = null; }
     const others = data && teams.some((t) => t.members.some((u) => String(u) !== data.me));
@@ -318,17 +374,17 @@
         ((pj) => (pj ? drillHtml(pj.tasks, "Nothing due for " + pj.name + " in this period") : ""))(t.projects.find((pj) => dOpen("proj", pj.name))) +
         (t.pending && t.pending.length ? '<div class="tm-pend">Not found in ClickUp: ' + esc(t.pending.join(", ")) + " - add them in ✎ Edit teams.</div>" : "") +
         (seePeople ? '<button type="button" class="tm-tog" data-open="' + esc(t.id) + '" aria-expanded="' + isOpen + '">' + (isOpen ? "▾" : "▸") + " People</button>" : "") +
-        (isOpen ? '<div class="tm-people">' + (t.people.length ? t.people.map((pp) => {
+        (isOpen ? '<div class="tm-people"><div class="tm-dz" data-drop="in" data-tid="' + esc(t.id) + '">' + (t.people.length ? t.people.map((pp) => {
           const q = pct(pp.done, pp.due), nm = pName(pp);
-          return '<div class="tm-p"><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + esc(nameOf(pp.uid)) + "</button>" + bar(q, t.color) +
+          return '<div class="tm-p"' + dg(pp.uid, t.id) + '><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + esc(nameOf(pp.uid)) + "</button>" + bar(q, t.color) +
             '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
             '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>";
-        }).join("") : '<p class="ip-meta">No people yet - ✎ Edit teams.</p>') +
-          (extP.length ? '<button type="button" class="tm-exth" data-extopen="' + esc(t.id) + '" aria-expanded="' + !!extOpen[t.id] + '" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team. Click to show or hide them.">' + (extOpen[t.id] ? "▾" : "▸") + " Not on this team · " + extP.length + "</button>" + (!extOpen[t.id] ? "" : extP.map((pp) => {
+        }).join("") : '<p class="ip-meta">No people yet - ✎ Edit teams.</p>') + "</div>" +
+          '<div class="tm-dz' + (extP.length ? "" : " empty") + '" data-drop="out" data-tid="' + esc(t.id) + '">' + (extP.length ? '<button type="button" class="tm-exth" data-extopen="' + esc(t.id) + '" aria-expanded="' + !!extOpen[t.id] + '" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team. Click to show or hide them.">' + (extOpen[t.id] ? "▾" : "▸") + " Not on this team · " + extP.length + "</button>" + (!extOpen[t.id] ? "" : extP.map((pp) => {
             const nm = pName(pp);
-            return '<div class="tm-p ext"><span class="tm-av">' + esc(pp.uid === NONE ? "–" : initials(nm)) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="' + esc(nm + (pp.uid === NONE ? "" : " (" + (pp.home ? "on " + pp.home : "not on a team") + ")") + " - show the tasks for this team") + '">' + esc(nm) + (pp.home ? ' <small>' + esc(pp.home) + "</small>" : "") + "</button>" + bar(pct(pp.done, pp.due), t.color) +
+            return '<div class="tm-p ext"' + (pp.uid === NONE ? "" : dg(pp.uid, "")) + '><span class="tm-av">' + esc(pp.uid === NONE ? "–" : initials(nm)) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="' + esc(nm + (pp.uid === NONE ? "" : " (" + (pp.home ? "on " + pp.home : "not on a team") + ")") + " - show the tasks for this team") + '">' + esc(nm) + (pp.home ? ' <small>' + esc(pp.home) + "</small>" : "") + "</button>" + bar(pct(pp.done, pp.due), t.color) +
               '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">—</span></div>';
-          }).join("")) : "") + ihHtml(t) + "</div>" : "") +
+          }).join("")) : '<div class="tm-dzh">Drop here to take them off ' + esc(t.name) + "</div>") + "</div>" + ihHtml(t) + "</div>" : "") +
         '<button type="button" class="tm-more" data-drill="all" data-tid="' + esc(t.id) + '">Full details ›</button>' +
         "</div>";
     };
@@ -880,6 +936,7 @@
       (teams && teams.length ? ' <span class="ip-meta">' + (shared.source === "hub" ? "Teams set for everyone" + (shared.by ? " by " + esc(shared.by) : "") : "Teams kept in this browser") + " ·</span>" : "") +
       (data && data.at ? ' <span class="ip-meta">' + (busy ? "Showing the numbers from " + ago(data.at) + " · refreshing…" : "Updated " + ago(data.at)) + "</span>" : busy ? ' <span class="ip-meta">Reading ClickUp…</span>' : "") + "</p>";
     if (err) h += '<div class="tm-note bad">' + esc(err) + "</div>";
+    if (moveMsg && !edit) h += '<div class="tm-note">' + esc(moveMsg) + "</div>";
     if (edit) h += editorHtml();
     else if (!teams.length) h += '<div class="ip-card tm-empty"><h3>No teams yet</h3><p class="ip-meta">Make Team A, Team B, Team C… and tick who is on each. You\'ll then see every team\'s progress side by side.</p><button type="button" class="ip-btn pri" data-edit>+ Create teams</button></div>';
     else h += viewHtml();
@@ -972,7 +1029,7 @@
       if ("addteam" in d) { edit.push(newTeam(edit.length)); return paint(); }
       if (d.del != null) { if (confirm("Remove " + (edit[d.del].name || "this team") + "?")) edit.splice(Number(d.del), 1); return paint(); }
       if (d.color) { edit[i].color = d.color; return paint(); }
-      if (d.add) { edit[i].members.push(String(d.add)); edit[i].q = ""; return paint(); }
+      if (d.add) { edit[i].members.push(String(d.add)); edit[i].out = (edit[i].out || []).filter((u) => u !== String(d.add)); edit[i].q = ""; return paint(); }
       if (d.rmp) { edit[i].pending = edit[i].pending.filter((n) => n !== d.rmp); return paint(); }
       if (d.rmj) { edit[i].projects = edit[i].projects.filter((n) => n !== d.rmj); return paint(); }
       if ("pasteopen" in d) { paste = ""; return paint(); }
@@ -989,17 +1046,38 @@
       if (d.rm) { edit[i].members = edit[i].members.filter((u) => u !== d.rm); return paint(); }
       if ("cancel" in d) { edit = null; return paint(); }
       if ("save" in d) {
-        const clean = edit.map((t) => ({ id: t.id, name: String(t.name || "").trim() || "Team", color: t.color, members: [...new Set(t.members.map(String))], pending: t.pending || [], projects: [...new Set((t.projects || []).map((p) => String(p).trim()).filter(Boolean))] }));
         saveMsg = hubAdmin ? "Saving to the team hub…" : "Saving…"; paint();
-        await chrome.storage.local.set({ pcmTeams: { teams: clean, at: Date.now() } });
-        if (hubAdmin) {
-          const r = await ask({ type: "TEAMS_SHARED", put: true, teams: clean }, 60000);
-          if (!(r && r.ok)) { saveMsg = "Saved in this browser only - the team hub said: " + ((r && r.error) || "no answer") + (/unknown action/i.test((r && r.error) || "") ? " (update the team hub script)" : ""); paint(); return; }
-          shared = { source: "hub", by: r.by || "", at: r.at || Date.now() };
-        }
-        teams = clean; edit = null; saveMsg = "";
+        const r = await persistTeams(edit.map(cleanTeam));
+        if (r !== true) { saveMsg = r; paint(); return; }
+        edit = null; saveMsg = "";
         return fetchData(false);
       }
+    });
+    // Drag a person row onto another team's people, its In-house or its "Not on this team"
+    host.addEventListener("dragstart", (e) => {
+      const r = e.target.closest && e.target.closest("[data-dragp]"); if (!r) return;
+      dragP = { uid: r.dataset.dragp, from: r.dataset.from || "" };
+      e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", nameOf(dragP.uid));
+      host.classList.add("tm-drag");
+    });
+    const dragOff = () => { dragP = null; host.classList.remove("tm-drag"); host.querySelectorAll(".tm-dz.over").forEach((z) => z.classList.remove("over")); };
+    host.addEventListener("dragend", dragOff);
+    host.addEventListener("dragover", (e) => {
+      const z = dragP && e.target.closest && e.target.closest(".tm-dz"); if (!z) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = "move";
+      host.querySelectorAll(".tm-dz.over").forEach((o) => { if (o !== z) o.classList.remove("over"); }); z.classList.add("over");
+    });
+    host.addEventListener("drop", async (e) => {
+      const z = dragP && e.target.closest && e.target.closest(".tm-dz"); if (!z) return;
+      e.preventDefault(); const d = dragP; dragOff();
+      const next = movePerson(teams, d.uid, d.from, z.dataset.tid, z.dataset.drop);
+      if (!next) return;
+      const to = next.find((x) => String(x.id) === String(z.dataset.tid));
+      teams = next.map(norm); moveMsg = (z.dataset.drop === "out" ? nameOf(d.uid) + " taken off " : nameOf(d.uid) + " moved to ") + (to ? to.name : "the team") + (hubAdmin ? " · saving to the team hub…" : " · saving…"); paint();
+      const r = await persistTeams(teams.map(cleanTeam));
+      if (r !== true) { moveMsg = r; paint(); return; } // kept here and in this browser, like Save teams
+      moveMsg = moveMsg.replace(/ · saving.*$/, "") + (shared.source === "hub" && next.some((x) => x.out.length) && !hubKeepsOut ? ". Update the team hub script, or the ClickUp group adds them back for others." : ".");
+      data = null; fetchData(false);
     });
     host.addEventListener("input", (e) => {
       const el = e.target;
@@ -1285,6 +1363,13 @@
   #insTeamView .td-rep { all: unset; cursor: pointer; margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--tc); padding: 1px 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tc) 40%, transparent); }
   #insTeamView .tm-exth { display: block; width: 100%; text-align: left; margin-top: 6px; padding: 6px 0 0; border: 0; border-top: 1px dashed var(--border); background: transparent; font: inherit; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); cursor: pointer; }
   #insTeamView .tm-exth:hover { color: var(--text); }
+  #insTeamView .tm-p[draggable="true"] { cursor: grab; }
+  #insTeamView .tm-dz { display: flex; flex-direction: column; gap: 6px; border-radius: 8px; transition: background .12s, outline-color .12s; outline: 2px dashed transparent; outline-offset: 2px; }
+  #insTeamView.tm-drag .tm-dz { outline-color: var(--border); }
+  #insTeamView.tm-drag .tm-dz.over { outline-color: var(--accent, #f6c21c); background: color-mix(in srgb, var(--accent, #f6c21c) 10%, transparent); }
+  #insTeamView .tm-dz.empty { display: none; }
+  #insTeamView.tm-drag .tm-dz.empty { display: flex; }
+  #insTeamView .tm-dzh { padding: 8px 6px; font-size: 12px; color: var(--muted); text-align: center; }
   #insTeamView .tm-p.ext { opacity: .85; } #insTeamView .tm-p.ext .tm-av { background: transparent; border: 1px dashed var(--muted); color: var(--muted); }
   #insTeamView .tm-p.ext small { font-weight: 500; color: var(--muted); margin-left: 4px; }
   #insTeamView .td-tab tr.ext td { background: color-mix(in srgb, var(--muted) 8%, transparent); } #insTeamView .td-ext { font-size: 11px; color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: 0 7px; margin-left: 4px; }

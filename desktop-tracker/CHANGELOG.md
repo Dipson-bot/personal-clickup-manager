@@ -1,5 +1,9 @@
 # ClickUp Tracker changelog
 
+## 0.6.1
+
+- Ranky in your own look is no longer tinted orange or red when a task nears or passes its estimate; the warning still shows by sweating and stomping.
+
 ## 0.6.0
 
 - Ranky only catches the mouse where it is drawn (itself, its bubble, its timer): the empty space around it lets clicks through to the window behind (Windows and Mac).

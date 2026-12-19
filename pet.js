@@ -161,7 +161,7 @@
   }
   // ---- Things Ranky can do when asked in plain words (pure, so the rules are testable) ----
   const { durOf, clockOf, parseCmd } = globalThis.PcmRankyCmd; // ranky-cmd.js (shared with the background for the desktop chat and Hi Ranky)
-  const { svg, COSTUMES, costumeFor, tricks, TRICKS, ownSvg, ownIdx: ownIdxArt } = window.PcmRankyArt; // the drawing (ranky-art.js, shared with the background for the desktop Ranky)
+  const { svg, COSTUMES, costumeFor, tricks, TRICKS, ownSvg, ownIdx: ownIdxArt, ownChain: ownChainArt } = window.PcmRankyArt; // the drawing (ranky-art.js, shared with the background for the desktop Ranky)
   window.PcmPetRules = { nudgesFrom, moodFrom, doneCount, dayFacts, intentOf, quickAnswer, clientIn, kpiFacts, parseCmd, durOf, clockOf, costumes: Object.keys(COSTUMES) };
   if (!document.getElementById("sideNav")) return; // the main page only (it has the sidebar)
 
@@ -200,7 +200,7 @@
   #sideNav .pet-row .pet-n { top: calc(-2px - var(--pet-over)); }
   .pet-mw::after { content: ""; position: absolute; left: 14%; right: 14%; bottom: -3px; height: 7px; border-radius: 50%; background: rgba(0,0,0,.14); z-index: -1; }
   html[data-theme="dark"] .pet-mw::after { background: rgba(0,0,0,.45); }
-  html[data-theme="dark"] .pet-me svg { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--pet-body) 35%, transparent)); }
+  html[data-theme="dark"] .pet-me svg:not(.rk-osvg) { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--pet-body) 35%, transparent)); }
   .pet-big { position: fixed; z-index: 2147483000; width: 150px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; animation: petPop .3s ease-out; --pet-body: var(--st-brand, #fac724); --pet-edge: color-mix(in srgb, var(--pet-body) 70%, #000); --pet-belly: color-mix(in srgb, var(--pet-body) 22%, #fffdf2); }
   .pet-big .pb { fill: var(--pet-body); } .pet-big .pe { fill: var(--pet-edge); } .pet-big .ps { stroke: var(--pet-edge); } .pet-big .pl { fill: var(--pet-belly); }
   .pet-big-me { width: 132px; height: 132px; animation: petBob 2.2s ease-in-out infinite; }
@@ -277,6 +277,20 @@
   .pet-card.sv .qk, .pet-card.sv form, .pet-card.sv .nl, .pet-card.sv .pick { display: none; }
   .pet-card .pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; padding: 10px 12px; border-bottom: 1px solid var(--border, #e4e4e7); background: rgba(127,127,127,.04); }
   .pet-card .pick[hidden] { display: none !important; }
+  /* the card fits the room above Ranky: its header, box and buttons stay put; the chat and the look list shrink and scroll */
+  .pet-card:not(.full):not([hidden]) { display: flex; flex-direction: column; max-height: var(--pc-room, 85vh); }
+  .pet-card:not(.full) > * { flex-shrink: 0; }
+  .pet-card:not(.full) > .chat { flex-shrink: 1; min-height: 60px; }
+  .pet-card:not(.full) > .pick { flex-shrink: 1; min-height: 120px; grid-auto-rows: max-content; align-content: start; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+  .pet-card .pick input[type="checkbox"], .pet-card .pick input[type="radio"] { flex: 0 0 auto; width: 14px; height: 14px; min-width: 14px; padding: 0; margin: 2px 0 0; border: 0; }
+  .pet-card .pick .rk-ownmode label { margin: 0; }
+  .pet-card .pick .rk-ownform label.rk-ownstep { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 4px; padding: 2px 0 0; font-size: 10.5px; line-height: 1.15; white-space: normal; text-align: center; }
+  .pet-card .pick .rk-ownmode { display: grid; gap: 6px; margin: 0 0 8px; }
+  .pet-card .pick .rk-ownmode label { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: start; padding: 8px 10px; border: 1px solid var(--border, #e4e4e7); border-radius: 10px; cursor: pointer; font-size: 12.5px; font-weight: 400; }
+  .pet-card .pick .rk-ownmode label:has(input:checked) { border-color: var(--st-brand, #fac724); background: color-mix(in srgb, var(--st-brand, #fac724) 12%, transparent); }
+  .pet-card .pick .rk-ownmode label.off { opacity: .55; cursor: default; }
+  .pet-card .pick .rk-ownmode input { margin: 2px 0 0; grid-row: span 2; }
+  .pet-card .pick .rk-ownmode small { grid-column: 2; font-size: 11.5px; opacity: .8; white-space: normal; }
   .pet-card .pick button { min-width: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 0 3px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; background: transparent; cursor: pointer; color: inherit; }
   .pet-card .pick button[aria-pressed="true"] { border-color: var(--st-brand, #fac724); background: color-mix(in srgb, var(--st-brand, #fac724) 16%, transparent); }
   .pet-card .pick svg { width: 30px; height: 30px; overflow: visible; }
@@ -290,6 +304,7 @@
   .pet-card .rk-ownbtns .rk-ownmsg { flex: 1; font-size: 11px; color: var(--danger, #dc2626); }
   .pet-card .pick .rk-ownbtns button, .pet-card .pick .rk-ownform label { flex-direction: row; padding: 4px 10px; font-size: 12px; }
   .pet-card .rk-ownlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 4px; }
+  .pet-card .pick .rk-ownstep { display: flex; align-items: center; gap: 2px; font-size: 10px; }
   .pet-card .pick .rk-ownit select { width: 100%; max-width: 64px; font-size: 10px; padding: 0; border-radius: 4px; }
   .pet-card .pick .rk-ownit { display: flex; flex-direction: column; align-items: center; gap: 1px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; padding: 3px 2px; }
   .pet-card .pick .rk-ownit.on { border-color: var(--st-brand, #fac724); background: color-mix(in srgb, var(--st-brand, #fac724) 16%, transparent); }
@@ -360,6 +375,7 @@
   .pet-card .nl { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 4px 12px 0; } .pet-card .nl:empty { display: none; }
   .pet-card .nl button { text-align: left; padding: 5px 7px; border: 1px solid var(--border, #e4e4e7); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .pet-card .nl button:hover { background: rgba(245,158,11,.1); }
+  .pet-card .nl .nl-sum { border: 0; padding: 2px 4px; font-size: 12px; opacity: .75; align-self: flex-start; } .pet-card .nl .nl-sum:hover { opacity: 1; background: transparent; }
   .pet-card .ok { color: var(--muted, #71717a); }
   .pet-card .ft { display: flex; align-items: center; gap: 12px; padding: 6px 12px 10px; border-top: 1px solid var(--border, #e4e4e7); margin-top: 8px; } .pet-card .ft span { flex: 1; }
   .pet-card .pc-hb button { display: inline-grid; place-items: center; color: var(--muted, #71717a); } .pet-card .pc-hb button:hover { color: var(--text, #18181b); }
@@ -433,7 +449,7 @@
     return k;
   }
 
-  // Your own looks (＋ My own): up to 20 pictures in "petOwnLook" {list, byDay, pick}, this computer only. With byDay the
+  // Your own looks (＋ My own): any number of pictures in "petOwnLook" {list, byDay, pick}, this computer only. With byDay the
   // look steps up with the day: the first at 0h, the last when today's tracked time reaches the target (else the estimate).
   const OK_SRC = /^data:image\/(png|gif|webp|jpeg|svg\+xml)[;,]/;
   const ownSet = (g) => { const o = (g && g.petOwnLook) || {}, list = (Array.isArray(o.list) ? o.list : o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && OK_SRC.test(String(x.src))); return { list, byDay: !!o.byDay, pick: Math.min(Math.max(0, Number(o.pick) || 0), Math.max(0, list.length - 1)) }; };
@@ -488,7 +504,7 @@
       return { lid, c: col, s: Math.round(Math.max(0, Math.min(3, pc(room) - 0.6)) * 100) / 100, e };
     } catch { return null; }
   }
-  async function findBadge(src, eyes) {
+  async function findBadge(src, eyes, hint) { // hint {c: [x, y] %, d}: where the other looks of the sheet have their logo
     try {
       const img = new Image(); img.src = src; await img.decode();
       const W = img.naturalWidth || 512, H = img.naturalHeight || 512, k = Math.min(1, 256 / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
@@ -510,12 +526,32 @@
         for (let y = Math.max(0, Math.round(y0)); y <= Math.min(h - 1, Math.round(y1)); y++) for (let xx = Math.max(0, Math.round(x0)); xx <= Math.min(w - 1, Math.round(x1)); xx++) { const i = (y * w + xx) * 4; n++;
           if (D[i] * 0.3 + D[i + 1] * 0.59 + D[i + 2] * 0.11 < 60) dk++; else if (D[i] > 200 && D[i + 1] > 150 && D[i + 2] < 90) ye++; }
         return n > 4 && dk / n > 0.05 && ye / n > 0.12; };
-      if (!E) return null; // no eyes to place it by: leave the picture as it is (a guess could land on the hair)
+      if (!E && !hint) return null; // no eyes to place it by: leave the picture as it is (a guess could land on the hair)
       // with eyes the badge is where it is on every look: a little left of their middle, 1.6 eye-gaps below, 1.4 gaps wide
-      const ax = E[0][0] + E[0][2] / 2, bx = E[1][0] + E[1][2] / 2, eyc = (E[0][1] + E[0][3] / 2 + E[1][1] + E[1][3] / 2) / 2, d = bx - ax;
-      const px = (ax + bx) / 2 - 0.18 * d, py = eyc + 1.62 * d, ps = 1.38 * d;
+      const ax = E ? E[0][0] + E[0][2] / 2 : 0, bx = E ? E[1][0] + E[1][2] / 2 : 0, eyc = E ? (E[0][1] + E[0][3] / 2 + E[1][1] + E[1][3] / 2) / 2 : 0, d = hint ? hint.d : bx - ax;
+      const px = hint ? hint.c[0] : (ax + bx) / 2 - 0.18 * d, py = hint ? hint.c[1] : eyc + 1.62 * d, ps = 1.38 * d;
       const guess = [R(px - ps * 0.39), R(py - ps * 0.39), R(ps * 0.78), R(ps * 0.78)];
-      if (hasLogo(guess)) return "logo";
+      // the logo is drawn in the picture: remember where and its yellow, so "RankMeTop logo on Ranky" off can cover the arrow
+      const yellowAt = (cx, cy, r) => { let rr = 0, gg = 0, bb = 0, n = 0;
+        for (let y = Math.round((cy - r) / 100 * S - oy); y <= Math.round((cy + r) / 100 * S - oy); y++) for (let xx = Math.round((cx - r) / 100 * S - ox); xx <= Math.round((cx + r) / 100 * S - ox); xx++) {
+          if (y < 0 || y >= h || xx < 0 || xx >= w) continue; const i = (y * w + xx) * 4; if (D[i] > 200 && D[i + 1] > 150 && D[i + 2] < 90) { rr += D[i]; gg += D[i + 1]; bb += D[i + 2]; n++; } }
+        return n ? "rgb(" + [rr, gg, bb].map((v) => Math.round(v / n)).join(",") + ")" : "#f6c21c"; };
+      // the badge = the yellow pixels near where it should be; its middle is their centre, the cover just spans the black arrow
+      const toPx = (v, o) => v / 100 * S - o, gx = toPx(px, ox), gy = toPx(py, oy), win = (hint ? 1.1 : 0.6) * d / 100 * S;
+      let sx = 0, sy = 0, sn = 0;
+      for (let y = Math.max(0, Math.round(gy - win)); y <= Math.min(h - 1, Math.round(gy + win)); y++) for (let xx = Math.max(0, Math.round(gx - win)); xx <= Math.min(w - 1, Math.round(gx + win)); xx++) {
+        if ((xx - gx) ** 2 + (y - gy) ** 2 > win * win) continue; const i = (y * w + xx) * 4; if (D[i] > 200 && D[i + 1] > 150 && D[i + 2] < 90) { sx += xx; sy += y; sn++; } }
+      let spot = null;
+      const cxq = sn ? (sx / sn + ox) / S * 100 : 0, cyq = sn ? (sy / sn + oy) / S * 100 : 0;
+      if (sn > 12 && hasLogo([R(cxq - ps * 0.39), R(cyq - ps * 0.39), R(ps * 0.78), R(ps * 0.78)])) {
+        const cxp = sx / sn, cyp = sy / sn, inner = Math.sqrt(sn / Math.PI) * 0.8; let far = 0, dn = 0;
+        for (let y = Math.max(0, Math.round(cyp - inner)); y <= Math.min(h - 1, Math.round(cyp + inner)); y++) for (let xx = Math.max(0, Math.round(cxp - inner)); xx <= Math.min(w - 1, Math.round(cxp + inner)); xx++) {
+          const dd = Math.hypot(xx - cxp, y - cyp); if (dd > inner) continue; const i = (y * w + xx) * 4; if (D[i] * 0.3 + D[i + 1] * 0.59 + D[i + 2] * 0.11 < 70) { dn++; if (dd > far) far = dd; } }
+        if (dn > 3) spot = [(cxp + ox) / S * 100, (cyp + oy) / S * 100, (Math.min(far, inner) + 1.2) / S * 100];
+      }
+      if (spot) { const cx = R(spot[0]), cy = R(spot[1]), r = R(spot[2]); return { logo: [cx, cy, r], fill: yellowAt(cx, cy, r * 0.9), d: R(d) }; }
+      if (hint) return null;
+      if (hasLogo(guess)) return null; // a logo is already drawn there: no second badge
       if (found && Math.hypot(found[0] + found[2] / 2 - px, found[1] + found[3] / 2 - py) < 0.3 * d && found[2] > ps * 0.6 && found[2] < ps * 1.05) return found;
       return guess;
     } catch { return null; }
@@ -548,6 +584,29 @@
       return { lid: rgb(lr, lg, lb, ln), c: rgb(cr, cg, cb, cn), s: 1.5, e, borrowed: true };
     } catch { return null; }
   }
+  // The aura layer has holes where the body sits; when the aura flickers bigger they slide out from behind the body and the
+  // page shows through as jagged lines. Spread the aura colour inward behind the body (body area only) to close them.
+  async function fillAura(aura, body) {
+    try {
+      const load = async (s) => { const im = new Image(); im.src = s; await im.decode(); const c = document.createElement("canvas"); c.width = c.height = 512; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0, 512, 512); return { c, x, d: x.getImageData(0, 0, 512, 512) }; };
+      const A = await load(aura), B = await load(body), a = A.d.data, b = B.d.data, W = 512;
+      let edge = [];
+      for (let i = 0; i < W * W; i++) if (a[i * 4 + 3] > 40) edge.push(i);
+      for (let pass = 0; pass < 48 && edge.length; pass++) {
+        const next = [];
+        for (const i of edge) {
+          const x = i % W, y = (i / W) | 0;
+          for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < W - 1 ? i + W : -1]) {
+            if (j < 0 || b[j * 4 + 3] < 20 || a[j * 4 + 3] >= a[i * 4 + 3] * 0.9) continue;
+            for (let k = 0; k < 3; k++) a[j * 4 + k] = a[i * 4 + k];
+            a[j * 4 + 3] = Math.max(a[j * 4 + 3], Math.round(a[i * 4 + 3] * 0.97)); next.push(j);
+          }
+        }
+        edge = next;
+      }
+      A.x.putImageData(A.d, 0, 0); return A.c.toDataURL("image/webp", 0.92);
+    } catch (e) { return aura; }
+  }
   async function smallOf(src, px = 320, q = 0.82) {
     try { const img = new Image(); img.src = src; await img.decode(); const c = document.createElement("canvas"); c.width = c.height = px; const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, px, px); return c.toDataURL("image/webp", q); } catch { return ""; } }
   async function toneOf(src) {
@@ -559,15 +618,18 @@
   // looks added before eyes were found get them once, in the background
   let eyesBusy = false;
   async function fillEyes() {
-    const need = (x) => !("eyes" in x) || (x.eyes && !x.eyes.c) || x.bv !== 21 || (!x.eyes && !x.eyesTried); // bv 5: logo only on a bar-chart badge (inside its ring), tone, small copy for the desktop Ranky // bv 2: badge placed from the eyes (the first finder could land on the hair)
+    const need = (x) => !("eyes" in x) || (x.eyes && !x.eyes.c) || x.bv !== 29 || (!x.eyes && !x.eyesTried); // bv 5: logo only on a bar-chart badge (inside its ring), tone, small copy for the desktop Ranky // bv 2: badge placed from the eyes (the first finder could land on the hair)
     if (eyesBusy) return; const o = ownSet(G); if (!o.list.some(need)) return;
     eyesBusy = true;
-    try { for (const x of o.list) if (need(x)) { if (!("eyes" in x) || (x.eyes && !x.eyes.c)) x.eyes = await findEyes(x.src); x.badge = await findBadge(x.src, x.eyes); x.tone = x.aura ? await toneOf(x.aura) : "#fac724"; if (x.tone === "#fac724") x.tone = await toneOf(x.src); x.small = await smallOf(x.src, 256, 0.8); if (x.body && x.aura) { for (const [px, q] of [[320, 0.82], [256, 0.75], [200, 0.7]]) { x.smallBody = await smallOf(x.body, px, q); x.smallAura = await smallOf(x.aura, 200, 0.7); if (x.smallBody.length + x.smallAura.length + String((x.tail && x.tail.src) || "").length < 46000) break; } } x.bv = 21; }
+    try { for (const x of o.list) if (need(x)) { if (!("eyes" in x) || (x.eyes && !x.eyes.c)) x.eyes = await findEyes(x.src); x.badge = await findBadge(x.src, x.eyes); if (x.aura && x.body && (x.bv || 0) < 22) x.aura = await fillAura(x.aura, x.body); x.tone = x.aura ? await toneOf(x.aura) : "#fac724"; if (x.tone === "#fac724") x.tone = await toneOf(x.src); x.mini = await smallOf(x.src, 128, 0.7); x.small = await smallOf(x.src, 256, 0.8); if (x.body && x.aura) { for (const [px, q] of [[320, 0.82], [256, 0.75], [200, 0.7]]) { x.smallBody = await smallOf(x.body, px, q); x.smallAura = await smallOf(x.aura, 200, 0.7); if (x.smallBody.length + x.smallAura.length + String((x.tail && x.tail.src) || "").length < 46000) break; } } x.bv = 29; }
       for (let i = 0; i < o.list.length; i++) { const x = o.list[i]; if (x.eyes || x.eyesTried) continue; x.eyesTried = 1;
         const near = o.list.map((y, j) => ({ y, d: Math.abs(j - i) })).filter((r) => r.y.eyes && !r.y.eyes.borrowed).sort((a, b) => a.d - b.d)[0];
         if (near) { x.eyes = await eyesAt(x.src, near.y.eyes.e); if (x.eyes) x.badge = await findBadge(x.src, x.eyes); } }
       const sheet = o.list.filter((x) => /^Sheet look /.test(String(x.name || "")));
-      if (sheet.filter((x) => x.badge === "logo").length > sheet.filter((x) => Array.isArray(x.badge)).length) sheet.forEach((x) => { if (Array.isArray(x.badge)) x.badge = null; });
+      const got = sheet.filter((x) => x.badge && x.badge.logo && x.badge.d), med = (a) => a.sort((m, n) => m - n)[a.length >> 1];
+      if (got.length >= 3) { const hint = { c: [med(got.map((x) => x.badge.logo[0])), med(got.map((x) => x.badge.logo[1]))], d: med(got.map((x) => x.badge.d)) };
+        for (const x of sheet) if (!(x.badge && x.badge.logo)) { const b2 = await findBadge(x.body || x.src, x.eyes, hint); if (b2) x.badge = b2; } }
+      if (sheet.filter((x) => x.badge && x.badge.logo).length > sheet.filter((x) => Array.isArray(x.badge)).length) sheet.forEach((x) => { if (Array.isArray(x.badge)) x.badge = null; });
       const v = Object.assign({}, G.petOwnLook, { list: o.list }); await chrome.storage.local.set({ petOwnLook: v }); G.petOwnLook = v; }
     finally { eyesBusy = false; } }
   const avOf = (g) => (g && g.settings && g.settings.petLook === "own" && ownSrc(g) ? "own" : costumeFor(g && g.settings)); // "ranky", a costume, or "own"
@@ -629,7 +691,7 @@
     const r = me.getBoundingClientRect(), row1 = getComputedStyle(nav).flexDirection === "row"; // narrow window: the sidebar is a top bar
     const seen = !row.hidden && !row1 && !card.hidden && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; // the root only holds the open card
     root.hidden = !seen && !(card.classList.contains("full") && !card.hidden); // full screen doesn't depend on where Ranky sits
-    if (seen) { root.style.left = Math.max(8, r.left - 4) + "px"; root.style.bottom = (innerHeight - r.top + 4) + "px"; }
+    if (seen) { root.style.left = Math.max(8, r.left - 4) + "px"; root.style.bottom = (innerHeight - r.top + 4) + "px"; root.style.setProperty("--pc-room", Math.max(220, r.top - 16) + "px"); } // the card never grows past the top of the window
   }
   const conf = '<span class="pet-z">z</span><span class="pet-conf">' + ["🎉", "⭐", "✨", "🎊", "⭐"].map((c, i) => '<i style="--dx:' + (i * 14 - 28) + 'px;animation-delay:' + i * 0.08 + 's">' + c + "</i>").join("") + "</span>";
 
@@ -677,8 +739,7 @@
     if (!OK_SRC.test(src)) throw new Error("Use a PNG, GIF, WebP, JPEG or SVG picture.");
     if (src.length > OWN_MAX * 1.4) throw new Error("That picture is over 1 MB. Use a smaller one.");
     const o = ownSet(G);
-    if (o.list.length >= 20) throw new Error("20 looks at most. Remove one first (\u2715).");
-    o.list.push({ src, name: String(name || "My look").slice(0, 40) }); // eyes and badge: fillEyes after saving o.pick = o.list.length - 1;
+    o.list.push({ src, name: String(name || "My look").slice(0, 40) }); o.pick = o.list.length - 1; // eyes and badge: fillEyes after saving
     await putOwn(o);
   }
   // Split a sheet: one picture with several looks on a plain light background -> one transparent square per character,
@@ -911,17 +972,20 @@
   window.PcmRankySheet = { sliceSheet };
   let ownOpen = false; // the My own form stays open while you add several looks
   let sheetCuts = null, sheetPick = new Set(), sheetBusy = ""; // Split a sheet: the looks found, which are ticked
-  const sheetBox = () => sheetBusy ? '<div class="rk-sheet"><small>' + esc(sheetBusy) + "</small></div>" : !sheetCuts ? "" : '<div class="rk-sheet"><small>' + (sheetCuts.length ? sheetCuts.length + " looks found, in order (row by row, left to right). Tick the ones to add (" + (20 - ownSet(G).list.length) + " free):" : "No looks found. The sheet needs a plain light background with space between the looks.") + '</small><div class="rk-ownlist">'
+  const sheetBox = () => sheetBusy ? '<div class="rk-sheet"><small>' + esc(sheetBusy) + "</small></div>" : !sheetCuts ? "" : '<div class="rk-sheet"><small>' + (sheetCuts.length ? sheetCuts.length + " looks found, in order (row by row, left to right). Tick the ones to add:" : "No looks found. The sheet needs a plain light background with space between the looks.") + '</small><div class="rk-ownlist">'
     + sheetCuts.map((c, i) => '<label class="rk-ownit' + (sheetPick.has(i) ? " on" : "") + '"><img src="' + esc(c.src) + '" alt="" /><small><input type="checkbox" data-sheetpick="' + i + '"' + (sheetPick.has(i) ? " checked" : "") + " /> " + (i + 1) + "</small></label>").join("")
     + '</div><div class="rk-ownbtns"><button type="button" data-sheetno>Cancel</button>' + (sheetCuts.length ? '<button type="button" data-sheetadd>Add ticked (' + sheetPick.size + ")</button>" : "") + "</div></div>";
   const svgSrc = (code) => { const t = String(code || "").trim().replace(/^<\?xml[^>]*>\s*/i, ""); if (!/^<svg[\s>]/i.test(t) || !/<\/svg>\s*$/i.test(t)) throw new Error("Paste SVG code that starts with <svg and ends with </svg>."); if (t.length > OWN_MAX) throw new Error("That code is over 1 MB."); return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(t); };
   const ownPick = () => (ownSrc(G) ? '<button type="button" data-look="own" title="Your own look' + (ownSet(G).byDay ? "s (they change with your day)" : "") + '" aria-pressed="' + (lookNow() === "own") + '"><img class="rk-ownpick" src="' + esc(ownSrc(G)) + '" alt="" /><small>Mine</small></button><button type="button" data-ownx title="Remove all your own looks (asks once more)"><b class="rk-ownplus">\u2715</b><small>Remove</small></button>' : "")
     + '<button type="button" data-ownadd title="Use your own pictures or SVG for Ranky (stays on this computer)"><b class="rk-ownplus">＋</b><small>My own</small></button>';
-  // The list of your looks: click one to wear it (or, with Change with my day, see when each one starts), ◀ earlier, ✕ remove.
-  const ownList = () => { const o = ownSet(G), n = o.list.length, goal = dayGoal(G), cur = ownIdx(G); if (!n) return "";
-    return '<div class="rk-ownlist">' + o.list.map((x, i) => '<div class="rk-ownit' + (i === cur ? " on" : "") + '"><button type="button" data-ownuse="' + i + '" title="' + esc(x.name || "My look") + '"><img src="' + esc(x.src) + '" alt="" /></button><small>' + (o.byDay && n > 1 ? (i ? "from " + (goal ? hm(goal * i / (n - 1)) : Math.round(100 * i / (n - 1)) + "%") : "start") : esc(String(i + 1))) + "</small><span>" + (i ? '<button type="button" data-ownup="' + i + '" title="Earlier in the day">\u25C0</button>' : "") + '<button type="button" data-owndel="' + i + '" title="Remove this look">\u2715</button></span><select data-ownmove="' + i + '" title="What this look does for its special move">' + [["power", "Power up"], ["jump", "Jump"], ["ball", "Energy ball"], ["orbit", "Orbit"], ["sparks", "Sparks"]].map(([v, t]) => '<option value="' + v + '"' + ((x.move || "power") === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select></div>").join("") + "</div>"
-      + '<label class="rk-ownday"><input type="checkbox" data-ownday' + (o.byDay ? " checked" : "") + (n < 2 ? " disabled" : "") + ' /> Change with my day: the first look at the start, the last when today\u2019s tracked time reaches ' + (goal ? "your " + hm(goal) + " target" : "your target") + (n < 2 ? " (add 2 or more looks)" : "") + "</label>"; };
-  const ownForm = () => '<div class="rk-ownform"' + (ownOpen ? "" : " hidden") + '>' + ownList() + '<small>Your own looks for Ranky (up to 20). It stays in this Chrome only: it isn\u2019t synced to Drive, backups or the team hub. Use only pictures you made or have the right to use.</small>'
+  // The list of your looks: Stay on one look / Change through my day, then the looks: click one to wear it, ◀ earlier, ✕ remove, In my day.
+  const ownList = () => { const o = ownSet(G), n = o.list.length, goal = dayGoal(G), cur = ownIdx(G), ch = ownChainArt(o); if (!n) return "";
+    const day = !!o.byDay && n > 1, tgt = goal ? hm(goal) + " target" : "day's target";
+    const mode = '<div class="rk-ownmode" role="radiogroup" aria-label="How Ranky uses your looks">'
+      + '<label><input type="radio" name="rkownmode" data-ownmode="stay"' + (day ? "" : " checked") + ' /> <b>Stay on one look</b><small>Click a look below: Ranky wears it all day.</small></label>'
+      + '<label' + (n < 2 ? ' class="off"' : "") + '><input type="radio" name="rkownmode" data-ownmode="day"' + (day ? " checked" : "") + (n < 2 ? " disabled" : "") + ' /> <b>Change through my day</b><small>' + (n < 2 ? "Add 2 or more looks first." : "Tick <i>In my day</i> on the looks to use, in order (◀ moves one earlier). Ranky starts on the first and reaches the last at your " + esc(tgt) + ", as your tracked time grows. None ticked = all of them.") + '</small></label></div>';
+    return mode + '<div class="rk-ownlist">' + o.list.map((x, i) => '<div class="rk-ownit' + (i === cur ? " on" : "") + '"><button type="button" data-ownuse="' + i + '" title="' + esc(x.name || "My look") + '"><img src="' + esc(x.src) + '" alt="" /></button><small>' + (day && ch.length > 1 && ch.includes(i) ? (ch.indexOf(i) ? "from " + (goal ? hm(goal * ch.indexOf(i) / (ch.length - 1)) : Math.round(100 * ch.indexOf(i) / (ch.length - 1)) + "%") : "start") : esc(String(i + 1))) + "</small><span>" + (i ? '<button type="button" data-ownup="' + i + '" title="Earlier in the day">\u25C0</button>' : "") + '<button type="button" data-owndel="' + i + '" title="Remove this look">\u2715</button></span><select data-ownmove="' + i + '" title="What this look does for its special move">' + [["power", "Power up"], ["jump", "Jump"], ["ball", "Energy ball"], ["orbit", "Orbit"], ["sparks", "Sparks"]].map(([v, t]) => '<option value="' + v + '"' + ((x.move || "power") === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>" + (day ? "<label class=\"rk-ownstep\" title=\"Use this look in Change through my day\"><input type=\"checkbox\" data-ownstep=\"" + i + "\"" + (x.day ? " checked" : "") + " /> In my day</label>" : "") + "</div>").join("") + "</div>"; };
+  const ownForm = () => '<div class="rk-ownform"' + (ownOpen ? "" : " hidden") + '>' + ownList() + '<small>Your own looks for Ranky, as many as you like. They stay in this Chrome only: it isn\u2019t synced to Drive, backups or the team hub. Use only pictures you made or have the right to use.</small>'
     + '<label class="rk-ownfile">Split a sheet of looks <input type="file" data-ownsheet accept="image/png,image/gif,image/webp,image/jpeg" /></label>' + sheetBox()
     + '<label class="rk-ownfile">Attach a picture <input type="file" accept="image/png,image/gif,image/webp,image/jpeg,image/svg+xml,.svg" /></label>'
     + '<textarea rows="3" spellcheck="false" placeholder="…or paste SVG code (&lt;svg …&gt; … &lt;/svg&gt;)"></textarea>'
@@ -1092,12 +1156,16 @@
     }; });
   }
   // Full screen: the chat fills the window (⤢ / Esc goes back to the small card).
-  const setFull = (on) => { card.classList.toggle("full", on); place(); const b = card.querySelector("[data-full]"); if (b) { b.innerHTML = on ? ICON.small : ICON.full; b.title = on ? "Back to the small chat (Esc)" : "Full screen"; } };
+  const setFull = (on) => { card.classList.toggle("full", on); place(); paintNudges(); const b = card.querySelector("[data-full]"); if (b) { b.innerHTML = on ? ICON.small : ICON.full; b.title = on ? "Back to the small chat (Esc)" : "Full screen"; } };
   function paintNudges() {
     const nl = card.querySelector(".nl");
     if (!nl) return;
-    nl.innerHTML = nudges.length ? nudges.map((n, i) => '<button type="button" data-n="' + i + '">' + esc(n.ico + " " + n.text) + "</button>").join("") : '<span class="ok">Nothing needs you right now. 🌟</span>';
+    // one folded line under the chat ("4 things need you ▸"); the list opens on click (remembered), full screen shows it all
+    const open = card.classList.contains("full") || localStorage.getItem("rkNudgesOpen") === "1";
+    nl.innerHTML = nudges.length ? '<button type="button" class="nl-sum" data-nltog aria-expanded="' + open + '">' + (nudges.length === 1 ? "1 thing needs you" : nudges.length + " things need you") + ' <span>' + (open ? "\u25BE" : "\u25B8") + "</span></button>"
+      + (open ? nudges.map((n, i) => '<button type="button" data-n="' + i + '">' + esc(n.ico + " " + n.text) + "</button>").join("") : "") : "";
     nl.querySelectorAll("[data-n]").forEach((b) => { b.onclick = () => { card.hidden = true; goto(nudges[Number(b.dataset.n)].act); }; });
+    const tog = nl.querySelector("[data-nltog]"); if (tog) tog.onclick = () => { localStorage.setItem("rkNudgesOpen", open ? "0" : "1"); paintNudges(); };
   }
   function openSearch(q) {
     card.hidden = true;
@@ -1405,7 +1473,8 @@
     const of = card.querySelector(".rk-ownform"), om = (t) => { of.querySelector(".rk-ownmsg").textContent = t; };
     card.querySelector("[data-ownadd]").onclick = () => { ownOpen = of.hidden; of.hidden = !of.hidden; };
     const ownDo = (fn) => async () => { try { const o = ownSet(G); fn(o); await putOwn(o); } catch (e) { om(String((e && e.message) || e)); } };
-    of.querySelectorAll("[data-ownuse]").forEach((b) => { b.onclick = ownDo((o) => { o.pick = Number(b.dataset.ownuse); }); });
+    of.querySelectorAll("[data-ownuse]").forEach((b) => { b.onclick = ownDo((o) => { o.pick = Number(b.dataset.ownuse); if (!ownChainArt(o).includes(o.pick)) o.byDay = false; }); }); // a look outside the day steps is worn as it is
+    of.querySelectorAll("[data-ownstep]").forEach((c) => { c.onchange = ownDo((o) => { o.list[+c.dataset.ownstep].day = c.checked; }); });
     of.querySelectorAll("[data-ownup]").forEach((b) => { b.onclick = ownDo((o) => { const i = Number(b.dataset.ownup); [o.list[i - 1], o.list[i]] = [o.list[i], o.list[i - 1]]; if (o.pick === i) o.pick = i - 1; else if (o.pick === i - 1) o.pick = i; }); });
     of.querySelectorAll("[data-owndel]").forEach((b) => { b.onclick = ownDo((o) => { const i = Number(b.dataset.owndel); o.list.splice(i, 1); if (o.pick >= i && o.pick > 0) o.pick--; if (o.list.length < 2) o.byDay = false; }); });
     const sh = of.querySelector("[data-ownsheet]");
@@ -1413,7 +1482,7 @@
       if (fl.size > 25 * 1048576) return om("That sheet is over 25 MB.");
       sheetBusy = "Finding the looks on the sheet\u2026"; sheetCuts = null; ownOpen = true; paintCard();
       try { const src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Couldn\u2019t read that file.")); r.readAsDataURL(fl); });
-        sheetCuts = await sliceSheet(src); const free = 20 - ownSet(G).list.length; sheetPick = new Set(sheetCuts.map((_, i) => i).slice(0, Math.max(0, free))); }
+        sheetCuts = await sliceSheet(src); sheetPick = new Set(sheetCuts.map((_, i) => i)); }
       catch (e) { sheetCuts = []; } finally { sheetBusy = ""; paintCard(); } };
     of.querySelectorAll("[data-sheetpick]").forEach((b) => { b.onchange = () => { const i = Number(b.dataset.sheetpick); if (b.checked) sheetPick.add(i); else sheetPick.delete(i); paintCard(); }; });
     const shNo = of.querySelector("[data-sheetno]"); if (shNo) shNo.onclick = () => { sheetCuts = null; sheetPick.clear(); paintCard(); };
@@ -1421,9 +1490,8 @@
     if (shAdd) shAdd.onclick = ownDo((o) => {
       const add = [...sheetPick].sort((a, c) => a - c).map((i) => ({ src: sheetCuts[i].src, body: sheetCuts[i].body, aura: sheetCuts[i].aura, tail: sheetCuts[i].tail || null, name: "Sheet look " + (i + 1) })); // eyes: fillEyes after saving
       if (!add.length) throw new Error("Tick at least one look.");
-      if (o.list.length + add.length > 20) throw new Error("20 looks at most: untick " + (o.list.length + add.length - 20) + ", or remove some of yours first (\u2715).");
       o.list.push(...add); o.pick = o.list.length - add.length; sheetCuts = null; sheetPick.clear(); });
-    const dayBox = of.querySelector("[data-ownday]"); if (dayBox) dayBox.onchange = ownDo((o) => { o.byDay = dayBox.checked; });
+    of.querySelectorAll("[data-ownmode]").forEach((r) => { r.onchange = ownDo((o) => { o.byDay = r.dataset.ownmode === "day"; const ch = ownChainArt(o); if (o.byDay && !ch.includes(Number(o.pick) || 0)) o.pick = ch[0]; }); });
     of.querySelectorAll("[data-ownmove]").forEach((sel) => { sel.onchange = ownDo((o) => { const x = o.list[Number(sel.dataset.ownmove)]; if (x) x.move = sel.value; }); });
     of.querySelector("[data-ownsave]").onclick = async () => {
       try {

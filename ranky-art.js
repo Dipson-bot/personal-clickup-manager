@@ -287,6 +287,7 @@
   const ownCss = "svg.rk-osvg{overflow:visible}.rk-osvg *{transform-box:view-box}" +
     ".rk-obody{transform-origin:50px 96px;animation:rkOBreath 2.6s ease-in-out infinite}" +
     ".rk-ohop{transform-origin:50px 96px;animation:rkOHop 9s ease-in-out infinite}" +
+    ".rk-ologo{display:none}.rk-nologo .rk-ologo{display:inline}" + // the logo drawn in your own look: covered when RankMeTop logo on Ranky is off
     ".rk-oaura{transform-origin:50px 80px;animation:rkOAura 1.3s ease-in-out infinite alternate}" +
     "" +
     ".rk-ohair{animation:rkOHair 2.8s ease-in-out infinite}" +
@@ -320,7 +321,7 @@
     "@keyframes rkOShine{from{transform:translateX(-30px)}to{transform:translateX(130px)}}" +
     "@keyframes rkOBreath{0%,100%{transform:none}45%{transform:scale(1.025,.975)}70%{transform:scale(.985,1.03)}}" +
     "@keyframes rkOHop{0%,86%,100%{transform:none}89%{transform:translateY(-9px) scale(.96,1.05)}92%{transform:scale(1.07,.93)}95%{transform:scale(.98,1.02)}}" +
-    "@keyframes rkOAura{0%{transform:none;opacity:.85}35%{transform:translateY(-1px) scale(1.03,1.05);opacity:1}70%{transform:translateY(-2px) scale(1.01,1.08);opacity:.9}100%{transform:translateY(-.5px) scale(1.04,1.03);opacity:1}}" +
+    "@keyframes rkOAura{0%{opacity:.72}40%{opacity:1}70%{opacity:.84}100%{opacity:1}}" +
     "@keyframes rkOGlow{from{filter:brightness(1) saturate(1)}to{filter:brightness(1.12) saturate(1.2)}}" +
     "@keyframes rkOHair{0%,100%{transform:skewX(0)}30%{transform:skewX(-2.2deg)}70%{transform:skewX(2.2deg)}}" +
     "@keyframes rkOLook{0%,28%,100%{transform:none}34%,46%{transform:translateX(calc(var(--sx,2px) * -1))}54%,66%{transform:translateX(var(--sx,2px))}72%{transform:none}}" +
@@ -333,8 +334,10 @@
     "@media (prefers-reduced-motion:reduce){.rk-osvg *{animation:none!important}}";
   // which of your looks Ranky wears: the picked one, or with Change with my day the first at 0h and the last at the day's target
   const ownList = (o) => (o && Array.isArray(o.list) ? o.list : o && o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && OWN_OK.test(String(x.src)));
-  const ownIdx = (o, st) => { const list = ownList(o), n = list.length; if (!n) return -1; const pick = Math.min(Math.max(0, Number(o.pick) || 0), n - 1); if (!o.byDay || n < 2) return pick;
-    st = st || {}; const goal = Number(st.targetMs) || Number(st.estimateMs) || 0, f = goal ? (Number(st.spentMs) || 0) / goal : 0; return Math.min(n - 1, Math.max(0, Math.floor(f * (n - 1) + 1e-9))); };
+  const ownIdx = (o, st) => { const list = ownList(o), n = list.length; if (!n) return -1; const pick = Math.min(Math.max(0, Number(o.pick) || 0), n - 1); const ch = ownChain(o); if (!o.byDay || ch.length < 2 || !ch.includes(pick)) return pick; // a look outside the day steps stays put
+    st = st || {}; const goal = Number(st.targetMs) || Number(st.estimateMs) || 0, f = goal ? (Number(st.spentMs) || 0) / goal : 0; return ch[Math.min(ch.length - 1, Math.max(0, Math.floor(f * (ch.length - 1) + 1e-9)))]; };
+  // The looks Change with my day steps through: the ones ticked Day (none ticked = all of them).
+  const ownChain = (o) => { const l = ownList(o), d = l.map((x, i) => (x && x.day ? i : -1)).filter((i) => i >= 0); return d.length ? d : l.map((x, i) => i); };
   const OWN_MOVES = ["power", "jump", "ball", "orbit", "sparks"];
   const ownSvg = (it, mood, opts) => {
     if (!it || !OWN_OK.test(String(it.src))) return "";
@@ -347,7 +350,7 @@
     const B = Array.isArray(it.badge) && it.badge.length === 4 ? it.badge.map(N) : null, tone = col(it.tone, "#fac724"), ec = E ? col(E.c, "#ffe14d") : "#ffe14d";
     let mx = 50, my = 40, d = 0;
     if (E) { const a = E.e[0], b = E.e[1]; mx = (N(a[0]) + N(a[2]) / 2 + N(b[0]) + N(b[2]) / 2) / 2; my = (N(a[1]) + N(a[3]) / 2 + N(b[1]) + N(b[3]) / 2) / 2; d = N(b[0]) + N(b[2]) / 2 - N(a[0]) - N(a[2]) / 2; }
-    const hairY = E ? N(Math.min(E.e[0][1], E.e[1][1]) - d * 0.75) : 0;
+    const hairY = 0; // no hair sway: a moving copy of the hair never lines up with the still body, so its seam flickered
     let s = '<svg class="rk-osvg rk-mv-' + mv + (m ? " rk-m-" + m : "") + '" viewBox="0 0 100 100" aria-hidden="true"><style>' + ownCss + "</style><defs>" +
       '<image id="' + id + '" href="' + esc(OWN_OK.test(String(it.body || "")) && OWN_OK.test(String(it.aura || "")) ? it.body : it.src) + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/>' +
       '<radialGradient id="rkOEyeG"><stop offset=".6" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient>' +
@@ -357,7 +360,7 @@
       '<mask id="' + id + 'am" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><use href="#' + id + '"/></mask>';
     if (hairY > 4) s += '<linearGradient id="' + id + 'hg" gradientUnits="userSpaceOnUse" x1="0" y1="' + (hairY - 3) + '" x2="0" y2="' + (hairY + 3) + '"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>' +
       '<mask id="' + id + 'hm" maskUnits="userSpaceOnUse" x="-20" y="-40" width="140" height="160"><rect x="-20" y="-40" width="140" height="160" fill="url(#' + id + 'hg)"/></mask>' +
-      '<linearGradient id="' + id + 'bg" gradientUnits="userSpaceOnUse" x1="0" y1="' + (hairY - 3) + '" x2="0" y2="' + (hairY + 3) + '"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>' +
+      '<linearGradient id="' + id + 'bg" gradientUnits="userSpaceOnUse" x1="0" y1="' + (hairY - 4) + '" x2="0" y2="' + (hairY - 3) + '"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>' +
       '<mask id="' + id + 'bm" maskUnits="userSpaceOnUse" x="-20" y="-40" width="140" height="160"><rect x="-20" y="-40" width="140" height="160" fill="url(#' + id + 'bg)"/></mask>';
     s += '</defs><g transform="translate(50 96) scale(1.5) translate(-50 -96)"><g class="rk-ohop"><g class="rk-obody">' +
       '<circle class="rk-oburst" cx="50" cy="60" r="30" fill="none" opacity="0" stroke="' + tone + '"/><circle class="rk-oburst b2" cx="50" cy="60" r="30" fill="none" opacity="0" stroke="' + tone + '"/>' +
@@ -368,6 +371,8 @@
       : '<use class="rk-oimg" href="#' + id + '"/>';
     s += tailEl;
     if (opts.shine) s += '<g mask="url(#' + id + 'am)"><rect class="rk-oshine" x="-10" y="0" width="22" height="100" fill="url(#' + id + 'sg)" transform="skewX(-18)"/></g>';
+    const LG = it.badge && Array.isArray(it.badge.logo) && it.badge.logo.length === 3 ? it.badge.logo.map(N) : null;
+    if (LG) s += '<circle class="rk-ologo" cx="' + LG[0] + '" cy="' + LG[1] + '" r="' + LG[2] + '" fill="' + col(it.badge.fill, "#f6c21c") + '"/>';
     if (B) s += '<g class="rk-logo" transform="translate(' + B[0] + " " + B[1] + ") scale(" + N(B[2] / 13.6) + ") translate(-22.2 -37.7)" + '"><circle cx="29" cy="44.5" r="6.4" fill="#fac724" stroke="#111" stroke-width=".7"/><path d="M31.69 40.47 L23.96 44.28 L28.89 44.84 L30.90 49.09 Z" fill="#111"/></g>';
     if (E) {
       const lid = col(E.lid, "#111");
@@ -387,5 +392,5 @@
     if (mv === "sparks") s += [[24, 40, "s1"], [76, 36, "s2"], [20, 70, "s3"], [80, 66, "s1"], [50, 20, "s2"], [34, 88, "s3"]].map(([x, y, c]) => '<path class="rk-ospark ' + c + '" d="M' + x + " " + y + " l-2.6 6 h3 l-2.4 6.5 l6.5 -8.2 h-3.2 l2.6 -4.3 z" + '" fill="#fff" stroke="' + tone + '" stroke-width="1.1" stroke-linejoin="round" style="filter:drop-shadow(0 0 1.5px ' + tone + ')"/>').join("");
     return s + "</g></g></g></svg>";
   };
-  g.PcmRankyArt = { svg, COSTUMES, costumeFor, css: css + tricks, tricks, TRICKS, moveOf, ownSvg, ownList, ownIdx, OWN_MOVES };
+  g.PcmRankyArt = { svg, COSTUMES, costumeFor, css: css + tricks, tricks, TRICKS, moveOf, ownSvg, ownList, ownIdx, ownChain, OWN_MOVES };
 })(typeof globalThis !== "undefined" ? globalThis : this);

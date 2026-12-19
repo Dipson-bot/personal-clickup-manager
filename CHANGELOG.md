@@ -1,8 +1,18 @@
 # Changelog
 
 ## v4.7.6
+- Teams: drag a person to change their team. Drop them on another team's people to move them, on In-house to make them that team's in-house person, or on Not on this team to take them off (someone leaving or on notice). The ClickUp group no longer puts a person you took off back on. Saved for everyone by team hub admins (the team hub script needs updating once).
+- Ranky, your own looks: no limit on how many you add (it was 20), one at a time or from a sheet. A look you add on its own is now picked straight away.
 
+- Teams: each team also includes the people in the ClickUp user group of the same name (Team C, Global = Global pool), so someone added there counts without editing the team list. Only tasks done purely by people in a ClickUp group that is no team (for example branding) are left out; anyone else working in a team's client lists (someone on notice period, a helper in no group) now counts for that team. Team totals now match ClickUp much more closely.
+- Ranky, your own looks: no more straight line flickering across the hair (the hair no longer sways as a separate piece), no blurred second outline bobbing above the hair (the aura now flickers by brightness only and never stretches), and no pale glow around them in the dark theme. Looks you already added are repaired once by themselves.
+- Desktop Ranky: your own looks are no longer tinted orange or red when a task nears or passes its estimate; the warning still shows by sweating and stomping.
+- Desktop Ranky: Mine is in its Look menu whenever you have your own looks (it was missing, so you could only pick your look from the extension).
+- Ranky, your own looks: turning off RankMeTop logo on Ranky (General › Features) now also hides a logo drawn into your own pictures: the arrow on the chest badge is covered with the badge's own yellow, in the sidebar and on the desktop Ranky.
 - Ranky, your own looks: adding a sheet of looks no longer fails with "quota exceeded" when Chrome already holds a lot of the extension's data (the extension may now use more than 10 MB of this computer's storage, and each look takes about a quarter less room).
+- Ranky, your own looks: two plain choices at the top of your looks: Stay on one look (click a look and Ranky wears it all day) or Change through my day (tick In my day on the looks to use, in order; Ranky starts on the first and reaches the last at your day's target as your tracked time grows, and each ticked look shows when it starts). Good for one character's power-up stages. Clicking a look that isn't ticked goes back to Stay on one look.
+- Ranky's chat: the card always fits above Ranky, so its top and close button stay on screen; the look list scrolls inside it instead of pushing the card off the top.
+- Ranky's chat: the reminders under the message box fold into one line ("3 things need you ▸"); click it to show them (remembered). Full screen still shows them all.
 
 ## v4.7.5
 

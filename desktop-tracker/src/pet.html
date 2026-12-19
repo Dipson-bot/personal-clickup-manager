@@ -32,6 +32,9 @@
   .g1 #me { filter: drop-shadow(0 0 6px rgba(245,158,11,.8)) drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
   .g2 #me { filter: drop-shadow(0 0 10px rgba(239,68,68,.8)) drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
   .g3 #me { filter: drop-shadow(0 0 16px rgba(220,38,38,1)) sepia(.35) saturate(1.8) hue-rotate(-20deg) drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+  /* your own looks carry their own aura: the warning shows by sweat and stomping only, never a tint over the picture */
+  .g1 #me:has(.rk-osvg), .g2 #me:has(.rk-osvg), .g3 #me:has(.rk-osvg), .s-over #me:has(.rk-osvg) { filter: drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+  .a-over #me:has(.rk-osvg) { filter: none; }
   .g2.stomp #me { animation: shake .09s linear 10; } .g3.stomp #me { animation: shake .07s linear 22; }
   /* what Ranky keeps doing: working (a task is running) / over (past its estimate) */
   .s-working #me { animation: work 1.1s ease-in-out infinite; }

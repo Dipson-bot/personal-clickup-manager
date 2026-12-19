@@ -4334,9 +4334,12 @@ async function deskPet(s) {
   const rm = g0.rankyMood || {}, nd = new Date(), hh = nd.getHours(), dd = nd.getDay();
   const fl = g0.rankyFeel || {}, feel = Number(fl.until) > Date.now() && FEEL_MS[fl.mood] ? fl.mood : "";
   const mood = over && feel !== "party" ? "angry" : feel ? feel : rm.mood && Date.now() - Number(rm.at) < 15 * 60000 && /^(happy|worried|alert|sleepy|party|anxious|sad|angry|annoyed|tired|relax)$/.test(rm.mood) ? rm.mood : (hh >= 19 || hh < 8 || dd === 0 || dd === 6) ? "sleepy" : hh >= 17 ? "tired" : "happy";
-  const nl = (x) => (s.petLogo === false ? x.replace(/<g class="rk-logo">[\s\S]*?<\/g>/, "") : x); // General › Features: no RankMeTop logo
+  const nl = (x) => (s.petLogo === false ? x.replace(/<g class="rk-logo">[\s\S]*?<\/g>/, "").replace(/class="rk-ologo"/g, 'class="rk-ologo" style="display:inline"') : x); // General › Features: no RankMeTop logo
   looks.forEach((l) => { l.svg = nl(l.svg); });
-  if (own) { const t = nl(A.ownSvg(own, "happy")); if (t.length < 20000) looks.push({ id: "own", name: "Mine", svg: t }); }
+  const ownAll = A.ownList(g0.petOwnLook || {});
+  if (ownAll.length) { const it = ownAll[Math.max(0, A.ownIdx(g0.petOwnLook || {}, st))] || ownAll[0], full = own ? nl(A.ownSvg(own, "happy")) : "";
+    const mini = /^data:image\//.test(String(it.mini || "")) && it.mini.length < 19000 ? '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + it.mini + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>' : looks[0].svg;
+    looks.push({ id: "own", name: "Mine", svg: full && full.length < 20000 ? full : mini }); } // the full picture follows with the next update once Mine is chosen
   // rankyOnly: on unless switched off (Ranky is the tracker on every system)
   // the faces the Tracker's "Hi Ranky" shows while listening, thinking, talking, pleased, didn't catch it
   // Ranky's voices for the desktop Ranky's right-click › Voice (English ones, as in General › Ranky talks)
@@ -14943,6 +14946,11 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
       case "PLAN_DEV_TASKS": {
         try { sendResponse(await getDevPipeline(!!msg.force)); }
         catch (e) { sendResponse({ ok: false, error: String(e && e.message ? e.message : e) }); }
+        break;
+      }
+      case "CU_GROUPS": {
+        try { sendResponse({ ok: true, groups: await clickupGroups(await getClickupConfig().catch(() => null), !!msg.force) }); }
+        catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); }
         break;
       }
       case "TEAM_PROGRESS": {
