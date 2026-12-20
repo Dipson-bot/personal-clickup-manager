@@ -228,7 +228,7 @@
     // a look with poses: its move shows them in turn (wind-up, attack, power-up), then back to the look
     ".rk-op{opacity:0}.rk-special .rk-mv-poses .rk-op0{animation:rkOP0 var(--rk-mvs,1.5s) linear}.rk-special .rk-op1{animation:rkOP1 var(--rk-mvs,1.5s) linear}.rk-special .rk-op2{animation:rkOP2 var(--rk-mvs,1.5s) linear}.rk-special .rk-op3{animation:rkOP3 var(--rk-mvs,1.5s) linear}" +
     ".rk-mv-poses .rk-obody,.rk-mv-poses .rk-ohop{animation:none}body:not(.run):not(.land) #me:has(.rk-mv-poses){animation:none}" +
-    "@keyframes rkOP0{0%,100%{opacity:0}}@keyframes rkOP1{0%,26%{opacity:1}27%,100%{opacity:0}}@keyframes rkOP2{0%,26%{opacity:0}27%,59%{opacity:1}60%,100%{opacity:0}}@keyframes rkOP3{0%,59%{opacity:0}60%,99%{opacity:1}100%{opacity:0}}" +
+    "@keyframes rkOP0{0%,19%{opacity:1}20%,100%{opacity:0}}@keyframes rkOP1{0%,19%{opacity:0}20%,45%{opacity:1}46%,100%{opacity:0}}@keyframes rkOP2{0%,45%{opacity:0}46%,72%{opacity:1}73%,100%{opacity:0}}@keyframes rkOP3{0%,72%{opacity:0}73%,99%{opacity:1}100%{opacity:0}}" +
     ".rk-obody{transform-origin:50px 96px;animation:rkOBreath 2.6s ease-in-out infinite}" +
     ".rk-ohop{transform-origin:50px 96px;animation:rkOHop 9s ease-in-out infinite}" +
     ".rk-ologo{display:none}.rk-nologo .rk-ologo{display:inline}" + // the logo drawn in your own look: covered when RankMeTop logo on Ranky is off
@@ -286,6 +286,7 @@
   const ownChain = (o) => { const l = ownList(o), d = l.map((x, i) => (x && x.day ? i : -1)).filter((i) => i >= 0); return d.length ? d : l.map((x, i) => i); };
   const OWN_MOVES = ["power", "jump", "ball", "orbit", "sparks"];
   const ownSvg = (it, mood, opts) => {
+    if (it && it.stay >= 1 && it.stay <= 4 && Array.isArray(it.poses)) { const p = [it.src].concat(it.poses)[it.stay - 1]; if (OWN_OK.test(String(p))) it = Object.assign({}, it, { src: p, poses: null, move: "power" }); } // one pose only: that picture, no Move
     if (!it || !OWN_OK.test(String(it.src))) return "";
     opts = opts || {};
     const PZ = Array.isArray(it.poses) && it.poses.length === 3 && it.poses.every((q) => OWN_OK.test(String(q))) ? it.poses : null;

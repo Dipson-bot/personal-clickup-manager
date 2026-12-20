@@ -4290,7 +4290,7 @@ async function toggleFloat() {
 const DESK_URL = "http://127.0.0.1:47615/pcm";
 async function deskPost(body, waitMs) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), waitMs || 2500);
+  const t = setTimeout(() => ctl.abort(), waitMs || (body && body.pet && body.pet.turnSvgs && Object.keys(body.pet.turnSvgs).length ? 20000 : 2500)); // looks attached: a few MB to send and read
   try {
     const res = await fetch(DESK_URL, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body), signal: ctl.signal, cache: "no-store" });
     return res.ok ? await res.json() : null;
@@ -4388,12 +4388,17 @@ async function deskPet(s) {
   // Take turns: the Tracker gets the marked looks once (keyed) and switches them on its own clock, so both Rankys change together
   let turn = null; const turnSvgs = {};
   { const o = g0.petOwnLook || {}, tm = Number(o.turns) || 0, ch = A.ownChain(o);
-    if (own && hq && tm > 0 && !o.byDay && ch.length > 1 && ch.every((i) => ownOk(ownAll[i]))) {
+    if (own && hq && tm > 0 && !o.byDay && ch.length > 1) {
       const keys = []; let room = deskBig ? 30000000 : 2500000;
-      for (const i of ch.slice(0, 500)) { const x = ownAll[i], k = [x.set || "", x.name || i, String(x.src).length, s.petLogo === false ? 0 : 1].join("|"); keys.push(k);
-        if (!deskTurnHave.has(k) && room > 0) { const v = nl(A.ownSvg(x, "happy")); if (v.length <= room) { turnSvgs[k] = v; room -= v.length; } else room = 0; } }
+      for (const i of ch.slice(0, 500)) { const x = ownAll[i], k = [x.set || "", x.name || i, String(x.src).length, s.petLogo === false ? 0 : 1, Number(x.stay) || 0, 2].join("|"); keys.push(k);
+        if (!deskTurnHave.has(k) && !deskTurnFly.has(k) && room > 0 && Object.keys(turnSvgs).length < 20) { const again = deskTurnSent.has(k); let v = again ? "" : nl(A.ownSvg(x, "happy")); const pic = String(x.small || x.mini || "");
+          if (again && /^data:image\//.test(String(x.small || ""))) v = nl(A.ownSvg(Object.assign({}, x, { src: x.small, body: x.smallBody || "", aura: x.smallAura || "", poses: x.smallPoses || null }), "happy"));
+          if (again && (!v || v.length > 1400000) && /^data:image\//.test(String(x.mini || ""))) v = '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + x.mini + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>'; // refused before: the smaller copy
+          if (!v) v = nl(A.ownSvg(x, "happy")); // no smaller copy: the full one again
+          if (v.length > 1400000 && /^data:image\//.test(String(x.small || ""))) v = nl(A.ownSvg(Object.assign({}, x, { src: x.small, body: x.smallBody || "", aura: x.smallAura || "", poses: x.smallPoses || null }), "happy")); // the small copy, Moves included
+          if (v.length > 1400000 && /^data:image\//.test(pic) && pic.length < 1400000) v = '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + pic + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>'; // too big for the Tracker: its still picture keeps the turn order (both Rankys switch together)
+          if (v && v.length <= room) { turnSvgs[k] = v; room -= v.length; deskTurnFly.add(k); deskTurnSize[k] = [String(x.name || "").slice(0, 30), v.length]; } else if (v) room = 0; } }
       turn = { ms: Math.round(tm * 60000), keys };
-      if (deskBig && keys.some((k) => !deskTurnHave.has(k) && !turnSvgs[k])) setTimeout(() => deskLink(true).catch(() => {}), 1500); // the rest in the next post (the Tracker takes 4 MB at a time)
     } }
   // rankyOnly: on unless switched off (Ranky is the tracker on every system)
   // the faces the Tracker's "Hi Ranky" shows while listening, thinking, talking, pleased, didn't catch it
@@ -4432,7 +4437,9 @@ async function deskTimerChanged() {
   clearFilterCache();
   refreshClickup({ includeTasks: true }).catch(() => {});
 }
-let deskBig = false, deskTurnHave = new Set(); // Take-turns looks the Tracker already holds (its reply says)
+let deskResending = false, deskTurnFly = new Set(); // looks on their way to the Tracker: never sent again (small) until its reply says whether it kept them
+const deskTurnDone = (pet, r) => { for (const k of Object.keys((pet && pet.turnSvgs) || {})) { deskTurnFly.delete(k); if (!r || !Array.isArray(r.turnHave) || !r.turnHave.includes(String(k))) deskTurnSent.add(k); } };
+let deskBig = false, deskTurnHave = new Set(), deskTurnMiss = Infinity, deskTurnState = null, deskTurnSent = new Set(), deskTurnSize = {}, deskTurnSame = 0, deskTurnLog = []; // Sent: looks already posted once (a second time they go small) // Take-turns looks the Tracker already holds (its reply says)
 async function deskPetCmds(r) {
   const cs = r && Array.isArray(r.petCmds) ? r.petCmds : [];
   const patch = {}; let pinPick = -1;
@@ -4734,10 +4741,25 @@ async function deskLink(force) {
   const auto = (await isHelperOnly()) ? undefined : { ids: Object.keys(setup).slice(0, 200), lead: ag.autoCompleteLead || null, setup, v: 2, tab: !!ag.automationTab }; // v 2: "stop" rules are understood; tab: the Tracker shows its part only while this is on
   const notices = (await isHelperOnly()) ? undefined : (await cnoteLive().catch(() => [])).slice(0, 30);
   const pet = await deskPet(s);
-  try { r = await deskPost({ show, style, anim, warnEmpty, auto, notices, pet, ext: chrome.runtime.id }); } catch (e) { r = null; }
-  if (r && Array.isArray(r.turnHave)) { deskTurnHave = new Set(r.turnHave.map(String)); if (r.big && !deskBig) { deskBig = true; if (pet && pet.turn && pet.turn.keys.some((k) => !deskTurnHave.has(k))) setTimeout(() => deskLink(true).catch(() => {}), 300); } } // a Tracker that takes big posts gets every look at once
+  const big = !!(pet && pet.turnSvgs && Object.keys(pet.turnSvgs).length); // looks attached: a few MB, more than the usual 2.5 s
+  const sentKeys = big ? Object.keys(pet.turnSvgs) : [], t0 = Date.now(); let postErr = "";
+  try { r = await deskPost({ show, style, anim, warnEmpty, auto, notices, pet, ext: chrome.runtime.id }, big ? 20000 : 0); } catch (e) { r = null; postErr = String((e && e.name) || e).slice(0, 40); }
+  deskTurnDone(pet, r);
+  if (big) deskTurnLog = deskTurnLog.concat([{ n: sentKeys.length, kb: Math.round(JSON.stringify(pet).length / 1024), ms: Date.now() - t0, err: postErr || (r ? "" : "no reply"), kept: r && Array.isArray(r.turnHave) ? sentKeys.filter((k) => r.turnHave.includes(k)).length : -1 }]).slice(-4);
+  deskTurnState = { at: Date.now(), ok: !!r, total: pet && pet.turn ? pet.turn.keys.length : 0, have: pet && pet.turn && r && Array.isArray(r.turnHave) ? pet.turn.keys.filter((k) => r.turnHave.includes(k)).length : 0, turn: !!(pet && pet.turn),
+    missing: pet && pet.turn && r && Array.isArray(r.turnHave) ? pet.turn.keys.filter((k) => !r.turnHave.includes(k)) : [] };
+  if (r && Array.isArray(r.turnHave)) {
+    deskTurnHave = new Set(r.turnHave.map(String));
+    if (r.big) deskBig = true; // a Tracker that takes big posts gets many looks at a time
+    if (!r.turnHave.length) deskTurnSent.clear(); // the Tracker restarted: full pictures again
+    // Take turns: keep sending the looks the Tracker still lacks while each post gets more there; one post without gain is retried (refused looks then go small)
+    const miss = pet && pet.turn ? pet.turn.keys.filter((k) => !deskTurnHave.has(k)).length : 0;
+    if (miss && !deskResending && (miss < deskTurnMiss || !deskTurnSame++)) setTimeout(() => deskLink(true).catch(() => {}), 1500);
+    if (miss < deskTurnMiss) deskTurnSame = 0;
+    deskTurnMiss = miss || Infinity;
+  }
   if (r && r.chat) deskChatLoop();
-  if (r && r.app === "clickup-tracker" && (await deskPetCmds(r))) { try { r = (await deskPost({ show, style, anim, warnEmpty, pet: await deskPet(await getSettings()), ext: chrome.runtime.id })) || r; } catch (e) {} }
+  if (r && r.app === "clickup-tracker" && (await deskPetCmds(r))) { const pet2 = await deskPet(await getSettings()); let r2 = null; try { r2 = await deskPost({ show, style, anim, warnEmpty, pet: pet2, ext: chrome.runtime.id }); } catch (e) {} deskTurnDone(pet2, r2); r = r2 || r; }
   if (!r || r.app !== "clickup-tracker") {
     const out = { ...da, running: false, checkedAt: Date.now() };
     await chrome.storage.local.set({ deskApp: out });
@@ -15693,6 +15715,16 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         sendResponse({ ok: true });
         break;
       }
+      case "DESK_RESEND_LOOKS": { // one batch per round, progress in storage deskSyncProgress (shown next to the button), stops when a round brings nothing new
+        deskTurnHave = new Set(); deskTurnMiss = Infinity; deskTurnSent = new Set(); deskTurnFly = new Set(); deskResending = true; deskTurnSize = {}; deskTurnLog = []; let prev = -1, st = null, why = "", stuck = 0;
+        for (let round = 1; round <= 12; round++) { deskTurnState = null; const t0 = Date.now(); await deskLink(true).catch(() => {}); st = deskTurnState;
+          if (!st || !st.ok) { why = Date.now() - t0 > 19000 ? "timeout" : "noanswer"; break; }
+          if (!st.turn) { why = "noturn"; break; }
+          await chrome.storage.local.set({ deskSyncProgress: { at: Date.now(), have: st.have, total: st.total, round, ms: Date.now() - t0 } });
+          if (st.have >= st.total) break; if (st.have <= prev) { if (++stuck >= 2) { why = "stuck"; break; } } else stuck = 0; prev = st.have; } // one round with no gain is allowed: the refused looks go again small
+        if (why === "stuck" && st && st.missing) st.missing = st.missing.map((k) => deskTurnSize[k] ? deskTurnSize[k][0] + " (" + Math.round(deskTurnSize[k][1] / 1024) + " KB)" : String(k).split("|")[1] + " (not sent)").slice(0, 4);
+        deskResending = false;
+        const out = Object.assign({ ok: !!(st && st.ok), why, log: deskTurnLog }, st || {}); await chrome.storage.local.set({ deskSyncProgress: Object.assign({ done: true, at: Date.now() }, out) }); sendResponse(out); break; }
       case "LOOKS_PACK_GET": { const r = await hubCall("looksPack").catch(() => null); if (r && r.ok) await chrome.storage.local.set({ teamLooksPack: r.pack || null }); sendResponse(r || { ok: false }); break; }
       case "LOOKS_PACK_SET": { const r = await hubCall("looksPackPut", { id: msg.id || "", name: msg.name || "" }, true).catch((e) => ({ ok: false, error: String(e && e.message || e) })); if (r && r.ok) await chrome.storage.local.set({ teamLooksPack: msg.id ? { id: msg.id, name: msg.name || "", at: Date.now() } : null }); sendResponse(r || { ok: false }); break; }
       case "HUB_INFO": {

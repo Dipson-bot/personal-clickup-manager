@@ -1,5 +1,11 @@
 # ClickUp Tracker changelog
 
+## 0.6.3
+
+- Ranky takes turns with all your marked looks, not only the first 60 (the 0.6.2 download stopped at 60).
+- Ranky keeps switching looks at Fast Move speed (it stopped on one look when a look stayed under 2 seconds).
+- For a notice or reminder Ranky comes to the bottom-right corner of the screen you are using, then goes back once you have dealt with it. On by default (right-click Ranky > Come to my screen for notices).
+
 ## 0.6.2
 
 - Right-click > Look lists all your own looks (pinned first, then one menu per set), not just the first few.

@@ -1316,7 +1316,7 @@ function petParse(p) {
   return { svg: s(p.svg, 1500000), svgDrag: s(p.svgDrag, 60000), css: s(p.css, 4000), line: s(p.line, 300), state: s(p.state, 20), act: s(p.act, 20), actAt: Number(p.actAt) || 0, actText: s(p.actText, 2000), actRem: /^rem-[\w-]{1,80}$/.test(String(p.actRem || "")) ? String(p.actRem) : "", actUrl: /^https:\/\/app\.clickup\.com\//.test(String(p.actUrl || "")) ? String(p.actUrl) : "", look: petPick && Date.now() - petPick.at < 120000 ? petPick.look : s(p.look, 30),
     color: /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(p.color || "")) ? String(p.color) : "", // the extension's palette colour
     calm: petCalmPick && Date.now() - petCalmPick.at < 120000 ? petCalmPick.calm : !!p.calm,
-    lookKey: s(p.lookKey, 90), turn: tk.length > 1 && Number(p.turn.ms) >= 2000 ? { ms: Math.min(3600000, Number(p.turn.ms)), keys: tk, svgs: tk.map((k) => turnCache.get(k) || "") } : null, moveEvery: Number(p.moveEvery) === -1 ? -1 : Math.max(0, Math.min(240, Number(p.moveEvery) || 0)), moveDone: p.moveDone !== false, moveOver: p.moveOver !== false, moveMs: [900, 1500, 2500, 4000].includes(Number(p.moveMs)) ? Number(p.moveMs) : 1500,
+    lookKey: s(p.lookKey, 90), turn: tk.length > 1 && Number(p.turn.ms) >= 1000 ? { ms: Math.min(3600000, Number(p.turn.ms)), keys: tk, svgs: tk.map((k) => turnCache.get(k) || "") } : null, moveEvery: Number(p.moveEvery) === -1 ? -1 : Math.max(0, Math.min(240, Number(p.moveEvery) || 0)), moveDone: p.moveDone !== false, moveOver: p.moveOver !== false, moveMs: [900, 1500, 2500, 4000].includes(Number(p.moveMs)) ? Number(p.moveMs) : 1500,
     ...Object.fromEntries(["voice", "notify", "voiceNotify"].map((k) => [k, petOptPick[k] && Date.now() - petOptPick[k].at < 120000 ? petOptPick[k].on : !!p[k]])),
     voices: (Array.isArray(p.voices) ? p.voices : []).map((v) => String(v).slice(0, 120)).filter(Boolean).slice(0, 25), voiceName: String(p.voiceName || "").slice(0, 120),
     voicePitch: Math.min(2, Math.max(0.5, Number(p.voicePitch) || 1.3)), voiceRate: Math.min(2, Math.max(0.5, Number(p.voiceRate) || 1.05)),
@@ -1588,7 +1588,7 @@ function earsVoiceDone() { earsCmd({ type: "mute", on: false }); if (earsWin) { 
 // Ranky comes to the screen you're on (the one with the mouse) for a notice, then goes back once you've seen it
 // (its bubble closed, Snooze / Done, or the chat you opened there closed). Right-click › Come to my screen for notices.
 let petVisitFrom = null, petVisitAt = 0, petVisitT = 0;
-const petVisitOn = () => settings.petVisit === true; // off unless picked: Slack can bring many notices
+const petVisitOn = () => settings.petVisit !== false; // on unless turned off (right-click menu)
 function petVisit() {
   petVoiceBox = null;
   clearInterval(petVisitT); petVisitT = 0; // a new notice: stay until this one is seen too
@@ -1596,10 +1596,10 @@ function petVisit() {
   petVoiceGrow(false);
   let d = null, home = null;
   try { d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); home = screen.getDisplayMatching(petWin.getBounds()); } catch (e) { return; }
-  if (!d || !home || d.id === home.id) return; // already on your screen
-  const b = petWin.getBounds();
+  if (!d || !home) return;
+  const b = petWin.getBounds(), wa = d.workArea, tx = wa.x + wa.width - PET[0] - 24, ty = wa.y + wa.height - PET[1] - 24;
+  if (d.id === home.id && Math.abs(b.x - tx) < 60 && Math.abs(b.y - ty) < 60) return; // already in that corner
   if (!petVisitFrom) petVisitFrom = { x: b.x, y: b.y };
-  const wa = d.workArea;
   petWin.setBounds({ x: wa.x + wa.width - PET[0] - 24, y: wa.y + wa.height - PET[1] - 24, width: PET[0], height: PET[1] });
   petWin.webContents.send("pet-trick", "jump"); // "here I am"
 }
@@ -1676,7 +1676,7 @@ ipcMain.handle("pet-menu", () => {
       if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petData);
     } },
     { label: "Bring my notifications (instead of pop-ups)", type: "checkbox", checked: !!(petData && petData.notify), click: (mi) => petOpt("notify", "petNotify", mi.checked) },
-    { label: "Come to my screen for notices", type: "checkbox", checked: petVisitOn(), toolTip: "With more than one screen: Ranky jumps to the screen your mouse is on for a notice or reminder, then goes back", click: (mi) => { settings.petVisit = mi.checked; saveSettings(); if (!mi.checked) petVisitEnd(); } },
+    { label: "Come to my screen for notices", type: "checkbox", checked: petVisitOn(), toolTip: "For a notice or reminder Ranky comes to the bottom-right corner of the screen your mouse is on, then goes back once you have dealt with it", click: (mi) => { settings.petVisit = mi.checked; saveSettings(); if (!mi.checked) petVisitEnd(); } },
     { label: "Talk (read answers aloud)", type: "checkbox", checked: !!(petData && petData.voice), click: (mi) => petOpt("voice", "petVoice", mi.checked) },
     { label: "Say notifications out loud", type: "checkbox", enabled: !!(petData && petData.voice), checked: !!(petData && petData.voiceNotify), click: (mi) => petOpt("voiceNotify", "petVoiceNotify", mi.checked) },
     { label: "Play", submenu: [["special", "Special move"], ["jump", "Jump"], ["wave", "Wave hi"], ["dance", "Dance"], ["", "Surprise me"]].map(([k, label]) => ({ label, click: () => { if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet-trick", k); } })) },

@@ -1,5 +1,21 @@
 # Changelog
 
+## v4.8.0
+
+- Ranky: the desktop Ranky now switches looks together with the extension when you take turns between many looks (it used to miss every look after the first 60); Sync desktop Ranky now (next to Switch looks every) sends them all again.
+- Ranky: Make a look prompt (in ＋ My own): type a series and its characters, and your AI writes a ready-to-paste sheet prompt (3 characters per sheet, 4 poses each, green background) for your image AI.
+- Ranky: Split a sheet of looks remembers the prompts you made: pick the sheet in Cut as and the picture from your image AI becomes named looks, each with its 4 poses as its Move.
+- Ranky: a look with 4 poses can stay on one pose: pick Pose 1-4 only under the look (All 4 poses plays them as its Move).
+- Ranky: a look's Move now plays all 4 poses in order, starting from pose 1 (it used to start at pose 2, most visible right after a look switch).
+- Ranky: saved look lists can be renamed (Rename next to Delete).
+- Ranky: in + My own, messages show next to the button you pressed; buttons there are easier to see; Copy sits in the corner of each prompt.
+- Ranky: Make a look prompt looks up all characters at once and shows which AI it uses and how long it has taken.
+- Ranky: making the same look prompt again replaces the old one in Cut as instead of adding a copy.
+- Ranky: Export my looks also saves how your looks switch and move; someone with no looks of their own gets the same setup with Get team looks or Import looks, and can change it after.
+- Ranky: look prompts ask for green characters in a darker green, so cutting out the green background keeps them whole.
+- Ranky: sending many looks to the desktop Ranky no longer times out; Sync desktop Ranky now says how many looks the desktop Ranky has.
+- My own: new looks no longer show blurry on the desktop Ranky; every look is sent again at full quality once.
+
 ## v4.7.9
 
 - Ranky: Get team looks (in ＋ My own) adds the looks your admin shares with the team, only the ones you don't have yet. Needs the Team hub updated to 2026-12-19b.
