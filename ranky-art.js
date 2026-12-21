@@ -275,7 +275,7 @@
     "@keyframes rkOPower{0%{transform:none;filter:none}35%{transform:scale(.94,1.06);filter:brightness(1.25)}55%{transform:translateY(-4px) scale(1.08);filter:brightness(1.6) saturate(1.6)}75%{transform:scale(1.03);filter:brightness(1.3)}100%{transform:none;filter:none}}" +
     "@keyframes rkOFlare{0%,100%{transform:none;filter:none}50%{transform:scale(1.35);filter:brightness(1.8)}}" +
     "@keyframes rkOBurst{0%{opacity:.95;transform:scale(.35)}100%{opacity:0;transform:scale(1.7)}}" +
-    "@media (prefers-reduced-motion:reduce){.rk-osvg *{animation:none!important}}";
+    "";
   // which of your looks Ranky wears: the picked one, or with Change with my day the first at 0h and the last at the day's target
   const ownList = (o) => (o && Array.isArray(o.list) ? o.list : o && o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && OWN_OK.test(String(x.src)));
   const ownIdx = (o, st) => { const list = ownList(o), n = list.length; if (!n) return -1; const pick = Math.min(Math.max(0, Number(o.pick) || 0), n - 1); const ch = ownChain(o);

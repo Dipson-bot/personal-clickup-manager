@@ -151,7 +151,7 @@
     lastAct = pet.actAt;
     if (kind === "done") { if (!pet.calm && pet.moveDone !== false) trick("special"); if (text) talk(text, 3500); return; } // a finished task: its own move
     if (!PROP[kind]) return;
-    if (kind === "over" && !pet.calm && pet.moveOver !== false) { trick("special"); if (text) talk(text, 3500); return; } // crossed its estimate: its own move
+    if (kind === "over" && !pet.calm && pet.moveOver !== false) { trick("special"); if (text) talk(text, 3500); setTimeout(() => window.ranky.seen(), 3600); return; } // crossed its estimate: its own move
     const b = document.body;
     b.classList.remove("a-reminder", "a-slack", "a-meeting", "a-over", "a-note"); void me.offsetWidth;
     document.getElementById("prop").textContent = PROP[kind];
@@ -182,7 +182,7 @@
     void me.offsetWidth; me.classList.add("rk-" + k);
     const mvs = Number(pet.moveMs) || 4000; me.style.setProperty("--rk-mvs", mvs / 1000 + "s");
     clearTimeout(trickT); trickT = setTimeout(() => me.classList.remove("rk-" + k), k === "special" ? mvs : TRICK[k][0]);
-    if (talk && !bub.classList.contains("rem")) { bubText((k === "special" && pet.move) || TRICK[k][1] || "Special move! ✨"); bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 3000); }
+    if (talk && !bub.classList.contains("rem") && !bubNote) { bubText((k === "special" && pet.move) || TRICK[k][1] || "Special move! ✨"); bub.classList.add("on"); clearTimeout(bubT); bubT = setTimeout(() => bub.classList.remove("on"), 3000); }
   }
   me.addEventListener("dblclick", () => trick("", true));
   me.addEventListener("click", (e) => { if (e.detail === 3) { clearTimeout(clickT); trick("special", true); } }); // triple-click: the look's own move, every time

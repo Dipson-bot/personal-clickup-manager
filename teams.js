@@ -333,6 +333,8 @@
     const trend = (now, before, has) => { if (!pst || !has) return ""; const d = now - before; return d === 0 ? '<span class="tm-tr" title="Same as the period before">=</span>' : '<span class="tm-tr ' + (d > 0 ? "up" : "dn") + '" title="' + (d > 0 ? "Up " : "Down ") + Math.abs(d) + ' points on the period before">' + (d > 0 ? "▲" : "▼") + Math.abs(d) + "</span>"; };
     teamsNow = st.teams;
     const canDrag = !edit && !(shared.source === "hub" && !hubAdmin);
+    // Share of the team's done tasks (a task shared by two people counts for both, so shares can add past 100%).
+    const shr = (d, tot, tn) => '<span class="tm-pv" title="' + (tot ? d + " of " + esc(tn) + "’s " + tot + " done tasks" : "Nothing done yet in this period") + '">' + (tot ? pct(d, tot) + "%" : "—") + "</span>";
     const dg = (uid, from) => (canDrag ? ' draggable="true" data-dragp="' + esc(uid) + '" data-from="' + esc(from) + '" title="Drag to another team, In-house or Not on this team"' : "");
     // "In-house A": the company's own work done by Team A people, shown inside Team A's card in its own
     // section and kept out of Team A's numbers (a team of its own in the data, so it is counted apart).
@@ -344,7 +346,7 @@
       return '<div class="tm-dz" data-drop="in" data-tid="' + esc(k.id) + '"><button type="button" class="tm-exth" data-ihopen="' + esc(t.id) + '" aria-expanded="' + isOn + '" title="Our own company\'s work (' + esc(k.projects.map((pj) => pj.name).join(", ") || "no projects") + ') that only In-house people have. Not counted in this team\'s numbers; everyone else\'s tasks in those lists count for the team as usual. Click to show or hide.">' + (isOn ? "▾" : "▸") + " In-house · " + k.members.length + " · " + k.done + "/" + k.due + " done</button>" + (!isOn ? "" :
         (k.projects.length ? '<div class="tm-prj"><span class="tm-pl">Projects</span>' + k.projects.map((pj) => '<span class="tm-pj' + (!pj.found ? " nf" : pj.late ? " late" : pj.due && pj.done === pj.due ? " ok" : "") + '">' + esc(pj.name) + " " + pj.done + "/" + pj.due + "</span>").join("") + "</div>" : "") +
         k.people.map((pp) => '<div class="tm-p"' + dg(pp.uid, k.id) + '><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(k.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + esc(nameOf(pp.uid)) + "</button>" + bar(pct(pp.done, pp.due), t.color) +
-          '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>").join("")) + "</div>";
+          '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + shr(pp.done, k.done, "In-house") + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>").join("")) + "</div>";
     };
     if (detail) { const dt = st.teams.find((x) => x.id === detail.tid); if (dt) return detailHtml(dt, pst && pst.teams.find((x) => x.id === dt.id), trend, r); detail = null; }
     const others = data && teams.some((t) => t.members.some((u) => String(u) !== data.me));
@@ -378,13 +380,13 @@
         (isOpen ? '<div class="tm-people"><div class="tm-dz" data-drop="in" data-tid="' + esc(t.id) + '">' + (t.people.length ? t.people.map((pp) => {
           const q = pct(pp.done, pp.due), nm = pName(pp);
           return '<div class="tm-p"' + dg(pp.uid, t.id) + '><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + esc(nameOf(pp.uid)) + "</button>" + bar(q, t.color) +
-            '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
+            '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + shr(pp.done, t.done, t.name) + (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
             '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>";
         }).join("") : '<p class="ip-meta">No people yet - ✎ Edit teams.</p>') + "</div>" +
           '<div class="tm-dz' + (extP.length ? "" : " empty") + '" data-drop="out" data-tid="' + esc(t.id) + '">' + (extP.length ? '<button type="button" class="tm-exth" data-extopen="' + esc(t.id) + '" aria-expanded="' + !!extOpen[t.id] + '" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team. Click to show or hide them.">' + (extOpen[t.id] ? "▾" : "▸") + " Not on this team · " + extP.length + "</button>" + (!extOpen[t.id] ? "" : extP.map((pp) => {
             const nm = pName(pp);
             return '<div class="tm-p ext"' + (pp.uid === NONE ? "" : dg(pp.uid, "")) + '><span class="tm-av">' + esc(pp.uid === NONE ? "–" : initials(nm)) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="' + esc(nm + (pp.uid === NONE ? "" : " (" + (pp.home ? "on " + pp.home : "not on a team") + ")") + " - show the tasks for this team") + '">' + esc(nm) + (pp.home ? ' <small>' + esc(pp.home) + "</small>" : "") + "</button>" + bar(pct(pp.done, pp.due), t.color) +
-              '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">—</span></div>';
+              '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + shr(pp.done, t.done, t.name) + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">—</span></div>';
           }).join("")) : '<div class="tm-dzh">Drop here to take them off ' + esc(t.name) + "</div>") + "</div>" + ihHtml(t) + "</div>" : "") +
         '<button type="button" class="tm-more" data-drill="all" data-tid="' + esc(t.id) + '">Full details ›</button>' +
         "</div>";
@@ -1160,7 +1162,7 @@
   #insTeamView .c-good { color: var(--green); } #insTeamView .c-warn { color: var(--amber); } #insTeamView .c-bad { color: var(--red); } #insTeamView .c-mut { color: var(--muted); }
   #insTeamView .tm-tog { align-self: flex-start; font: inherit; font-size: 12px; font-weight: 600; background: none; border: 0; padding: 2px 0; color: var(--indigo); cursor: pointer; }
   #insTeamView .tm-people { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
-  #insTeamView .tm-p { display: grid; grid-template-columns: 24px minmax(60px, 1.2fr) minmax(40px, 1fr) 30px 66px 34px; align-items: center; gap: 8px; font-size: 12px; }
+  #insTeamView .tm-p { display: grid; grid-template-columns: 24px minmax(60px, 1.2fr) minmax(36px, 1fr) 34px 32px 66px 34px; align-items: center; gap: 8px; font-size: 12px; }
   #insTeamView .tm-av { width: 24px; height: 24px; border-radius: 50%; background: var(--tc); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
   #insTeamView .tm-pn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #insTeamView .tm-pv { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; min-width: 28px; }

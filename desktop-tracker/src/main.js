@@ -1587,7 +1587,9 @@ ipcMain.on("pet-voice-box", (e, on) => { if (petWin && e.sender === petWin.webCo
 function earsVoiceDone() { earsCmd({ type: "mute", on: false }); if (earsWin) { earsCmd({ type: "follow", ms: 7000 }); petVoice("follow", ""); } }
 // Ranky comes to the screen you're on (the one with the mouse) for a notice, then goes back once you've seen it
 // (its bubble closed, Snooze / Done, or the chat you opened there closed). Right-click › Come to my screen for notices.
-let petVisitFrom = null, petVisitAt = 0, petVisitT = 0;
+let petVisitFrom = null, petVisitAt = 0, petVisitT = 0, petVisitCap = 0;
+// safety net: a visit never outlasts its notice. After 60 s Ranky goes home unless a reminder waits for Snooze / Done or the chat is open (then it checks again in 30 s).
+function petVisitCheck() { petVisitCap = 0; if (!petVisitFrom) return; const remWaits = petData && petData.act === "reminder" && petData.actRem; if (remWaits || petChatOpen) { petVisitCap = setTimeout(petVisitCheck, 30000); return; } petVisitEnd(); }
 const petVisitOn = () => settings.petVisit !== false; // on unless turned off (right-click menu)
 function petVisit() {
   petVoiceBox = null;
@@ -1602,10 +1604,11 @@ function petVisit() {
   if (!petVisitFrom) petVisitFrom = { x: b.x, y: b.y };
   petWin.setBounds({ x: wa.x + wa.width - PET[0] - 24, y: wa.y + wa.height - PET[1] - 24, width: PET[0], height: PET[1] });
   petWin.webContents.send("pet-trick", "jump"); // "here I am"
+  clearTimeout(petVisitCap); petVisitCap = setTimeout(petVisitCheck, 60000);
 }
 function petVisitEnd() {
   petVoiceBox = null;
-  clearInterval(petVisitT); petVisitT = 0;
+  clearInterval(petVisitT); petVisitT = 0; clearTimeout(petVisitCap); petVisitCap = 0;
   const at = petVisitFrom; petVisitFrom = null;
   if (!at || !rankyUp()) return;
   petWin.setBounds({ x: at.x, y: at.y, width: PET[0], height: PET[1] });

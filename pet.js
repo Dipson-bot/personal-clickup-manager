@@ -478,9 +478,7 @@
   html.st-rail:not(.st-hovering) .pet-row { --pet-size: 40px; flex-direction: row; padding: 8px 0; justify-content: center; background: none; border-color: transparent; }
   html.st-rail:not(.st-hovering) .pet-bub { display: none; }
   html.st-rail:not(.st-hovering) #sideNav .pet-me, html.st-rail:not(.st-hovering) .pet-me svg { width: 40px; height: 40px; }
-  @media (prefers-reduced-motion: reduce) { .pet-big, .pet-big * { animation: none !important; } }
-  @media (max-width: 820px) { .pet-row, .pet { display: none !important; } } /* the sidebar turns into a top bar there */
-  @media (prefers-reduced-motion: reduce) { .pet *, .pet-row * { animation: none !important; } }`;
+  @media (max-width: 820px) { .pet-row, .pet { display: none !important; } } /* the sidebar turns into a top bar there */`;
   document.head.appendChild(css);
   const Voice = (() => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;

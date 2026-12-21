@@ -13757,6 +13757,7 @@ async function slackQuickCheck(force) {
     await chrome.storage.local.set({ slackQuickAt: Date.now() });
     const cc = await slackApi("client.counts", { thread_counts_by_channel: "false" }, s).catch(() => null);
     if (!cc || !cc.ok) return { ok: false, error: (cc && cc.error) || "no answer" };
+    await slackSelfCmds(s, cc).catch((e) => diagLog("slack pcm", String((e && e.message) || e))); // "pcm ..." in your own DM
     const since = { ...(g.slackQuickSince || {}) }, floor = String(Math.floor((Date.now() - 3600000) / 1000));
     const byChannel = {}, map = g.slackChannels || {};
     // Client channels with anything new (Slack's counts carry each channel's latest message): read now, not at the
@@ -13776,6 +13777,133 @@ async function slackQuickCheck(force) {
     await teamDocsWatch(byChannel).catch(() => {}); // byChannel now holds the new DMs too
     return { ok: true, read: chans.length + changed.length };
   } finally { slackQuickRunning = false; }
+}
+// "pcm ..." typed in your own Slack DM (the chat with yourself): the extension answers there.
+// Slack itself takes a message starting with "/" as a slash command, so "pcm tasks" is the form
+// that reaches us; " /pcm tasks" (a space first) works too.
+const PCM_MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const PCM_MON_RE = /^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t|tember)?|oct(ober)?|nov(ember)?|dec(ember)?)$/;
+const pcmMon = (x) => (PCM_MON_RE.test(x) ? PCM_MON.indexOf(x.slice(0, 3)) : -1);
+const PCM_DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+// "4:20PM", "4pm", "16:20" -> [h, m]; null when it isn't a time.
+function pcmTime(w) {
+  const m = String(w || "").toLowerCase().match(/^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?$/);
+  if (!m || (!m[2] && !m[3])) return null;
+  let h = Number(m[1]); const mi = Number(m[2] || 0);
+  if (m[3] === "pm" && h < 12) h += 12; if (m[3] === "am" && h === 12) h = 0;
+  return h < 24 && mi < 60 ? [h, mi] : null;
+}
+// "today", "tomorrow", "fri", "2026-12-24", "24 dec" / "dec 24" -> a local midnight; null when not a date.
+function pcmDate(words, now) {
+  const w = words.map((x) => x.toLowerCase().replace(/[,.]$/, "")), d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+  if (w.length === 1) {
+    if (w[0] === "today") return { at: d0.getTime(), n: 1 };
+    if (/^(tomorrow|tmr|tmrw)$/.test(w[0])) return { at: d0.getTime() + 86400000, n: 1, add: 1 };
+    const wd = /^(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)$|^(sun|mon|tues|wednes|thurs|fri|satur)day$/.test(w[0]) ? PCM_DAYS.indexOf(w[0].slice(0, 3)) : -1;
+    if (wd >= 0) { const d = new Date(d0); d.setDate(d.getDate() + ((wd - d.getDay() + 7) % 7)); return { at: d.getTime(), n: 1, wd: true }; }
+    const iso = w[0].match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (iso) return { at: new Date(+iso[1], +iso[2] - 1, +iso[3]).getTime(), n: 1 };
+  }
+  if (w.length >= 2) {
+    let mo = pcmMon(w[1]), day = Number(w[0]);
+    if (mo < 0 || !(day >= 1 && day <= 31)) { mo = pcmMon(w[0]); day = Number(w[1]); }
+    if (mo >= 0 && day >= 1 && day <= 31) { const d = new Date(d0.getFullYear(), mo, day); if (d.getTime() < d0.getTime()) d.setFullYear(d.getFullYear() + 1); return { at: d.getTime(), n: 2 }; }
+  }
+  return null;
+}
+// "leave-early 4:20PM today" -> { text, at } or { error }.
+function pcmParseReminder(rest, now) {
+  const w = String(rest || "").trim().split(/\s+/).filter(Boolean);
+  let ti = -1, tm = null;
+  for (let i = w.length - 1; i >= 0; i--) { const t = (i + 1 < w.length && /^(am|pm)$/i.test(w[i + 1]) ? pcmTime(w[i] + w[i + 1]) : null) || pcmTime(w[i]); if (t) { ti = i; tm = t; break; } }
+  if (!tm) return { error: "I need a time, e.g. pcm set reminder leave-early 4:20PM today" };
+  const after = w.slice(ti + 1).filter((x) => !/^(am|pm)$/i.test(x));
+  const before = w.slice(0, ti).filter((x) => !/^(at|on)$/i.test(x));
+  let dt = after.length ? pcmDate(after, now) : null, textWords = before;
+  if (!dt && before.length) { for (const n of [2, 1]) { const tail = before.slice(-n); const d = before.length > n ? pcmDate(tail, now) : null; if (d && d.n === n) { dt = d; textWords = before.slice(0, -n); break; } } }
+  if (after.length && (!dt || after.length > dt.n)) return { error: "I didn't understand the date \"" + after.join(" ") + "\". Use today, tomorrow, a weekday, 24 Dec or 2026-12-24." };
+  const text = textWords.filter((x) => !/^(at|on|to)$/i.test(x)).join(" ").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!text) return { error: "What should I remind you about? e.g. pcm set reminder leave-early 4:20PM today" };
+  const day = new Date(dt ? dt.at : now); day.setHours(tm[0], tm[1], 0, 0);
+  let at = day.getTime();
+  if (at <= now && (!dt || dt.wd)) at += dt && dt.wd ? 7 * 86400000 : 86400000; // no date (or a weekday) and the time has passed: the next one
+  if (at <= now) return { error: "That time has already passed." };
+  return { text: text.charAt(0).toUpperCase() + text.slice(1), at };
+}
+const pcmWhen = (ms, now) => {
+  const d = new Date(ms), t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+  const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - t0.getTime()) / 86400000), tm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return (days === 0 ? "today" : days === 1 ? "tomorrow" : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })) + " at " + tm;
+};
+const PCM_HELP = "Here's what you can send me (start the message with pcm, no slash, since Slack keeps /pcm for itself):\n" +
+  "• pcm tasks (or pcm today, or pcm <your name>) - today's ClickUp tasks\n" +
+  "• pcm set reminder <what> <time> [date] - e.g. pcm set reminder leave-early 4:20PM today (date: today, tomorrow, fri, 24 Dec)\n" +
+  "• pcm reminders - your upcoming reminders\n" +
+  "• pcm help - this list";
+async function pcmSlackAnswer(cmd, s, now) {
+  const w = cmd.trim().split(/\s+/).filter(Boolean), a = (w[0] || "").toLowerCase();
+  if (!a || /^(help|\?|commands)$/.test(a)) return PCM_HELP;
+  if (a === "set" && /^reminders?$/i.test(w[1] || "") || /^(remind|reminder)$/.test(a)) {
+    const rest = a === "set" ? w.slice(2).join(" ") : w.slice(1).join(" ").replace(/^me\s+(to\s+)?/i, "");
+    const p = pcmParseReminder(rest, now);
+    if (p.error) return p.error;
+    const list = await remList();
+    list.push({ id: "slack-" + now.toString(36), text: p.text.slice(0, 300), at: p.at, repeat: "none", dates: [], taskId: "", taskName: "", taskUrl: "", files: [], active: true, createdAt: now });
+    await chrome.storage.local.set({ reminders: list }); // storage change -> scheduleReminders()
+    return "⏰ Reminder set: " + p.text + ", " + pcmWhen(p.at, now) + ". It shows in the extension's ⏰ Reminders.";
+  }
+  if (/^reminders$/.test(a) || a === "list" && /^reminders?$/i.test(w[1] || "")) {
+    const up = (await remList()).filter((r) => r && r.active !== false && Number(r.at) > now).sort((x, y) => x.at - y.at).slice(0, 10);
+    return up.length ? "Your next reminders:\n" + up.map((r) => "• " + String(r.text || "").slice(0, 80) + " - " + pcmWhen(r.at, now) + (r.repeat && r.repeat !== "none" ? " (repeats)" : "")).join("\n") : "No upcoming reminders.";
+  }
+  const meName = String(s.user || "").toLowerCase();
+  const isTasks = /^(tasks?|today|me|my|day)$/.test(a) || (w.length === 1 && meName && (meName.startsWith(a) || (meName.split(/[._\s-]/)[0] && a.startsWith(meName.split(/[._\s-]/)[0]))));
+  if (isTasks) {
+    const { clickupState: st } = await chrome.storage.local.get("clickupState");
+    const tasks = ((st && st.tasks) || []).filter(Boolean);
+    if (!tasks.length) return "I don't see any ClickUp tasks due today. Open the extension once so it refreshes ClickUp, then ask again.";
+    const done = (t) => !!(t.done || /^(complete|completed|closed|done)$/i.test(String(t.status || "")));
+    const hm = (ms) => { const m = Math.round((Number(ms) || 0) / 60000); return m ? (m >= 60 ? Math.floor(m / 60) + "h" : "") + (m % 60 ? (m % 60) + "m" : "") : ""; };
+    const nd = tasks.filter(done).length, spent = Number(st.spentMs) || 0, goal = Number(st.targetMs) || Number(st.estimateMs) || 0;
+    return "Today: " + nd + " of " + tasks.length + " tasks done, " + (hm(spent) || "0m") + " tracked" + (goal ? " of " + hm(goal) : "") + ".\n" +
+      tasks.slice(0, 20).map((t) => (done(t) ? "✅ " : "⬜ ") + String(t.name || "a task").replace(/\s+/g, " ").slice(0, 90) + (t.client ? " (" + t.client + ")" : "") + (t.estimateMs ? " · " + hm(t.estimateMs) : "")).join("\n") +
+      (tasks.length > 20 ? "\n…and " + (tasks.length - 20) + " more." : "");
+  }
+  if (w.length === 1) return "I can only show your own tasks here: pcm tasks.";
+  return "I didn't understand that. " + PCM_HELP;
+}
+async function slackSelfCmds(s, cc) {
+  if (!s || !s.userId) return;
+  const g = await chrome.storage.local.get(["slackSelfDm", "slackSelfSince"]);
+  let id = g.slackSelfDm && g.slackSelfDm.user === s.userId ? g.slackSelfDm.id : "";
+  if (!id) {
+    const o = await slackApi("conversations.open", { users: s.userId }, s).catch(() => null);
+    id = (o && o.ok && o.channel && o.channel.id) || "";
+    if (!id) return;
+    await chrome.storage.local.set({ slackSelfDm: { user: s.userId, id } });
+  }
+  const now = Date.now(), since = String(g.slackSelfSince || (now / 1000).toFixed(6)); // the first look starts now: old messages are never answered
+  if (!g.slackSelfSince) await chrome.storage.local.set({ slackSelfSince: since });
+  const e = ((cc && cc.ims) || []).find((x) => x && x.id === id);
+  if (e && !(Number(e.latest || 0) > Number(since))) return; // nothing new in your own DM
+  const h = await slackApi("conversations.history", { channel: id, oldest: since, limit: "20" }, s).catch(() => null);
+  if (!h || !h.ok) return;
+  const msgs = (h.messages || []).filter((m) => m && m.ts).sort((x, y) => Number(x.ts) - Number(y.ts));
+  if (!msgs.length) return;
+  await chrome.storage.local.set({ slackSelfSince: String(msgs[msgs.length - 1].ts) });
+  for (const m of msgs) {
+    if (m.user !== s.userId || m.subtype || m.thread_ts && m.thread_ts !== m.ts) continue;
+    const txt = String(m.text || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+    const mm = txt.match(/^\/?pcm(?:[:,]?\s+|[:,]?$)([\s\S]*)$/i);
+    if (!mm) continue;
+    // Another computer of yours (office + home) may have answered it already: the answer sits in the command's thread.
+    if (Number(m.reply_count) > 0) {
+      const rp = await slackApi("conversations.replies", { channel: id, ts: m.ts, limit: "10" }, s).catch(() => null);
+      if (!rp || !rp.ok || (rp.messages || []).some((x) => x && x.ts !== m.ts && /^🐾/.test(String(x.text || "")))) continue;
+    }
+    const ans = await pcmSlackAnswer(mm[1], s, Date.now()).catch((err) => "Something went wrong: " + String((err && err.message) || err));
+    await slackApi("chat.postMessage", { channel: id, text: ("🐾 " + ans).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"), thread_ts: m.ts, reply_broadcast: "true", unfurl_links: "false" }, s).catch(() => null);
+  }
 }
 // One button: react 👀 / ✅, or reply "Looking into it" in the message's thread - as you.
 async function slackQuickAct(k, act) {

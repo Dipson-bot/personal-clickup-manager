@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.8.1
+
+- Ranky: your looks play their poses even when Windows or Mac animation effects are turned off (turn Moves off in Ranky’s settings to keep Ranky still).
+- ClickUp Tracker: when Ranky comes to your screen for a notice, it now goes back to its own spot by itself once the notice is done (its hello jump was hiding the notice and stopping the trip back).
+- General › Floating tracker: How to install it shows the two Windows steps with pictures (More info, then Run anyway) for the Windows protected your PC message.
+- Insights › Teams: each person in People now also shows their share of the team's done tasks as a percentage, so you can see who contributed most (hover it for the count).
+- Slack: message yourself in Slack to ask the extension things, even from your phone: pcm tasks shows today's tasks, pcm set reminder leave-early 4:20PM today adds a reminder, pcm reminders lists the next ones, pcm help shows the list. It answers in the same chat (type pcm without a slash; Slack keeps /pcm for itself).
+
 ## v4.8.0
 
 - Ranky: the desktop Ranky now switches looks together with the extension when you take turns between many looks (it used to miss every look after the first 60); Sync desktop Ranky now (next to Switch looks every) sends them all again.
