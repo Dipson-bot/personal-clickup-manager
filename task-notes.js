@@ -1061,11 +1061,13 @@
     const addNote = async () => {
       const text = newTa.value.trim();
       if (!text && !st.draftFiles.length) { newTa.focus(); return; }
+      if (st.adding) return; // pressed twice while the files are stored
+      st.adding = true;
       let files;
-      try { files = await storeFiles(st.draftFiles); } catch (e) { say("Couldn't save the files (is the disk full?)."); return; }
+      try { files = await storeFiles(st.draftFiles); } catch (e) { st.adding = false; say("Couldn't save the files (is the disk full?)."); return; }
       const list = notesOf(id).slice();
       list.push({ id: uid(), text: (text || files.map((f) => f.name).join(", ")).slice(0, 20000), at: Date.now(), files });
-      st.draft = ""; st.draftFiles = [];
+      st.draft = ""; st.draftFiles = []; st.adding = false;
       if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur(); // lets the panel redraw
       await saveNotes(d, list); // redraws every open panel
     };

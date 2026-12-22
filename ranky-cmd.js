@@ -12,13 +12,18 @@
   }
   // "at 5pm", "at 5:30 pm", "at 17:30" -> that time today (tomorrow when already past), else 0
   function clockOf(s, now) {
-    const m = String(s || "").toLowerCase().match(/\b(?:at|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b(?:at|by)\s+(\d{1,2}):(\d{2})\b/);
+    s = String(s || "").toLowerCase();
+    const m = s.match(/\b(?:at|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b(?:at|by)\s+(\d{1,2}):(\d{2})\b/);
     if (!m) return 0;
     let h = Number(m[1] || m[4]), min = Number(m[2] || m[5] || 0);
     if (m[3] === "pm" && h < 12) h += 12;
     if (m[3] === "am" && h === 12) h = 0;
     if (h > 23 || min > 59) return 0;
     const d = new Date(now); d.setHours(h, min, 0, 0);
+    // only a "tomorrow" that belongs to the time: "at 5pm to prepare tomorrow's report" is today
+    if (/\btomorrow(?: (?:morning|afternoon|evening|night))?,? (?:at|by) \d|\b(?:at|by) \d{1,2}(?::\d{2})? ?(?:am|pm)?,? tomorrow\b(?!')|\b(?:remind|tell|ping|wake|notify) me tomorrow\b(?!')|^\W*tomorrow\b(?!')/.test(s)) { d.setDate(d.getDate() + 1); return d.getTime(); }
+    // "5:30" said in the afternoon is this afternoon, not tomorrow morning ("05:30" and a named day stay as said)
+    if (!m[3] && !/^0/.test(m[4]) && !/\b(morning|(mon|tues|wednes|thurs|fri|satur|sun)day)\b/.test(s) && h >= 1 && h < 12 && d.getTime() <= now && d.getTime() + 12 * 3600000 > now) d.setHours(h + 12);
     if (d.getTime() <= now) d.setDate(d.getDate() + 1);
     return d.getTime();
   }

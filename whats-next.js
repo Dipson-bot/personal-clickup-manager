@@ -597,10 +597,11 @@
     $(".wn-mload").onclick = loadMaster;
     $(".wn-oadd").onclick = addOwn;
     // Sections stay as the user left them (per computer); first visit: Create open, client tabs open only while empty.
-    const secs = JSON.parse(localStorage.getItem("wnSecOpen") || "{}");
+    const readSecs = () => { try { return JSON.parse(localStorage.getItem("wnSecOpen")) || {}; } catch (e) { return {}; } };
+    const secs = readSecs();
     root.querySelectorAll(".wn-sec").forEach((d) => {
       d.open = d.dataset.sec in secs ? !!secs[d.dataset.sec] : d.dataset.sec === "create";
-      d.addEventListener("toggle", () => { const o = JSON.parse(localStorage.getItem("wnSecOpen") || "{}"); o[d.dataset.sec] = d.open; localStorage.setItem("wnSecOpen", JSON.stringify(o)); });
+      d.addEventListener("toggle", () => { const o = readSecs(); o[d.dataset.sec] = d.open; localStorage.setItem("wnSecOpen", JSON.stringify(o)); });
     });
     const addBtn = $(".wn-oaddbtn");
     addBtn.onclick = () => { const g = $(".wn-owngrid"); g.hidden = !g.hidden; addBtn.setAttribute("aria-expanded", String(!g.hidden)); addBtn.textContent = g.hidden ? "+ Add a client" : "Cancel"; if (!g.hidden) $(".wn-oname").focus(); };
@@ -821,20 +822,20 @@
     const m = $(".wn-obulkmsg"), go = $(".wn-obulkgo"), list = parseBulk($(".wn-obulktxt").value);
     if (!list.length) { m.textContent = "No line has a name and a Google Sheets link."; return; }
     go.disabled = true;
-    const cfg = await store.get("wnCfg", {});
-    let own = (await store.get("wnOwnClients", {})).list || [], ok = 0;
+    let ok = 0;
     for (let i = 0; i < list.length; i++) {
       const c = list[i], k = cnorm(c.name);
       m.textContent = "Sharing " + (i + 1) + " of " + list.length + ": " + c.name + "…";
+      const cfg = await store.get("wnCfg", {}); // read and saved per client: nothing picked meanwhile is lost
       const e = { ...(cfg[k] || {}), sheet: c.link }; delete e.tab; delete e.pin;
       if (c.staging) { e.staging = c.staging; delete e.stagingTab; }
       cfg[k] = e;
+      await store.set("wnCfg", cfg); wcfg = cfg;
       const r = await send({ type: "WN_SHARED", put: true, name: c.name, link: c.link, staging: c.staging });
-      own = own.filter((x) => cnorm(x.name) !== k);
+      const own = ((await store.get("wnOwnClients", {})).list || []).filter((x) => cnorm(x.name) !== k);
       if (r && r.ok) ok++; else own.push(c.staging ? c : { name: c.name, link: c.link });
+      await store.set("wnOwnClients", { list: own });
     }
-    await store.set("wnCfg", cfg); wcfg = cfg;
-    await store.set("wnOwnClients", { list: own });
     go.disabled = false;
     m.textContent = ok === list.length ? "Shared " + ok + " clients with the whole team ✓" : "Shared " + ok + " of " + list.length + "; the rest are saved on this computer and sent again next time (the team hub didn't take them).";
     if (ok === list.length) $(".wn-obulktxt").value = "";

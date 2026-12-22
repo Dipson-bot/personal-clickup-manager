@@ -113,8 +113,16 @@ function writeClientFile(root, links, m) {
   const dir = clientDir(root, m.client, links, true);
   const buf = Buffer.from(String(m.b64 || ""), "base64");
   if (buf.length > MAX_FILE) throw new Error("File over 30 MB.");
-  const p = inside(dir, m.name);
-  if (!(fs.existsSync(p) && fs.statSync(p).size === buf.length)) fs.writeFileSync(p, buf);
+  // Another file with that name is never written over (someone may have edited it):
+  // this one goes next to it as "name (2).ext". m.replace: the extension's own notes.
+  let p = inside(dir, m.name);
+  const ext = path.extname(p), stem = p.slice(0, p.length - ext.length);
+  for (let i = 2; fs.existsSync(p); i++) {
+    if (fs.statSync(p).isFile() && fs.readFileSync(p).equals(buf)) return { dir, file: p };
+    if (m.replace || /\(latest from Slack\)\.txt$/i.test(m.name)) break; // extensions before 4.8.2 don't send replace
+    p = stem + " (" + i + ")" + ext;
+  }
+  fs.writeFileSync(p, buf);
   return { dir, file: p };
 }
 
@@ -177,11 +185,12 @@ function portSeg(s) {
   return n || "file";
 }
 const portKey = (k) => String(k || "").split("/").filter(Boolean).map(portSeg).join("/");
-function syncTops(root, links) {
+function syncTops(root, links, skipped) {
   const tops = new Map();
-  try { for (const d of fs.readdirSync(root, { withFileTypes: true })) if (d.isDirectory() && !d.name.startsWith(".")) tops.set(d.name, path.join(root, d.name)); } catch (e) {}
+  try { for (const d of fs.readdirSync(root, { withFileTypes: true })) if (d.isDirectory() && !d.name.startsWith(".")) tops.set(d.name, path.join(root, d.name)); } catch (e) { if (skipped) skipped.push(""); }
   for (const dir of Object.values(links || {})) {
-    if (!dir || !fs.existsSync(dir)) continue;
+    if (!dir) continue;
+    if (!fs.existsSync(dir)) { if (skipped) skipped.push(portKey(path.basename(dir))); continue; }
     const n = path.basename(dir);
     if (n && !tops.has(n)) tops.set(n, dir);
   }
@@ -191,16 +200,18 @@ function syncTops(root, links) {
 // for a key lands on the file as it is named HERE ("Report: Q3.docx" on a Mac,
 // "Report.docx" in its own case).
 let syncIdx = new Map();
-function syncList(root, links, max = 5000) {
-  const files = [];
+// skipped: folders that couldn't be read ("" = all of them, or the list is cut at max) -
+// their files must not be taken for deleted.
+function syncList(root, links, max = 20000) {
+  const files = [], skipped = [];
   const idx = new Map();
   let dupes = 0;
-  for (const [top, dir] of syncTops(root, links)) {
+  for (const [top, dir] of syncTops(root, links, skipped)) {
     const walk = (d, rel, depth) => {
       let ents = [];
-      try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
+      try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { skipped.push(portKey(top + "/" + rel)); return; }
       for (const e of ents) {
-        if (files.length >= max) return;
+        if (files.length >= max) { if (!skipped.includes("")) skipped.push(""); return; }
         if (e.name.startsWith(".") || e.name.startsWith("~$") || /^(desktop\.ini|thumbs\.db|icon\r)$/i.test(e.name) || /^~.*\.tmp$/i.test(e.name) || /\.pcm-sync-tmp$/.test(e.name)) continue;
         const r = rel ? rel + "/" + e.name : e.name;
         if (e.isDirectory()) { if (depth < 6 && !SKIP_DIRS.test(e.name)) walk(path.join(d, e.name), r, depth + 1); continue; }
@@ -211,13 +222,13 @@ function syncList(root, links, max = 5000) {
           const st = fs.statSync(full);
           idx.set(lk, full);
           files.push({ key: pk, size: st.size, mtime: Math.round(st.mtimeMs) });
-        } catch (x) {}
+        } catch (x) { skipped.push(portKey(top + "/" + r)); }
       }
     };
     walk(dir, "", 0);
   }
   syncIdx = idx;
-  return { root, files, dupes };
+  return { root, files, dupes, skipped };
 }
 // A key back to a path - always inside its client folder (no "..", no drive letters).
 function syncPath(root, links, key, create) {

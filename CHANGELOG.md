@@ -1,5 +1,55 @@
 # Changelog
 
+## v4.8.2
+
+- A full check of the extension and ClickUp Tracker for problems. The fixes:
+- Timer: a built-in timer left on for more than a day is saved in full, and one that couldn't be saved is kept instead of lost.
+- The timer shortcut no longer starts a second timer when ClickUp can't be reached.
+- Tracking now: Stop and Complete can be pressed again when the action was refused or failed.
+- Completing a task with a scheduled or waiting comment now also asks for the File: link first.
+- Reminders: more than 5 due at the same time all show, and a change made while they are being sent is kept.
+- When ClickUp says to slow down, waiting requests no longer hang, and this week's numbers stay on screen until the next good refresh.
+- Tasks that run over several days: the hours are split by calendar day, whatever time of day they start and end.
+- Drive Sync: a new computer's own starter settings, reminders and sites no longer replace the ones you saved, a damaged or unreadable file is never treated as empty, and a sync that failed now says so.
+- Drive Sync: signing in to another Google account, or signing in again, keeps the task files and Ranky looks already saved in it.
+- Drive Sync › Sign out: when your accounts couldn't be backed up first, it asks before removing them from this computer.
+- Sync everything: a folder that can't be read (an unplugged or missing drive) is skipped, never taken for deleted, and a file that comes back is compared before anything is written over. When a file was changed on both computers, your version always stays in its own copy.
+- Client reports: a file that failed to download is tried again later.
+- Slack: marking a mention done, snoozed or pinned while new ones are loading is kept.
+- Settings you typed but haven't saved yet stay as typed while the page refreshes (ClickUp setup and Agent Router). A department you are editing stays too, and saving one can no longer drop the others.
+- Filter: your colours are remembered after a reload and shared with the side panel. Previous week, and weeks by start date, follow "A week runs".
+- Explore tasks: the list no longer stays greyed out after a load that failed or was changed.
+- Sites: Check all now waits for the whole check instead of giving up after 8 seconds.
+- Task details: a comment or description you are typing is kept when the task reloads.
+- Notes: links with underscores or brackets in them stay whole, and a numbered list keeps its first number.
+- Edit several tasks: uses the extension's own calendar, and Undo keeps the ones that failed so you can try them again.
+- Calendar: when a message to the whole Slack channel puts a regular team meeting on another day without giving a time ("KPI meetings are scheduled for tomorrow"), it moves to that day at its usual time, with its reminder.
+- Every section now fits at any zoom or window size: checked at 19 widths. Teams: the time stays inside the card, and names keep their room. Dashboard and side panel: task names keep their room and dates, times and column labels no longer overlap (the hover buttons take no place until you point at a row). Site monitor: page size no longer runs into the tags, and site names get more room. What's Next: the Add button stays inside. Insights: the table by client scrolls sideways in a very small window.
+- Ranky: once you have used Get team looks, new looks your team shares are added by themselves (Ranky tells you which). Looks you removed stay removed.
+- Ranky: buttons in ＋ My own (Get team looks, Export my looks and others) are readable in every theme and palette.
+- Ranky: Split a sheet of looks cuts much cleaner. Glows and auras become see-through instead of leaving a green edge, green parts such as leaves keep their colour, and a figure that reaches past its place on the sheet (a beam, antlers) stays whole. A sheet without a green background now says so.
+- Insights › Teams › Search & traffic: new Key insights under the charts. Pick a client to see which searches and pages lost the most clicks or impressions when the number fell, or gained the most when it rose, each with the likely reason (ranking, shown less often, clicked less). With all clients shown, it lists the clients that moved most. Needs the new Team hub script (and Google data hub scripts). ← All clients takes you back to the list where you left it, and the clients in the list are read in the background so they open without a wait. Every number has a heading and says which dates it compares.
+- Insights › Teams › Search & traffic now looks for wins by itself: it checks every period and comparison in the background, says how far it is and how many it found so far, and lists everything that went up for the picked client or for all of them. It also shows in which periods they were found, one or several, with how many in each. Click one to see it on the charts, with the searches and pages behind it. The two charts also line up again.
+- Insights › Teams: a client's report is now a Word file with only what went up: a summary, the dates, the numbers before and now, and charts. When nothing went up, it tells you and makes no file. Pick a client and click ⬇ Word report, or ⬇ Report in the client's row. Messages on this page now show at the top of the screen wherever you have scrolled, and the bar with ← All teams and the export buttons no longer hides behind the page's header.
+- ClickUp Tracker: Ranky no longer moves for a notice when it is already on the screen you are using.
+- Slack: pcm tasks now answers with two messages: today's tasks as before, then your wrap-up in the same format as the Wrap up the day page (with the text you edited there today, if any), ready for #daily-task-update.
+- Insights › Teams: the % next to a person is now how much of their own tasks they have done (4 of 17 is 24%), not their share of the team's done tasks, which favoured people with many small tasks. Hover it for the estimated hours done and the team share.
+- Insights › Teams: the team cards have more room: wider cards, the four numbers in one row, one line per person with the full name, and lighter project labels. Five views at the top, remembered: Wide (two in a row), Side by side (all teams next to each other in the compact card, with each person's status and tracked hours on one line), Compare (one row per team), People (everyone in one list) and Projects (every project in one list). The lists sort by any heading and copy into a sheet.
+- Insights › Teams: People and Compare are now rankings, with a number for each place. Rank by Overall, Most tasks, Tasks done, % done, On time, Tracked or Work done, or click any heading (highest first, click again to turn it around); equal results share a place. Overall is a score out of 100 from each person's own tasks: done 35, on time 25, finished estimated hours 20, tracked time 20, so having more tasks is no advantage by itself. Group by team ranks the teams and the people inside each one. Your choice is remembered.
+- Large numbers read in millions: 2.4M instead of 2387k (Teams, its reports and the charts).
+- Search & traffic wins: each period now shows how much search clicks rose and how many of its numbers rose, and ★ Best marks the period with the biggest rise (★ Most clients when all clients are shown).
+- Google Calendar meetings: the calendar has a small Connect Google Calendar button again. Your meetings for the next 60 days show by themselves and are re-read every 15 minutes, so a new, moved or cancelled one updates here too. A team meeting that is also in Google Calendar follows Google's time and shows once.
+- Ranky on the desktop: it can be dragged while a notice is showing, and stays where you put it (it jumped back before).
+- Ranky on the desktop: right-click › Voice now has Voice on at the top, to turn the voice on or off.
+- What's Next: adding for several clients saves each one, so one that fails doesn't lose the others.
+- Slack pcm commands: a time like 5:30 said in the afternoon means this afternoon.
+- ClickUp Tracker: a note typed for one task is never saved on the next one, and Details follow the task that is running.
+- ClickUp Tracker: a different file with the same name is kept next to the old one instead of replacing it. Text that is too long says so instead of being cut off.
+- ClickUp Tracker: Today counts only from midnight for a timer left on overnight, settings survive a sudden shutdown, and a removed ClickUp key asks for a new one.
+- Ranky on the desktop: the chat no longer stays on the typing dots, and a click during a visit no longer makes Ranky forget its own spot.
+- Team meetings reach everyone from Google Calendar: when one person on a team connects theirs, events titled like "Team A – KPI check" show in the whole team's calendars with the 5-minute reminder, and a changed time follows by itself. Nobody else has to connect, and nothing else from that calendar is shared. The typed-in meeting times are no longer used for those teams. (Admins: the team hub needs the new script.)
+- Team meetings follow Slack: a new time or a cancellation written in your Slack meetings channel (thread replies too, nobody needs to be tagged) moves or removes that meeting in the calendar within about 5 minutes, with one notice. It is the same meeting moved, never a second one, and a team that follows Google Calendar keeps Google's time. Needs Slack connected.
+
 ## v4.8.1
 
 - Ranky: your looks play their poses even when Windows or Mac animation effects are turned off (turn Moves off in Ranky’s settings to keep Ranky still).

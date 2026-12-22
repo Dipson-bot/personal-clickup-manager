@@ -116,8 +116,8 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
-const DATA_HUB_BASE = "2026-12-19a";
-const HUB_VERSION = "2026-12-19b";
+const DATA_HUB_BASE = "2026-12-22a";
+const HUB_VERSION = "2026-12-22b";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -154,6 +154,7 @@ function doPost(e) {
       case "gdataMonthly": return out(gdataMonthlyHub(q, meRow, owner));
       case "recipes": return out(recipesGet(q, meRow, owner));
       case "gdataGscCheck": return out(gdataGscCheckHub(q, meRow, owner));
+      case "gdataMoves": return out(gdataMovesHub(q, meRow, owner));
       case "techCfg": return out(techCfgGet(q, meRow, owner));
       case "techSheet": return out(techSheet(q, meRow, owner));
       case "techInitialDoc": return out(techInitialDoc(q, meRow, owner));
@@ -170,6 +171,7 @@ function doPost(e) {
       case "schemaSrc": return out(schemaSrcGet(q, meRow, owner));
       case "psiGet": return out(psiGet(q, meRow, owner));
       case "teams": return out(teamsGet());
+      case "meets": return out(owner || (meRow && userState(meRow) === "ok") ? { ok: true, teams: js(bigPropGet("MEETS"), {}) } : { ok: false, error: "not allowed" });
       case "looksPack": return out(owner || (meRow && userState(meRow) === "ok") ? { ok: true, pack: js(setting("LOOKS_PACK", ""), null) } : { ok: false, error: "not allowed" });
       case "reports": return out(reportsGet(q, meRow, owner));
       case "cnotes": return out(cnotes(q));
@@ -191,6 +193,7 @@ function doPost(e) {
         case "react": return out(react(q));
         case "cnotePost": return out(cnotePost(q));
         case "deliveredSave": return out(deliveredSave(q, meRow, owner));
+        case "meetsPut": return out(meetsPut(q, meRow));
         case "wnTabsPut": return out(wnTabsPut(q, meRow, owner));
         case "wnStagingPut": return out(wnStagingPut(q, meRow, owner));
         case "schemaSrcPut": return out(schemaSrcPut(q, meRow, owner));
@@ -633,6 +636,38 @@ function gdataGscCheckHub(q, meRow, owner) {
     if (hi >= 0 && remotes[hi]) return gdataAsk(remotes[hi], { action: "gdataGscCheck", gsc: gsc });
     return Object.assign({ ok: true }, gdGscCheck(gsc));
   } catch (e) { return { ok: false, error: e.message }; }
+}
+// ---- Key insights (Insights › Teams › Search & traffic): the searches and pages whose clicks or
+// impressions fell / rose most between two date ranges. Same shape as gscMoves in lib-gdata.js.
+function gdMoves(cur, prev) {
+  const m = {};
+  const put = function (rows, a) { (rows || []).forEach(function (r) { const k = String(r.keys[0]), o = m[k] || (m[k] = { k: k.slice(0, 500), c: 0, cb: 0, i: 0, ib: 0, p: null, pb: null }); if (a) { o.c = r.clicks || 0; o.i = r.impressions || 0; o.p = r.position; } else { o.cb = r.clicks || 0; o.ib = r.impressions || 0; o.pb = r.position; } }); };
+  put(cur, true); put(prev, false);
+  const all = Object.keys(m).map(function (k) { return m[k]; });
+  const top = function (f, g, s) { return all.filter(function (x) { return (x[f] - x[g]) * s > 0; }).sort(function (x, y) { return ((y[f] - y[g]) - (x[f] - x[g])) * s || y.ib + y.i - x.ib - x.i; }).slice(0, 10); };
+  return { clicks: { down: top("c", "cb", -1), up: top("c", "cb", 1) }, imp: { down: top("i", "ib", -1), up: top("i", "ib", 1) } };
+}
+function gdataMovesHub(q, meRow, owner) {
+  if (!gdataAllowed(meRow, owner)) return { ok: false, error: "not allowed" };
+  const gsc = String(q.gsc || "").slice(0, 300), a = q.a || [], b = q.b || [], day = /^\d{4}-\d{2}-\d{2}$/;
+  if (!gsc || ![a[0], a[1], b[0], b[1]].every(function (d) { return day.test(String(d)); })) return { ok: false, error: "no Search Console property or dates" };
+  const ck = "gd:v:" + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, [gsc, a[0], a[1], b[0], b[1]].join("|")));
+  const hit = cacheBigGet(ck); if (hit) return hit;
+  const remotes = gdataRemotes(), p = remotes.length ? (cacheBigGet("gd:props") || gdataPropsHub({ force: false }, meRow, true)) : null;
+  const hi = p && gsc in (p.gscHub || {}) ? p.gscHub[gsc] : -1;
+  let res;
+  try {
+    if (hi >= 0 && remotes[hi]) {
+      try { res = gdataAsk(remotes[hi], { action: "gdataMoves", gsc: gsc, a: a, b: b }); }
+      catch (e) { return { ok: false, error: e.message === "unknown action" ? "old data hub: " + (remotes[hi].account || "") : e.message }; }
+    } else {
+      const url = "https://www.googleapis.com/webmasters/v3/sites/" + encodeURIComponent(gsc) + "/searchAnalytics/query";
+      const get = function (r, dim) { return gfetch(url, { startDate: r[0], endDate: r[1], dimensions: [dim], rowLimit: 25000 }).rows; };
+      res = { ok: true, at: now(), q: gdMoves(get(a, "query"), get(b, "query")), pg: gdMoves(get(a, "page"), get(b, "page")) };
+    }
+  } catch (e) { return { ok: false, error: e.message }; }
+  cacheBig(ck, res, 21600);
+  return res;
 }
 // Admin › Team hub › Google data hubs: add { url, key }, remove an index, or just list (keys never sent back).
 function gdataHubs(q) {
@@ -1587,6 +1622,32 @@ function meetPut(q, meRow, owner) {
   d.meet = text ? { text: text, by: String((meRow && meRow.name) || (owner ? "admin" : "")).slice(0, 80), at: now() } : null;
   bigPropSet("TEAMS", JSON.stringify(d));
   return { ok: true, meet: d.meet };
+}
+// Team meetings read from a teammate's Google Calendar: MEETS { A: { who, by, at, items: [{ id, title, start, end, rec, lead, meet, where }] } }.
+// One person's calendar feeds a team; someone else takes over when it hasn't been sent for 26 hours, so two
+// calendars never swap back and forth. What that person sends replaces all the teams they feed.
+function meetsPut(q, meRow) {
+  if (!meRow || userState(meRow) !== "ok") return { ok: false, error: "not allowed" };
+  const inn = js(q.teams, null), t = now(), who = String(meRow.cuUserId || meRow.install), d = js(bigPropGet("MEETS"), {}), kept = [];
+  if (!inn || typeof inn !== "object" || Array.isArray(inn)) return { ok: false, error: "not a meeting list" };
+  const str = function (x, n) { return String(x == null ? "" : x).slice(0, n); };
+  Object.keys(d).forEach(function (k) { if (d[k].who === who && !inn[k]) delete d[k]; });
+  Object.keys(inn).forEach(function (k) {
+    if (!/^([A-Z]|Global)$/.test(k) || !Array.isArray(inn[k])) return;
+    if (d[k] && d[k].who !== who && t - d[k].at < 26 * 3600000) { kept.push(k); return; }
+    const items = inn[k].slice(0, 60).map(function (e) {
+      const o = { id: str(e && e.id, 120), title: str(e && e.title, 120), start: Number(e && e.start) || 0, end: Number(e && e.end) || 0 };
+      if (e && e.rec) o.rec = true;
+      if (e && e.lead) o.lead = true;
+      if (e && /^https:\/\/(meet\.google\.com|teams\.microsoft\.com|([\w-]+\.)?zoom\.us)\//.test(String(e.meet || ""))) o.meet = str(e.meet, 300);
+      if (e && e.where) o.where = str(e.where, 120);
+      return o;
+    }).filter(function (e) { return e.id && e.title && e.start > t - 2 * 86400000 && e.start < t + 90 * 86400000 && e.end >= e.start; });
+    if (items.length) d[k] = { who: who, by: str(meRow.name, 80), at: t, items: items };
+    else if (d[k] && d[k].who === who) delete d[k];
+  });
+  bigPropSet("MEETS", JSON.stringify(d));
+  return { ok: true, kept: kept };
 }
 function teamsPut(q, meRow, owner) {
   const list = js(q.teams, null);

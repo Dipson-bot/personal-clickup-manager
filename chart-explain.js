@@ -11,7 +11,7 @@
     if (f === "kb") return v >= 1024 ? (Math.round(v / 102.4) / 10) + " MB" : Math.round(v) + " KB";
     if (f === "h") return (Math.round(v / 360000) / 10) + " h";
     if (f === "dec") return String(Math.round(v * 10) / 10);
-    return Math.abs(v) >= 10000 ? (Math.round(v / 100) / 10) + "k" : String(Math.round(v * 10) / 10).replace(/\.0$/, "");
+    return Math.abs(v) >= 999950 ? (Math.round(v / 1e5) / 10) + "M" : Math.abs(v) >= 10000 ? (Math.round(v / 100) / 10) + "k" : String(Math.round(v * 10) / 10).replace(/\.0$/, "");
   };
   const day = (d) => { if (!d) return ""; const t = new Date(/^\d{4}-\d{2}$/.test(d) ? d + "-15T12:00:00" : /^\d{4}-\d{2}-\d{2}$/.test(d) ? d + "T12:00:00" : d); return isNaN(t) ? String(d) : /^\d{4}-\d{2}$/.test(d) ? t.toLocaleDateString(undefined, { month: "long", year: "numeric" }) : t.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); };
   const nums = (a) => (a || []).filter((v) => v != null && isFinite(v));

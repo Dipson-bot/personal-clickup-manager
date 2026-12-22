@@ -1143,7 +1143,7 @@
     const NA_TIP = "Not scored: this month's target is a task, a change (like +10%) or words, not a number the extension can compare with Now. Check it in the doc.";
     const rows = [], counts = { ok: 0, near: 0, behind: 0, na: 0 }, roleN = {};
     k.groups.forEach((g) => g.rows.forEach((r) => { r._s = state(r); r._r = kpiRoleOf(g, r); counts[r._s.k]++; if (r._r) roleN[r._r] = (roleN[r._r] || 0) + 1; rows.push(r); }));
-    const num = (x) => (Math.abs(x) >= 1000 ? (Math.round(x / 100) / 10) + "k" : String(Math.round(x * 10) / 10));
+    const num = (x) => (Math.abs(x) >= 999950 ? (Math.round(x / 1e5) / 10) + "M" : Math.abs(x) >= 1000 ? (Math.round(x / 100) / 10) + "k" : String(Math.round(x * 10) / 10));
     const gap = (s) => (s.k === "near" || s.k === "behind" ? (s.low ? num(s.now - s.want) + " lower" : num(s.want - s.now) + " more") + " to reach " + cur : "");
     const bar = (s) => s.p == null ? "" : '<span class="sd-kbar ' + s.k + '" title="' + (s.p >= 1 ? "Now already meets " + esc(cur) + "'s target" : Math.round(s.p * 100) + "% of the way to " + esc(cur) + "'s target") + '"><i style="width:' + Math.round(s.p * 100) + '%"></i></span>';
     const roleName = (x) => (KPI_ROLES.find((y) => y[0] === x) || [, ""])[1];

@@ -155,9 +155,188 @@
       const same = Object.keys(best).find((k) => best[k].day === o.day && (k === key || words(best[k].title).some((y) => w.includes(y))));
       if (same && best[same].at >= at) continue;
       if (same) delete best[same];
-      best[key] = { ...o, key, at, link: x.link || "" };
+      best[key] = { ...o, key, at, ts: String(x.ts || ""), link: x.link || "" };
     }
     return Object.values(best).sort((a, b) => (a.day + a.start).localeCompare(b.day + b.start));
+  }
+  // ---- A regular meeting put on another day, without a time ("We have team KPI meetings, scheduled for tomorrow") ----
+  // Only from a message to the whole channel, or one that says it is moved. -> { title words, day, teams, at, link } or null.
+  const VAGUE = new Set(["check", "checks", "weekly", "monthly", "biweekly", "regular"]);
+  function parseDayMove(text, postedAt) {
+    const ref = Number(postedAt) || Date.now(), raw = String(text || "");
+    if (!/<!(channel|here|everyone)|@(channel|here|everyone)\b|\b(moved|rescheduled|shifted|preponed|postponed)\s+(to|for|on)\b/i.test(raw)) return null;
+    for (const s of clean(raw.replace(/<!(channel|here|everyone)[^>]*>/gi, " ")).split(/\r?\n|(?<=[.!?])\s+/)) {
+      if (!MEET_RE.test(s) || /\?\s*$/.test(s) || /\b\d{1,2}([:.]\d{2})?\s*[ap]\.?m\b|\b\d{1,2}:\d{2}\b/i.test(s)) continue; // a time: parseOneOff reads it
+      const m = /\b(?:is|are|be|scheduled|moved|rescheduled|shifted|preponed|postponed|held)\s+(?:to\s+|for\s+|on\s+|this\s+|next\s+)*(today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b/i.exec(s);
+      if (!m) continue;
+      const w = m[1].toLowerCase(), day = new Date(ref); day.setHours(0, 0, 0, 0);
+      if (w === "tomorrow") day.setDate(day.getDate() + 1);
+      else if (/^\d/.test(w)) { const x = dayMonth(w.replace(/(st|nd|rd|th)\b/, ""), ref); if (!x) continue; day.setTime(x); }
+      else if (w !== "today") day.setDate(day.getDate() + ((dow(w) - day.getDay() + 7) % 7));
+      const before = s.slice(0, m.index), after = (/^\s*(?:for|with)\s+((?:(?:team\s+[a-z]|global)\b[\s,&]*(?:and\s+)?)+)/i.exec(s.slice(m.index + m[0].length)) || [])[1] || "";
+      const teams = [...new Set([...(before + " " + after).matchAll(/\bteam\s+([a-z])\b|\bglobal\b/gi)].map((x) => (x[1] ? x[1].toUpperCase() : "Global")))];
+      return { words: words(before), day: day.getTime(), teams };
+    }
+    return null;
+  }
+  // My meetings (occurrences) with those put on another day in Slack (up to 3 days away) on that day, same time.
+  function moveDays(list, items) {
+    const mv = (items || []).filter((x) => x && x.raw).map((x) => { const at = (parseFloat(x.ts) || 0) * 1000 || Number(x.at) || 0; const o = parse(x.raw, at) ? null : parseDayMove(x.raw, at); return o && { ...o, at, link: x.link || "" }; }).filter(Boolean).sort((a, b) => b.at - a.at); // newest first
+    if (!mv.length) return list;
+    const floor = (t) => new Date(t).setHours(0, 0, 0, 0), gap = (a, b) => Math.round(Math.abs(floor(a) - floor(b)) / DAY);
+    return list.map((x) => {
+      if (x.timed) return x; // its new time was said in the meetings channel
+      const tw = words(x.title.replace(/\(.*$/, "")).filter((w) => !VAGUE.has(w));
+      const o = mv.find((v) => gap(x.start, v.day) <= 3 && x.start > v.at - DAY && (!v.teams.length || v.teams.includes(x.team)) && tw.length && tw.every((w) => v.words.includes(w)));
+      if (!o || floor(x.start) === o.day) return x;
+      const was = new Date(x.start), s = new Date(o.day); s.setHours(was.getHours(), was.getMinutes(), 0, 0);
+      return { ...x, id: x.id + ">" + s.getTime(), start: s.getTime(), end: s.getTime() + (x.end - x.start), movedFrom: x.start, link: o.link };
+    }).sort((a, b) => a.start - b.start);
+  }
+  // ---- A regular team meeting given a new time, or cancelled, in the meetings channel ----
+  // "Team A – KPI check / Wednesday, December 23⋅1:15 – 1:45pm" · "Team B weekly delivery moved to 3 PM today" ·
+  // "this week's team feedback meetings are cancelled". Minutes, questions, requests and deadlines are left alone.
+  const MOVED_RE = /\b(moved|shifted|rescheduled|preponed|postponed|changed|pushed)\b/i;
+  const DATE_RE = /\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b/gi;
+  const weekOf = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+  const dayOf = (t) => new Date(t).setHours(0, 0, 0, 0);
+  function dayIn(t, ref) {
+    const day = new Date(ref); day.setHours(0, 0, 0, 0);
+    const dm = (t.match(DATE_RE) || [])[0], wd = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i.exec(t);
+    if (dm) return dayMonth(/\d+/.exec(dm)[0] + " " + /[a-z]{3,}/i.exec(dm.replace(/\d+(st|nd|rd|th)?/i, " "))[0].slice(0, 3), ref);
+    if (/\btomorrow\b/i.test(t)) return day.setDate(day.getDate() + 1);
+    if (/\btoday\b/i.test(t)) return day.getTime();
+    if (wd && /\bnext week\b/i.test(t)) { day.setTime(weekOf(weekOf(ref) + 8 * DAY)); return day.setDate(day.getDate() + ((dow(wd[1]) + 6) % 7)); }
+    return wd ? day.setDate(day.getDate() + ((dow(wd[1]) - day.getDay() + 7) % 7)) : null;
+  }
+  // The times in a text: [{ h, m, min }]. "1:15 – 1:45pm", "11 am", "from 10:30 to 1:15" (moved: the second one).
+  function timesIn(text) {
+    const t = text.replace(DATE_RE, " "), out = [];
+    const re = /(?<![\d:.$#])(\d{1,2})(?:[:.](\d{2}))?(?:\s*([ap])\.?m\b\.?)?(?:\s*(?:([–—-])|to)\s*(\d{1,2})(?:[:.](\d{2}))?(?:\s*([ap])\.?m\b\.?)?)?(?![\d%])/gi;
+    const mins = (h, m, ap) => (ap ? (h % 12) + (/p/i.test(ap) ? 12 : 0) : h < 8 ? h + 12 : h) * 60 + m; // no am/pm: working hours
+    for (const x of t.matchAll(re)) {
+      const h1 = +x[1], m1 = +(x[2] || 0), end = x[5] != null && (x[6] || x[7]) ? [+x[5], +(x[6] || 0)] : null;
+      if (!(x[2] || x[3] || (end && x[7])) || h1 > 23 || m1 > 59 || (end && (end[0] > 23 || end[1] > 59))) continue;
+      const pre = t.slice(0, x.index);
+      if (/\b(by|before|until|till|after|deadline:?)\s*$/i.test(pre)) continue;
+      const e = end && mins(end[0], end[1], x[7]);
+      let s = mins(h1, m1, x[3] || (end && x[7]));
+      if (end && !x[4] && MOVED_RE.test(pre) && /\bfrom\s*$/i.test(pre)) { out.push({ h: Math.floor(e / 60), m: e % 60, min: 0 }); continue; }
+      if (end && !x[3] && s >= e) s = mins(h1, m1, "a"); // "11:30 – 12:00pm"
+      out.push({ h: Math.floor(s / 60), m: s % 60, min: end && e > s ? e - s : 0 });
+    }
+    return out;
+  }
+  // titles: the regular meetings' names. -> [{ title, teams, cancel | h, m, min, day (null: the next one), week, all, moved }]
+  function teamMoves(text, postedAt, titles) {
+    const ref = Number(postedAt) || Date.now(), raw = clean(String(text || "").replace(/<!(channel|here|everyone)[^>]*>/gi, " ")), out = [];
+    if (/^\W*(?:meeting\s+)?minutes?\b\s*(?:[:\n-]|of\b|$)/im.test(raw)) return out;
+    const us = raw.split(/\r?\n|(?<=[.!?])\s+/).map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const named = (s) => titles.filter((n) => { const k = words(n).filter((w) => !VAGUE.has(w)), w = words(s);
+      return k.length && k.every((y) => w.includes(y)) && ((/\s/.test(n) && s.toLowerCase().includes(n.toLowerCase())) || MEET_RE.test(s) || new RegExp("(?:\\bteam\\s+[a-z]|\\bglobal)\\s*[–—-]\\s*" + n.replace(/[^\w ]/g, "."), "i").test(s)); });
+    const asks = (s) => /\?|\b(can|could|shall|should|may|would)\s+(we|you|i|it|this)\b|\b(need|want|like|have)\s+to\s+(shift|move|change|reschedule|cancel)|\bplease\s+(shift|move|change|reschedule|cancel)|\bif\s+(possible|needed|required)\b/i.test(s);
+    us.forEach((s, i) => {
+      const hit = named(s);
+      if (hit.length !== 1 || asks(s)) return;
+      const teams = [...new Set([...s.matchAll(/\bteam\s+([a-z])\b|\bglobal\b/gi)].map((x) => (x[1] ? x[1].toUpperCase() : "Global")))];
+      const moved = MOVED_RE.test(s);
+      if (/\b(cancel+ed|called off|won'?t happen|(?:is|are) off)\b/i.test(s.replace(/’/g, "'")) && !/\b(?:not|won['’]?t)\s+(?:be\s+)?cancel+ed\b/i.test(s) && !moved) {
+        out.push({ title: hit[0], teams, cancel: true, day: dayIn(s, ref), week: /\bthis week/i.test(s) ? weekOf(ref) : /\bnext week/i.test(s) ? weekOf(weekOf(ref) + 8 * DAY) : null });
+        return;
+      }
+      if (!teams.length || (!moved && /\b(done|sent|started|finished|completed|was|were)\b/i.test(s))) return; // about one that took place, not a new time
+      let seg = s, ts = timesIn(s);
+      for (let j = i + 1; !ts.length && j <= i + 2 && j < us.length && !named(us[j]).length && !asks(us[j]); j++) { seg += " " + us[j]; ts = timesIn(us[j]); }
+      // "moved from Wednesday to Thursday 2 PM": what comes after "to" is the new day and time
+      const to = moved && (/\b(?:moved|shifted|rescheduled|preponed|postponed|changed|pushed)\b.*?\bto\b(.*)$/i.exec(seg) || [])[1];
+      if (to) { const t2 = timesIn(to); if (t2.length) ts = t2; if (dayIn(to, ref) != null) seg = to; }
+      if (!ts.length || (teams.length > 1 && ts.length > 1)) return;
+      out.push({ title: hit[0], teams, ...ts[0], day: dayIn(seg, ref), moved, all: /\b(from now on|onwards?|going forward|every week)\b/i.test(seg) });
+    });
+    return out;
+  }
+  // The typed-in meetings with what the channel's messages changed: the same meeting moves (never a second one), a
+  // cancelled one goes; the newest message wins. msgs: [{ raw, ts, link }]. -> { list, used: [ts], changes }
+  function slackMoves(list, msgs, sched, titles) {
+    const base = (x) => x.title.replace(/\s*\(.*$/, ""), now = new Map(), used = new Set();
+    const from = sched ? parseFloat(sched.ts) * 1000 || Number(sched.at) || 0 : 0; // a newer schedule already has them
+    const cur = (x) => now.get(x.id) || x;
+    for (const v of (msgs || []).filter((x) => x && x.raw).map((x) => ({ ...x, at: (parseFloat(x.ts) || 0) * 1000 || Number(x.at) || 0 })).filter((x) => x.at > from).sort((a, b) => a.at - b.at)) {
+      if (parse(v.raw, v.at)) continue;
+      for (const o of teamMoves(v.raw, v.at, titles)) {
+        const all = list.filter((x) => base(x) === o.title && (!o.teams.length || o.teams.includes(x.team)));
+        for (const team of new Set(all.map((x) => x.team + (x.lead ? "*" : "")))) {
+          const occ = all.filter((x) => x.team + (x.lead ? "*" : "") === team);
+          const onDay = (d) => occ.find((x) => dayOf(cur(x).start) === d) || occ.find((x) => dayOf(x.start) === d);
+          const next = occ.find((x) => cur(x).start > v.at - 30 * 60000);
+          let hits;
+          if (o.cancel) hits = o.day != null ? [onDay(o.day)] : o.week != null ? occ.filter((x) => weekOf(x.start) === o.week) : [next];
+          else if (o.all) hits = occ.filter((x) => x.start > v.at);
+          else if (o.day == null) hits = [next];
+          else hits = [onDay(o.day) || (o.moved && next && Math.abs(dayOf(next.start) - o.day) < 7 * DAY ? next : occ.find((x) => weekOf(x.start) === weekOf(o.day)))];
+          for (const x of hits.filter(Boolean)) {
+            used.add(String(v.ts));
+            if (o.cancel) { now.set(x.id, { ...x, gone: true, ts: v.ts, at: v.at, link: v.link || "" }); continue; }
+            const s = new Date(o.day == null || o.all ? cur(x).start : o.day); s.setHours(o.h, o.m, 0, 0);
+            const t = s.getTime(), end = t + (o.min ? o.min * 60000 : x.end - x.start);
+            now.set(x.id, { ...x, id: t === x.start ? x.id : x.id + ">" + t, start: t, end, ...(t === x.start ? {} : { movedFrom: x.start }), timed: true, ts: v.ts, at: v.at, link: v.link || "" });
+          }
+        }
+      }
+    }
+    const changes = [...now.entries()].map(([id, x]) => ({ ...x, was: list.find((y) => y.id === id).start })).filter((x) => x.gone || x.start !== x.was);
+    return { list: list.map(cur).filter((x) => !x.gone).sort((a, b) => a.start - b.start), used: [...used], changes };
+  }
+  // Google Calendar first: a regular team meeting that is also in Google Calendar is left to Google, so a time
+  // changed or a week cancelled there never shows (or reminds) next to the old one. A repeating Google event
+  // covers the whole series; a single one covers that week's meeting. One moved in Slack stays (said on both).
+  // g: [{ title, start, allDay, rec }] (gcalEvents.items)
+  function googleFirst(list, g) {
+    const ev = (g || []).filter((e) => e && !e.allDay && e.start).map((e) => ({ ...e, w: words(e.title), teams: [...String(e.title).matchAll(/\bteam\s+([a-z])\b|\bglobal\b/gi)].map((m) => (m[1] ? m[1].toUpperCase() : "Global")) }));
+    if (!ev.length) return list;
+    const base = (x) => x.title.replace(/\s*\(.*$/, ""), clock = (t) => new Date(t).toTimeString().slice(0, 5);
+    const week = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+    return list.filter((x) => {
+      if (x.movedFrom && !x.timed) return true;
+      const tw = words(base(x)).filter((w) => !VAGUE.has(w));
+      if (!tw.length) return true;
+      const alone = new Set(list.filter((y) => base(y) === base(x)).map((y) => y.team)).size < 2; // only one of my teams has this meeting
+      const fits = ev.filter((e) => tw.every((w) => e.w.includes(w)) && (e.teams.length ? e.teams.includes(x.team) : alone || clock(e.start) === clock(x.start)));
+      if (!String(x.id).startsWith("tm-")) return !fits.some((e) => e.start === x.start); // announced once in Slack
+      return !fits.some((e) => e.rec || week(e.start) === week(x.start));
+    });
+  }
+  // A Google Calendar event that is a team's own meeting by its title: "Team A – KPI check", "Team A leads - Feedback",
+  // "Team A & B: Strategy". -> { teams, lead } or null ("Lunch with Team A" and everything personal: null).
+  function teamEvent(title) {
+    const m = /^(.+?)(?:\s+[–—-]\s*|\s*:\s*|\s*[–—]\s*)\S/.exec(String(title || "").trim());
+    if (!m) return null;
+    const teams = [...new Set([...m[1].matchAll(/\bteams?\s+([a-z])\b|\bglobal\b|(?:&|,|\+|\band\b)\s*([a-z])\b(?!\w)/gi)].map((x) => (x[1] || x[2] ? (x[1] || x[2]).toUpperCase() : "Global")))];
+    const rest = m[1].replace(/\bteams?\s+[a-z]\b|\bglobal\b|(?:&|,|\+|\band\b)\s*[a-z]\b(?!\w)|\b(leads?|team|and)\b|[&,+\s]/gi, "");
+    return teams.length && !rest ? { teams, lead: /\bleads?\b/i.test(m[1]) } : null;
+  }
+  // What goes to the team hub from my Google Calendar: only the team meetings, and only these fields. { A: [...], Global: [...] }
+  function shareable(events) {
+    const out = {};
+    for (const e of events || []) {
+      if (!e || e.allDay || !e.start) continue;
+      const t = teamEvent(e.title); if (!t) continue;
+      const x = { id: String(e.id || ""), title: e.title, start: e.start, end: e.end, ...(t.lead ? { lead: true } : {}), ...(e.rec ? { rec: true } : {}), ...(e.meet ? { meet: e.meet } : {}), ...(e.where ? { where: e.where } : {}) };
+      for (const k of t.teams) (out[k] = out[k] || []).push(x);
+    }
+    for (const k of Object.keys(out)) out[k] = out[k].sort((a, b) => a.start - b.start).slice(0, 60);
+    return out;
+  }
+  // Google's title may not say a meeting is for leads ("Team B – Team feedback"): the schedule in use does.
+  function markLeads(events, team, sched) {
+    const leads = ((sched && sched.meetings) || []).filter((m) => m.team === team && m.lead).map((m) => words(m.title)).filter((w) => w.length);
+    return (events || []).map((e) => { const w = words(e.title); return e.lead || !leads.some((l) => l.every((x) => w.includes(x))) ? e : { ...e, lead: true }; });
+  }
+  // The typed-in schedule steps aside for every team whose regular meetings come from Google (byTeam: { A: [...] }).
+  // A lead-only meeting stays until Google has a lead one: whoever shares may not be a lead.
+  function dropTyped(list, byTeam, now) {
+    const has = (t, lead) => ((byTeam && byTeam[t]) || []).some((e) => e.rec && e.end > now && !!e.lead === lead);
+    return list.filter((x) => !String(x.id).startsWith("tm-") || !has(x.team, !!x.lead));
   }
   // The company calendar event a Slack announcement is about: same day, and a word of the title in common.
   function matchEvent(o, events) {
@@ -174,5 +353,5 @@
     "KPI check (every 2 weeks on Wednesday from 23 Dec, 45 min)", "• Team A 10:30, Team B 11:15, Team C 14:00, Global 14:45",
     "Team feedback (every 2 weeks on Monday from 21 Dec, 30 min)", "• Team A lead 11:00, Team B lead 11:30, Team C lead 14:00, Global team 14:30"].join("\n") };
   const builtIn = () => { const p = parse(BUILT_IN.text, BUILT_IN.at); return { ts: "0", at: BUILT_IN.at, link: "", meetings: p.meetings }; };
-  globalThis.PcmMeetings = { parseOneOff, oneOffs, matchEvent, evKey, parse, dates, mine, occurrences, teamOf, builtIn, builtInText: () => BUILT_IN.text };
+  globalThis.PcmMeetings = { parseDayMove, moveDays, teamMoves, slackMoves, googleFirst, teamEvent, shareable, markLeads, dropTyped, parseOneOff, oneOffs, matchEvent, evKey, parse, dates, mine, occurrences, teamOf, builtIn, builtInText: () => BUILT_IN.text };
 })();

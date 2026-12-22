@@ -251,8 +251,13 @@
   let extOpen = {}; try { extOpen = JSON.parse(localStorage.getItem("teamsExtOpen") || "{}") || {}; } catch (e) {} // "Not on this team" shown, per team
   let moveMsg = "", dragP = null;
   let edit = null, open = {}, saveMsg = "", paste = null, prevData = null, drill = null, detail = null;
-  let sortBy = {}, tables = {}, summaryText = "", exportRows = [], copyMsg = "", warnMsg = "", teamsNow = [], smSites = [], baseline = {};
-  const traffic = { loading: false, loadingM: false, by: {}, mon: {} };
+  let sortBy = {}, tables = {}, summaryText = "", exportRows = [], copyMsg = "", warnMsg = "", repBusy = "", teamsNow = [], smSites = [], baseline = {};
+  const traffic = { loading: false, loadingM: false, by: {}, mon: {}, mv: {} }; // mv: Key insights per site and dates
+  let winsOn = false, mvUp = false; // ★ Show wins open; a win was clicked: Key insights opens on what went up
+  const VIEWS = [["wide", "Wide", "Bigger cards, two in a row"], ["side", "Side by side", "All teams next to each other, as many as fit"], ["compare", "Compare", "One row per team, the same numbers in columns"], ["people", "People", "Everyone from every team in one list"], ["projects", "Projects", "Every project from every team in one list"]];
+  let cardsView = (VIEWS.find((v) => v[0] === localStorage.getItem("teamsCards")) || VIEWS[0])[0];
+  let backTo = null; // the all-clients view a client was opened from: { range, cmp, metric, y, name }
+  let mvDir = {}; // Key insights: "down" | "up" picked by hand, per view
   let hist = {}, projOpen = "", projPerson = "", personOpen = "", trafExport = [], dailyExport = [];
   const roTasks = new Map(), roOpen = new Set(); // person panel rows: their task (row._cuTask) and the descriptions shown
   let shared = { source: "local", by: "", at: 0 }, hubAdmin = false;
@@ -320,6 +325,9 @@
   }
 
   function bar(p, color) { return '<div class="tm-bar"><b style="width:' + Math.min(100, p) + "%;background:" + color + '"></b></div>'; }
+  const doneCell = (d, n) => ({ v: n ? d / n : -1, t: d + " / " + n, h: '<span class="td-mini"><i style="width:' + pct(d, n) + '%"></i></span>' + d + " / " + n });
+  const onCell = (o, d) => ({ v: d ? o / d : -1, t: d ? pct(o, d) + "%" : "", h: d ? '<span class="td-badge ' + tone(pct(o, d)) + '">' + pct(o, d) + "%</span>" : '<span class="ip-meta">—</span>' });
+  const numCell = (n, bad) => ({ v: n, t: String(n), h: '<span class="' + (n && bad ? "c-bad" : n ? "" : "ip-meta") + '">' + n + "</span>" });
   function tone(p) { return p >= 90 ? "good" : p >= 70 ? "warn" : "bad"; }
 
   function viewHtml() {
@@ -334,7 +342,17 @@
     teamsNow = st.teams;
     const canDrag = !edit && !(shared.source === "hub" && !hubAdmin);
     // Share of the team's done tasks (a task shared by two people counts for both, so shares can add past 100%).
-    const shr = (d, tot, tn) => '<span class="tm-pv" title="' + (tot ? d + " of " + esc(tn) + "’s " + tot + " done tasks" : "Nothing done yet in this period") + '">' + (tot ? pct(d, tot) + "%" : "—") + "</span>";
+    // One person: their own tasks done (n/m, % and bar say the same thing), tracked hours, and a tag only when something is late.
+    const pHead = cardsView === "side" ? "" : '<div class="tm-p tm-ph"><span></span><span></span><span class="tm-pv">Done</span><span class="tm-pv">%</span><span class="tm-pv">Tracked</span></div>';
+    const pRow = (pp, id, color, tot, tn, o) => { const nm = o.nm || nameOf(pp.uid), q = pct(pp.done, pp.due);
+      const tip = pp.done + " of their own " + pp.due + " tasks done (" + q + "%). By estimated time: " + hrs(pp.estDone) + " of " + hrs(pp.est) + "." + (tot ? " That is " + pct(pp.done, tot) + "% of all tasks " + tn + " finished." : "");
+      if (cardsView === "side") return '<div class="tm-p' + (o.ext ? " ext" : "") + '"' + (o.drag || "") + '><span class="tm-av">' + esc(pp.uid === NONE ? "–" : initials(nm)) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(id) + '" title="' + esc(o.title || "Show " + nm + "’s tasks") + '">' + esc(nm) + (pp.home && o.ext ? " <small>" + esc(pp.home) + "</small>" : "") + "</button>" + bar(q, color) +
+        '<span class="tm-pv" title="' + esc(tip) + '">' + pp.done + "/" + pp.due + '</span><span class="tm-pv" title="' + esc(tip) + '">' + (pp.due ? q + "%" : "—") + "</span>" +
+        (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(id) + '" title="' + esc("Show " + nm + "’s tasks") + '">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
+        '<span class="tm-pv" title="Tracked time">' + (!o.ext && pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>";
+      return '<div class="tm-p' + (o.ext ? " ext" : "") + '"' + (o.drag || "") + '><span class="tm-av">' + esc(pp.uid === NONE ? "–" : initials(nm)) + '</span><span class="tm-pw"><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(id) + '" title="' + esc(o.title || "Show " + nm + "’s tasks") + '">' + esc(nm) + "</button>" + (pp.home && o.ext ? "<small>" + esc(pp.home) + "</small>" : "") +
+        (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(id) + '" title="' + esc("Show " + nm + "’s tasks") + '">' + pp.late + " late</button>" : "") + "</span>" +
+        '<span class="tm-pv" title="' + esc(tip) + '">' + pp.done + "/" + pp.due + '</span><b class="tm-pv" title="' + esc(tip) + '">' + (pp.due ? q + "%" : "—") + '</b><span class="tm-pv">' + (!o.ext && pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span>" + bar(q, color) + "</div>"; };
     const dg = (uid, from) => (canDrag ? ' draggable="true" data-dragp="' + esc(uid) + '" data-from="' + esc(from) + '" title="Drag to another team, In-house or Not on this team"' : "");
     // "In-house A": the company's own work done by Team A people, shown inside Team A's card in its own
     // section and kept out of Team A's numbers (a team of its own in the data, so it is counted apart).
@@ -345,8 +363,7 @@
       const isOn = !!ihOpen[t.id];
       return '<div class="tm-dz" data-drop="in" data-tid="' + esc(k.id) + '"><button type="button" class="tm-exth" data-ihopen="' + esc(t.id) + '" aria-expanded="' + isOn + '" title="Our own company\'s work (' + esc(k.projects.map((pj) => pj.name).join(", ") || "no projects") + ') that only In-house people have. Not counted in this team\'s numbers; everyone else\'s tasks in those lists count for the team as usual. Click to show or hide.">' + (isOn ? "▾" : "▸") + " In-house · " + k.members.length + " · " + k.done + "/" + k.due + " done</button>" + (!isOn ? "" :
         (k.projects.length ? '<div class="tm-prj"><span class="tm-pl">Projects</span>' + k.projects.map((pj) => '<span class="tm-pj' + (!pj.found ? " nf" : pj.late ? " late" : pj.due && pj.done === pj.due ? " ok" : "") + '">' + esc(pj.name) + " " + pj.done + "/" + pj.due + "</span>").join("") + "</div>" : "") +
-        k.people.map((pp) => '<div class="tm-p"' + dg(pp.uid, k.id) + '><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(k.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + esc(nameOf(pp.uid)) + "</button>" + bar(pct(pp.done, pp.due), t.color) +
-          '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + shr(pp.done, k.done, "In-house") + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>").join("")) + "</div>";
+        k.people.map((pp) => pRow(pp, k.id, t.color, k.done, "In-house", { drag: dg(pp.uid, k.id) })).join("")) + "</div>";
     };
     if (detail) { const dt = st.teams.find((x) => x.id === detail.tid); if (dt) return detailHtml(dt, pst && pst.teams.find((x) => x.id === dt.id), trend, r); detail = null; }
     const others = data && teams.some((t) => t.members.some((u) => String(u) !== data.me));
@@ -358,7 +375,8 @@
     } else h += '<p class="ip-meta" style="margin:6px 0 0">' + (busy ? "Reading ClickUp…" : "No estimated tasks due in this period yet.") + "</p>";
     h += "</div>";
     if (others && !data.admin && seePeople) h += '<div class="tm-note">Only tasks you can see are counted, and other people\'s tracked time needs the workspace Admin token: <b>ClickUp setup › Admin API token</b>.</div>';
-    h += '<div class="tm-grid' + (!data ? " tm-wait" : "") + '">' + (() => { const card = (t) => {
+    if (teams.length > 1 && cardsView !== "wide" && cardsView !== "side") return h + '<div class="tm-all' + (!data ? " tm-wait" : "") + '">' + allHtml(cardsView, st.teams) + "</div>";
+    h += '<div class="tm-grid' + (cardsView === "side" ? " side" : "") + (!data ? " tm-wait" : "") + '">' + (() => { const card = (t) => {
       const ihk = ihKid.get(t.id), extP = ihk ? t.extPeople.filter((pp) => !ihk.members.includes(pp.uid)) : t.extPeople;
       const p = pct(t.done, t.due), on = pct(t.onTime, t.done), tp = pct(t.tracked, t.target);
       const isOpen = seePeople && open[t.id] !== false, pt = pst && pst.teams.find((x) => x.id === t.id);
@@ -377,16 +395,12 @@
         ((pj) => (pj ? drillHtml(pj.tasks, "Nothing due for " + pj.name + " in this period") : ""))(t.projects.find((pj) => dOpen("proj", pj.name))) +
         (t.pending && t.pending.length ? '<div class="tm-pend">Not found in ClickUp: ' + esc(t.pending.join(", ")) + " - add them in ✎ Edit teams.</div>" : "") +
         (seePeople ? '<button type="button" class="tm-tog" data-open="' + esc(t.id) + '" aria-expanded="' + isOpen + '">' + (isOpen ? "▾" : "▸") + " People</button>" : "") +
-        (isOpen ? '<div class="tm-people"><div class="tm-dz" data-drop="in" data-tid="' + esc(t.id) + '">' + (t.people.length ? t.people.map((pp) => {
-          const q = pct(pp.done, pp.due), nm = pName(pp);
-          return '<div class="tm-p"' + dg(pp.uid, t.id) + '><span class="tm-av">' + esc(initials(nameOf(pp.uid))) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + esc(nameOf(pp.uid)) + "</button>" + bar(q, t.color) +
-            '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + shr(pp.done, t.done, t.name) + (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Show ' + esc(nameOf(pp.uid)) + '’s tasks">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
-            '<span class="tm-pv">' + (pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>";
+        (isOpen ? '<div class="tm-people"><div class="tm-dz" data-drop="in" data-tid="' + esc(t.id) + '">' + (t.people.length ? pHead + t.people.map((pp) => {
+          return pRow(pp, t.id, t.color, t.done, t.name, { drag: dg(pp.uid, t.id) });
         }).join("") : '<p class="ip-meta">No people yet - ✎ Edit teams.</p>') + "</div>" +
           '<div class="tm-dz' + (extP.length ? "" : " empty") + '" data-drop="out" data-tid="' + esc(t.id) + '">' + (extP.length ? '<button type="button" class="tm-exth" data-extopen="' + esc(t.id) + '" aria-expanded="' + !!extOpen[t.id] + '" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team. Click to show or hide them.">' + (extOpen[t.id] ? "▾" : "▸") + " Not on this team · " + extP.length + "</button>" + (!extOpen[t.id] ? "" : extP.map((pp) => {
             const nm = pName(pp);
-            return '<div class="tm-p ext"' + (pp.uid === NONE ? "" : dg(pp.uid, "")) + '><span class="tm-av">' + esc(pp.uid === NONE ? "–" : initials(nm)) + '</span><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="' + esc(nm + (pp.uid === NONE ? "" : " (" + (pp.home ? "on " + pp.home : "not on a team") + ")") + " - show the tasks for this team") + '">' + esc(nm) + (pp.home ? ' <small>' + esc(pp.home) + "</small>" : "") + "</button>" + bar(pct(pp.done, pp.due), t.color) +
-              '<span class="tm-pv">' + pp.done + "/" + pp.due + "</span>" + shr(pp.done, t.done, t.name) + (pp.late ? '<span class="chip c-bad">' + pp.late + " late</span>" : '<span class="chip c-good">on track</span>') + '<span class="tm-pv">—</span></div>';
+            return pRow(pp, t.id, t.color, t.done, t.name, { ext: true, nm, drag: pp.uid === NONE ? "" : dg(pp.uid, ""), title: nm + (pp.uid === NONE ? "" : " (" + (pp.home ? "on " + pp.home : "not on a team") + ")") + " - show the tasks for this team" });
           }).join("")) : '<div class="tm-dzh">Drop here to take them off ' + esc(t.name) + "</div>") + "</div>" + ihHtml(t) + "</div>" : "") +
         '<button type="button" class="tm-more" data-drill="all" data-tid="' + esc(t.id) + '">Full details ›</button>' +
         "</div>";
@@ -428,9 +442,6 @@
     if (t.skipped && t.skipped.length) { const who = top(t.skipped, (x) => x.people || []); tips.push(t.skipped.length + (t.skipped.length === 1 ? " task" : " tasks") + " in this team's clients' lists " + (t.skipped.length === 1 ? "is" : "are") + " not counted: only people on no team (such as the marketing team) are on " + (t.skipped.length === 1 ? "it" : "them") + (seePeople && who.length ? " (" + who.map((a) => a[0]).join(", ") + ")" : "") + ". Add a person to a team (Edit teams) to count their work."); }
     if (!tips.length || (tips.length === 1 && t.skipped && t.skipped.length)) tips.push(t.due ? "Everything due is done on time. Nothing to fix." : "Nothing is due for this team in this period.");
     const tile = (label, big, sub, cls, jump) => '<button type="button" class="td-tile" data-jump="' + jump + '" title="Show the details"><span>' + label + '</span><b class="' + (cls || "") + '">' + big + "</b>" + (sub ? "<em>" + sub + "</em>" : "") + "</button>";
-    const doneCell = (d, n) => ({ v: n ? d / n : -1, t: d + " / " + n, h: '<span class="td-mini"><i style="width:' + pct(d, n) + '%"></i></span>' + d + " / " + n });
-    const onCell = (o, d) => ({ v: d ? o / d : -1, t: d ? pct(o, d) + "%" : "", h: d ? '<span class="td-badge ' + tone(pct(o, d)) + '">' + pct(o, d) + "%</span>" : '<span class="ip-meta">—</span>' });
-    const numCell = (n, bad) => ({ v: n, t: String(n), h: '<span class="' + (n && bad ? "c-bad" : n ? "" : "ip-meta") + '">' + n + "</span>" });
     const pbtn = (pj, c) => (pj.found ? { ...c, h: '<button type="button" class="td-numbtn" data-projtasks="' + esc(pj.name) + '" title="Show the tasks behind this number">' + c.h + "</button>" } : c);
     const projTab = tableHtml("proj", "By project", "click a name or number for the client's people and tasks · On time = done by the end of the due week (Friday) ÷ done · ↗ for Search Console and Analytics", [["name", "Project"], ["done", "Done"], ["late", "Late, open"], ["dl", "Done late"], ["on", "On time"]],
       t.projects.map((pj) => {
@@ -474,9 +485,9 @@
     return '<div class="td" style="--tc:' + t.color + '">' +
       '<div class="td-bar"><button type="button" class="td-back" data-back title="Back to all teams (Esc)">← All teams</button>' +
         '<span class="td-switch">' + others.map((o) => '<button type="button" data-goteam="' + esc(o.id) + '" style="--oc:' + o.color + '"><i></i>' + esc(o.name) + "</button>").join("") + "</span>" +
-        '<span class="sp"></span><button type="button" class="ip-btn" data-copysum title="Copy the numbers and What to work on">⧉ Copy summary</button><button type="button" class="ip-btn" data-xlsx title="Download everything on this page as an Excel workbook">⬇ Excel</button><button type="button" class="ip-btn" data-export title="Download every task on this page as a CSV file">⬇ CSV</button><button type="button" class="ip-btn" data-htmlrep title="Download this team\'s Search & traffic as a page with charts">⬇ HTML report</button></div>' +
-      '<div class="td-top"><span class="tm-dot"></span><h3>' + esc(t.name) + '</h3><span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + " · " + esc(PERIODS.find((x) => x[0] === period)[1]) + " (" + dd(r.from) + " – " + dd(r.to) + ") · Esc goes back</span>" + (copyMsg ? '<span class="td-ok">' + esc(copyMsg) + "</span>" : "") + "</div>" +
-      (warnMsg ? '<div class="td-warn" role="status"><span>' + esc(warnMsg) + '</span><button type="button" data-warnx aria-label="Close">✕</button></div>' : "") +
+        '<span class="sp"></span><button type="button" class="ip-btn" data-copysum title="Copy the numbers and What to work on">⧉ Copy summary</button><button type="button" class="ip-btn" data-xlsx title="Download everything on this page as an Excel workbook">⬇ Excel</button><button type="button" class="ip-btn" data-export title="Download every task on this page as a CSV file">⬇ CSV</button>' + repBtn("") +
+        (repBusy || warnMsg || copyMsg ? '<div class="td-note' + (repBusy ? "" : warnMsg ? " warn" : " ok") + '" role="status">' + (repBusy ? '<i class="td-spin" aria-hidden="true"></i><span>' + esc("Reading the rest of " + repBusy + "'s numbers for the report…") + "</span>" : warnMsg ? "<span>" + esc(warnMsg) + '</span><button type="button" data-warnx aria-label="Close">✕</button>' : "<span>✓ " + esc(copyMsg) + "</span>") + "</div>" : "") + "</div>" +
+      '<div class="td-top"><span class="tm-dot"></span><h3>' + esc(t.name) + '</h3><span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + " · " + esc(PERIODS.find((x) => x[0] === period)[1]) + " (" + dd(r.from) + " – " + dd(r.to) + ") · Esc goes back</span>" + "</div>" +
       '<div class="td-tiles">' +
         tile("Done", p + "%", t.done + " of " + t.due + " tasks " + trend(p, pt ? pct(pt.done, pt.due) : 0, pt && pt.due && t.due), "", "done") +
         tile("On time", t.done ? on + "%" : "—", t.onTime + " of " + t.done + " done on time " + trend(on, pt ? pct(pt.onTime, pt.done) : 0, pt && pt.done && t.done), "c-" + (t.done ? tone(on) : "mut"), "ontime") +
@@ -510,13 +521,86 @@
     if (box) box.classList.toggle("td-folded", folds.includes(id));
     b.setAttribute("aria-expanded", String(!folds.includes(id)));
   });
-  function tableHtml(id, title, sub, cols, rows) {
-    const s = sortBy[id];
-    if (s) rows = rows.slice().sort((a, b) => { const x = a.cells[s.k].v, y = b.cells[s.k].v; return (typeof x === "string" ? String(x).localeCompare(y) : x - y) * s.dir; });
+  // Overall, 0-100, from a person's (or team's) own tasks, so having many tasks is no advantage by itself. A part with
+  // nothing to go on (nothing done yet, no estimates, tracked time not visible) is left out and the rest fill the 100.
+  const SCORE = [["Tasks done", 35], ["On time", 25], ["Finished hours", 20], ["Tracked", 20]];
+  function scoreOf(x) {
+    if (!x.due) return { v: -1, tip: "No tasks due in this period" };
+    const cap = (a, b) => Math.min(1, a / b);
+    const got = [x.done / x.due, x.done ? x.onTime / x.done : null, x.target && x.est ? cap(x.estDone, x.target) : null, x.trackedKnown && x.target ? cap(x.tracked, x.target) : null];
+    let sum = 0, of = 0;
+    got.forEach((g, i) => { if (g != null) { sum += g * SCORE[i][1]; of += SCORE[i][1]; } });
+    return { v: Math.round((sum / of) * 100), tip: SCORE.map(([n, w], i) => n + " " + (got[i] == null ? "not counted" : Math.round(got[i] * 100) + "%") + " (counts " + w + ")").join(" · ") };
+  }
+  // Ways to rank the People and Compare lists: [column, button, what it means].
+  const RANKS = [["score", "Overall", "Score out of 100: tasks done 35, on time 25, finished estimated hours against the daily target 20, tracked time against the daily target 20. Hover a score for its parts."],
+    ["n", "Most tasks", "Most tasks due in this period; the same number: more done first."], ["done", "Tasks done", "Most tasks finished; the same number: the higher % done first."],
+    ["p", "% done", "Share of their own tasks finished; the same %: more tasks done first."], ["on", "On time", "Share of finished tasks done by the end of their due week; the same %: more tasks on time first."],
+    ["tr", "Tracked", "Most hours tracked."], ["est", "Work done", "Most estimated hours finished."]];
+  const RANKED = ["allpeople", "allteams"], RANK0 = () => ({ k: "score", dir: -1 });
+  let byTeam = false;
+  try { byTeam = localStorage.getItem("tmByTeam") === "1"; } catch (e) {}
+  RANKED.forEach((id) => { try { const s = JSON.parse(localStorage.getItem("tmRank-" + id) || "null"); sortBy[id] = s && s.k && (s.dir === 1 || s.dir === -1) ? s : RANK0(); } catch (e) { sortBy[id] = RANK0(); } });
+  function setSort(id, s) {
+    if (s) sortBy[id] = s; else if (RANKED.includes(id)) sortBy[id] = RANK0(); else delete sortBy[id];
+    if (RANKED.includes(id)) try { localStorage.setItem("tmRank-" + id, JSON.stringify(sortBy[id])); } catch (e) {}
+  }
+  // Highest first (dir -1) or lowest first; equal values by v2; a dash (-1) is always last.
+  const none = (c) => c.v === -1;
+  const cmpCells = (x, y, dir) => (typeof x.v === "string" ? x.v.localeCompare(y.v) * dir || (y.v2 || 0) - (x.v2 || 0) : none(x) !== none(y) ? none(x) - none(y) : ((x.v - y.v) || ((x.v2 || 0) - (y.v2 || 0))) * dir);
+  // The # column: the place from the best, whichever way the list is turned; only a real tie shares a place.
+  // Names and "Late, open" (more isn't better) are just counted from the top.
+  function number(rows, s) {
+    rows.forEach((r, i) => {
+      const c = r.cells[s.k], plain = typeof c.v === "string" || s.k === "late";
+      const n = plain ? i + 1 : none(c) ? 0 : 1 + rows.filter((o) => cmpCells(o.cells[s.k], c, -1) < 0).length;
+      r.cells.no = { v: n, t: n ? String(n) : "", h: n ? '<span class="td-no' + (!plain && n <= 3 ? " top" : "") + '">' + n + "</span>" : '<span class="ip-meta">—</span>' };
+    });
+  }
+  // Compare, People and Projects: every team in one sortable table. An In-house team follows its own team.
+  function allHtml(view, all) {
+    const list = all.filter((t) => !ihParent(t, all)).flatMap((t) => [t].concat(all.filter((k) => { const p = ihParent(k, all); return p && p.id === t.id; })));
+    const share = (d, n) => ({ v: n ? d / n : -1, t: n ? pct(d, n) + "%" : "", h: n ? "<b>" + pct(d, n) + "%</b>" : '<span class="ip-meta">—</span>' });
+    const time = (v, ok, of) => ({ v: ok ? v : -1, t: ok ? hrs(v) : "", h: ok ? hrs(v) + (of ? ' <span class="ip-meta">of ' + hrs(of) + "</span>" : "") : '<span class="ip-meta">—</span>' });
+    const txt = (v, h) => ({ v, t: v, h: h || esc(v) });
+    const team = (t) => txt(t.name, '<span class="tm-tn"><i></i>' + esc(t.name) + "</span>");
+    const link = (attrs, inner, tip) => '<button type="button" class="td-link" ' + attrs + ' title="' + esc(tip) + '">' + inner + "</button>";
+    // The numbers of a person or a team, the same columns for both; v2 settles equal values.
+    const nums = (x) => { const s = scoreOf(x), some = x.due ? 1 : 0;
+      return { score: { v: s.v, v2: x.done, t: s.v < 0 ? "" : String(s.v), h: s.v < 0 ? '<span class="ip-meta" title="' + esc(s.tip) + '">—</span>' : '<b class="td-score" title="' + esc(s.tip) + '">' + s.v + "</b>" },
+        n: { ...numCell(x.due), v2: x.done }, done: { v: some ? x.done : -1, v2: some && x.done / x.due, t: String(x.done), h: '<span class="td-mini"><i style="width:' + pct(x.done, x.due) + '%"></i></span>' + x.done },
+        p: { ...share(x.done, x.due), v2: x.done }, on: { ...onCell(x.onTime, x.done), v2: x.onTime }, late: numCell(x.late, true), tr: time(x.tracked, x.trackedKnown, x.target), est: { ...time(x.estDone, some, x.est), v2: x.est } }; };
+    const COLS = [["score", "Overall"], ["n", "Tasks"], ["done", "Done"], ["p", "% done"], ["on", "On time"], ["late", "Late, open"], ["tr", "Tracked"], ["est", "Work done"]];
+    const teamLink = (t) => '<span class="tm-tn"><i></i>' + link('data-drill="all" data-tid="' + esc(t.id) + '"', esc(t.name), "Open " + t.name) + "</span>";
+    if (view === "compare") return tableHtml("allteams", "Teams compared", "click a team to open it", [["no", "#"], ["name", "Team"]].concat(COLS, [["ppl", "People"]]),
+      list.map((t) => ({ tc: t.color, cells: { name: txt(t.name, teamLink(t)), ...nums(t), ppl: numCell(t.members.length) } })), { rank: true });
+    if (view === "people") {
+      const seen = new Set(), rows = [];
+      for (const t of list) for (const pp of t.people) { if (seen.has(String(pp.uid))) continue; seen.add(String(pp.uid)); const nm = pName(pp);
+        rows.push({ tc: t.color, cells: { name: txt(nm, link('data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '"', '<span class="tm-av">' + esc(initials(nm)) + "</span>" + esc(nm), "Show " + nm + "’s tasks")), team: { ...team(t), v2: scoreOf(pp).v }, ...nums(pp) }, g: t.id }); }
+      const heads = byTeam ? list.filter((t) => rows.some((r) => r.g === t.id)).map((t) => ({ tc: t.color, cls: "grp", g: t.id, cells: { name: txt(t.name, teamLink(t)), team: txt(t.name, '<span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + "</span>"), ...nums(t) } })) : null;
+      return tableHtml("allpeople", "Everyone", "each person's own tasks · click a name for their tasks", [["no", "#"], ["name", "Person"], ["team", "Team"]].concat(COLS), rows, { rank: true, heads });
+    }
+    return tableHtml("allprojects", "Every project", "late work first · click a project for its tasks, or a heading to sort", [["name", "Project"], ["team", "Team"], ["done", "Done"], ["p", "%"], ["on", "On time"], ["late", "Late, open"], ["left", "Still to do"], ["est", "Work done"]],
+      list.flatMap((t) => t.projects.map((pj) => ({ t, pj }))).sort((x, y) => y.pj.late - x.pj.late || y.pj.due - x.pj.due).map(({ t, pj }) => ({ tc: t.color, cls: pj.found ? "" : "nf", cells: { name: txt(pj.name, pj.found ? link('data-clientp="' + esc(pj.name) + '" data-drill="proj" data-tid="' + esc(t.id) + '"', esc(pj.name), "Show " + pj.name + "’s tasks") : '<span title="No ClickUp list with this name">' + esc(pj.name) + "</span>"), team: team(t), done: doneCell(pj.done, pj.due), p: share(pj.done, pj.due), on: onCell(pj.onTime, pj.done), late: numCell(pj.late, true), left: numCell(pj.due - pj.done - pj.late), est: time(pj.estDone, true, pj.est) } })));
+  }
+  // opt.rank: a # column and the Rank by buttons; opt.heads: one row per team, its people ranked under it.
+  function tableHtml(id, title, sub, cols, rows, opt) {
+    const o = opt || {}, s = o.rank && sortBy[id] && !(rows[0] && rows[0].cells[sortBy[id].k]) ? RANK0() : sortBy[id];
+    const order = (l) => (s ? l.slice().sort((a, b) => cmpCells(a.cells[s.k], b.cells[s.k], s.dir)) : l);
+    // first click on a heading: names A to Z, numbers highest first
+    const first = (k) => (rows[0] && typeof rows[0].cells[k].v === "string" ? 1 : -1);
+    rows = order(rows);
+    if (o.heads) rows = (() => { const hs = order(o.heads); number(hs, s); return hs.flatMap((hd) => { const l = rows.filter((r) => r.g === hd.g); number(l, s); return [hd].concat(l); }); })();
+    else if (o.rank) number(rows, s);
+    const rk = o.rank && RANKS.find((x) => x[0] === s.k);
+    const tools = o.rank ? '<div class="td-rank"><span class="ip-meta">Rank by</span><div class="td-rk" role="group" aria-label="Rank by">' + RANKS.map(([k, l, tip]) => '<button type="button" data-rankby="' + id + ":" + k + '" class="' + (s.k === k ? "on" : "") + '" aria-pressed="' + (s.k === k) + '" title="' + esc(tip) + '">' + l + "</button>").join("") + "</div>" +
+      (id === "allpeople" ? '<button type="button" class="td-byteam' + (byTeam ? " on" : "") + '" data-byteam aria-pressed="' + byTeam + '" title="Rank the teams, and the people inside each team">Group by team</button>' : "") +
+      '<p class="ip-meta">' + esc(rk ? rk[2] : "Sorted by " + (cols.find((c) => c[0] === s.k) || ["", ""])[1].toLowerCase() + ".") + (rk && s.dir > 0 ? " Turned around: the last place is on top." : "") + "</p></div>" : "";
     tables[id] = [cols.map((c) => c[1])].concat(rows.map((r) => cols.map((c) => r.cells[c[0]].t)));
-    return '<section class="td-sec' + foldCls(id) + '" id="td-' + id + '" data-fold="' + id + '"><div class="td-sh"><h4>' + foldBtn(id, title) + "</h4>" + (sub ? '<span class="ip-meta">' + esc(sub) + "</span>" : "") + '<span class="sp"></span><button type="button" class="ip-btn sm" data-copytab="' + id + '" title="Copy this table (pastes into a sheet)">⧉ Copy</button></div>' +
-      '<div class="td-tw"><table class="td-tab"><thead><tr>' + cols.map((c) => '<th><button type="button" data-sort="' + id + ":" + c[0] + '" aria-sort="' + (s && s.k === c[0] ? (s.dir > 0 ? "ascending" : "descending") : "none") + '">' + esc(c[1]) + (s && s.k === c[0] ? (s.dir > 0 ? " ▲" : " ▼") : "") + "</button></th>").join("") + "</tr></thead><tbody>" +
-      rows.map((r) => '<tr class="' + (r.cls || "") + '">' + cols.map((c) => "<td>" + r.cells[c[0]].h + "</td>").join("") + "</tr>").join("") + "</tbody></table></div></section>";
+    return '<section class="td-sec' + foldCls(id) + '" id="td-' + id + '" data-fold="' + id + '"><div class="td-sh"><h4>' + foldBtn(id, title) + "</h4>" + (sub ? '<span class="ip-meta">' + esc(sub) + "</span>" : "") + '<span class="sp"></span><button type="button" class="ip-btn sm" data-copytab="' + id + '" title="Copy this table (pastes into a sheet)">⧉ Copy</button></div>' + tools +
+      '<div class="td-tw"><table class="td-tab' + (o.rank ? " rank" : "") + '"><thead><tr>' + cols.map((c) => (c[0] === "no" ? '<th class="k-no" title="Place">#</th>' : '<th class="k-' + c[0] + (s && s.k === c[0] ? " by" : "") + '" aria-sort="' + (s && s.k === c[0] ? (s.dir > 0 ? "ascending" : "descending") : "none") + '"><button type="button" data-sort="' + id + ":" + c[0] + '" data-first="' + first(c[0]) + '" title="Sort by ' + esc(c[1].toLowerCase()) + '">' + esc(c[1]) + (s && s.k === c[0] ? (s.dir > 0 ? " ▲" : " ▼") : "") + "</button></th>")).join("") + "</tr></thead><tbody>" +
+      rows.map((r) => '<tr class="' + (r.cls || "") + '"' + (r.tc ? ' style="--tc:' + r.tc + '"' : "") + ">" + cols.map((c) => '<td class="k-' + c[0] + (o.rank && s.k === c[0] ? " by" : "") + '">' + r.cells[c[0]].h + "</td>").join("") + "</tr>").join("") + "</tbody></table></div></section>";
   }
 
   // Search & traffic per client site (Search Console + Analytics) for the last 7/14/28 days,
@@ -573,7 +657,7 @@
     if (n === 28) { if (g && g.cur) cur.pos = g.cur.pos; if (g && g.prev) prev.pos = g.prev.pos; if (a && a.cur) cur.keyEvents = a.cur.keyEvents; if (a && a.prev) prev.keyEvents = a.prev.keyEvents; }
     const ser = (gA, aA) => ({ clicks: gA.map((x) => Number(x.v) || 0), imp: gA.map((x) => Number(x.imp) || 0), organic: aA.map((x) => Number(x.o) || 0) });
     const src = gs.length ? gs : as;
-    return { cur, prev, s: ser(cut(gs, 0, n), cut(as, 0, n)), ps: ser(cut(gs, n, 2 * n), cut(as, n, 2 * n)), dates: cut(src, 0, n).map((x) => x.d), pdates: cut(src, n, 2 * n).map((x) => x.d) };
+    return { cur, prev, s: ser(cut(gs, 0, n), cut(as, 0, n)), ps: ser(cut(gs, n, 2 * n), cut(as, n, 2 * n)), dates: cut(src, 0, n).map((x) => x.d), pdates: cut(src, n, 2 * n).map((x) => x.d), gaDates: cut(as, 0, n).map((x) => x.d), gaPdates: cut(as, n, 2 * n).map((x) => x.d) }; // Analytics is 2 days ahead of Search Console
   }
   // The same from whole months (the last n complete months) and the n before, or the same months a year earlier.
   function monWin(m, n, cmp) {
@@ -599,7 +683,7 @@
     if (tfOpt.cmp !== "prev") { w.prev = null; w.ps = {}; w.pdates = []; }
     return w;
   }
-  const fmtN = (n) => (n == null ? "—" : n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(Math.round(n)));
+  const fmtN = (n) => (n == null ? "—" : n >= 999500 ? (n / 1e6).toFixed(n >= 9950000 ? 0 : 1) + "M" : n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(Math.round(n)));
   function chg(cur, base, lowerBetter) {
     if (cur == null || base == null) return "";
     if (!base) return cur ? '<em class="td-d up">new</em>' : "";
@@ -666,6 +750,134 @@
     const cmpName = tfOpt.cmp === "year" ? "Same time last year" : n + (mon ? " months" : " days") + " before";
     return { only, mon, n, R, list, urls, W, useStart, startAt, startFresh, baseOf, got, sumOf, cmpName, rl: RANGES.find((x) => x[0] === R)[1] };
   }
+  // Key insights: what moved. One client: the searches and pages that lost / gained most (read when shown).
+  // All clients together: which clients moved most, one click away (no extra Google reading).
+  // Why a row moved, from its own numbers only.
+  function moveWhy(r, k, up) {
+    if (up && !r.ib) return "not shown in Google before";
+    if (!up && !r.i) return "not shown in Google this time";
+    const d = r.p != null && r.pb != null ? r.p - r.pb : 0, pos = Number(r.pb).toFixed(1) + " → " + Number(r.p).toFixed(1);
+    if (up ? d <= -1 : d >= 1) return "ranks " + (up ? "higher" : "lower") + ": position " + pos;
+    if (k === "imp") return "position about the same";
+    const s = r.ib ? (r.i - r.ib) / r.ib : 0;
+    if (up ? s >= 0.15 : s <= -0.15) return "shown " + (up ? "more" : "less") + " often: " + fmtN(r.ib) + " → " + fmtN(r.i) + " impressions";
+    return "shown about as often, clicked " + (up ? "more" : "less");
+  }
+  // The dates a view compares, and the name its searches and pages are kept under.
+  function mvView(u, w) {
+    const end = (d) => { if (d.length > 7) return d; const x = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), 0)); return x.toISOString().slice(0, 10); };
+    const first = (d) => (d.length > 7 ? d : d + "-01"), rng = (ds) => [first(ds[0]), end(ds[ds.length - 1])];
+    const a = rng(w.dates), b = rng(w.pdates); return { u, a, b, key: [u, ...a, ...b].join("|") };
+  }
+  async function readMoves(v) {
+    traffic.mv[v.key] = { wait: true };
+    const r = await ask({ type: "GDATA_MOVES", url: v.u, a: v.a, b: v.b }, 120000);
+    traffic.mv[v.key] = r && r.ok ? r : { err: (r && (r.err || r.error)) || "Couldn't read Search Console" };
+    if (detail) paint();
+  }
+  // The clients in the list are read before anyone clicks them: one at a time, after the wins search, while a team is open.
+  let mvQueue = [], mvBusy = false;
+  async function readAhead(list) {
+    mvQueue = list;
+    if (mvBusy) return;
+    mvBusy = true;
+    try { while (mvQueue.length && detail && !traffic.loading && !traffic.loadingM) { const v = mvQueue.shift(); if (!traffic.mv[v.key]) await readMoves(v); } } finally { mvBusy = false; }
+  }
+  const allBtn = '<button type="button" class="ip-btn sm" data-allclients title="Back to the list with every client">← All clients</button>';
+  function insightsHtml(S, mt) {
+    const k = mt === "imp" ? "imp" : "clicks", noun = k === "imp" ? "impressions" : "search clicks";
+    const box = (title, sub, body) => '<div class="td-chartbox td-ki"><div class="td-sh">' + (S.only ? allBtn : "") + '<b>Key insights' + title + '</b><span class="ip-meta">' + sub + "</span></div>" + body + "</div>";
+    if (tfOpt.cmp !== "prev" && tfOpt.cmp !== "year") return box("", "Compare with Period before" + (S.mon ? " or Same time last year" : "") + " to see what went down or up.", "");
+    const num = (n) => Math.round(n).toLocaleString(), Noun = noun[0].toUpperCase() + noun.slice(1);
+    if (!S.only) {
+      const seen = new Set(), rows = S.list.filter((x) => x.site && !x.via && S.W[x.site.url] && !seen.has(x.site.url) && seen.add(x.site.url)).map((x) => { const w = S.W[x.site.url]; return { n: x.pj.name, u: x.site.url, w, c: w.cur[k], b: w.prev && w.prev[k] }; }).filter((x) => x.c != null && x.b != null);
+      if (!rows.length) return "";
+      const part = (s) => rows.filter((x) => (x.c - x.b) * s > 0).sort((x, y) => ((y.c - y.b) - (x.c - x.b)) * s).slice(0, 5);
+      const col = (h, l, cls) => '<div><h5>' + h + "</h5>" + (l.length ? '<div class="td-kc td-kch"><span>Client</span><span>Change</span><span>' + (k === "imp" ? "Impressions" : "Clicks") + " before → now</span></div>" + l.map((x) => '<button type="button" class="td-kc" data-mvclient="' + esc(x.n) + '" title="Show which searches and pages moved"><span>' + esc(x.n) + '</span><em class="td-d ' + cls + '">' + (x.c > x.b ? "+" : "−") + num(Math.abs(x.c - x.b)) + '</em><span class="ip-meta">' + num(x.b) + " → " + num(x.c) + "</span></button>").join("") : '<p class="ip-meta">None</p>') + "</div>";
+      const dn = part(-1), up = part(1), views = up.concat(dn).filter((x) => x.w.dates.length && x.w.pdates.length).map((x) => mvView(x.u, x.w)), ready = views.filter((v) => traffic.mv[v.key] && !traffic.mv[v.key].wait).length, todo = views.filter((v) => !traffic.mv[v.key]);
+      if (todo.length && !traffic.loading && !traffic.loadingM) setTimeout(() => readAhead(todo), 0);
+      return box("", "Which clients moved the " + noun + " most. The numbers are " + noun + ": before is " + esc(span(rows[0].w.pdates)) + ", now is " + esc(span(rows[0].w.dates)) + ". Click a client for its searches and pages.", '<div class="td-ki2">' + col("Went down most", dn, "dn") + col("Went up most", up, "up") + "</div>" +
+        (views.length ? '<p class="ip-meta td-ahead" role="status">' + (ready < views.length ? '<i class="td-spin" aria-hidden="true"></i>Getting their searches and pages ready in the background: ' + ready + " of " + views.length + ". You can click any client now." : "✓ Every client here is ready to open.") + "</p>" : ""));
+    }
+    const u = S.only.site.url, w = S.W[u];
+    if (!w || w.cur[k] == null) return ""; // still being read, or no Search Console
+    if (!w.prev || w.prev[k] == null || !w.dates.length || !w.pdates.length) return box(" · " + esc(S.only.pj.name), "Search Console has no numbers for " + esc(S.cmpName.toLowerCase()) + (S.mon ? " (it keeps 16 months)" : "") + ", so searches and pages can't be compared. Pick a shorter period.", "");
+    const v = mvView(u, w), key = v.key, m = traffic.mv[key];
+    if (!m) setTimeout(() => { if (!traffic.mv[key]) readMoves(v); }, 0);
+    const who = " · " + esc(S.only.pj.name);
+    if (!m || m.wait) return box(who, "Reading searches and pages from Search Console…", "");
+    if (m.err) return box(who, "", '<p class="td-why">' + esc(m.err) + ' <button type="button" class="ip-btn sm" data-mvretry="' + esc(key) + '">Try again</button></p>');
+    const diff = w.cur[k] - w.prev[k], vk = key + "|" + k, dir = mvDir[vk] || (diff < 0 && !mvUp ? "down" : "up"), up = dir === "up";
+    const path = (p) => { try { const x = new URL(p); return decodeURI(x.pathname + x.search) || "/"; } catch (e) { return p; } };
+    const row = (r, page) => { const c = k === "imp" ? r.i : r.c, was = k === "imp" ? r.ib : r.cb, nm = page ? path(r.k) : r.k;
+      return '<tr><td class="td-kn">' + (page && /^https?:\/\//i.test(r.k) ? '<a href="' + esc(r.k) + '" target="_blank" rel="noopener" title="' + esc(r.k) + '">' + esc(nm) + "</a>" : "<span title=\"" + esc(nm) + '">' + esc(nm) + "</span>") + "<small>" + esc(moveWhy(r, k, up)) + '</small></td><td><em class="td-d ' + (up ? "up" : "dn") + '">' + (up ? "+" : "−") + num(Math.abs(c - was)) + "</em></td><td>" + num(was) + " → " + num(c) + "</td></tr>"; };
+    const tab = (h, l, page) => "<div><h5>" + h + "</h5>" + (l.length ? '<table class="td-kt"><thead><tr><th>' + (page ? "Page" : "Search") + '</th><th title="How many more or fewer ' + noun + '">Change</th><th title="' + Noun + ' in the earlier period, then in this one">' + (k === "imp" ? "Impressions" : "Clicks") + " before → now</th></tr></thead><tbody>" + l.slice(0, 5).map((r) => row(r, page)).join("") + "</tbody></table>" : '<p class="ip-meta">None ' + (up ? "went up" : "went down") + ".</p>") + "</div>";
+    const btn = (v, l) => '<button type="button" data-mvdir="' + esc(vk + "|" + v) + '" class="' + (dir === v ? "on" : "") + '">' + l + "</button>";
+    const head = Noun + (diff ? (diff < 0 ? " fell from " : " rose from ") + num(w.prev[k]) + " (" + span(w.pdates) + ") to " + num(w.cur[k]) + " (" + span(w.dates) + ")." : " stayed at " + num(w.cur[k]) + ".");
+    return box(who, esc(head) + '</span><span class="sp"></span><span class="td-seg">' + btn("down", "▼ Went down") + btn("up", "▲ Went up"), '<div class="td-ki2">' + tab("Searches", m.q[k][dir], false) + tab("Pages", m.pg[k][dir], true) + '</div><p class="ip-meta">Google leaves out very rare searches, so the searches don\'t add up to the total.</p>');
+  }
+  // ★ Show wins: every period and comparison tried for you, only what went up (3% or more, and more than a
+  // handful). A period with days or months missing on either side is skipped: it would look like growth.
+  const WIN_MIN = { clicks: 5, imp: 50, organic: 5, keyEvents: 2, pos: 0.3 };
+  function siteWins(u) {
+    const out = [], d = (traffic.by[u] || {}).r, m = (traffic.mon[u] || {}).m;
+    out.tried = {}; // range|cmp -> how many numbers could be compared there (7 and 14 days have no leads)
+    const add = (w, range, cmp, ok) => { for (const k of Object.keys(WIN_MIN)) {
+      const c = w.cur[k], b = w.prev[k]; if (c == null || !b || !c || !ok(k)) continue;
+      out.tried[range + "|" + cmp] = (out.tried[range + "|" + cmp] || 0) + 1;
+      const up = k === "pos" ? b - c : c - b, pct = up / b;
+      if (up >= WIN_MIN[k] && pct >= 0.03) out.push({ k, range, cmp, c, b, pct });
+    } };
+    if (d) for (const n of [7, 14, 28]) { const w = win(d, n); add(w, n + "d", "prev", (k) => { const s = k === "organic" || k === "keyEvents" ? "organic" : "clicks"; return w.s[s].length === n && w.ps[s].length === n; }); }
+    if (m) for (const n of [3, 6, 12]) for (const cmp of ["prev", "year"]) { const w = monWin(m, n, cmp), ks = w.dates.concat(w.pdates);
+      if (n === 12 && cmp === "year") continue; // the same months as the 12 before
+      add(w, n + "m", cmp, (k) => ks.every((x) => (k === "organic" || k === "keyEvents" ? m.ga && m.ga[x] && m.ga[x].sessions > 0 : m.gsc && m.gsc[x] && m.gsc[x].days >= 25))); }
+    return out.sort((a, b) => b.pct - a.pct);
+  }
+  // The search for wins runs by itself: the days first, then the months, the picked client before the others,
+  // never more than 3 sites at once. The line always says how far it is and what it found.
+  let winFirst = ""; // the picked client's site: read next
+  const NAMES = () => Object.fromEntries(METRICS.concat([["pos", "Average position"]]));
+  const winNum = (k, v) => (k === "pos" ? v.toFixed(1) : Math.round(v).toLocaleString());
+  function winsHtml(S) {
+    winFirst = S.only ? S.only.site.url : "";
+    const mine = S.only ? [S.only] : S.list.filter((x, i, l) => x.site && !x.via && l.findIndex((y) => y.site && !y.via && y.site.url === x.site.url) === i);
+    if (!mine.length) return "";
+    const left = (mon) => S.urls.some((u) => !(mon ? traffic.mon : traffic.by)[u]), busy = () => traffic.loading || traffic.loadingM;
+    if (!busy() && (left(false) || left(true))) setTimeout(() => { if (!busy()) loadTraffic(S.urls, !left(false)); }, 0);
+    const total = mine.length * 2, read = mine.reduce((n, x) => n + (traffic.by[x.site.url] ? 1 : 0) + (traffic.mon[x.site.url] ? 1 : 0), 0), wait = read < total;
+    const failed = mine.filter((x) => (traffic.by[x.site.url] || {}).err || (traffic.mon[x.site.url] || {}).err).length;
+    const NM = NAMES(), f = winNum;
+    const per = (w) => RANGES.find((x) => x[0] === w.range)[1] + (w.cmp === "year" ? " vs last year" : ""), pc = (w) => Math.round(w.pct * 100) + "%";
+    const all = mine.map((x) => { const l = siteWins(x.site.url); return { n: x.pj.name, raw: l, l: S.only ? l : l.filter((w, i) => l.findIndex((y) => y.k === w.k) === i) }; }).filter((x) => x.l.length), found = all.reduce((n, x) => n + x.l.length, 0);
+    // where they were found: each period and comparison with a win, and how many (numbers for one client, clients for all)
+    const spots = RANGES.flatMap(([range]) => (range === "3m" || range === "6m" ? ["prev", "year"] : ["prev"]).map((cmp) => { const hit = all.map((x) => x.raw.filter((w) => w.range === range && w.cmp === cmp)).filter((l) => l.length), one = S.only && hit[0] ? hit[0] : []; return { range, cmp, n: S.only ? one.length : hit.length, one }; }));
+    // The best period: for one client the biggest rise in search clicks (else the first number that rose), for all clients the one where most went up.
+    const inP = spots.filter((x) => x.n), topK = S.only && found ? Object.keys(NM).find((m) => all[0].l.some((w) => w.k === m)) : "", rise = (x) => (S.only ? (x.one.find((w) => w.k === topK) || { pct: 0 }).pct : x.n), most = Math.max(0, ...inP.map(rise)), isBest = (x) => inP.length > 1 && rise(x) === most && inP.some((y) => rise(y) < most) && (!S.only || inP.find((y) => rise(y) === most) === x); // one client: one Best, the shorter period on a tie
+    const SHORT = { clicks: "clicks", imp: "impressions", organic: "organic sessions", keyEvents: "leads", pos: "position" };
+    const inChip = (x) => { if (!S.only) return '<em class="td-d up">▲ ' + x.n + " of " + mine.length + " clients</em>"; const w = x.one.find((y) => y.k === topK); return (w ? '<em class="td-d up">▲ ' + SHORT[topK] + " " + pc(w) + "</em>" : "") + '<span class="ip-meta">' + x.n + " of " + (all[0].raw.tried[x.range + "|" + x.cmp] || x.n) + " numbers rose</span>"; };
+    const chipTip = (x) => (S.only ? "Went up: " + x.one.map((w) => NM[w.k] + " " + pc(w) + " (" + f(w.k, w.b) + " → " + f(w.k, w.c) + ")").join(", ") + ". " : "") + "Show this period on the charts";
+    const where = !inP.length ? "" : '<div class="td-winper"><span class="ip-meta">' + (inP.length === 1 ? "Found in one period only:" : "Found in " + inP.length + " of " + spots.length + " periods:") + "</span>" + inP.map((x) => '<button type="button" class="td-win' + (tfOpt.range === x.range && tfOpt.cmp === x.cmp ? " on" : "") + (isBest(x) ? " best" : "") + '" data-winper="' + x.range + "|" + x.cmp + '" title="' + esc(chipTip(x)) + '">' + (isBest(x) ? '<b class="td-best">★ ' + (S.only ? "Best" : "Most clients") + (wait ? " so far" : "") + "</b>" : "") + "<span>" + esc(per(x)) + "</span>" + inChip(x) + "</button>").join("") + "</div>" +
+      (inP.some(isBest) ? '<p class="ip-meta td-winkey">' + (S.only ? "★ Best = the biggest rise in " + SHORT[topK] + " against the period before it (or last year)." : "★ Most clients = the period where the most clients went up.") + "</p>" : "");
+    const nPer = (l) => new Set(l.map((w) => w.range + w.cmp)).size;
+    // the first thing worth knowing: the most recent rise, and a longer period where it is even better
+    let lead = "";
+    if (S.only && found) {
+      const l = all[0].l, k = Object.keys(NM).find((m) => l.some((w) => w.k === m)), same = l.filter((w) => w.k === k), ord = (w) => RANGES.findIndex((r) => r[0] === w.range) * 2 + (w.cmp === "year" ? 1 : 0);
+      const near = same.slice().sort((a, b) => ord(a) - ord(b))[0], best = same[0];
+      lead = best !== near && best.pct > near.pct ? "Best: " + NM[k].toLowerCase() + (k === "pos" ? " better by " : " up ") + pc(best) + " in " + per(best) + ". Most recent: " + pc(near) + " in " + per(near) + "." : NM[k] + (k === "pos" ? " better by " : " up ") + pc(near) + " in " + per(near) + (same.length > 1 && !wait ? ", the best of the periods checked" : "") + ".";
+    } else if (found) lead = all.length + " of " + mine.length + " clients went up somewhere.";
+    const n = found + (found === 1 ? " win" : " wins"), prog = S.only ? (traffic.by[S.only.site.url] ? "checking 3 to 12 months" : "checking the last 7 to 28 days") : read + " of " + total + " checks done";
+    const msg = wait ? (found ? n + " found so far, still searching (" + prog + "). You can look at these now." : "Searching for wins: " + prog + ". None found yet.")
+      : found ? n + " found." : failed === mine.length ? "Couldn't look for wins: the Google numbers couldn't be read." : "No wins found: nothing went up by 3% or more in any period.";
+    const chip = (w, name, withK) => '<button type="button" class="td-win" data-win="' + esc([w.range, w.cmp, w.k, name].join("|")) + '" title="Show this on the charts and in Key insights"><span>' + esc((withK ? NM[w.k] + " · " : "") + per(w)) + '</span><em class="td-d up">▲ ' + pc(w) + '</em><span class="ip-meta">' + f(w.k, w.b) + " → " + f(w.k, w.c) + "</span></button>";
+    const line = (h, chips, sub) => '<div class="td-winrow"><b>' + esc(h) + (sub ? "<small>" + sub + "</small>" : "") + "</b><div>" + chips + "</div></div>";
+    const rows = !winsOn || !found ? "" : S.only ? Object.keys(NM).map((k) => { const x = all[0].l.filter((w) => w.k === k); return x.length ? line(NM[k], x.map((w) => chip(w, S.only.pj.name, false)).join("")) : ""; }).join("")
+      : all.slice().sort((a, b) => b.l[0].pct - a.l[0].pct).map((x) => line(x.n, x.l.map((w) => chip(w, x.n, true)).join(""), "up in " + nPer(x.raw) + " of " + spots.length + " periods")).join("");
+    return '<div class="td-chartbox td-wins' + (found ? " got" : "") + '"><div class="td-winhead">' + (wait ? '<i class="td-spin" aria-hidden="true"></i>' : '<span aria-hidden="true">' + (found ? "★" : "–") + "</span>") +
+      '<span role="status"><b>' + esc(msg) + "</b>" + (lead ? " " + esc(lead) : "") + (failed && failed < mine.length ? ' <span class="ip-meta">' + failed + (failed === 1 ? " client" : " clients") + " couldn't be read in full.</span>" : failed && S.only && found ? ' <span class="ip-meta">Some periods couldn\'t be read.</span>' : "") + "</span>" +
+      (found ? '<button type="button" class="ip-btn sm" data-wins aria-expanded="' + winsOn + '">' + (winsOn ? "Hide ▴" : "See wins ▾") + "</button>" : "") + (S.only ? allBtn : "") + "</div>" + where + (rows ? '<p class="ip-meta td-winkey">Each one shows ' + (S.only ? "the period" : "the number and period") + ", how much it went up (▲ %), and the number before → now. Click one to see it on the charts, with the searches and pages behind it.</p>" + rows : "") + "</div>";
+  }
   function trafficHtml(t) {
     const S = trafficState(t), { mon, n, W, useStart, startAt, startFresh, baseOf, got, sumOf } = S;
     const who = S.only ? S.only.pj.name : "", whoTxt = who ? " · " + who : "";
@@ -680,7 +892,7 @@
       const g = site && box[site.url], w = site && W[site.url], b = site ? baseOf(site.url) : null;
       const why = !site ? "No site in Site monitor" : !g ? "Reading…" : g.err ? g.err : "";
       const tag = via ? '<span class="td-via" title="Counted on ' + esc(via) + '\'s site">on ' + esc(via) + "'s site</span>" : "";
-      const name = { v: pj.name, t: pj.name + (via ? " (" + via + ")" : ""), h: '<button type="button" class="td-link" data-traf="' + esc(pj.name) + '">' + esc(pj.name) + ' <span aria-hidden="true">↗</span></button>' + tag + (w && !via ? '<button type="button" class="td-rep" data-clientrep="' + esc(pj.name) + '" title="Download a progress report for this site to share (HTML, opens in any browser)">⬇ Report</button>' : "") };
+      const name = { v: pj.name, t: pj.name + (via ? " (" + via + ")" : ""), h: '<button type="button" class="td-link" data-traf="' + esc(pj.name) + '">' + esc(pj.name) + ' <span aria-hidden="true">↗</span></button>' + tag + (w && !via ? '<button type="button" class="td-rep" data-clientrep="' + esc(pj.name) + '" title="Download a Word report of what went up for this site, to share"' + (repBusy ? " disabled" : "") + ">⬇ Report</button>" : "") };
       if (!w) { trafExport.push([pj.name, site ? site.url : "", "", "", "", "", "", "", "", "", "", "", "", "", "", why]); return { cls: "", cells: { name, clicks: { v: -1, t: why, h: '<span class="td-why">' + esc(why) + "</span>" }, imp: { v: -1, t: "", h: "" }, pos: { v: -1, t: "", h: "" }, org: { v: -1, t: "", h: "" }, ke: { v: -1, t: "", h: "" }, tr: { v: -1, t: "", h: "" } } }; }
       const m = w.cur, dup = seen.has(site.url), bb = b || {}; seen.add(site.url);
       const r1 = (v) => (v == null ? "" : Math.round(v * 10) / 10);
@@ -711,19 +923,19 @@
       : tfOpt.cmp === "none" ? "no comparison" : "against " + (tfOpt.cmp === "year" ? "the same months last year" : "the " + n + (mon ? " months" : " days") + " before");
     const seg = (k, opts) => '<span class="td-seg">' + opts.map(([v, l]) => { const off = k === "cmp" && !cmpOk(v, tfOpt.range); return '<button type="button" data-tf="' + k + ":" + v + '" class="' + (String(tfOpt[k]) === String(v) ? "on" : "") + '"' + (off ? ' disabled title="' + esc(cmpWhy(v)) + '"' : "") + ">" + l + "</button>"; }).join("") + "</span>";
     return '<section class="td-traffic" id="td-trafficsec"><div class="td-sh"><h4>Search & traffic</h4><span class="ip-meta">Search Console and Analytics for this team\'s clients, ' + esc(S.rl) + " " + esc(cmpTxt) + (mon ? " (whole months, this month not counted yet)" : "") + '.</span><span class="sp"></span>' +
-        '<button type="button" class="ip-btn sm" data-xlsx title="Download the numbers as an Excel workbook (clients, daily numbers, tasks)">⬇ Excel</button><button type="button" class="ip-btn sm" data-htmlrep title="Download this team\'s Search & traffic as a page with charts (opens in any browser)">⬇ HTML report</button></div>' +
+        '<button type="button" class="ip-btn sm" data-xlsx title="Download the numbers as an Excel workbook (clients, daily numbers, tasks)">⬇ Excel</button>' + repBtn(" sm") + "</div>" +
       '<div class="td-filters">' + seg("range", RANGES) + '<span class="ip-meta">compared with</span>' + seg("cmp", CMPS) +
         '<label class="td-clientsel ip-meta">Client <select data-tfclient title="See the numbers and charts for one client (zoom and click the charts as usual); the table below keeps every client"><option value="">All clients together</option>' +
-        [...new Set(S.list.filter((x) => x.site).map((x) => x.pj.name))].sort((a, b) => a.localeCompare(b)).map((nm) => '<option value="' + esc(nm) + '"' + (nm === who ? " selected" : "") + ">" + esc(nm) + "</option>").join("") + "</select></label></div>" +
-      '<div class="td-tiles td-t4">' + METRICS.map(([k, l]) => tile(k, l)).join("") + "</div>" + charts +
+        [...new Set(S.list.filter((x) => x.site).map((x) => x.pj.name))].sort((a, b) => a.localeCompare(b)).map((nm) => '<option value="' + esc(nm) + '"' + (nm === who ? " selected" : "") + ">" + esc(nm) + "</option>").join("") + "</select></label></div>" + winsHtml(S) +
+      '<div class="td-tiles td-t4">' + METRICS.map(([k, l]) => tile(k, l)).join("") + "</div>" + charts + insightsHtml(S, mt) +
       tableHtml("traffic", "By client", "click a client for its full site page · ⬇ Report makes a page to share with that business · the line shows " + label.toLowerCase() + " by " + unit, [["name", "Client"], ["clicks", "Clicks"], ["imp", "Impressions"], ["pos", "Avg position"], ["org", "Organic sessions"], ["ke", "Key events"], ["tr", "Trend"]], rows) + "</section>";
   }
-  async function loadTraffic(urls, mon) {
-    const box = mon ? traffic.mon : traffic.by, flag = mon ? "loadingM" : "loading";
-    traffic[flag] = true;
-    const todo = urls.filter((u) => !box[u]), today = ymdNow();
-    for (let i = 0; i < todo.length; i += 3) {
-      await Promise.all(todo.slice(i, i + 3).map(async (u) => {
+  // One site's days or months, asked for once even when the report wants it while the search is on it.
+  const flying = {};
+  function readSite(u, mon) {
+    const box = mon ? traffic.mon : traffic.by, key = (mon ? "m|" : "d|") + u, today = ymdNow();
+    if (box[u]) return Promise.resolve();
+    return flying[key] || (flying[key] = (async () => {
         const r = await ask(mon ? { type: "GDATA_MONTHLY", url: u, from: ymBack(24), nowarm: true } : { type: "GDATA_REPORT", url: u }, 90000);
         const ok = r && (r.gsc || r.ga);
         box[u] = ok ? (mon ? { m: r } : { r }) : { err: r && r.err === "not connected" ? "Google not connected" : r && r.ok ? "No Search Console or Analytics for this site" : "Couldn't read Google data" };
@@ -734,7 +946,15 @@
           const hh = hist[u] || (hist[u] = {}); hh[today] = { clicks: w.clicks, imp: w.imp, pos: w.pos, organic: w.organic, keyEvents: w.keyEvents };
           for (const d of Object.keys(hh).sort().slice(0, Math.max(0, Object.keys(hh).length - 400))) delete hh[d];
         }
-      }));
+    })().finally(() => { delete flying[key]; }));
+  }
+  async function loadTraffic(urls, mon) {
+    const box = mon ? traffic.mon : traffic.by, flag = mon ? "loadingM" : "loading";
+    traffic[flag] = true;
+    const todo = urls.filter((u) => !box[u]);
+    while (todo.length) {
+      const f = todo.indexOf(winFirst); if (f > 0) todo.unshift(todo.splice(f, 1)[0]); // the client on screen first
+      await Promise.all(todo.splice(0, 3).map((u) => readSite(u, mon)));
       if (detail) paint();
     }
     traffic[flag] = false;
@@ -764,11 +984,58 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
+  // One client picked: a Word report of what went up. All clients: the page with every number, for the team.
+  function repBtn(cls) {
+    const one = tfOpt.client && (teamsNow.find((x) => detail && x.id === detail.tid) || { projects: [] }).projects.some((p) => p.name === tfOpt.client) ? tfOpt.client : "";
+    return one ? '<button type="button" class="ip-btn' + cls + '" data-clientrep="' + esc(one) + '" title="' + esc("Download a Word report of what went up for " + one + ", to share") + '"' + (repBusy ? " disabled" : "") + ">" + (repBusy === one ? "Making it…" : "⬇ Word report") + "</button>"
+      : '<button type="button" class="ip-btn' + cls + '" data-htmlrep title="Download this team\'s Search & traffic as a page with charts (every number, opens in any browser)">⬇ HTML report</button>';
+  }
+  // What went up for one site, as the Word report's parts (null: nothing did).
+  function winsReport(name, url) {
+    const l = siteWins(url), NM = NAMES(); if (!l.length) return null;
+    const day = (traffic.by[url] || {}).r, mon = (traffic.mon[url] || {}).m, ord = (w) => RANGES.findIndex((x) => x[0] === w.range) * 2 + (w.cmp === "year" ? 1 : 0);
+    const full = l.map((w) => { const n = parseInt(w.range, 10), v = /m$/.test(w.range) ? monWin(mon, n, w.cmp) : win(day, n); if (v.gaDates && (w.k === "organic" || w.k === "keyEvents")) { v.dates = v.gaDates; v.pdates = v.gaPdates; } return { ...w, last: "Last " + RANGES.find((x) => x[0] === w.range)[1], v }; });
+    const against = (w) => (w.cmp === "year" ? "the same months last year" : "the " + RANGES.find((x) => x[0] === w.range)[1] + " before"), pc = (w) => Math.round(w.pct * 100) + "%";
+    const ks = Object.keys(NM).filter((k) => l.some((w) => w.k === k)), google = ks.some((k) => ["clicks", "imp", "pos"].includes(k)), ga = ks.some((k) => ["organic", "keyEvents"].includes(k));
+    let host = url; try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) {}
+    return {
+      title: "Search growth: " + name,
+      sub: host + " · " + lab(ymdNow(), true) + " · From " + [google && "Google Search Console", ga && "Google Analytics"].filter(Boolean).join(" and ") + ". This report lists the numbers that went up.",
+      summary: ks.map((k) => { const w = full.find((x) => x.k === k); return NM[k] + (k === "pos" ? " improved from " + winNum(k, w.b) + " to " + winNum(k, w.c) : " went up " + pc(w) + ", from " + winNum(k, w.b) + " to " + winNum(k, w.c)) + ", in the " + w.last.toLowerCase() + " compared with " + against(w) + "."; }),
+      sections: ks.map((k) => {
+        const mine = full.filter((w) => w.k === k), c = mine.find((w) => (w.v.s[k] || []).length > 1 && (w.v.ps[k] || []).length > 1), d = c && c.v.dates;
+        return { title: NM[k], note: k === "pos" ? "Where the site shows in Google on average. Lower is better: 1 is the top." : "",
+          rows: mine.slice().sort((a, b) => ord(a) - ord(b)).map((w) => [w.last, span(w.v.dates), span(w.v.pdates), winNum(k, w.b), winNum(k, w.c), "▲ " + pc(w)]),
+          chart: c ? { title: NM[k] + ", " + c.last.toLowerCase(), cur: c.v.s[k], prev: c.v.ps[k], first: lab(d[0], true), last: lab(d[d.length - 1], true), curName: span(d), prevName: span(c.v.pdates), top: niceTop(Math.max(...c.v.s[k], ...c.v.ps[k])), fmt: fmtN } : null };
+      }),
+    };
+  }
+  async function clientReport(t, name) {
+    if (repBusy) return;
+    const x = t.projects.filter((p) => p.name === name).map((pj) => ({ pj, ...projSite(pj, t) }))[0], say = (m) => { warnMsg = m; if (detail) paint(); };
+    if (!x || !x.site) return say(name + " has no site in Site monitor, so there are no numbers to report.");
+    if (x.via) return say(name + " has no site of its own: its numbers are " + x.via + "'s. Make the report for " + x.via + " instead.");
+    if (!window.PcmReportExport || !window.docx) return say("The Word writer isn't loaded. Reload this page and try again.");
+    const u = x.site.url, failed = () => (traffic.by[u] || {}).err || (traffic.mon[u] || {}).err || "";
+    warnMsg = ""; copyMsg = ""; repBusy = name; paint();
+    try {
+      for (const box of [traffic.by, traffic.mon]) if (box[u] && box[u].err) delete box[u]; // couldn't be read before: try again
+      await Promise.all([readSite(u, false), readSite(u, true)]);
+      const r = winsReport(name, u);
+      if (!r) return say(!failed() ? "Nothing positive to report for " + name + " yet: nothing went up by 3% or more in any period. No report was made."
+        : (traffic.by[u] || {}).err && (traffic.mon[u] || {}).err ? "No report was made: " + name + "'s Google numbers couldn't be read. Try again in a moment."
+        : "Nothing positive found for " + name + ", but some periods couldn't be read. No report was made. Try again in a moment.");
+      downloadBlob(name + " - Search growth " + ymdNow(), await window.PcmReportExport.winsBlob(r), "docx");
+      if (failed()) return say("The report for " + name + " was downloaded, but some periods couldn't be read, so they aren't in it.");
+      copyMsg = "Word report for " + name + " downloaded (only what went up)"; okGone(5000);
+    } catch (e) { say("The report couldn't be made: " + ((e && e.message) || e)); }
+    finally { repBusy = ""; if (detail) paint(); }
+  }
   // A page that opens in any browser: tiles, side-by-side charts for each number, the starting
-  // point, and a sortable table. sites: [{ name, url }] (a shared report has one site).
-  function reportHtml(title, sub, t, only) {
+  // point, and a sortable table: every number of the team's clients.
+  function reportHtml(title, sub, t) {
     const S = trafficState(t), { mon, W, baseOf, useStart, startFresh } = S;
-    const pick = S.list.filter((x) => x.site && W[x.site.url] && (!only || x.pj.name === only) && (!only ? true : !x.via));
+    const pick = S.list.filter((x) => x.site && W[x.site.url]);
     const urls = [...new Set(pick.map((x) => x.site.url))];
     const sumOf = (fn, k) => { let any = false, s = 0; for (const u of urls) { const o = fn(u); if (o && o[k] != null) { any = true; s += Number(o[k]) || 0; } } return any ? s : null; };
     const ms = METRICS.filter(([k]) => k !== "keyEvents" || mon || S.n === 28);
@@ -788,7 +1055,7 @@
     const stRows = st.length ? ms.map(([k, l]) => { const a = st.reduce((s, u) => s + (Number(baseline[u][k]) || 0), 0), z = st.reduce((s, u) => s + (Number((lastOf(u) || {})[k]) || 0), 0); return "<tr><td>" + esc(l) + " (28 days)</td><td>" + fmtN(a) + "</td><td>" + fmtN(z) + " " + chg(z, a) + "</td></tr>"; }).join("") : "";
     const hs = st.length ? histSeries(st, "clicks", new Date(stAt).toISOString().slice(0, 10)) : { vals: [] };
     const start = st.length ? '<div class="box"><h3>Since the starting point <small>' + esc(lab(new Date(stAt).toISOString().slice(0, 10), true)) + "</small></h3><table><thead><tr><th>Number</th><th>At the start</th><th>Latest</th></tr></thead><tbody>" + stRows + "</tbody></table>" + (hs.vals.length > 1 ? chart(hs.vals, [], hs.dates, "Search clicks (28 days)") : '<p class="m">Tracking started ' + esc(lab(new Date(stAt).toISOString().slice(0, 10), true)) + ". Each day adds a point to this line.</p>") + "</div>" : "";
-    const tab = '<div class="box"><h3>' + (only ? "Numbers" : "By site") + '</h3><table class="sort"><thead><tr>' + ["Site", "Clicks", "Impressions", "Avg position", "Organic sessions"].concat(mon || S.n === 28 ? ["Key events"] : []).map((h) => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>" +
+    const tab = '<div class="box"><h3>By site</h3><table class="sort"><thead><tr>' + ["Site", "Clicks", "Impressions", "Avg position", "Organic sessions"].concat(mon || S.n === 28 ? ["Key events"] : []).map((h) => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>" +
       pick.map(({ pj, site }) => { const w = W[site.url], m = w.cur, b = baseOf(site.url) || {}; const td = (v, bv, f, lb) => '<td data-v="' + (v == null ? -1 : v) + '">' + (v == null ? "—" : f(v)) + " " + chg(v, bv, lb) + "</td>"; return '<tr><td data-v="' + esc(pj.name) + '">' + esc(pj.name) + "<br><small>" + esc(site.url) + "</small></td>" + td(m.clicks, b.clicks, fmtN) + td(m.imp, b.imp, fmtN) + td(m.pos, b.pos, (x) => x.toFixed(1), true) + td(m.organic, b.organic, fmtN) + (mon || S.n === 28 ? td(m.keyEvents, b.keyEvents, fmtN) : "") + "</tr>"; }).join("") + "</tbody></table></div>";
     const css = "body{font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f6f7fb;color:#1f2937}main{max-width:1100px;margin:0 auto;padding:28px 20px}h1{margin:0;font-size:24px}h3{font-size:14px;margin:0 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}h3 small,.m{color:#6b7280;font-weight:400}.sub{color:#6b7280;margin:4px 0 20px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:14px}.tile,.box{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px}.box{margin-bottom:14px}.tile span{color:#6b7280;font-size:12.5px}.tile b{display:block;font-size:26px;margin:2px 0}.tile em{font-style:normal;color:#6b7280;font-size:12.5px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:800px){.pair{grid-template-columns:1fr}}.td-d{display:inline-block;font-style:normal;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:#f3f4f6;color:#6b7280}.td-d.up{color:#15803d;background:#dcfce7}.td-d.dn{color:#b91c1c;background:#fee2e2}.td-chart{width:100%;height:auto;display:block}.td-chart .gl{stroke:#e5e7eb}.td-chart .ax{fill:#6b7280;font-size:11px}.td-chart .ln{fill:none;stroke:#6366f1;stroke-width:2.5}.td-chart .ar{fill:rgba(99,102,241,.12)}.td-chart.cmp .ln{stroke:#9ca3af}.td-chart.cmp .ar{fill:rgba(156,163,175,.12)}.td-chart .hit{fill:transparent;cursor:crosshair}.td-chart .hit.pt{fill:#6366f1}.td-chart.cmp .hit.pt{fill:#9ca3af}.td-chart .hit:hover{fill:#6366f1}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #eef0f3;font-size:13px}th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#6b7280;cursor:pointer;user-select:none}td small{color:#6b7280}footer{color:#9ca3af;font-size:12px;margin-top:20px}";
     const js = "document.querySelectorAll('table.sort th').forEach(function(th,i){th.title='Sort';th.onclick=function(){var tb=th.closest('table').tBodies[0],d=th.dataset.d=th.dataset.d==='1'?'-1':'1';[].slice.call(tb.rows).sort(function(a,b){var x=a.cells[i].dataset.v,y=b.cells[i].dataset.v,nx=parseFloat(x),ny=parseFloat(y);return (isNaN(nx)||isNaN(ny)?String(x).localeCompare(y):nx-ny)*d;}).forEach(function(r){tb.appendChild(r);});};});";
@@ -815,7 +1082,9 @@
     paint();
     window.PcmSiteDetail.open(c);
   }
-  const copyText = async (txt, msg) => { try { await navigator.clipboard.writeText(txt); copyMsg = msg; } catch (e) { copyMsg = "Couldn't copy"; } paint(); setTimeout(() => { copyMsg = ""; if (detail) paint(); }, 2500); };
+  let okT = 0;
+  const okGone = (ms) => { clearTimeout(okT); okT = setTimeout(() => { copyMsg = ""; if (detail) paint(); }, ms); }; // a newer message gets its full time
+  const copyText = async (txt, msg) => { try { await navigator.clipboard.writeText(txt); copyMsg = msg; } catch (e) { copyMsg = "Couldn't copy"; } paint(); okGone(2500); };
   const tsv = (rows) => rows.map((r) => r.map((c) => String(c == null ? "" : c).replace(/[\t\n]+/g, " ")).join("\t")).join("\n");
   function downloadCsv(name, rows) {
     const csv = rows.map((r) => r.map((c) => '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"').join(",")).join("\r\n");
@@ -934,6 +1203,7 @@
     const keep = document.activeElement && host.contains(document.activeElement) && document.activeElement.dataset.k ? { i: document.activeElement.dataset.i, k: document.activeElement.dataset.k, s: document.activeElement.selectionStart } : null;
     let h = '<div class="ip-head"><h2>Teams</h2><span class="sp"></span>' +
       '<div class="tm-seg" role="tablist">' + PERIODS.map((p) => '<button type="button" role="tab" data-period="' + p[0] + '" class="' + (p[0] === period ? "on" : "") + '" aria-selected="' + (p[0] === period) + '">' + p[1] + "</button>").join("") + "</div>" +
+      (edit || detail || teams.length < 2 ? "" : '<div class="tm-seg tm-cards" role="group" aria-label="How the teams are shown">' + VIEWS.map(([v, l, tip]) => '<button type="button" data-cards="' + v + '" class="' + (cardsView === v ? "on" : "") + '" aria-pressed="' + (cardsView === v) + '" title="' + tip + '">' + l + "</button>").join("") + "</div>") +
       (edit || (shared.source === "hub" && !hubAdmin) ? "" : '<button type="button" class="ip-btn" data-edit>✎ Edit teams</button>') + "</div>" +
       '<p class="ip-sub">How each team is doing: tasks done of those due, on time, late and still open, and tracked time against the daily target. Weeks run Monday to Friday.' +
       (teams && teams.length ? ' <span class="ip-meta">' + (shared.source === "hub" ? "Teams set for everyone" + (shared.by ? " by " + esc(shared.by) : "") : "Teams kept in this browser") + " ·</span>" : "") +
@@ -971,7 +1241,7 @@
     host.addEventListener("change", (e) => {
       const sel = e.target.closest && e.target.closest("select[data-tfclient]");
       if (!sel) return;
-      tfOpt.client = sel.value; localStorage.setItem("teamsTraffic", JSON.stringify({ ...tfOpt, client: "" })); paint(); // the pick lasts while the page is open
+      mvUp = false; backTo = null; tfOpt.client = sel.value; localStorage.setItem("teamsTraffic", JSON.stringify({ ...tfOpt, client: "" })); paint(); // the pick lasts while the page is open
     });
     // A redraw between press and release (fresh numbers arriving) swaps the pressed button for a new
     // one, and Chrome then reports the click on the card: remember the pressed button by its data-* so the
@@ -988,6 +1258,7 @@
       if (!b && !edit && !e.target.closest("a")) { const c = e.target.closest("[data-card]"); if (c) return openDetail(c.dataset.card, "all"); }
       if (!b || !host.contains(b)) return;
       const d = b.dataset, i = Number(d.i);
+      if (d.cards) { cardsView = d.cards; localStorage.setItem("teamsCards", cardsView); return paint(); }
       if (d.period) { period = d.period; localStorage.setItem("teamsPeriod", period); data = null; prevData = null; drill = null; return fetchData(false); }
       if (d.open) { open[d.open] = open[d.open] === false; return paint(); }
       if (d.tdesc) { if (!roOpen.delete(d.tdesc)) roOpen.add(d.tdesc); return paint(); }
@@ -1003,27 +1274,46 @@
       if (d.clientp && d.tid) { projPerson = ""; projOpen = d.clientp; personOpen = ""; return openDetail(d.tid, "projpanel"); }
       if (d.drill) return openDetail(d.tid, d.drill);
       if (d.goteam) { personOpen = ""; openDetail(d.goteam, "all"); return; }
-      if (d.sort) { const [id, k] = d.sort.split(":"), cur = sortBy[id]; sortBy[id] = cur && cur.k === k ? (cur.dir > 0 ? { k, dir: -1 } : null) : { k, dir: 1 }; if (!sortBy[id]) delete sortBy[id]; return paint(); }
+      if (d.sort) { const [id, k] = d.sort.split(":"), cur = sortBy[id], one = Number(d.first) || 1; setSort(id, !cur || cur.k !== k ? { k, dir: one } : cur.dir === one ? { k, dir: -one } : RANKED.includes(id) ? { k, dir: one } : null); return paint(); }
+      if (d.rankby) { const [id, k] = d.rankby.split(":"); setSort(id, { k, dir: -1 }); return paint(); }
+      if ("byteam" in d) { byTeam = !byTeam; try { localStorage.setItem("tmByTeam", byTeam ? "1" : ""); } catch (e2) {} return paint(); }
       if (d.copytab) return copyText(tsv(tables[d.copytab] || []), "Table copied - paste it into a sheet");
       if ("copysum" in d) return copyText(summaryText, "Summary copied");
       if ("export" in d) { const tt = teamsNow.find((x) => detail && x.id === detail.tid); downloadCsv((tt ? tt.name : "Team") + " " + PERIODS.find((x) => x[0] === period)[1], exportRows.concat([[]], ...["proj", "people", "traffic"].filter((k) => tables[k] && document.getElementById("td-" + k)).map((k) => [[]].concat(tables[k])))); return; }
       if (d.traf) return openTraffic(d.traf);
       if (d.cpperson != null) { projPerson = projPerson === d.cpperson ? "" : d.cpperson; return paint(); }
       if (d.projtasks != null) { projPerson = ""; projOpen = projOpen === d.projtasks ? "" : d.projtasks; paint(); const el = projOpen && host.querySelector("#td-projpanel"); if (el) { el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("td-flash"); setTimeout(() => el.classList.remove("td-flash"), 1200); } return; }
-      if (d.tf) { const [k, v] = d.tf.split(":"); tfOpt[k] = v; if (!cmpOk(tfOpt.cmp, tfOpt.range)) tfOpt.cmp = "prev"; localStorage.setItem("teamsTraffic", JSON.stringify(tfOpt)); return paint(); }
+      if (d.tf) { mvUp = false; backTo = null; const [k, v] = d.tf.split(":"); tfOpt[k] = v; if (!cmpOk(tfOpt.cmp, tfOpt.range)) tfOpt.cmp = "prev"; localStorage.setItem("teamsTraffic", JSON.stringify(tfOpt)); return paint(); }
       if ("xlsx" in d) {
         const tt = teamsNow.find((x) => detail && x.id === detail.tid), nm = (tt ? tt.name : "Team") + " " + PERIODS.find((x) => x[0] === period)[1];
         if (!window.pcmZip) { warnMsg = "The Excel writer isn't loaded - use CSV."; return paint(); }
         downloadBlob(nm, xlsxBlob([["Summary", summaryText.split("\n").map((l) => [l])], ["Search & traffic", [["Search & traffic: " + trafficSub()]].concat([[]], trafExport)], [isMon() ? "Monthly" : "Daily", dailyExport], ["Tasks", exportRows]].concat(["proj", "people"].filter((k) => tables[k] && document.getElementById("td-" + k)).map((k) => [k === "proj" ? "By project" : "By person", tables[k]]))), "xlsx");
-        copyMsg = "Excel file downloaded"; paint(); setTimeout(() => { copyMsg = ""; if (detail) paint(); }, 2500); return;
+        copyMsg = "Excel file downloaded"; paint(); okGone(2500); return;
       }
       if ("htmlrep" in d || d.clientrep) {
         const tt = teamsNow.find((x) => detail && x.id === detail.tid);
         if (!tt) return;
-        const only = d.clientrep || (tfOpt.client && tt.projects.some((p) => p.name === tfOpt.client) ? tfOpt.client : ""), title = only ? only + " · Search progress" : tt.name + " · Search & traffic";
-        downloadBlob(title + " " + ymdNow(), new Blob([reportHtml(title, trafficSub() + (only ? "" : " · " + tt.projects.length + " clients"), tt, only)], { type: "text/html" }), "html");
+        if (d.clientrep) return clientReport(tt, d.clientrep);
+        const title = tt.name + " · Search & traffic";
+        downloadBlob(title + " " + ymdNow(), new Blob([reportHtml(title, trafficSub() + " · " + tt.projects.length + " clients", tt)], { type: "text/html" }), "html");
         return;
       }
+      if ("wins" in d) { winsOn = !winsOn; return paint(); }
+      const leave = (name) => { if (!tfOpt.client) backTo = { range: tfOpt.range, cmp: tfOpt.cmp, metric: tfOpt.metric, y: scrollY, name }; };
+      if ("allclients" in d) {
+        const b = backTo; backTo = null; mvUp = false; tfOpt.client = "";
+        if (b) Object.assign(tfOpt, { range: b.range, cmp: b.cmp, metric: b.metric });
+        localStorage.setItem("teamsTraffic", JSON.stringify(tfOpt)); paint();
+        if (b) { scrollTo(0, b.y); const el = [...host.querySelectorAll("[data-mvclient]")].find((x) => x.dataset.mvclient === b.name); if (el) el.focus({ preventScroll: true }); }
+        else { const el = host.querySelector(".td-traffic"); if (el) el.scrollIntoView({ block: "start" }); }
+        return;
+      }
+      if (d.winper) { const [range, cmp] = d.winper.split("|"); Object.assign(tfOpt, { range, cmp }); backTo = null; mvUp = true; mvDir = {}; localStorage.setItem("teamsTraffic", JSON.stringify({ ...tfOpt, client: "" })); return paint(); }
+      if (d.win) { const [range, cmp, k, ...nm] = d.win.split("|"); leave(nm.join("|")); Object.assign(tfOpt, { range, cmp, metric: k === "pos" ? "clicks" : k, client: nm.join("|") }); mvDir = {}; mvUp = true; localStorage.setItem("teamsTraffic", JSON.stringify({ ...tfOpt, client: "" })); return paint(); }
+      if (d.metric || d.mvclient) mvUp = false;
+      if (d.mvclient) { leave(d.mvclient); tfOpt.client = d.mvclient; paint(); const el = host.querySelector(".td-ki"); if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
+      if (d.mvdir) { const p = d.mvdir.lastIndexOf("|"); mvDir[d.mvdir.slice(0, p)] = d.mvdir.slice(p + 1); return paint(); }
+      if (d.mvretry) { delete traffic.mv[d.mvretry]; return paint(); }
       if (d.metric) { tfOpt.metric = d.metric; localStorage.setItem("teamsTraffic", JSON.stringify(tfOpt)); return paint(); }
       if (d.jump) return jumpTo(d.jump);
       if ("warnx" in d) { warnMsg = ""; return paint(); }
@@ -1136,8 +1426,8 @@
   #insTeamView .tm-legend em { color: var(--muted); font-style: normal; }
   #insTeamView .tm-note { font-size: 12px; line-height: 1.5; padding: 8px 12px; border-radius: 8px; margin: 0 0 14px; background: rgba(217,119,6,.1); color: var(--text); border: 1px solid rgba(217,119,6,.3); }
   #insTeamView .tm-note.bad { background: rgba(220,38,38,.08); border-color: rgba(220,38,38,.3); }
-  #insTeamView .tm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; align-items: start; }
-  #insTeamView .tm-card { background: var(--card); border: 1px solid var(--border); border-top: 4px solid var(--tc); border-radius: 12px; padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 10px; }
+  #insTeamView .tm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 500px), 1fr)); gap: 20px; align-items: start; }
+  #insTeamView .tm-card { background: var(--card); border: 1px solid var(--border); border-top: 4px solid var(--tc); border-radius: 14px; padding: 18px 22px 14px; display: flex; flex-direction: column; gap: 14px; container: tmcard / inline-size; min-width: 0; }
   #insTeamView .tm-head { display: flex; align-items: center; gap: 8px; }
   #insTeamView .tm-head .ip-meta { margin-left: auto; }
   #insTeamView .tm-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--tc); flex: none; }
@@ -1162,11 +1452,14 @@
   #insTeamView .c-good { color: var(--green); } #insTeamView .c-warn { color: var(--amber); } #insTeamView .c-bad { color: var(--red); } #insTeamView .c-mut { color: var(--muted); }
   #insTeamView .tm-tog { align-self: flex-start; font: inherit; font-size: 12px; font-weight: 600; background: none; border: 0; padding: 2px 0; color: var(--indigo); cursor: pointer; }
   #insTeamView .tm-people { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
-  #insTeamView .tm-p { display: grid; grid-template-columns: 24px minmax(60px, 1.2fr) minmax(36px, 1fr) 34px 32px 66px 34px; align-items: center; gap: 8px; font-size: 12px; }
+  /* the same at every width: name and numbers on top (fixed columns, so they line up), the bar under them */
+  #insTeamView .tm-p { display: grid; grid-template-columns: 24px minmax(0, 1fr) 42px 34px 46px; align-items: center; gap: 4px 8px; font-size: 12px; }
+  #insTeamView .tm-p > .tm-av { grid-row: 1 / 3; } #insTeamView .tm-p > .tm-bar { grid-area: 2 / 2 / 3 / -1; height: 5px; }
+  #insTeamView .tm-ph { font-size: 10.5px; } #insTeamView .tm-p > b.tm-pv { color: var(--text); font-weight: 600; }
+  #insTeamView .tm-pw { display: flex; align-items: center; gap: 6px; min-width: 0; } #insTeamView .tm-pw .tm-pn { min-width: 0; } #insTeamView .tm-pw small, #insTeamView .tm-pw .chip { flex: none; } #insTeamView .tm-pw .chip { height: 17px; }
   #insTeamView .tm-av { width: 24px; height: 24px; border-radius: 50%; background: var(--tc); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
   #insTeamView .tm-pn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #insTeamView .tm-pv { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; min-width: 28px; }
-  #insTeamView .tm-p .chip { justify-self: start; }
   #insTeamView .chip { display: inline-flex; align-items: center; height: 20px; font-size: 10.5px; font-weight: 600; padding: 0 8px; border-radius: 999px; white-space: nowrap; }
   #insTeamView .chip.c-good { background: rgba(22,163,74,.14); } #insTeamView .chip.c-bad { background: rgba(220,38,38,.13); }
   #insTeamView .tm-empty { text-align: center; padding: 28px 18px; }
@@ -1269,7 +1562,7 @@
   #insTeamView .td-tab { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
   #insTeamView .td-tab th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--border); }
   #insTeamView .td-tab td { padding: 7px 10px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
-  #insTeamView .td-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -18px -22px 0; padding: 10px 22px; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--border); border-radius: 12px 12px 0 0; }
+  #insTeamView .td-bar { position: sticky; top: var(--st-toph, 0px); z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -18px -22px 0; padding: 10px 22px; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--border); border-radius: 12px 12px 0 0; }
   #insTeamView .td-back { all: unset; cursor: pointer; font-weight: 700; font-size: 14px; padding: 8px 16px; border-radius: 10px; background: var(--tc); color: #fff; box-shadow: 0 2px 8px color-mix(in srgb, var(--tc) 35%, transparent); }
   #insTeamView .td-back:hover { filter: brightness(1.08); } #insTeamView .td-back:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   #insTeamView .td-switch { display: inline-flex; gap: 6px; flex-wrap: wrap; }
@@ -1277,7 +1570,6 @@
   #insTeamView .td-switch button i { width: 8px; height: 8px; border-radius: 50%; background: var(--oc); }
   #insTeamView .td-switch button:hover { border-color: var(--oc); box-shadow: inset 0 0 0 1px var(--oc); }
   #insTeamView .td-bar .sp, #insTeamView .td-sh .sp { flex: 1; }
-  #insTeamView .td-ok { font-size: 12px; font-weight: 600; color: var(--green); background: rgba(22,163,74,.12); padding: 2px 10px; border-radius: 999px; }
   #insTeamView .td-sh { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
   #insTeamView .ip-btn.sm { font-size: 11.5px; padding: 3px 10px; }
   #insTeamView .td-tw { border: 1px solid var(--border); border-radius: 12px; overflow: auto; }
@@ -1292,7 +1584,7 @@
   #insTeamView .td-tab .tm-av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; margin-right: 8px; font-size: 10px; font-weight: 700; background: color-mix(in srgb, var(--tc) 18%, transparent); color: var(--text); vertical-align: middle; }
   #insTeamView .td-mini { display: inline-block; width: 56px; height: 6px; border-radius: 99px; background: var(--bg2, rgba(0,0,0,.08)); margin-right: 8px; vertical-align: middle; overflow: hidden; }
   #insTeamView .td-mini i { display: block; height: 100%; background: var(--tc); border-radius: 99px; }
-  #insTeamView .td-badge { display: inline-block; min-width: 44px; text-align: center; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+  #insTeamView .td-badge { margin: 0; border: 0; line-height: 1.5; display: inline-block; min-width: 44px; text-align: center; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
   #insTeamView .td-badge.good { background: rgba(22,163,74,.14); color: var(--green); } #insTeamView .td-badge.warn { background: rgba(217,119,6,.15); color: var(--amber); } #insTeamView .td-badge.bad { background: rgba(220,38,38,.13); color: var(--red); }
   #insTeamView .td-link { all: unset; cursor: pointer; font-weight: 600; color: var(--text); border-bottom: 1px dashed color-mix(in srgb, var(--tc) 60%, transparent); }
   #insTeamView .td-link span { font-size: 11px; color: var(--tc); }
@@ -1324,10 +1616,17 @@
   #insTeamView button.td-tile.on { background: color-mix(in srgb, var(--tc) 14%, var(--card)); border-color: var(--tc); }
   #insTeamView .td-flash { animation: tdFlash 1.2s ease; border-radius: 10px; }
   @keyframes tdFlash { 0%, 40% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tc) 45%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
-  #insTeamView .td-warn { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(217,119,6,.12); border: 1px solid rgba(217,119,6,.35); color: var(--text); font-size: 13px; }
-  #insTeamView .td-warn span { flex: 1; } #insTeamView .td-warn button { all: unset; cursor: pointer; color: var(--muted); padding: 0 4px; }
+  #insTeamView .td-note { position: absolute; top: calc(100% + 8px); left: 22px; right: 22px; margin: 0 auto; width: fit-content; max-width: 720px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--border); color: var(--text); font-size: 13px; line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.22); }
+  @media (max-width: 760px) { /* no room for two bars: this one scrolls away, its messages stay */
+    #insTeamView .td-bar { position: relative; top: 0; backdrop-filter: none; }
+    #insTeamView .td-note { position: fixed; top: calc(var(--st-toph, 0px) + 8px); left: 12px; right: 12px; z-index: 30; }
+  }
+  #insTeamView .td-note.warn { background: linear-gradient(rgba(217,119,6,.14), rgba(217,119,6,.14)), var(--card); border-color: rgba(217,119,6,.5); }
+  #insTeamView .td-note.ok { border-color: color-mix(in srgb, var(--green) 55%, transparent); }
+  #insTeamView .td-note span { flex: 1; min-width: 0; overflow-wrap: anywhere; } #insTeamView .td-note button { all: unset; cursor: pointer; color: var(--muted); padding: 0 4px; } #insTeamView .td-note button:focus-visible { outline: 2px solid var(--text); }
+  #insTeamView .td-rep:disabled { opacity: .5; cursor: default; }
   #insTeamView .td-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  #insTeamView .td-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--card); }
+  #insTeamView .td-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--card); }
   #insTeamView .td-seg button { all: unset; cursor: pointer; font-size: 12.5px; font-weight: 600; padding: 6px 12px; color: var(--muted); border-left: 1px solid var(--border); }
   #insTeamView .td-seg button:first-child { border-left: 0; }
   #insTeamView .td-seg button:hover:not([disabled]) { color: var(--text); background: var(--bg2, rgba(0,0,0,.04)); }
@@ -1360,6 +1659,47 @@
   #insTeamView .td-charts2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 900px) { #insTeamView .td-charts2 { grid-template-columns: 1fr; } }
   #insTeamView .td-chartbox + .td-chartbox, #insTeamView .td-charts2 + .td-chartbox { margin-top: 12px; }
+  #insTeamView .td-charts2 .td-chartbox { margin-top: 0; }
+  #insTeamView .td-wins.got { border-color: color-mix(in srgb, var(--tc) 55%, var(--border)); }
+  #insTeamView .td-winhead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
+  #insTeamView .td-winhead > [role=status] { flex: 1 1 200px; min-width: 0; }
+  #insTeamView .td-spin { flex: none; width: 13px; height: 13px; box-sizing: border-box; border: 2px solid var(--border); border-top-color: var(--tc); border-radius: 50%; animation: tdspin .9s linear infinite; }
+  @keyframes tdspin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #insTeamView .td-spin { animation: none; } }
+  #insTeamView .td-wins { padding-bottom: 12px; margin: 0 0 12px; }
+  #insTeamView .td-wins p { margin: 8px 0 0; }
+  #insTeamView .td-winrow { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 6px 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--border); font-size: 12.5px; }
+  #insTeamView .td-winrow > b { overflow-wrap: anywhere; }
+  #insTeamView .td-winrow > div { display: flex; flex-wrap: wrap; gap: 6px; }
+  @media (max-width: 800px) { #insTeamView .td-winrow { grid-template-columns: minmax(0, 1fr); } }
+  #insTeamView .td-win { all: unset; cursor: pointer; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 9px; }
+  #insTeamView .td-win.on { border-color: var(--tc); box-shadow: inset 0 0 0 1px var(--tc); }
+  #insTeamView .td-winper { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
+  #insTeamView .td-winrow b small { display: block; font-weight: 400; font-size: 11.5px; color: var(--muted); }
+  #insTeamView .td-win:hover, #insTeamView .td-win:focus-visible { border-color: var(--tc); background: color-mix(in srgb, var(--tc) 10%, transparent); }
+  #insTeamView .td-ki { padding-bottom: 12px; margin-bottom: 12px; container: tdki / inline-size; }
+  #insTeamView .td-ki2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 28px; }
+  @container tdki (max-width: 720px) { #insTeamView .td-ki2 { grid-template-columns: minmax(0, 1fr); } }
+  #insTeamView .td-ahead { display: flex; align-items: center; gap: 8px; }
+  #insTeamView .td-traffic { scroll-margin-top: calc(var(--st-toph, 0px) + 64px); }
+  #insTeamView .td-ki h5 { margin: 6px 0 4px; font-size: 12.5px; }
+  #insTeamView .td-ki p { margin: 6px 0 0; }
+  #insTeamView .td-kt { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; }
+  #insTeamView .td-kt th { text-align: right; font-size: 11px; font-weight: 600; color: var(--muted); padding: 2px 0 4px; }
+  #insTeamView .td-kt th:first-child { text-align: left; }
+  #insTeamView .td-kt th:nth-child(2) { width: 72px; }
+  #insTeamView .td-kt th:nth-child(3) { width: 144px; }
+  #insTeamView .td-kt td { padding: 6px 0; border-top: 1px solid var(--border); text-align: right; vertical-align: top; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #insTeamView .td-kt td.td-kn { text-align: left; padding-right: 10px; }
+  #insTeamView .td-kn a, #insTeamView .td-kn span { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text); }
+  #insTeamView .td-kn small { display: block; color: var(--muted); white-space: normal; }
+  #insTeamView .td-kc { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto 144px; gap: 10px; align-items: center; width: 100%; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12.5px; }
+  #insTeamView .td-kch { cursor: default; border-top: 0; padding: 0 0 4px; font-size: 11px; color: var(--muted); }
+  #insTeamView .td-best { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--indigo); color: #fff; white-space: nowrap; } #insTeamView .td-win.best { border-color: var(--indigo); }
+  #insTeamView .td-winkey { margin: 10px 0 8px; }
+  #insTeamView .td-kc > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  #insTeamView .td-kc > span:last-child { text-align: right; }
+  #insTeamView .td-kc:not(.td-kch):hover > span:first-child, #insTeamView .td-kc:focus-visible > span:first-child { text-decoration: underline; }
   #insTeamView .td-chart.cmp .ln { stroke: var(--muted); } #insTeamView .td-chart.cmp .ar { fill: color-mix(in srgb, var(--muted) 12%, transparent); }
   #insTeamView .td-chart.dn .ln { stroke: #dc2626; } #insTeamView .td-chart.dn .ar { fill: rgba(220,38,38,.10); }
   #insTeamView .td-chart .hit.pt { fill: var(--tc); } #insTeamView .td-chart.cmp .hit.pt { fill: var(--muted); }
@@ -1382,6 +1722,73 @@
   #insTeamView .td-st { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--tc) 14%, transparent); color: var(--text); }
   #insTeamView .td-desc { padding-left: 26px; font-size: 12.5px; color: var(--muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   #insTeamView button.tm-pn { all: unset; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } #insTeamView button.tm-pn:hover { color: var(--tc); text-decoration: underline; }
+  /* Team cards: room to read. Wide card = the four numbers in one row and one line per person; narrow = stacked. */
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-head h3 { font-size: 16px; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-stats { gap: 14px 0; border-block: 1px solid var(--border); padding: 12px 0; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-stats > * { background: none; border-radius: 6px; padding: 2px 14px; gap: 3px; min-width: 0; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-stats > :nth-child(odd) { padding-left: 4px; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-stats > :nth-child(even) { border-left: 1px solid var(--border); border-radius: 0 6px 6px 0; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-stats span, #insTeamView .tm-grid:not(.side) .tm-card .tm-stats em { font-size: 12px; white-space: normal; } #insTeamView .tm-grid:not(.side) .tm-card .tm-stats b { font-size: 18px; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-prj { gap: 7px; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-prj .tm-pl { flex-basis: 100%; font-weight: 600; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-pj { font-size: 12px; padding: 4px 10px; border-radius: 8px; max-width: 100%; background: none; box-shadow: inset 0 0 0 1px var(--border); }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-pj.late { box-shadow: inset 0 0 0 1px rgba(220,38,38,.45); }
+  #insTeamView .tm-grid:not(.side) .tm-card button.tm-pj:hover, #insTeamView .tm-grid:not(.side) .tm-card button.tm-pj.on { box-shadow: inset 0 0 0 1px var(--indigo); }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-people { border-top: 0; padding-top: 0; gap: 12px; margin-top: -6px; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-dz { gap: 2px; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-p { font-size: 13px; grid-template-columns: 28px minmax(0, 1fr) 46px 42px 50px; gap: 5px 10px; padding: 3px 4px; border-radius: 8px; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-p:not(.tm-ph):hover { background: color-mix(in srgb, var(--tc) 7%, transparent); }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-ph { font-size: 11.5px; padding-block: 2px; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-p .tm-av { width: 28px; height: 28px; font-size: 10.5px; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-exth { margin: 0 0 4px; padding-top: 10px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+  #insTeamView .tm-grid:not(.side) .tm-card .tm-dz .tm-prj { margin-bottom: 8px; }
+  @container tmcard (max-width: 439.9px) { #insTeamView .tm-grid:not(.side) .tm-card .tm-p.ext .tm-pw { flex-wrap: wrap; gap: 0 6px; } #insTeamView .tm-grid:not(.side) .tm-card .tm-p.ext small { margin-left: 0; } }
+  #insTeamView .tm-cards { flex-wrap: wrap; }
+  #insTeamView .tm-tn { display: inline-flex; align-items: center; gap: 8px; } #insTeamView .tm-tn i { width: 10px; height: 10px; border-radius: 3px; background: var(--tc); flex: none; }
+  #insTeamView .tm-all .tm-av { background: var(--tc); color: #fff; } #insTeamView .tm-all .td-tab b { font-weight: 700; }
+  #insTeamView .tm-all .td-tab .k-no, #insTeamView .tm-all .td-tab .k-name { position: sticky; left: 0; z-index: 1; } #insTeamView .tm-all .rank .k-name { left: 52px; }
+  #insTeamView .td-tab .k-no { box-sizing: border-box; width: 52px; min-width: 52px; text-align: center; } #insTeamView .td-tab th.k-no { padding: 9px 0; text-align: center; font-size: 11.5px; font-weight: 700; color: var(--muted); } #insTeamView .td-tab td.k-no { padding-inline: 0; }
+  #insTeamView .td-no { display: inline-grid; place-items: center; min-width: 26px; height: 26px; border-radius: 50%; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  #insTeamView .td-no.top { background: color-mix(in srgb, var(--tc) 18%, var(--card)); color: var(--text); font-weight: 800; }
+  #insTeamView .td-score { font-size: 14px; } #insTeamView .td-tab th.by button { color: var(--text); }
+  #insTeamView .td-rank { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin: 2px 0 10px; } #insTeamView .td-rank p { flex-basis: 100%; margin: 0; }
+  #insTeamView .td-rk { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  #insTeamView .td-rk button, #insTeamView .td-byteam { font: inherit; font-size: 12px; margin: 0; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text); box-shadow: none; cursor: pointer; }
+  #insTeamView .td-rk button:hover, #insTeamView .td-byteam:hover { border-color: var(--indigo); } #insTeamView .td-rk button.on, #insTeamView .td-byteam.on { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+  #insTeamView .td-byteam { border-radius: 8px; margin-left: auto; } #insTeamView .td-folded > .td-rank { display: none; }
+  #insTeamView .rank td.k-name .td-link { display: inline-flex; align-items: center; vertical-align: middle; } #insTeamView .rank td { vertical-align: middle; }
+  #insTeamView .grp .td-no, #insTeamView .grp .td-no.top { background: var(--tc); color: #fff; border-radius: 7px; font-weight: 800; }
+  @media (max-width: 700px) { #insTeamView .td-byteam { margin-left: 0; } }
+  #insTeamView .tm-all .td-tab tbody tr.grp.grp td { background: color-mix(in srgb, var(--tc) 13%, var(--card)); font-weight: 700; border-top: 2px solid color-mix(in srgb, var(--tc) 45%, var(--card)); }
+  #insTeamView .tm-all .td-tab tbody td { background: var(--card); } #insTeamView .tm-all .td-tab tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bg2, #f6f6f6) 35%, var(--card)); }
+  #insTeamView .tm-all .td-tab tbody tr:hover td { background: color-mix(in srgb, var(--tc) 9%, var(--card)); }
+  #insTeamView .tm-all .td-link:not(:hover) { border-bottom-color: transparent; }
+  #insTeamView .tm-all .td-tab tr.nf td:not(.k-name) { text-decoration: none; }
+  #insTeamView .tm-all.tm-wait .td-tab td:not(.k-name) > * { opacity: .25; } #insTeamView .tm-all.tm-wait .td-tab td:not(.k-name) { color: var(--muted); }
+  #insTeamView .tm-grid.side { grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 14px; }
+  #insTeamView .side .tm-card { border-radius: 12px; padding: 14px 16px 12px; gap: 10px; }
+  /* One set of columns per card, as wide as its longest number, so the time can't leave the card and only the name gives way. */
+  #insTeamView .side .tm-dz { display: grid; grid-template-columns: 24px minmax(0, 1fr) 32px repeat(4, auto); gap: 6px; }
+  #insTeamView .side .tm-dz.empty { display: none; } #insTeamView.tm-drag .side .tm-dz.empty { display: grid; }
+  #insTeamView .side .tm-dz > * { grid-column: 1 / -1; }
+  #insTeamView .side .tm-p { display: grid; grid-template-columns: subgrid; gap: 0 6px; } #insTeamView .side .tm-p > :last-child { grid-column: -2 / -1; }
+  #insTeamView .side .tm-p > .tm-av, #insTeamView .side .tm-p > .tm-bar { grid-area: auto; } #insTeamView .side .tm-p > .tm-bar { min-width: 0; height: 8px; }
+  #insTeamView .side .tm-pv { min-width: 0; white-space: nowrap; } #insTeamView .side .tm-p .chip { justify-self: start; height: 19px; padding: 0 7px; font-size: 10px; }
+  @container tmcard (max-width: 300px) { #insTeamView .side .tm-dz { grid-template-columns: 24px minmax(0, 1fr) repeat(4, auto); } #insTeamView .side .tm-p > .tm-bar { display: none; } }
+  @container tmcard (max-width: 235px) { #insTeamView .side .tm-dz { grid-template-columns: 24px minmax(0, 1fr) repeat(4, auto); gap: 6px 4px; } #insTeamView .side .tm-p > .chip.c-good { display: none; } }
+  @container tmcard (max-width: 330px) { /* four across on a laptop: the columns take less, the name keeps its room */
+    #insTeamView .tm-grid:not(.side) .tm-card .tm-p { grid-template-columns: 26px minmax(0, 1fr) 40px 38px 42px; gap: 5px 7px; padding-inline: 2px; }
+    #insTeamView .tm-grid:not(.side) .tm-card .tm-p .tm-av { width: 26px; height: 26px; font-size: 10px; }
+    #insTeamView .tm-grid:not(.side) .tm-card .tm-stats > * { padding-inline: 10px 4px; }
+  }
+  @container tmcard (min-width: 440px) {
+    #insTeamView .tm-grid:not(.side) .tm-card .tm-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #insTeamView .tm-grid:not(.side) .tm-card .tm-stats > :nth-child(3) { padding-left: 14px; border-left: 1px solid var(--border); border-radius: 0 6px 6px 0; }
+    #insTeamView .tm-grid:not(.side) .tm-card .tm-p { grid-template-columns: 28px minmax(0, 2fr) minmax(50px, 1fr) 46px 44px 50px; }
+    #insTeamView .tm-grid:not(.side) .tm-card .tm-p > .tm-av { grid-row: auto; }
+    #insTeamView .tm-grid:not(.side) .tm-card .tm-p > .tm-bar { grid-area: 1 / 3 / 2 / 4; height: 6px; min-width: 0; }
+    #insTeamView .tm-grid:not(.side) .tm-card .tm-ph > :nth-child(3) { grid-column: 4; }
+  }
   #insTeamView .td-link .tm-av { margin-right: 6px; }
   #insTeamView .td-rep:hover { background: color-mix(in srgb, var(--tc) 12%, transparent); }
   #insTeamView .td-tab tr.dup td .td-num { opacity: .7; }

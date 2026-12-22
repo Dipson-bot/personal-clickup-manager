@@ -124,12 +124,12 @@ let fltRenderSeq = 0; // bumped per renderFilter() so a superseded load never ov
 async function loadDeptData() {
   if (popupDeptLoaded) return;
   if (!(state.clickup && state.clickup.configured)) return;
-  const res = await send({ type: "CLICKUP_DEPT_DATA" });
+  const res = await send({ type: "CLICKUP_DEPT_DATA" }).catch(() => null);
   if (res && res.ok) {
     popupDeptMembers = res.members || [];
     popupDeptList = res.departments || [];
+    popupDeptLoaded = true; // a failed read is tried again next time
   }
-  popupDeptLoaded = true;
   populateDeptSelects();
 }
 
@@ -2024,32 +2024,6 @@ document.addEventListener("click", (e) => {
   startEditEstimate(el, t);
 }, true);
 
-// ---------- Client site auto-discovery ----------
-async function discoverClientSites() {
-  const cfg = await getClickupConfig();
-  if (!cfg || !cfg.token || !cfg.teamId) return [];
-  try {
-    const res = await fetch("https://api.clickup.com/api/v2/team/" + cfg.teamId + "/task?include_subtasks=false&include_closed=false&limit=100", {
-      headers: { "Authorization": cfg.token }
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    const tasks = Array.isArray(data.tasks) ? data.tasks : [];
-    const clients = new Map();
-    for (const t of tasks) {
-      const container = t.folder || t.list || t.space;
-      const clientName = (container && container.name) || (t.folder && t.folder.name) || (t.list && t.list.name);
-      if (clientName && !clientName.startsWith("All ") && !clientName.startsWith("Template")) {
-        if (!clients.has(clientName)) clients.set(clientName, { name: clientName, taskCount: 0, url: "" });
-        clients.get(clientName).taskCount++;
-      }
-    }
-    return Array.from(clients.values());
-  } catch (e) {
-    return [];
-  }
-}
-
 // Render the task list grouped by client (used when >=1 client is checked in the
 // Filter menu). The lists are already narrowed to the selected clients by the
 // caller; here we just split them into per-client sections, each headed by the
@@ -2897,20 +2871,20 @@ function cuParseDay(s) {
   return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : 0;
 }
 // Due › Previous week / This month / Next month / Previous month: fixed ranges,
-// fetched only when ticked (like Custom). Weeks run Sunday to Saturday, as This
-// week and Next week do. "Dates by" (due / start / both) applies to every range.
+// fetched only when ticked (like Custom). Weeks follow "A week runs" (ClickUp
+// setup), as This week and Next week do. "Dates by" (due / start / both) applies to every range.
 const CU_PRESET_KEYS = ["duePrevWeek", "dueThisMonth", "dueNextMonth", "duePrevMonth"];
 function cuPresetRange(f) {
   const now = new Date(), y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
   const span = (a, b, label) => ({ fromTs: a.getTime(), toTs: b.getTime(), label });
-  const sun = (off) => new Date(y, m, d - now.getDay() + off);
-  if (f.duePrevWeek) return span(sun(-7), new Date(y, m, d - now.getDay() - 1, 23, 59, 59, 999), "previous week");
+  const week = (off, label) => { const w = cuWeekOf(new Date(y, m, d + off * 7).getTime()); return span(new Date(w.start), new Date(new Date(w.end).setHours(23, 59, 59, 999)), label); };
+  if (f.duePrevWeek) return week(-1, "previous week");
   const k = f.dueThisMonth ? 0 : f.dueNextMonth ? 1 : f.duePrevMonth ? -1 : null;
   if (k === null) {
-    // This week / Next week by start date (or both): the same Sunday-Saturday.
+    // This week / Next week by start date (or both).
     if (f.dateBasis !== "start" && f.dateBasis !== "both") return null;
-    if (f.dueNextWeek) return span(sun(7), new Date(y, m, d - now.getDay() + 13, 23, 59, 59, 999), "next week");
-    if (f.dueWeek) return span(sun(0), new Date(y, m, d - now.getDay() + 6, 23, 59, 59, 999), "this week");
+    if (f.dueNextWeek) return week(1, "next week");
+    if (f.dueWeek) return week(0, "this week");
     return null;
   }
   const a = new Date(y, m + k, 1), b = new Date(y, m + k + 1, 0, 23, 59, 59, 999);
@@ -3693,7 +3667,8 @@ function renderNowTracking() {
     stop.disabled = true;
     stop.textContent = "Stopping\u2026";
     await commit(); // note first, so it lands on this entry
-    sendTaskAction(String(run.taskId), "stop");
+    try { await sendTaskAction(String(run.taskId), "stop"); } catch (e) {}
+    nowBack(); // still here = it was refused or failed
   };
   // Same action as the task row's check button: saves the note, stops the timer
   // and marks the task complete - no need to find the task in the list first.
@@ -3707,8 +3682,10 @@ function renderNowTracking() {
     stop.disabled = true;
     done.textContent = "Completing…";
     await commit(); // note first, so it lands on this entry
-    sendTaskAction(String(run.taskId), "complete");
+    try { await sendTaskAction(String(run.taskId), "complete"); } catch (e) {}
+    nowBack();
   };
+  const nowBack = () => { stop.disabled = done.disabled = false; stop.textContent = "\u25A0 Stop"; done.textContent = "✓ Complete"; };
   // No Complete for the auto-detected Extra Task: it recurs Mon-Fri, and
   // completing it by mistake makes ClickUp create next week's copy early. It can
   // still be completed from its row in the task list below.
@@ -4188,8 +4165,8 @@ $("googleBtn").onclick = async () => {
     // which can take a moment on a cold connection.
     state.driveBusy = "sync";
     render();
-    await send({ type: "GOOGLE_SIGN_OUT" });
     transientSyncText = "";
+    await driveSignOutSafe();
     load();
     return;
   }
@@ -4199,24 +4176,43 @@ $("googleBtn").onclick = async () => {
   // Google window steals focus, reopening it still shows "Signing in…".
   state.driveBusy = "signin";
   render();
-  const res = await send({ type: "GOOGLE_SIGN_IN" });
-  if (res && res.ok) {
+  const res = await send({ type: "GOOGLE_SIGN_IN" }).catch((e) => ({ reason: e.message }));
+  if (res && res.ok && res.syncError) driveSaid({ reason: res.syncError }, "Signed in, but couldn't sync");
+  else if (res && res.ok) {
     transientSyncText = "Synced ✓ " + fmtSyncStamp(res.syncedAt || Date.now());
     transientSyncUntil = Date.now() + 3500;
     setTimeout(() => { transientSyncText = ""; render(); }, 3500);
-  }
+  } else driveSaid(res, "Sign-in didn't finish");
   await load();
 };
 
+function driveSaid(res, what) {
+  const why = String((res && (res.reason || res.error)) || "").slice(0, 160);
+  transientSyncText = what + (why ? ": " + why : "");
+  transientSyncUntil = Date.now() + 10000;
+  setTimeout(() => { transientSyncText = ""; render(); }, 10100);
+}
+// Signing out removes the accounts here, so say so when Drive didn't get them first.
+async function driveSignOutSafe() {
+  const out = (force) => send({ type: "GOOGLE_SIGN_OUT", force }, 60000).catch((e) => ({ ok: false, error: e.message }));
+  let res = await out(false);
+  if (res && res.reason === "not-saved") {
+    if (!confirm("Your " + res.accounts + " saved account" + (res.accounts === 1 ? "" : "s") + " couldn't be backed up to Google Drive (" + res.error + ").\n\nSign out anyway? Changes that aren't in Drive yet are lost.")) return true;
+    res = await out(true);
+  }
+  if (res && res.ok) return true;
+  driveSaid(res, "Couldn't sign out");
+  return false;
+}
 $("syncNow").onclick = async () => {
   state.driveBusy = "sync";
   render();
-  const res = await send({ type: "SYNC_NOW" });
+  const res = await send({ type: "SYNC_NOW" }).catch((e) => ({ reason: e.message }));
   if (res && res.ok) {
     transientSyncText = "Synced ✓ " + fmtSyncStamp(res.syncedAt || Date.now());
     transientSyncUntil = Date.now() + 3500;
     setTimeout(() => { transientSyncText = ""; render(); }, 3500);
-  }
+  } else driveSaid(res, "Couldn't sync");
   await load();
 };
 
@@ -4636,6 +4632,7 @@ function openCuFilterMenu(open) {
       cuFilter.statuses = Array.isArray(got.cuFilter.statuses) ? got.cuFilter.statuses.slice() : [];
       cuFilter.priorities = Array.isArray(got.cuFilter.priorities) ? got.cuFilter.priorities.slice() : [];
       cuFilter.clients = Array.isArray(got.cuFilter.clients) ? got.cuFilter.clients.slice() : [];
+      cuFilter.colors = Array.isArray(got.cuFilter.colors) ? got.cuFilter.colors.slice() : [];
       cuFilter.customFrom = typeof got.cuFilter.customFrom === "string" ? got.cuFilter.customFrom : "";
       cuFilter.customTo = typeof got.cuFilter.customTo === "string" ? got.cuFilter.customTo : "";
       cuFilter.customDays = Array.isArray(got.cuFilter.customDays) ? got.cuFilter.customDays.slice() : [];
@@ -4781,6 +4778,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (!cuArrEq(cuFilter.priorities, nvP)) { cuFilter.priorities = nvP.slice(); diff = true; }
     const nvC = Array.isArray(nv.clients) ? nv.clients : [];
     if (!cuArrEq(cuFilter.clients, nvC)) { cuFilter.clients = nvC.slice(); diff = true; }
+    { const nl = Array.isArray(nv.colors) ? nv.colors : []; if (!cuArrEq(cuFilter.colors || [], nl)) { cuFilter.colors = nl.slice(); diff = true; } }
     for (const k of ["customFrom", "customTo", "dateBasis"]) { const v = typeof nv[k] === "string" ? nv[k] : ""; if ((cuFilter[k] || "") !== v) { cuFilter[k] = v; diff = true; } }
     { const nd = Array.isArray(nv.customDays) ? nv.customDays : []; if ((cuFilter.customDays || []).join() !== nd.join()) { cuFilter.customDays = nd.slice(); diff = true; } }
     if (diff) { renderCuFilterMenu(); cuFilterBtnLabel(); renderClickup(); }

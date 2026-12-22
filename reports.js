@@ -280,7 +280,12 @@
       }
       cache = { id: s.id, at: Date.now(), tabs, data };
       await chrome.storage.local.set({ reportsCache: cache }).catch(() => {});
-    })().finally(() => { busy = null; paint(); });
+    })().finally(() => {
+      busy = null;
+      const now = sheetOf(sheetUrl);
+      if (now && now.id !== s.id) { cache = null; refresh(true); } // the link changed while reading: read the new one
+      paint();
+    });
     return busy;
   }
   function pickTab() {
@@ -426,6 +431,16 @@
   }
   function paint() {
     if (!box || box.hidden) return;
+    if (box.querySelector("input.cell")) return; // a cell is being typed in: drawn when it closes
+    const at0 = document.activeElement, focusId = at0 && box.contains(at0) && /^rp(Q|Nt)$/.test(at0.id) ? at0.id : "", pos0 = focusId ? at0.selectionStart : 0;
+    const nt = box.querySelector("#rpNt"), typed = nt && nt._for === noteFor ? { text: nt.value, kind: box.querySelector("#rpNk").value } : null;
+    draw();
+    const nt2 = box.querySelector("#rpNt");
+    if (nt2) { nt2._for = noteFor; if (typed) { nt2.value = typed.text; box.querySelector("#rpNk").value = typed.kind; } }
+    const back = focusId && box.querySelector("#" + focusId);
+    if (back) { back.focus(); try { back.setSelectionRange(pos0, pos0); } catch (e) {} }
+  }
+  function draw() {
     const s = sheetOf(sheetUrl);
     if (!s || editing) { box.innerHTML = '<div class="rp-head"><h2>Client reports</h2></div><p class="rp-sub">The monthly client reports and weekly reporting, with each report readable right here.</p>' + setupHtml(); wireSetup(); return; }
     const shared = !!(hub && hub.sheet && hub.sheet === sheetUrl);
@@ -493,7 +508,7 @@
     td.innerHTML = '<input class="cell" maxlength="5000">';
     const inp = td.firstChild; inp.value = c.t; inp.focus(); inp.select();
     let done = false;
-    const finish = (save) => { if (done) return; done = true; if (save && inp.value.trim() !== c.t) write(m, gid, row, j, { t: c.t }, { t: inp.value.trim() }); else paint(); };
+    const finish = (save) => { if (done) return; done = true; inp.className = ""; if (save && inp.value.trim() !== c.t) write(m, gid, row, j, { t: c.t }, { t: inp.value.trim() }); else paint(); };
     inp.onkeydown = (e) => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); } };
     inp.onblur = () => finish(true);
   }

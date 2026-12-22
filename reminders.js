@@ -518,8 +518,6 @@
         at = next;
       }
       if (at < Date.now() - 90000 && rep.value === "none") { say("That time has passed - pick a later one.", true); return; }
-      const list = await getAll();
-      const editing = opts && opts.editId ? list.find((x) => x && x.id === opts.editId) : null;
       const fresh = pending.filter((p) => !p.existing);
       if (fresh.length) {
         save.disabled = true; say("Saving files\u2026");
@@ -527,12 +525,14 @@
         catch (err) { save.disabled = false; say("Couldn't save the files (is the disk full?).", true); return; }
         save.disabled = false;
       }
+      const list = await getAll(); // after the files are stored: one may have gone off meanwhile
+      const editing = opts && opts.editId ? list.find((x) => x && x.id === opts.editId) : null;
       const rec = { text: words.slice(0, MAX_TEXT), note, at, repeat: rep.value, dates: rep.value === "dates" ? dates : [], days, sound: snd.value, taskId: task ? task.id : "", taskName: task ? task.name : "", taskUrl: task ? task.url : "", ...(opts && opts.noteId ? { noteId: String(opts.noteId) } : {}), files: pending.map((p) => ({ id: p.id, name: p.name, type: p.type, size: p.size })), active: true, forMe: meCb.checked, to };
       if (editing) {
         // Edit: same reminder, new details (a paused one stays paused).
         const oldFiles = editing.files || [];
         Object.assign(editing, rec, { done: false, paused: !!editing.paused, editedAt: Date.now() });
-        delete editing.firedAt;
+        delete editing.firedAt; delete editing.snoozed;
         try { await setAll(list); } catch (err) { say("Couldn't save it.", true); return; }
         await dropUnusedFiles([{ files: oldFiles.filter((f) => !editing.files.some((g) => g.id === f.id)) }], list);
         say("Saved \u2713 " + whenLabel(at));

@@ -296,11 +296,13 @@
     return people;
   }
   // Open tasks to hang a subtask under (the cached open-task read; it also gives each task's List).
+  const NO_TASKS = '<div class="lt-none">Couldn\'t read your open tasks just now - click here again in a minute.</div>';
   let parents = null;
   async function getParents() {
     if (parents) return parents;
     const r = await send({ type: "CLICKUP_OPEN_TASKS" }, 45000);
-    const ts = (r && r.ok && r.data && Array.isArray(r.data.tasks)) ? r.data.tasks : [];
+    if (!(r && r.ok && r.data)) return null; // couldn't read: asked again next time
+    const ts = Array.isArray(r.data.tasks) ? r.data.tasks : [];
     parents = ts.filter((t) => t && t.id && !t.parentId).map((t) => ({ id: String(t.id), name: String(t.name || ""), listId: (t.container && t.container.listId) || "", listName: (t.container && t.container.listName) || "", client: t.client || "" }));
     return parents;
   }
@@ -308,7 +310,8 @@
   async function getOpenAll() {
     if (openAll) return openAll;
     const r = await send({ type: "CLICKUP_OPEN_TASKS" }, 45000);
-    const ts = (r && r.ok && r.data && Array.isArray(r.data.tasks)) ? r.data.tasks : [];
+    if (!(r && r.ok && r.data)) return null;
+    const ts = Array.isArray(r.data.tasks) ? r.data.tasks : [];
     openAll = ts.filter((t) => t && t.id).map((t) => ({ id: String(t.id), name: String(t.name || ""), listId: String((t.container && t.container.listId) || ""), listName: (t.container && t.container.listName) || "", client: t.client || "" }));
     return openAll;
   }
@@ -400,7 +403,7 @@
         c.appendChild(x); box.appendChild(c);
       }
     };
-    getPeople().then(() => { if (!chosen) chosen = d.assignMe === false || !me ? [] : [me]; chips(); });
+    getPeople().then(() => { if (!chosen) chosen = d.assignMe === false ? [] : me ? [me] : null; chips(); });
     const pq = $("pq"), psug = $("psug");
     const showPeople = () => {
       const q = pq.value.trim().toLowerCase();
@@ -451,7 +454,7 @@
       parsug.innerHTML = hits.length ? hits.map((p) => '<div class="lt-opt" data-id="' + esc(p.id) + '">' + esc(p.name) + (p.client || p.listName ? ' <span class="m">' + esc(p.client || p.listName) + "</span>" : "") + "</div>").join("") : '<div class="lt-none">No open task matches.</div>';
       parsug.hidden = false;
     };
-    parq.onfocus = () => { showParents(); getParents().then(showParents); };
+    parq.onfocus = () => { showParents(); getParents().then((l) => { if (l) showParents(); else parsug.innerHTML = NO_TASKS; }); };
     parq.oninput = showParents;
     parsug.onmousedown = (e) => {
       const o = e.target.closest(".lt-opt"); if (!o) return;
@@ -483,7 +486,7 @@
       relsug.innerHTML = hits.length ? hits.map((p) => '<div class="lt-opt" data-id="' + esc(p.id) + '">' + esc(p.name) + (p.client || p.listName ? ' <span class="m">' + esc(p.client || p.listName) + "</span>" : "") + "</div>").join("") : '<div class="lt-none">No open task matches.</div>';
       relsug.hidden = false;
     };
-    relq.onfocus = () => { showRel(); getOpenAll().then(showRel); };
+    relq.onfocus = () => { showRel(); getOpenAll().then((l) => { if (l) showRel(); else relsug.innerHTML = NO_TASKS; }); };
     relq.oninput = showRel;
     relsug.onmousedown = (e) => {
       const o = e.target.closest(".lt-opt"); if (!o) return;
@@ -575,7 +578,7 @@
       const de = descEl();
       return { ...d, name: name.slice(0, 1000), md: String(de && de.getMarkdown ? de.getMarkdown() : "").trim().slice(0, 20000), listId, listName, client,
         dueDateMs: dates.due, startDateMs: dates.start, estimateMs: est, priority: $("prio").value, category: $("cat").value,
-        assignees: (chosen || []).map((p) => ({ id: p.id, name: p.name })), assignMe: undefined,
+        assignees: chosen ? chosen.map((p) => ({ id: p.id, name: p.name })) : undefined, assignMe: chosen ? undefined : d.assignMe, // people not read yet: you
         parentId: parent ? parent.id : "", parentName: parent ? parent.name : "", relateId: rel ? rel.id : "", relateName: rel ? rel.name : "", relateListId: rel ? rel.listId || "" : "", relateListName: rel ? rel.listName || "" : "", relateClient: rel ? rel.client || "" : "", applyAt, error: "",
         createdAt: d.createdAt || Date.now(), updatedAt: Date.now() };
     };
@@ -635,7 +638,7 @@
     const r = await send({ type: "CLICKUP_CREATE_TASK", draft: d }, 45000);
     busy.delete(id);
     if (!(r && r.ok && r.task && r.task.id)) {
-      const msg = (r && (r.status === 429 ? "ClickUp is busy - try again in a minute." : r.error)) || "No reply from the extension - try again.";
+      const msg = (r && (r.status === 429 ? "ClickUp is busy - try again in a minute." : r.error)) || "No reply yet. It may have been created - look in ClickUp before trying again.";
       const g = await chrome.storage.local.get(KEY).catch(() => ({}));
       const list = Array.isArray(g && g[KEY]) ? g[KEY] : [];
       const x = list.find((y) => y.id === id);

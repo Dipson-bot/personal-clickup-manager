@@ -178,7 +178,11 @@ async function guardedFetch(token, url, init) {
       }
       if (wait > 0) {
         if (wait >= 2000 && !slowNoted) { slowNoted = true; rateNote("slowed", { ms: wait }); }
-        if (now + wait - t0 > (bg || isPatient(token) ? RL_BG_MAX_WAIT_MS : RL_MAX_WAIT_MS)) throw rlPausedError(wait);
+        if (now + wait - t0 > (bg || isPatient(token) ? RL_BG_MAX_WAIT_MS : RL_MAX_WAIT_MS)) {
+          const w = st.waiters.shift(); // giving up: pass the turn on, or the ones behind wait forever
+          if (w) w();
+          throw rlPausedError(wait);
+        }
         await rlSleep(wait);
         continue;
       }
@@ -672,7 +676,7 @@ export async function getTasksDueToday(token, teamId, userId, now = Date.now()) 
     const tasks = Array.isArray(j && j.tasks) ? j.tasks : [];
     for (const t of tasks) out.push(t);
     // v2 returns up to 100 per page; a short page (or last_page flag) means we're done.
-    if (tasks.length < 100 || j.last_page === true) break;
+    if (tasks.length < 100) break;
   }
   return out;
 }
@@ -692,7 +696,7 @@ export async function getTasksDueBetween(token, teamId, userId, fromTs, toTs) {
     const j = await cuFetch(token, "/team/" + teamId + "/task", params);
     const tasks = Array.isArray(j && j.tasks) ? j.tasks : [];
     for (const t of tasks) out.push(t);
-    if (tasks.length < 100 || j.last_page === true) break;
+    if (tasks.length < 100) break;
   }
   return out;
 }
@@ -769,7 +773,7 @@ export async function fetchDoneBetween(token, teamId, userId, fromTs, toTs) {
         needDetail: !t.markdown_description && !!String(t.description || t.text_content || "").trim() || (!t.markdown_description && !t.description && !t.text_content && t.parent != null),
       });
     }
-    if (tasks.length < 100 || (j && j.last_page === true)) break;
+    if (tasks.length < 100) break;
   }
   return out;
 }
@@ -796,7 +800,7 @@ export async function fetchDoneLite(token, teamId, userId, fromTs, toTs) {
         na: Array.isArray(t.assignees) ? t.assignees.length : 0, // how many people share it (the rating judges your part)
       });
     }
-    if (tasks.length < 100 || (j && j.last_page === true)) break;
+    if (tasks.length < 100) break;
   }
   return out;
 }
@@ -1122,7 +1126,7 @@ async function relListTasks(token, listId) {
     const j = await cuFetch(token, "/list/" + encodeURIComponent(listId) + "/task", [["page", String(page)], ["include_closed", "true"], ["subtasks", "true"], ["archived", "false"]]).catch(() => null);
     const batch = j && Array.isArray(j.tasks) ? j.tasks : [];
     for (const x of batch) tasks.push({ id: String(x.id), name: x.name || "" });
-    if (batch.length < 100 || (j && j.last_page)) break;
+    if (batch.length < 100) break;
   }
   relListCache.set(listId, { at: Date.now(), tasks });
   return tasks;
@@ -1142,7 +1146,7 @@ async function relFolderTasks(token, teamId, folderId) {
       const j = await cuFetch(token, "/team/" + encodeURIComponent(teamId) + "/task", params).catch(() => null);
       const batch = j && Array.isArray(j.tasks) ? j.tasks : [];
       for (const x of batch) tasks.push({ id: String(x.id), name: x.name || "" });
-      if (batch.length < 100 || (j && j.last_page)) break;
+      if (batch.length < 100) break;
     }
   }
   relFolderCache.set(folderId, { at: Date.now(), tasks });
@@ -1214,7 +1218,7 @@ export async function fetchTeamTasksPage(token, teamId, page, sinceMs) {
   if (sinceMs) params.push(["date_updated_gt", String(Math.floor(sinceMs))]);
   const j = await cuFetch(token, "/team/" + encodeURIComponent(teamId) + "/task", params);
   const tasks = j && Array.isArray(j.tasks) ? j.tasks : [];
-  return { tasks, last: tasks.length < 100 || !!(j && j.last_page) };
+  return { tasks, last: tasks.length < 100 };
 }
 // The related tasks of one loaded task (getTaskPanel's data). opts: { cap, ids, teamId }.
 export async function getRelatedTasks(token, d, opts = {}) {
@@ -1689,7 +1693,7 @@ export async function findExtraTaskByName({ token, teamId, userId, usernameHint 
           hasHint: !!(hint && name.toLowerCase().includes(hint)),
         });
       }
-      if (tasks.length < 100 || j.last_page === true) break;
+      if (tasks.length < 100) break;
     }
     // Every candidate in the window is collected before choosing - breaking out
     // at the first match is exactly what picked the wrong occurrence before.
@@ -2010,7 +2014,7 @@ export async function fetchArchivedMine(token, teamId, userId, sinceMs) {
         archivedAt: Number(t.date_updated) || Date.now(), dueDateMs: t.due_date ? Number(t.due_date) : 0,
         status: (t.status && t.status.status) || "", done: isTaskDone(t) });
     }
-    if (tasks.length < 100 || (j && j.last_page)) break;
+    if (tasks.length < 100) break;
   }
   return out;
 }
@@ -2048,7 +2052,7 @@ export async function getTaskRaw(token, taskId) {
 }
 export async function getListTasksRaw(token, listId, page) {
   const j = await cuFetch(token, "/list/" + encodeURIComponent(String(listId)) + "/task", [["include_closed", "true"], ["subtasks", "true"], ["include_markdown_description", "true"], ["page", String(page || 0)]]);
-  return { tasks: (j && j.tasks) || [], last: !!(j && j.last_page) || !((j && j.tasks) || []).length };
+  return { tasks: (j && j.tasks) || [], last: ((j && j.tasks) || []).length < 100 };
 }
 export async function getTaskById(token, taskId) {
   const j = await cuFetch(token, "/task/" + encodeURIComponent(taskId));
@@ -2256,10 +2260,25 @@ export async function builtinDelete(keys) {
   await builtinUpdate((list) => list.map((e) => (ks.has(e.k) && !e.del && !e.sentAt ? (n++, { k: e.k, startMs: e.startMs, taskId: e.taskId, del: true, at: now }) : e)));
   return n;
 }
+let finishingTimer = "";
 async function finishLocalTimer(token, teamId, lt, endMs) {
-  await chrome.storage.local.remove("localTimer");
   const durationMs = Math.max(0, endMs - lt.startMs);
-  if (durationMs >= 1000) await builtinSave({ k: null, taskId: lt.taskId, taskName: lt.taskName || "", userId: lt.userId || "", startMs: lt.startMs, durationMs, description: lt.description || "" });
+  if (finishingTimer !== lt.id) {
+    finishingTimer = lt.id;
+    try {
+      // Saved first, then the timer goes. An entry holds 24 hours at most: one left on longer becomes several.
+      const DAY = 24 * 3600000;
+      for (let at = 0; at < durationMs; at += DAY) {
+        const part = Math.min(DAY, durationMs - at);
+        if (part >= 1000) await builtinSave({ k: null, taskId: lt.taskId, taskName: lt.taskName || "", userId: lt.userId || "", startMs: lt.startMs + at, durationMs: part, description: lt.description || "" });
+        // What is saved is off the timer, so a try after a failure doesn't save it twice.
+        const c = (await chrome.storage.local.get("localTimer")).localTimer;
+        if (at + part < durationMs && c && c.id === lt.id) await chrome.storage.local.set({ localTimer: { ...c, startMs: lt.startMs + at + part } });
+      }
+      const c = (await chrome.storage.local.get("localTimer")).localTimer;
+      if (c && c.id === lt.id) await chrome.storage.local.remove("localTimer"); // not one started meanwhile
+    } catch (e) { finishingTimer = ""; throw e; }
+  }
   return { id: lt.id, start: lt.startMs, end: endMs, duration: durationMs, local: true };
 }
 // Send the chosen kept entries to ClickUp as finished time entries, one by one. Each one is
@@ -2809,16 +2828,10 @@ function dayStartsInRange(fromTs, toTs) {
 // "exclude untracked days" extended-task strategy when building the weekly total.
 function zeroTrackedDaysFromMap(taskId, startDateMs, dueDateMs, byDayTask) {
   const out = [];
-  const MS = 86400000;
-  const start = Math.min(startDateMs, dueDateMs);
-  const end = Math.max(startDateMs, dueDateMs);
-  const days = Math.max(1, Math.round((end - start) / MS) + 1);
-  for (let i = 0; i < days; i++) {
-    const dayStart = new Date(start + i * MS);
-    dayStart.setHours(0, 0, 0, 0);
-    const dayTime = byDayTask.get(dayStart.getTime());
+  for (const ts of dayStartsInRange(Math.min(startDateMs, dueDateMs), Math.max(startDateMs, dueDateMs))) {
+    const dayTime = byDayTask.get(ts);
     const spent = (dayTime && dayTime.get(taskId)) || 0;
-    if (spent <= 0) out.push(dayStart.getTime());
+    if (spent <= 0) out.push(ts);
   }
   return out;
 }
@@ -2895,18 +2908,9 @@ export function splitEstimateAcrossDays({ estimateMs, startDateMs, dueDateMs, mo
   }
   const effStart = tStart || tDue;
   const effDue = tDue || tStart;
-  const MS = 86400000;
-  const spanStart = new Date(effStart).setHours(0, 0, 0, 0);
   const single = singleDay || effDue <= effStart;
-  const days = [];
-  if (single) {
-    days.push(spanStart);
-  } else {
-    for (let i = 0; i <= Math.round((effDue - effStart) / MS); i++) {
-      const ts = spanStart + i * MS;
-      if (isWeekday(ts)) days.push(ts); // weekends never count as days
-    }
-  }
+  // Calendar days from the start day to the due day, whatever the times; weekends never count.
+  const days = single ? [new Date(effStart).setHours(0, 0, 0, 0)] : dayStartsInRange(effStart, effDue).filter(isWeekday);
   // A span with no working day in it (e.g. Saturday -> Sunday): its due day, so it isn't lost.
   if (!days.length) days.push(new Date(effDue).setHours(0, 0, 0, 0));
   const excluded = new Set((excludedDays || []).map((d) => new Date(d).setHours(0, 0, 0, 0)));
@@ -3212,10 +3216,8 @@ export async function fetchWeeklySummary({ token, teamId, userId, taskUrls = [],
   const scopeUsers = (Array.isArray(assigneeIds) && assigneeIds.length)
     ? assigneeIds.map(String)
     : (userId != null ? [String(userId)] : []);
-  let byDayTask = new Map();
-  try {
-    byDayTask = await fetchTimeEntriesByDayTask(token, teamId, days[0], days[days.length - 1] + (MS - 1), scopeUsers);
-  } catch (e) {}
+  // A failed read throws: callers keep the last good week instead of showing 0h.
+  const byDayTask = await fetchTimeEntriesByDayTask(token, teamId, days[0], days[days.length - 1] + (MS - 1), scopeUsers);
 
   // Pre-fetch the configured (by-URL) tasks once and compute each one's per-day
   // contribution for every weekday of the current week, stored as a day→share map.
@@ -3282,8 +3284,7 @@ export async function fetchWeeklySummary({ token, teamId, userId, taskUrls = [],
   // below (the `dueDayOf(t) === ts` test in the per-day loop), exactly as before.
   const weekFrom = days[0];
   const weekTo = days[days.length - 1] + (MS - 1);
-  let weekFetched = [];
-  try { weekFetched = await getTasksDueBetween(token, teamId, userId, weekFrom, weekTo); } catch (e) { weekFetched = []; }
+  const weekFetched = await getTasksDueBetween(token, teamId, userId, weekFrom, weekTo);
   const dueDayOf = (t) => (Number(t.due_date) ? new Date(Number(t.due_date)).setHours(0, 0, 0, 0) : 0);
   let laterTasks = [];
   if (spread) {
@@ -3315,6 +3316,7 @@ export async function fetchWeeklySummary({ token, teamId, userId, taskUrls = [],
           url: taskUrlFor(t.id),
           startDateMs: Number(t.start_date) || 0,
           dueDateMs: Number(t.due_date) || 0,
+          done: isTaskDone(t),
         };
       }
       // Any recurring occurrence of "Extra(s) Task(s)" is dropped from the raw
@@ -3630,7 +3632,9 @@ export async function fetchTodayEstimate({ token, teamId, userId, targetHours = 
     // timer instead of showing 0 until it's paused. Personal-token scope only.
     await addRunningTimerToTodayMap(token, teamId, todayByTask, now);
   } catch (e) {
-    // If the time-entries endpoint fails, fall back to cumulative time_spent.
+    // If the time-entries endpoint fails, fall back to cumulative time_spent - but
+    // not when ClickUp is only busy: the last good numbers stay up instead.
+    if (e && e.status === 429) throw e;
   }
 
   let estimateMs = 0;
@@ -3726,6 +3730,7 @@ export async function fetchTodayEstimate({ token, teamId, userId, targetHours = 
     let subs = [];
     try { subs = await getSubtasksOfParent(token, teamId, parentId, userId); } catch (e) { subs = []; }
     if (!subs.length) continue;
+    const parentPaused = tasks.some((x) => x.id === parentId && x.paused);
     const subRows = [];
     for (const s of subs) {
       if (seenIds.has(String(s.id))) continue;
@@ -3755,7 +3760,7 @@ export async function fetchTodayEstimate({ token, teamId, userId, targetHours = 
         sEst = Number(s.time_estimate) || 0;
       }
       const sSpent = entriesOk ? (todayByTask.get(s.id) || 0) : (Number(s.time_spent) || 0);
-      const sPaused = isPausedTask(s) || isPausedTask(t);
+      const sPaused = isPausedTask(s) || parentPaused;
       estimateMs += countedEst(sEst, sSpent, sPaused);
       spentMs += sSpent;
       subRows.push({
@@ -3989,7 +3994,7 @@ export async function fetchDateRangeEstimate({ token, teamId, userId, fromTs, to
         collected.add(t.id);
         out.push(t);
       }
-      if (tasks.length < 100 || j.last_page === true) break;
+      if (tasks.length < 100) break;
     }
   };
   const baseParams = [["subtasks", "true"], ["include_closed", "true"]];
@@ -4124,8 +4129,8 @@ export async function fetchDateRangeEstimate({ token, teamId, userId, fromTs, to
       if (weekdaySet.size) {
         for (const ts of weekdaySet) {
           const r = scaled
-            ? await fetchExtendedTaskEstimate({ token: taskToken, teamId, taskUrl: url, todayByTask: null, byDayTracked: rangeByDay, now: ts, mode: extendedMode, taskCache })
-            : await fetchDeadlineTaskEstimate({ token: taskToken, teamId, taskUrl: url, todayByTask: null, now: ts, taskCache });
+            ? await fetchExtendedTaskEstimate({ token: taskToken, teamId, taskUrl: url, todayByTask: new Map(), byDayTracked: rangeByDay, now: ts, mode: extendedMode, taskCache })
+            : await fetchDeadlineTaskEstimate({ token: taskToken, teamId, taskUrl: url, todayByTask: new Map(), now: ts, taskCache });
           let add = (r && !r.error) ? (r.dayEstimateMs || 0) : 0;
           // The flat "weekly ÷ 5" share is only for an Extra Task WITHOUT dates. One
           // with dates counts on the days inside its own span only - a day outside

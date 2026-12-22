@@ -136,7 +136,7 @@ export function conflictKey(key, when) {
 // What to do with one path. L = this computer's file, R = Drive's, S = what the
 // last sync saw, gone = deleted on this computer since. Pure, so it is tested.
 export function decide(L, R, S, gone) {
-  if (gone) return L ? "upload-new-again" : "skip";
+  if (gone && !L) return "skip";
   if (L && !R) return L.size > MAX_FILE ? "too-big" : "upload";
   if (!L && R) return S ? "deleted-here" : R.size > MAX_FILE ? "too-big" : "download";
   if (!L && !R) return "skip";
@@ -159,11 +159,15 @@ export async function syncClientFolders({ token, desk, get, set, onProgress, acc
   if (account && st0.account && st0.account !== account) st0 = { gone: st0.gone };
   // Paths are matched in their portable lower-case form (older states are re-keyed).
   const rekey = (o) => { const r = {}; for (const [k, v] of Object.entries(o || {})) r[mk(k)] = v; return r; };
-  const state = { files: rekey(st0.files), gone: rekey(st0.gone) };
+  const state = { files: rekey(st0.files), gone: rekey(st0.gone), conf: { ...(st0.conf || {}) } };
   const ls = await desk({ op: "syncList" }, 30000);
   if (!ls || !ls.ok) return { ok: false, reason: ls ? "app-old" : "no-app", error: ls && ls.error };
   const local = new Map();
   for (const f of ls.files || []) if (!local.has(mk(f.key))) local.set(mk(f.key), f);
+  // Folders the taskbar app couldn't read (a drive not plugged in, no permission).
+  const skipped = (ls.skipped || []).map((p) => mk(p));
+  if (skipped.includes("") && !local.size && Object.keys(state.files).length) return { ok: false, reason: "no-folder", error: "The client folder on this computer can't be read right now." };
+  const unread = (k) => (local.size > 0 || skipped.some(Boolean)) && skipped.some((p) => p === "" || k === p || k.startsWith(p + "/"));
   const remote = await listRemote(token);
   const sp = spare && spare.token ? spare : null;
   if (sp) {
@@ -182,16 +186,17 @@ export async function syncClientFolders({ token, desk, get, set, onProgress, acc
   };
   if (!sp || !mainFull) await topOf("main");
   // Deleted here since the last run: a file the last sync saw locally, now missing here.
-  for (const k of Object.keys(state.files)) if (!local.has(k) && !state.gone[k] && state.files[k].local) state.gone[k] = Date.now();
+  for (const k of Object.keys(state.files)) if (!local.has(k) && !unread(k) && !state.gone[k] && state.files[k].local) state.gone[k] = Date.now();
   const keys = [...new Set([...local.keys(), ...remote.keys()])].sort();
   const out = { up: 0, down: 0, conflicts: 0, tooBig: 0, left: 0, errors: 0, firstError: "", toSpare: 0 };
   let files = 0, bytes = 0;
-  const save = () => set("syncAllState", { account: account || st0.account || "", files: state.files, gone: state.gone, last: { at: Date.now(), ...out } });
+  const save = () => set("syncAllState", { account: account || st0.account || "", files: state.files, gone: state.gone, conf: state.conf, last: { at: Date.now(), ...out } });
   for (const k of keys) {
     const L = local.get(k), R = remote.get(k), S = state.files[k];
     const key = (L && L.key) || (R && R.key) || k; // the name as this computer / Drive spells it
-    let act = decide(L, R, S, !!state.gone[k]);
-    if (act === "upload-new-again") { delete state.gone[k]; act = R ? "upload-over" : "upload"; } // made again here
+    if (!L && unread(k)) continue; // couldn't be looked at this time: not deleted, and never written over
+    if (L) delete state.gone[k]; // back here: compared like any other file, never sent over a newer one
+    const act = decide(L, R, S, !!state.gone[k]);
     if (act === "skip" || act === "same") { if (act === "same" && L && R) state.files[k] = { size: L.size, mtime: L.mtime, id: R.id, md5: R.md5, local: true }; continue; }
     if (act === "deleted-here") { state.gone[k] = state.gone[k] || Date.now(); delete state.files[k]; continue; }
     if (act === "too-big") { out.tooBig++; continue; }
@@ -229,13 +234,26 @@ export async function syncClientFolders({ token, desk, get, set, onProgress, acc
         // to undo, it just gets the copy. Nothing is lost.
         const rd = await desk({ op: "syncRead", key }, 60000);
         if (!rd || !rd.ok) throw new Error((rd && rd.error) || "the taskbar app didn't read it");
-        const ck = conflictKey(key);
+        const u8 = await download(tokOf(R.acct), R.id); // first: if this fails nothing has been written yet
+        if (rd.b64 === bytesToB64(u8)) { // the same already (a run that stopped right after writing it)
+          state.files[k] = { size: L.size, mtime: L.mtime, id: R.id, md5: R.md5, local: true };
+          delete state.conf[k];
+          await save();
+          continue;
+        }
+        // Tried before and stopped half way: the same copy again, not one more -
+        // unless that copy holds something else by now (never written over).
+        let ck = state.conf[k];
+        if (ck) { const had = await desk({ op: "syncRead", key: ck }, 60000); if (!had || (had.ok && had.b64 !== rd.b64)) ck = ""; }
+        if (!ck) ck = state.conf[k] = conflictKey(key);
+        await save();
         const wc = await desk({ op: "syncWrite", key: ck, b64: rd.b64, mtime: L.mtime }, 60000);
         if (!wc || !wc.ok) throw new Error((wc && wc.error) || "the taskbar app didn't save it");
-        const u8 = await download(tokOf(R.acct), R.id);
         const w = await desk({ op: "syncWrite", key, b64: bytesToB64(u8), mtime: R.mt }, 60000);
         if (!w || !w.ok) throw new Error((w && w.error) || "the taskbar app didn't save it");
         state.files[k] = { size: u8.length, mtime: Number(w.mtime) || R.mt, id: R.id, md5: R.md5, local: true };
+        delete state.conf[k];
+        await save();
         const up = await putNew(newAcct(), ck, new Blob([b64ToBytes(rd.b64)]), L.mtime);
         state.files[mk(ck)] = { size: L.size, mtime: Number(wc.mtime) || L.mtime, id: up.id, md5: up.md5Checksum || "", local: true };
         out.conflicts++;

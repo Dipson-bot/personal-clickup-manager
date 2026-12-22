@@ -669,6 +669,7 @@
             '    if (q.action === "gdataReport") return out(gdataReportHub(q, null, true));',
             '    if (q.action === "gdataMonthly") return out(gdataMonthlyHub(q, null, true));',
             '    if (q.action === "gdataGscCheck") return out(gdataGscCheckHub(q, null, true));',
+            '    if (q.action === "gdataMoves") return out(gdataMovesHub(q, null, true));',
             '    if (q.action === "techSheet") return out(techSheet(q, null, true));',
             '    if (q.action === "techInitialDoc") return out(techInitialDoc(q, null, true));',
             '    if (q.action === "techWinDoc") return out(techWinDoc(q, null, true));',

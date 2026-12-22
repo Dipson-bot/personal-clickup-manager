@@ -96,20 +96,26 @@
   const formatted = (html) => /<(h[1-6]|ul|ol|li|table|pre|blockquote|strong|b|em|del|s|code|p|br|input)[\s>]/i.test(html || "");
 
   // ---------- Markdown -> safe HTML ----------
+  // A bare address; "(...)" inside it belongs to it, a closing ")" around it doesn't.
+  const URL_RX = /(^|[\s(])(https?:\/\/(?:[^\s<>"'()]|\([^\s<>"'()]*\))*(?:[^\s<>"'().,;:!?]|\([^\s<>"'()]*\)))/g;
   function inl(s) {
     // Code spans first, held aside so nothing inside them is formatted.
     const codes = [];
     let t = String(s).replace(/`([^`]+)`/g, (m, c) => { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
     t = esc(t);
-    t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, txt, u) => '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + txt + "</a>");
-    t = t.replace(/(^|[\s(])(https?:\/\/[^\s<>"')]+[^\s<>"').,;:!?])/g, (m, pre, u) => pre + '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + "</a>");
+    // Links are held aside too: a__b__c inside an address must stay as it is.
+    const links = [];
+    const hold = (h) => { links.push(h); return "\u0001" + (links.length - 1) + "\u0001"; };
+    const open = (u) => '<a href="' + u + '" target="_blank" rel="noopener noreferrer">';
+    t = t.replace(/\[([^\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\)|\()+)\)/g, (m, txt, u) => hold(open(u)) + txt + "</a>");
+    t = t.replace(URL_RX, (m, pre, u) => pre + hold(open(u) + u + "</a>"));
     t = t.replace(/\*\*([^*]+?)\*\*|__([^_]+?)__/g, (m, a, b) => "<strong>" + (a || b) + "</strong>");
     t = t.replace(/~~([^~]+?)~~/g, "<del>$1</del>");
     t = t.replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, "$1<em>$2</em>");
+    t = t.replace(/\u0001(\d+)\u0001/g, (m, i) => links[+i]);
     t = t.replace(/\u0000(\d+)\u0000/g, (m, i) => "<code>" + esc(codes[+i]) + "</code>");
     return t;
   }
-  const URL_RX = /(^|[\s(])(https?:\/\/[^\s<>"')]+[^\s<>"').,;:!?])/g;
   function linkifyHtml(text) {
     return String(text).split("\n").map((line) => esc(line.replace(/^ /, "\u00a0").replace(/ $/, "\u00a0")).replace(URL_RX, (m, pre, u) => pre + '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + "</a>")).join("<br>");
   }
@@ -158,7 +164,7 @@
         const items = [];
         while (i < lines.length && (/^\s*(?:[-*+]|\d+[.)])\s+/.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
           const mm = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
-          if (mm) items.push({ ind: mm[1].replace(/\t/g, "  ").length, ord: /\d/.test(mm[2]), text: mm[3] });
+          if (mm) items.push({ ind: mm[1].replace(/\t/g, "  ").length, ord: /\d/.test(mm[2]), n: parseInt(mm[2], 10) || 1, text: mm[3] });
           else items[items.length - 1].text += "\n" + lines[i].trim();
           i++;
         }
@@ -173,7 +179,7 @@
   }
   function listHtml(items, start, ind) {
     const ord = items[start] && items[start].ord;
-    let html = ord ? "<ol>" : "<ul>", k = start;
+    let html = ord ? (items[start].n > 1 ? '<ol start="' + items[start].n + '">' : "<ol>") : "<ul>", k = start;
     while (k < items.length && items[k].ind >= ind) {
       if (items[k].ind > ind) { const sub = listHtml(items, k, items[k].ind); html = html.replace(/<\/li>$/, "") + sub.html + "</li>"; k = sub.next; continue; }
       const it = items[k];

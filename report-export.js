@@ -68,8 +68,8 @@
     return problems;
   }
 
-  // ---- The Word documents (client + internal) ----
-  async function docxBlob(r, shots, internal) {
+  // The Word look every report shares (Lexend, black, navy table heads, US Letter).
+  function kit() {
     const D = window.docx;
     const run = (text, o) => new D.TextRun({ text, font: "Lexend", color: "000000", size: 22, ...(o || {}) });
     const para = (text, o, po) => new D.Paragraph({ children: [run(text, o)], spacing: { after: 160 }, ...(po || {}) });
@@ -84,7 +84,46 @@
     const image = (s) => new D.Paragraph({ children: [new D.ImageRun({ type: "png", data: s.bytes, transformation: { width: 624, height: Math.round((624 * s.h) / s.w) } })], spacing: { after: 80 } });
     // Title: Lexend bold black 20 pt (no Word heading colour or serif).
     const h1 = (text) => new D.Paragraph({ heading: D.HeadingLevel.HEADING_1, children: [run(text, { bold: true, size: 40, color: "000000" })], spacing: { after: 200 } });
-    const h2 = (text) => new D.Paragraph({ heading: D.HeadingLevel.HEADING_2, children: [run(text, { bold: true, size: 28, color: "000000" })], spacing: { before: 240, after: 120 } });
+    const h2 = (text) => new D.Paragraph({ heading: D.HeadingLevel.HEADING_2, keepNext: true, children: [run(text, { bold: true, size: 28, color: "000000" })], spacing: { before: 240, after: 120 } });
+    const pack = (title, kids) => {
+      const doc = new D.Document({ creator: "", title, styles: { default: { document: { run: { font: "Lexend", size: 22, color: "000000" } }, heading1: { run: { font: "Lexend", size: 40, bold: true, color: "000000" } }, heading2: { run: { font: "Lexend", size: 28, bold: true, color: "000000" } } } },
+        sections: [{ properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 } } }, children: kids }] });
+      return D.Packer.toBlob(doc);
+    };
+    return { para, table, image, h1, h2, pack };
+  }
+
+  // ---- Search growth (Insights > Teams): only what went up. r = { title, sub, summary: [text], sections: [{ title, note, rows, chart }] } ----
+  async function winsBlob(r) {
+    const { para, table, image, h1, h2, pack } = kit();
+    const kids = [h1(r.title), para(r.sub, { size: 18 })].concat(r.summary.map((t) => para(t, null, { bullet: { level: 0 }, spacing: { after: 80 } })));
+    for (const x of r.sections) {
+      kids.push(h2(x.title));
+      if (x.note) kids.push(para(x.note, { size: 20 }));
+      kids.push(table([1700, 2200, 2200, 1100, 1100, 1056], ["Period", "Dates", "Compared with", "Before", "Now", "Change"], x.rows));
+      if (x.chart) { const c = await lineChart(x.chart); kids.push(para(x.chart.title, { bold: true, size: 20 }, { keepNext: true, spacing: { before: 200, after: 60 } }), image(c)); }
+    }
+    return pack(r.title, kids);
+  }
+  // One line for the period, a grey one for the period before it. o = { cur, prev, first, last, curName, prevName, top, fmt }
+  async function lineChart(o) {
+    const W = 624, H = 230, L = 46, Rt = 14, T = 34, B = 26, S = 3, cv = document.createElement("canvas"); cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext("2d"), n = Math.max(o.cur.length, o.prev.length), x = (i) => L + (i / Math.max(1, n - 1)) * (W - L - Rt), y = (v) => T + (1 - v / o.top) * (H - T - B);
+    g.scale(S, S); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+    const txt = (t, px, py, al, c) => { g.font = "12px Lexend, 'Segoe UI', system-ui, sans-serif"; g.fillStyle = c || "#52514e"; g.textAlign = al; g.fillText(t, px, py); return g.measureText(t).width; };
+    for (let k = 0; k <= 4; k++) { const v = (o.top / 4) * k; g.strokeStyle = "#e5e5e2"; g.lineWidth = 1; g.beginPath(); g.moveTo(L, y(v)); g.lineTo(W - Rt, y(v)); g.stroke(); txt(o.fmt(v), L - 8, y(v) + 4, "right"); }
+    const line = (vals, c) => { g.strokeStyle = c; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath(); vals.forEach((v, i) => (i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)))); g.stroke();
+      if (n <= 12) vals.forEach((v, i) => { g.beginPath(); g.arc(x(i), y(v), 4, 0, 7); g.fillStyle = c; g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke(); }); };
+    line(o.prev, "#9a9994"); line(o.cur, "#2a78d6");
+    let lx = L; for (const [name, c] of [[o.curName, "#2a78d6"], [o.prevName, "#9a9994"]]) { g.fillStyle = c; g.fillRect(lx, 11, 16, 3); lx += 22 + txt(name, lx + 22, 17, "left", "#0b0b0b") + 22; }
+    txt(o.first, L, H - 7, "left"); txt(o.last, W - Rt, H - 7, "right");
+    const blob = await new Promise((res) => cv.toBlob(res, "image/png"));
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), w: W, h: H };
+  }
+
+  // ---- The Word documents (client + internal) ----
+  async function docxBlob(r, shots, internal) {
+    const { para, table, image, h1, h2, pack } = kit();
     const kids = [];
     kids.push(h1((internal ? "INTERNAL — do not send: " : "") + r.title));
     kids.push(image(shots.client));
@@ -108,9 +147,7 @@
       if (r.allSources && r.allSources.length) { kids.push(para("")); kids.push(table([6356, 3000], ["Every source (generate_lead)", "Events"], r.allSources)); }
       if (shots.raw) { kids.push(h2("Unedited screenshot")); kids.push(image(shots.raw)); }
     }
-    const doc = new D.Document({ creator: "", title: r.title, styles: { default: { document: { run: { font: "Lexend", size: 22, color: "000000" } }, heading1: { run: { font: "Lexend", size: 40, bold: true, color: "000000" } }, heading2: { run: { font: "Lexend", size: 28, bold: true, color: "000000" } } } },
-      sections: [{ properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 } } }, children: kids }] });
-    return D.Packer.toBlob(doc);
+    return pack(r.title, kids);
   }
 
   // ---- The GA screenshot (background GA_PROOF) ----
@@ -487,5 +524,5 @@
       if (started) jobsShow();
     };
   }
-  window.PcmReportExport = { open, close, build, check, recipeFor, withDelivered, BANNED, menu, bulk, _docx: docxBlob };
+  window.PcmReportExport = { open, close, build, check, recipeFor, withDelivered, BANNED, menu, bulk, _docx: docxBlob, winsBlob };
 })();

@@ -876,6 +876,8 @@
       '<input type="datetime-local" class="tf-rremat" value="' + esc(remindAt[R + k] || "") + '"' + (remindAt[R + k] ? "" : " disabled") + " />" +
       '<span class="sp"></span><button type="button" class="tf-btn tf-rcancel">Cancel</button><button type="button" class="tf-btn pri tf-rsave">Save report</button></div></div>';
   }
+  const savingNote = new Set(); // pressed twice while the files are stored: saved once
+  const once = (key, fn) => { if (savingNote.has(key)) return; savingNote.add(key); return fn().finally(() => savingNote.delete(key)); };
   async function saveReport(box, ck, name) {
     const form = box.querySelector(".tf-radd");
     const f = repForm[ck];
@@ -1001,7 +1003,7 @@
     // ---- reports ----
     if (e.target.closest(".tf-rnew")) { const now = Date.now(); repForm[ck] = { kind: "weekly", period: ymdOf(mondayOf(now)) }; open.add(ck); render(); const t = list0().querySelector('.tf-client[data-ck="' + ck + '"] .tf-rtitle'); if (t) t.focus(); return; }
     if (e.target.closest(".tf-rcancel")) { delete repForm[ck]; delete drafts[R + ck]; dropThumbs((noteFiles[R + ck] || []).map((x) => x.id)); delete noteFiles[R + ck]; delete remindAt[R + ck]; render(); return; }
-    if (e.target.closest(".tf-rsave")) { await saveReport(box, ck, name); return; }
+    if (e.target.closest(".tf-rsave")) { await once(R + ck, () => saveReport(box, ck, name)); return; }
     if (e.target.closest(".tf-rattach")) { noteFor = R + ck; noteInput.click(); return; }
     if (e.target.closest(".tf-rper")) {
       const b = e.target.closest(".tf-rper"), f = repForm[ck];
@@ -1041,7 +1043,7 @@
       if (m && isImage(m)) expand(m.id, m.name);
       return;
     }
-    if (e.target.closest(".tf-nsave")) { await saveNote(box, ck, name); return; }
+    if (e.target.closest(".tf-nsave")) { await once(ck, () => saveNote(box, ck, name)); return; }
     const ff = e.target.closest(".tf-ffile");
     if (ff && e.target.closest(".tf-fopen, .tf-fshow")) {
       const show = !!e.target.closest(".tf-fshow");
@@ -1191,9 +1193,9 @@
   });
   $("tfList").addEventListener("keydown", (e) => {
     const ta = e.target.closest(".tf-nin");
-    if (ta && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); const box = ta.closest(".tf-client"); saveNote(box, box.dataset.ck, box.dataset.name); return; }
+    if (ta && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); const box = ta.closest(".tf-client"); once(box.dataset.ck, () => saveNote(box, box.dataset.ck, box.dataset.name)); return; }
     const rin = e.target.closest(".tf-rin, .tf-radd .md-ed-for");
-    if (rin && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); const box = rin.closest(".tf-client"); saveReport(box, box.dataset.ck, box.dataset.name); return; }
+    if (rin && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); const box = rin.closest(".tf-client"); once(R + box.dataset.ck, () => saveReport(box, box.dataset.ck, box.dataset.name)); return; }
     const ed = e.target.closest(".tf-nein");
     if (!ed) return;
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); const b = ed.closest(".tf-note").querySelector(".tf-nesave"); if (b) b.click(); }

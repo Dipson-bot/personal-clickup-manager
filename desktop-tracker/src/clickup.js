@@ -208,7 +208,7 @@ class ClickUp {
     if (f.startMs !== undefined) { body.start_date = f.startMs ? Number(f.startMs) : null; body.start_date_time = false; }
     if (f.dueMs !== undefined) { body.due_date = f.dueMs ? Number(f.dueMs) : null; body.due_date_time = false; }
     if (f.estimateMs !== undefined) body.time_estimate = Math.max(0, Math.round(Number(f.estimateMs) || 0));
-    if (typeof f.description === "string") body.markdown_content = f.description.slice(0, 20000);
+    if (typeof f.description === "string") body.markdown_content = notTooLong(f.description, 20000, "The description");
     if (!Object.keys(body).length) return;
     await this.req("/task/" + encodeURIComponent(taskId), { method: "PUT", body: JSON.stringify(body) });
     this.taskCache.delete(String(taskId));
@@ -260,7 +260,7 @@ class ClickUp {
   async createTask(listId, f) {
     const body = { name: String(f.name || "").trim().slice(0, 500) };
     if (!body.name) throw new Error("Give the task a name.");
-    if (f.description) body.markdown_content = String(f.description).slice(0, 20000);
+    if (f.description) body.markdown_content = notTooLong(f.description, 20000, "The description");
     if (f.me !== false && this.userId) body.assignees = [Number(this.userId)];
     if (f.priority) body.priority = Number(f.priority);
     if (f.startMs) { body.start_date = Number(f.startMs); body.start_date_time = false; }
@@ -300,6 +300,7 @@ class ClickUp {
   // Files go to the task as attachments (ClickUp can't put files in a comment),
   // then the comment lists them.
   async comment(taskId, text, files) {
+    notTooLong(text, 5000, "The comment"); // before any file goes up
     const links = [];
     for (const f of (files || []).slice(0, 10)) {
       const fd = new FormData();
@@ -308,8 +309,14 @@ class ClickUp {
       links.push((f.name || "file") + (j && j.url ? ": " + j.url : ""));
     }
     const body = [String(text || "").trim(), links.length ? "Attached: " + links.join("\n") : ""].filter(Boolean).join("\n\n");
-    if (body) await this.req("/task/" + encodeURIComponent(taskId) + "/comment", { method: "POST", body: JSON.stringify({ comment_text: body.slice(0, 5000), notify_all: false }) });
+    if (body) await this.req("/task/" + encodeURIComponent(taskId) + "/comment", { method: "POST", body: JSON.stringify({ comment_text: body, notify_all: false }) });
   }
 }
 
+// Too long is said, never cut off without a word.
+function notTooLong(s, max, what) {
+  s = String(s || "");
+  if (s.length > max) throw new Error(what + " is too long (" + s.length.toLocaleString() + " characters, " + max.toLocaleString() + " at most here) - nothing was saved.");
+  return s;
+}
 module.exports = { ClickUp, EXTRA_RE, DONE_RE };

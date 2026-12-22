@@ -111,6 +111,7 @@
     applyRail();
     // ---- top bar: title, search, health pill, the header's tools ----
     const top = el("div", "st-top");
+    new ResizeObserver(() => document.documentElement.style.setProperty("--st-toph", top.offsetHeight + "px")).observe(top); // bars that stick stop under it
     top.appendChild(el("div", "st-title"));
     const search = el("button", "st-search", '<span aria-hidden="true">🔍</span><span>Search tasks, settings, or ask how to…</span><kbd>' + (mac ? "⌘K" : "Ctrl K") + "</kbd>");
     search.type = "button";

@@ -132,7 +132,7 @@
   #insPlusView .ip-row.ip-short.bad { background: rgba(220,38,38,.10); }
   #insPlusView .ip-row.ip-short .tm small { color: var(--amber); font-weight: 700; }
   #insPlusView .ip-row.ip-short.bad .tm small { color: var(--red); }
-  #insPlusView .ip-ptools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; position: sticky; top: 0; z-index: 3; padding: 8px 0; background: var(--bg, #fff); }
+  #insPlusView .ip-ptools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; position: sticky; top: var(--st-toph, 0px); z-index: 3; padding: 8px 0; background: var(--bg, #fff); }
   #insPlusView .ip-ptools .ip-pq { flex: 1 1 260px; min-width: 0; font: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); }
   #insPlusView .ip-ptools .ip-pclient { width: auto; max-width: 260px; font: inherit; font-size: 13px; padding: 6px 8px; }
   #insPlusView .ip-more { display: block; width: 100%; margin: 6px 0 4px; padding: 7px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--indigo); background: rgba(99,102,241,.06); border: 1px dashed var(--indigo); border-radius: 8px; cursor: pointer; }

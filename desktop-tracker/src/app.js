@@ -178,7 +178,7 @@
     const dp = share ? todayTask / share : null;
     const p = est > 0 ? tracked / est : null;
     const over = p != null && tracked - est >= 60000;
-    const today = st && st.today ? st.today.closedMs + live : 0;
+    const today = st && st.today ? st.today.closedMs + (run ? Math.max(0, Date.now() - Math.max(run.startMs, dayStart.getTime())) : 0) : 0;
     const target = st && st.today ? st.today.targetMs : 0;
     return {
       p, over, tracked, est, todayMs: today, target, todayTask, share, dp,
@@ -213,7 +213,7 @@
     // Keep what's typed when the view rebuilds.
     const c = $("cmt"), n = $("note");
     if (c) draft.text = c.value;
-    if (n) draft.note = n.value;
+    if (n) { draft.note = n.value; draft.noteFor = n.dataset.run; }
     key = k;
     card.className = v === "big" || v === "new" || (rpanel && v === "idle-full") ? "big" : v === "setup" ? "setup" : v === "strip" ? "stripwrap " + (peek.dir === "down" ? "down" : "up") + (peek.on ? " peek" : "") : "";
     card.innerHTML = (rpanel && (v === "big" || v === "new" || v === "idle-full") ? rtabs() : "") + (v === "setup" ? setupHtml() : v === "new" ? newHtml() : v === "big" ? bigHtml() : v === "strip" ? stripHtml() : v.startsWith("idle") ? idleHtml(v === "idle-full") : runHtml(v === "full"));
@@ -383,9 +383,10 @@
   }
   async function loadDetails() {
     if (!(st && st.running)) return;
-    det = { task: null, msg: "Loading…" };
-    const r = await T.action({ type: "details", taskId: st.running.taskId });
-    det = r && r.ok ? { task: r.task, msg: "" } : { task: null, msg: (r && r.error) || "Couldn't load the task." };
+    const mine = det = { task: null, msg: "Loading…", of: st.running.taskId };
+    const r = await T.action({ type: "details", taskId: mine.of });
+    if (det !== mine) return; // another task's details were asked for meanwhile
+    det = r && r.ok ? { task: r.task, msg: "", of: mine.of } : { task: null, msg: (r && r.error) || "Couldn't load the task.", of: mine.of };
     if (big) render(true);
   }
   async function saveDetails() {
@@ -588,6 +589,9 @@
     }
     const n = $("note");
     if (n) {
+      // A note belongs to the timer it was typed for, never to the next one.
+      n.dataset.run = st.running.taskId + ":" + st.running.startMs;
+      if (draft.noteFor !== n.dataset.run) draft.note = null;
       n.value = draft.note != null ? draft.note : (st.running.description || "");
       n.onkeydown = async (e) => {
         if (e.key !== "Enter") return;
@@ -842,7 +846,17 @@
   }
 
   // ---------- data ----------
-  T.on("state", (s) => { st = s; if (key !== "extra") render(); });
+  T.on("state", (s) => {
+    st = s;
+    // The timer went to another task: its details, unless something is being edited in the old one's.
+    if (big && det && det.of && st && st.running && det.of !== st.running.taskId) {
+      keepDraft();
+      const t = det.task, d = det.draft || {};
+      if (t && (det.editDesc || det.sel || d.add || (d.name != null && d.name.trim() !== t.name) || (d.est != null && d.est.trim() !== (t.estimateMs ? fmt(t.estimateMs) : "")))) det.msg = "These are the details of “" + t.name + "” - save them, or close and open again for the task running now.";
+      else loadDetails();
+    }
+    if (key !== "extra") render();
+  });
   T.on("comments", (c) => { comments = c; patch(); if (big) paintComments(); });
   T.on("settings", (s) => { settings = s; render(true); learnRoom(); });
   T.on("ranky", (r) => { if (!r) return; rkColor = /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(r.color || "")) ? r.color : "#fac724"; rkOut = !!r.out; document.documentElement.classList.toggle("rk-out", rkOut); render(true); });

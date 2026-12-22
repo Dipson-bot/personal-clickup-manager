@@ -119,6 +119,19 @@ const send = (msg, timeoutMs) =>
     }
   });
 
+// Settings typed but not saved yet stay as typed when the page redraws itself from
+// the saved ones (every refresh does), until Save is pressed.
+const CU_FORM = ["cuTarget", "cuNudge", "cuWorkdayEnd", "cuDeadlineUrls", "cuMultiDay", "cuWeeklyTo", "cuBadge", "cuNotify", "cuHalfway", "cuAlmostThere", "cuRunningNotify", "cuRunningThreshold", "cuIdleNotify", "cuIdleStart", "cuIdleEnd", "cuIdleRepeat", "cuSyncMin", "cuWeekMode", "cuAwayNotify", "cuAwayMin", "cuWrapUp", "cuExtraAutoClose", "cuExtraEven", "cuWarnEmpty", "cuRelatedOn", "cuOverRepeat", "cuRelatedCap", "cuRelatedIds", "cuHolidayHeadsUp", "cuWrapUpTime", "cuTidyNotify", "cuTidyTime", "cuTidyDays", "cuTidyMax", "cuTidyResolved", "cuTidyCatOverdue", "cuTidyCatNoEst", "cuTidyCatNoDue", "cuTidyCatBlocked", "cuTidyCatOffDay", "cuTidyCatComments", "cuTidyCatNoFile"];
+const AR_FORM = ["mode", "targetUrl", "notify", "notifySound", "notifyVolume", "slowNetwork", "ghKeepSignedIn", "arCloseTabs", "arQuotaNotify", "arQuotaTime1", "arQuotaTime2", "arQuotaTime3"];
+const typedIds = new Set();
+for (const ev of ["input", "change"]) document.addEventListener(ev, (e) => { const id = e.isTrusted && e.target && e.target.id; if (id && (CU_FORM.includes(id) || AR_FORM.includes(id))) typedIds.add(id); }, true);
+const typedSaved = (ids) => ids.forEach((id) => typedIds.delete(id));
+// Call before filling the fields; call what it returns after.
+function holdTyped(ids) {
+  const kept = ids.filter((id) => typedIds.has(id) && $(id)).map((id) => { const el = $(id); return [el, el.type === "checkbox" ? "checked" : "value", el.type === "checkbox" ? el.checked : el.value]; });
+  return () => { for (const [el, k, v] of kept) el[k] = v; };
+}
+
 function showErr(text) {
   const box = $("err");
   if (!box) return;
@@ -447,6 +460,7 @@ async function load() {
     applyAcctCardDefaults((state.accounts || []).length > 0);
     renderRunControls(!!state.running, (state.accounts || []).length);
     renderDebugAccounts(state.accounts || []);
+    const arBack = holdTyped(AR_FORM);
     $("mode").value = (state.settings && state.settings.mode) || "auto";
     $("targetUrl").value = (state.settings && state.settings.targetUrl) || "";
     $("notify").checked = !(state.settings && state.settings.notify === false);
@@ -481,6 +495,8 @@ async function load() {
         $("arQuotaNepalTime2").textContent = "(Nepal: " + beijingToNepal($("arQuotaTime2").value) + ")";
         $("arQuotaNepalTime3").textContent = "(Nepal: " + beijingToNepal($("arQuotaTime3").value) + ")";
       };
+      arBack();
+      if ($("notifyVolumeVal")) $("notifyVolumeVal").textContent = $("notifyVolume").value + "%";
       updateNepalTimes();
       ["arQuotaTime1", "arQuotaTime2", "arQuotaTime3"].forEach(id => $(id).oninput = updateNepalTimes);
     }
@@ -649,6 +665,7 @@ $("saveSettings").onclick = async () => {
         arQuotaTimes: arTimes,
       },
     });
+    typedSaved(AR_FORM);
     const msg = $("settingsSaved");
     msg.style.display = "inline";
     setTimeout(() => (msg.style.display = "none"), 1500);
@@ -930,9 +947,9 @@ $("optGoogleBtn").onclick = async () => {
     // moment on a cold connection - show the "Syncing…" phase meanwhile.
     optDriveBusy = "sync";
     renderDriveSync(optLastState || {});
-    try { await send({ type: "GOOGLE_SIGN_OUT" }, 30000); } catch (e) {}
-    optDriveBusy = "";
     optSyncTransientText = "";
+    await driveSignOutSafe();
+    optDriveBusy = "";
     await load();
     return;
   }
@@ -942,13 +959,14 @@ $("optGoogleBtn").onclick = async () => {
   optDriveBusy = "signin";
   renderDriveSync(optLastState || {});
   let res = null;
-  try { res = await send({ type: "GOOGLE_SIGN_IN" }, 60000); } catch (e) {}
+  try { res = await send({ type: "GOOGLE_SIGN_IN" }, 180000); } catch (e) { res = { reason: e.message }; }
   optDriveBusy = "";
-  if (res && res.ok) {
+  if (res && res.ok && res.syncError) driveSaid({ reason: res.syncError }, "Signed in, but couldn't sync");
+  else if (res && res.ok) {
     optSyncTransientText = "Synced ✓ " + fmtSyncStamp(res.syncedAt || Date.now());
     optSyncTransientUntil = Date.now() + 3500;
     setTimeout(() => { optSyncTransientText = ""; renderDriveSync(optLastState || {}); }, 3600);
-  }
+  } else driveSaid(res, "Sign-in didn't finish");
   await load();
 };
 
@@ -1065,17 +1083,35 @@ if ($("driveTwo")) {
   $("moveCancel").onclick = async () => { if (!confirm("Stop the move?\n\nDrive Sync keeps using your current account; copies already made stay in the new Drive.")) return; await send({ type: "DRIVE_MOVE_CANCEL" }).catch(() => {}); paintTwo(); };
   $("moveClear").onclick = async () => { await send({ type: "DRIVE_MOVE_CLEAR" }).catch(() => {}); paintTwo(); };
 }
+function driveSaid(res, what) {
+  const why = String((res && (res.reason || res.error)) || "").slice(0, 160);
+  optSyncTransientText = what + (why ? ": " + why : "");
+  optSyncTransientUntil = Date.now() + 10000;
+  setTimeout(() => { optSyncTransientText = ""; renderDriveSync(optLastState || {}); }, 10100);
+}
+// Signing out removes the accounts here, so say so when Drive didn't get them first.
+async function driveSignOutSafe() {
+  const out = (force) => send({ type: "GOOGLE_SIGN_OUT", force }, 60000).catch((e) => ({ ok: false, error: e.message }));
+  let res = await out(false);
+  if (res && res.reason === "not-saved") {
+    if (!confirm("Your " + res.accounts + " saved account" + (res.accounts === 1 ? "" : "s") + " couldn't be backed up to Google Drive (" + res.error + ").\n\nSign out anyway? Changes that aren't in Drive yet are lost.")) return true;
+    res = await out(true);
+  }
+  if (res && res.ok) return true;
+  driveSaid(res, "Couldn't sign out");
+  return false;
+}
 $("optSyncNow").onclick = async () => {
   optDriveBusy = "sync";
   renderDriveSync(optLastState || {});
   let res = null;
-  try { res = await send({ type: "SYNC_NOW" }, 30000); } catch (e) {}
+  try { res = await send({ type: "SYNC_NOW" }, 90000); } catch (e) { res = { reason: e.message }; }
   optDriveBusy = "";
   if (res && res.ok) {
     optSyncTransientText = "Synced ✓ " + fmtSyncStamp(res.syncedAt || Date.now());
     optSyncTransientUntil = Date.now() + 3500;
     setTimeout(() => { optSyncTransientText = ""; renderDriveSync(optLastState || {}); }, 3600);
-  }
+  } else driveSaid(res, "Couldn't sync");
   await load();
 };
 
@@ -1385,6 +1421,9 @@ let optClickup = null;
 let optDeptMembers = []; // [{ id, name }]
 let optDeptList = [];    // [{ id, name, users:[{id,name}] }]
 let optDeptEditing = null; // id of the department currently in the editor (null = new)
+let optDeptRead = false; // the saved departments have been read (saving before that would drop them)
+let optDeptSig = "";     // the editor as it was last loaded or saved
+const deptSig = () => ($("deptName") ? $("deptName").value.trim() : "") + "|" + optDeptDraft.map((u) => u.id).join();
 let optDeptDraft = [];   // { id, name } pairs chosen for the department being edited
 
 function dayStartOpt(d) {
@@ -3308,6 +3347,7 @@ function renderClickupSettings(cu) {
       }
     }
   }
+  const cuBack = holdTyped(CU_FORM);
   $("cuTarget").value = cu.targetHours != null ? String(cu.targetHours) : "7";
   $("cuNudge").value = cu.nudgeHour != null ? String(cu.nudgeHour) : "15";
   $("cuWorkdayEnd").value = cu.workdayEndHour != null ? String(cu.workdayEndHour) : "16";
@@ -3394,8 +3434,10 @@ function renderClickupSettings(cu) {
   if ($("cuTidyCatOffDay")) $("cuTidyCatOffDay").checked = tc.offDay !== false;
   if ($("cuTidyCatComments")) $("cuTidyCatComments").checked = tc.comments !== false;
   if ($("cuTidyCatNoFile")) $("cuTidyCatNoFile").checked = tc.noFile !== false;
-  if ($("cuTidyDaysRow")) $("cuTidyDaysRow").style.display = cu.tidyNotify === false ? "none" : "";
-  if ($("cuTidyCatsRow")) $("cuTidyCatsRow").style.display = cu.tidyNotify === false ? "none" : "";
+  cuBack();
+  paintMultiDayExample();
+  if ($("cuTidyDaysRow")) $("cuTidyDaysRow").style.display = $("cuTidyNotify").checked ? "" : "none";
+  if ($("cuTidyCatsRow")) $("cuTidyCatsRow").style.display = $("cuTidyNotify").checked ? "" : "none";
   if (configured) {
     populateTeams(cuTeams, cu.teamId, cu.teamName || cuTeamName || "");
     // Configured but the first refresh hasn't landed yet -> show a spinner so the
@@ -4871,7 +4913,7 @@ async function exLoad() {
     const g = await chrome.storage.local.get("exFilter");
     if (g && g.exFilter && typeof g.exFilter === "object") exFilter = { ...exDefaults(), ...g.exFilter };
     if (exFilter.due === "threeMonths") exFilter.due = "today"; // that choice is gone - Custom date / range covers it
-    else { try { if (localStorage.getItem("optFltDueOnly") === "0") exFilter.dueOnly = false; } catch (e) {} } // the old "Due in this range only" choice
+    else if (!(g && g.exFilter)) { try { if (localStorage.getItem("optFltDueOnly") === "0") exFilter.dueOnly = false; } catch (e) {} } // the old "Due in this range only" choice
   } catch (e) {}
   exBtnLabel();
 }
@@ -4971,6 +5013,7 @@ async function renderOptionsFilter() {
     box.style.display = "block";
     // A list is already shown: keep it (it vanishing looked like a glitch) and say
     // it is for the earlier choices until Load tasks is pressed again.
+    box.classList.remove("flt-loading"); // the load it was for is dropped
     if (box.querySelector(".cu-task")) {
       if (!box.querySelector(".flt-stale")) {
         const n = document.createElement("div");
@@ -5007,6 +5050,7 @@ async function renderOptionsFilter() {
       assigneeIds = optFltPeople.slice();
       optFltPeopleQueried = peopleSig();
       if (!assigneeIds.length) {
+        box.classList.remove("flt-loading");
         box.innerHTML = '<div class="flt-tot">Tick at least one person under <b>People</b>, then press <b>Load tasks</b>.</div>';
         return;
       }
@@ -5030,6 +5074,7 @@ async function renderOptionsFilter() {
     // anyone's, any date) and the choices above only narrow it when set.
     if (window.PcmFindMany && $("optFindText") && $("optFindText").value.trim()) {
       await renderFindModeOpt(box, seq, { fromTs, toTs, label, assigneeIds, sameTask: deptId === "__pick__" && optFltPeopleAnd && assigneeIds.length > 1 });
+      if (seq === optFltSeq) box.classList.remove("flt-loading");
       return;
     }
     // Live Start/Stop/Complete controls only when viewing your OWN tasks (no
@@ -5314,6 +5359,8 @@ async function renderOptionsFilter() {
     }
     box.appendChild(list);
   } catch (e) {
+    if (seq !== optFltSeq) return;
+    box.classList.remove("flt-loading");
     box.innerHTML = '<div class="flt-tot" style="color:var(--red)">Couldn\x27t load: ' + (e && e.message ? e.message : e) + "</div>";
   }
 }
@@ -5599,15 +5646,15 @@ async function loadDeptData(force, triesLeft) {
   if (res && res.ok) {
     optDeptMembers = res.members || [];
     optDeptList = res.departments || [];
+    optDeptRead = true;
     // An empty roster is reported in the Department Creator itself when you ask for
     // the user list (deptMsg below). Logging it here too made Chrome list it as an
     // extension error on every options-page load, which looked like a breakage.
-  } else {
-    optDeptMembers = [];
-    optDeptList = [];
-  }
+  } // a failed read keeps the lists already here
   renderDeptSelects();
-  if (!force) {
+  if (deptSig() !== optDeptSig) {
+    // Being edited and not saved yet: left as it is.
+  } else if (!force) {
     loadDeptIntoEditor(optDeptEditing && optDeptList.some((d) => d.id === optDeptEditing) ? optDeptEditing : null);
     // Keep the editor in sync with the freshly-loaded roster names.
   } else {
@@ -5692,6 +5739,7 @@ function loadDeptIntoEditor(id) {
   if (search) search.value = "";
   renderDeptChips();
   hideDeptSuggest();
+  optDeptSig = deptSig();
 }
 
 function renderDeptChips() {
@@ -5769,6 +5817,7 @@ async function saveDept() {
   const name = $("deptName").value.trim();
   if (!name) { deptMsg("Give the department a name first.", false); return; }
   if (!optDeptDraft.length) { deptMsg("Add at least one user to this department.", false); return; }
+  if (!optDeptRead) { deptMsg("Your saved departments haven't loaded yet - try again in a moment.", false); return; }
   const existing = optDeptEditing ? optDeptList.find((d) => d.id === optDeptEditing) : null;
   const updated = optDeptList
     .filter((d) => !existing || d.id !== existing.id)
@@ -5777,7 +5826,7 @@ async function saveDept() {
       name,
       users: optDeptDraft.map((u) => ({ id: u.id, name: u.name })),
     }]);
-  const res = await send({ type: "CLICKUP_DEPARTMENTS_SAVE", departments: updated });
+  const res = await send({ type: "CLICKUP_DEPARTMENTS_SAVE", departments: updated }).catch((e) => ({ reason: e.message }));
   if (res && res.ok) {
     optDeptList = res.departments || [];
     renderDeptSelects();
@@ -5798,7 +5847,7 @@ async function saveDept() {
 async function deleteDept() {
   if (!optDeptEditing) return;
   const remaining = optDeptList.filter((d) => d.id !== optDeptEditing);
-  const res = await send({ type: "CLICKUP_DEPARTMENTS_SAVE", departments: remaining });
+  const res = await send({ type: "CLICKUP_DEPARTMENTS_SAVE", departments: remaining }).catch((e) => ({ reason: e.message }));
   if (res && res.ok) {
     optDeptList = res.departments || [];
     optDeptEditing = null;
@@ -6203,20 +6252,20 @@ function cuParseDay(s) {
   return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : 0;
 }
 // Due › Previous week / This month / Next month / Previous month: fixed ranges,
-// fetched only when ticked (like Custom). Weeks run Sunday to Saturday, as This
-// week and Next week do. "Dates by" (due / start / both) applies to every range.
+// fetched only when ticked (like Custom). Weeks follow "A week runs" (ClickUp
+// setup), as This week and Next week do. "Dates by" (due / start / both) applies to every range.
 const CU_PRESET_KEYS = ["duePrevWeek", "dueThisMonth", "dueNextMonth", "duePrevMonth"];
 function cuPresetRange(f) {
   const now = new Date(), y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
   const span = (a, b, label) => ({ fromTs: a.getTime(), toTs: b.getTime(), label });
-  const sun = (off) => new Date(y, m, d - now.getDay() + off);
-  if (f.duePrevWeek) return span(sun(-7), new Date(y, m, d - now.getDay() - 1, 23, 59, 59, 999), "previous week");
+  const week = (off, label) => { const w = cuWeekOf(new Date(y, m, d + off * 7).getTime()); return span(new Date(w.start), new Date(new Date(w.end).setHours(23, 59, 59, 999)), label); };
+  if (f.duePrevWeek) return week(-1, "previous week");
   const k = f.dueThisMonth ? 0 : f.dueNextMonth ? 1 : f.duePrevMonth ? -1 : null;
   if (k === null) {
-    // This week / Next week by start date (or both): the same Sunday-Saturday.
+    // This week / Next week by start date (or both).
     if (f.dateBasis !== "start" && f.dateBasis !== "both") return null;
-    if (f.dueNextWeek) return span(sun(7), new Date(y, m, d - now.getDay() + 13, 23, 59, 59, 999), "next week");
-    if (f.dueWeek) return span(sun(0), new Date(y, m, d - now.getDay() + 6, 23, 59, 59, 999), "this week");
+    if (f.dueNextWeek) return week(1, "next week");
+    if (f.dueWeek) return week(0, "this week");
     return null;
   }
   const a = new Date(y, m + k, 1), b = new Date(y, m + k + 1, 0, 23, 59, 59, 999);
@@ -6590,7 +6639,8 @@ function renderNowTracking() {
     stop.disabled = true;
     stop.textContent = "Stopping\u2026";
     await commit(); // note first, so it lands on this entry
-    sendTaskActionOpt(String(run.taskId), "stop");
+    try { await sendTaskActionOpt(String(run.taskId), "stop"); } catch (e) {}
+    nowBack(); // still here = it was refused or failed
   };
   // Same action as the task row's check button: saves the note, stops the timer
   // and marks the task complete - no need to find the task in the list first.
@@ -6604,8 +6654,10 @@ function renderNowTracking() {
     stop.disabled = true;
     done.textContent = "Completing…";
     await commit(); // note first, so it lands on this entry
-    sendTaskActionOpt(String(run.taskId), "complete");
+    try { await sendTaskActionOpt(String(run.taskId), "complete"); } catch (e) {}
+    nowBack();
   };
+  const nowBack = () => { stop.disabled = done.disabled = false; stop.textContent = "\u25A0 Stop"; done.textContent = "✓ Complete"; };
   // No Complete for the auto-detected Extra Task: it recurs Mon-Fri, and
   // completing it by mistake makes ClickUp create next week's copy early. It can
   // still be completed from its row in the task list below.
@@ -7674,7 +7726,7 @@ $("cuTeam").onchange = async () => {
   const mt = cuTeams.find((t) => String(t.id) === teamId);
   cuMsg("cuSaveMsg", "Loading workspace…", true);
   try {
-    const res = await send({ type: "CLICKUP_SET_TEAM", teamId, teamName: mt ? mt.name : null });
+    const res = await send({ type: "CLICKUP_SET_TEAM", teamId, teamName: mt ? mt.name : null }, 60000);
     if (res && res.data) renderClickupPreview(res.data);
     else if (res && res.refreshError) renderClickupPreview({ error: res.refreshError });
     cuMsg("cuSaveMsg", "", true);
@@ -7863,6 +7915,7 @@ $("cuSave").onclick = async () => {
         clickupDeadlineTaskUrls: deadlineUrls,
       },
     });
+    typedSaved(CU_FORM);
     await load(); // recomputes targetMet against the new goal and repaints
     cuMsg("cuSaveMsg", "Saved ✓", true);
     setTimeout(() => cuMsg("cuSaveMsg", "", true), 1500);
@@ -8834,7 +8887,7 @@ function insSharedFrom(list) {
 function insHandOver(row, a, quiet) {
   row._busy = true;
   var b = row.querySelector(".ins-act"); if (b) { b.disabled = true; b.textContent = "Handing over\u2026"; }
-  return send({ type: "CLICKUP_HANDOVER", taskId: row.getAttribute("data-id"), toId: String(a.id), toName: a.username || "", toOn: true, quiet: !!quiet }, 30000).then(function (r) {
+  return send({ type: "CLICKUP_HANDOVER", taskId: row.getAttribute("data-id"), toId: String(a.id), toName: a.username || "", toOn: true, quiet: !!quiet }, 30000).catch(() => null).then(function (r) {
     if (r && r.ok) { insRowDone(row, "handed over to " + (a.username || "them")); return true; }
     row._busy = false; if (b) { b.disabled = false; b.textContent = "Try again"; b.title = (r && r.error) || "No answer from ClickUp"; }
     return false;
@@ -9233,7 +9286,7 @@ function insClientCard(m) {
   }
   var note = m.clients.length > 8 ? '<span class="hint">top 8 of ' + m.clients.length + "</span>" : '<span class="hint">sorted by overdue</span>';
   return '<div class="card" style="margin-top:18px"><div class="dash-h"><div><h3>By client</h3><p class="hint">Where the open work and overdue items are piling up — click a number to list just that client’s tasks</p></div><span class="spacer"></span>' + note + "</div>" +
-    '<table class="hot"><thead><tr><th>Client</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">No est.</th><th class="num">Blocked</th><th>This week’s load</th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+    '<div style="overflow-x:auto"><table class="hot"><thead><tr><th>Client</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">No est.</th><th class="num">Blocked</th><th>This week’s load</th></tr></thead><tbody>' + rows + "</tbody></table></div></div>";
 }
 // The one filter bar for all four lists below it. A <select> rather than chips
 // because a long client list has to stay findable; alphabetical for the same
@@ -10039,7 +10092,7 @@ function insRowAction(btn) {
   }
   if (btn.getAttribute("data-act") === "roadblock") {
     row._busy = true; btn.disabled = true; btn.textContent = "Saving\u2026";
-    send({ type: "CLICKUP_BULK_ONE", taskId: String(id), change: { kind: "status", value: "roadblock" } }, 30000).then(function (r) {
+    send({ type: "CLICKUP_BULK_ONE", taskId: String(id), change: { kind: "status", value: "roadblock" } }, 30000).catch(() => null).then(function (r) {
       if (r && r.ok) { insPatchCache(id, { status: "roadblock" }); btn.textContent = "\u26D4 Roadblock set"; var st0 = row.querySelector(".ins-st"); if (st0) { st0.className = "ins-st t-bad"; st0.textContent = "\u26D4 roadblock"; } row._busy = false; }
       else { row._busy = false; btn.disabled = false; btn.textContent = "Couldn't set - try again"; btn.title = ((r && r.error) || "") + " (the task's list may not have a roadblock status)"; }
     });
@@ -10049,7 +10102,7 @@ function insRowAction(btn) {
     var from = Number(row.getAttribute("data-due")) || 0, to = insHolMove(from);
     if (!to) return;
     row._busy = true; btn.disabled = true; btn.textContent = "Moving\u2026";
-    send({ type: "CLICKUP_SET_DUE", taskId: String(id), dueMs: to }, 15000).then(function (r) {
+    send({ type: "CLICKUP_SET_DUE", taskId: String(id), dueMs: to }, 15000).catch(() => null).then(function (r) {
       if (r && r.ok) { insPatchCache(id, { dueDateMs: to }); insRowDone(row, "moved to " + new Date(to).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })); }
       else { row._busy = false; btn.disabled = false; btn.textContent = "Couldn't move - try again"; btn.title = (r && r.error) || ""; }
     });
@@ -10059,7 +10112,7 @@ function insRowAction(btn) {
     // Back in ClickUp (and in your lists after the refresh that follows).
     row._busy = true;
     btn.disabled = true; btn.textContent = "Unarchiving\u2026";
-    send({ type: "ARCHIVED_UNARCHIVE", id: id }, 30000).then(function (r) {
+    send({ type: "ARCHIVED_UNARCHIVE", id: id }, 30000).catch(() => null).then(function (r) {
       if (r && r.ok) insRowDone(row, "unarchived - it's back in ClickUp and your lists");
       else { row._busy = false; btn.disabled = false; btn.textContent = "Unarchive"; btn.title = (r && r.error) || "Couldn't unarchive - do it in ClickUp (Unarchive at the top of the task)"; alertOnce(row, (r && r.error) || "Couldn't unarchive here - open the task and press Unarchive in ClickUp."); }
     });
@@ -10152,6 +10205,7 @@ function insOpenDrill(drill, client) {
       cuFilter.statuses = Array.isArray(got.cuFilter.statuses) ? got.cuFilter.statuses.slice() : [];
       cuFilter.priorities = Array.isArray(got.cuFilter.priorities) ? got.cuFilter.priorities.slice() : [];
       cuFilter.clients = Array.isArray(got.cuFilter.clients) ? got.cuFilter.clients.slice() : [];
+      cuFilter.colors = Array.isArray(got.cuFilter.colors) ? got.cuFilter.colors.slice() : [];
       cuFilter.customFrom = typeof got.cuFilter.customFrom === "string" ? got.cuFilter.customFrom : "";
       cuFilter.customTo = typeof got.cuFilter.customTo === "string" ? got.cuFilter.customTo : "";
       cuFilter.customDays = Array.isArray(got.cuFilter.customDays) ? got.cuFilter.customDays.slice() : [];
@@ -10367,6 +10421,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (!cuArrEq(cuFilter.statuses, nvS)) { cuFilter.statuses = nvS.slice(); diff = true; }
     if (!cuArrEq(cuFilter.priorities, nvP)) { cuFilter.priorities = nvP.slice(); diff = true; }
     if (!cuArrEq(cuFilter.clients, nvC)) { cuFilter.clients = nvC.slice(); diff = true; }
+    { const nl = Array.isArray(nv.colors) ? nv.colors : []; if (!cuArrEq(cuFilter.colors || [], nl)) { cuFilter.colors = nl.slice(); diff = true; } }
     for (const k of ["customFrom", "customTo", "dateBasis"]) { const v = typeof nv[k] === "string" ? nv[k] : ""; if ((cuFilter[k] || "") !== v) { cuFilter[k] = v; diff = true; } }
     { const nd = Array.isArray(nv.customDays) ? nv.customDays : []; if ((cuFilter.customDays || []).join() !== nd.join()) { cuFilter.customDays = nd.slice(); diff = true; } }
     if (diff) { optRenderCuFilterMenu(); optCuFilterBtnLabel(); optRepaintCuPreview(); }
@@ -10665,7 +10720,7 @@ chrome.storage.onChanged.addListener((ch, area) => {
     if (!box || !box.offsetParent) return;
     const a = document.activeElement;
     if (a && box.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
-    if (box.querySelector("#smAddSlot > *, .sm-editing, [data-sm-form], .sm-more[open]")) return;
+    if (box.querySelector("#smAddSlot > *, .sm-editing, .sm-form, .sm-more[open]")) return;
     renderSiteMonitorStatus(await getSiteMonitorConfigOpt());
   }, 400);
 });
@@ -11293,7 +11348,7 @@ function renderSiteMonitorStatus(cfg) {
     if (allStale && !chk && Date.now() - smKickedAt > 60000) {
       smKickedAt = Date.now();
       smKickNote = "";
-      send({ type: "SITE_MONITOR_CHECK_NOW" }).then(async (r) => {
+      send({ type: "SITE_MONITOR_CHECK_NOW" }, 180000).then(async (r) => {
         // Say it plainly when the check didn't happen, instead of "checking" for ever.
         smKickNote = !r ? "The check didn't start (no answer from the extension) - press Check all now." : !r.ok ? "The check didn't start: " + (r.reason || "unknown error") + " - press Check all now." : "";
         renderSiteMonitorStatus(await getSiteMonitorConfigOpt());
@@ -11340,7 +11395,7 @@ async function smCheckNow(url, btn) {
   const old = btns.map((b) => b && b.textContent);
   btns.forEach((b) => { if (b) { b.disabled = true; b.textContent = "Checking…"; } });
   let r = null;
-  try { r = await send({ type: "SITE_MONITOR_CHECK_NOW", url: url || "" }); } catch (e) {}
+  try { r = await send({ type: "SITE_MONITOR_CHECK_NOW", url: url || "" }, 180000); } catch (e) {}
   btns.forEach((b, i) => { if (b) { b.disabled = false; b.textContent = old[i]; } });
   let cfg = null;
   try { const c = await chrome.storage.local.get("siteMonitorConfig"); cfg = c.siteMonitorConfig || null; } catch (e) {}
@@ -13115,6 +13170,7 @@ if ($("admMeetCard")) {
     ta.value = r.text || "";
     const when = r.at ? new Date(r.at).toLocaleString() : "";
     $("admMeetFrom").textContent = r.from === "admin" ? "In use: saved here by " + (r.by || "an admin") + (when ? ", " + when : "") + "." : r.from === "slack" ? "In use: the schedule posted in Slack" + (when ? " on " + when : "") + "." : "In use: the built-in schedule (10 Dec) - nothing newer from Slack or here yet.";
+    if ((r.google || []).length) $("admMeetFrom").textContent += " Not used for " + r.google.map((t) => (t === "Global" ? "Global" : "Team " + t)).join(", ") + ": their meetings come from Google Calendar.";
   };
   const save = async (text, btn) => {
     btn.disabled = true; msgEl.textContent = "Saving…";
@@ -13189,7 +13245,7 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.6.4";
+const DESK_TAG = "desktop-v0.6.5";
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
 document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {

@@ -446,7 +446,10 @@ async function readFile(token, name) {
   const id = await findFileId(token, name);
   if (!id) return null;
   const res = await driveFetch(`/drive/v3/files/${id}?alt=media`, token);
-  return await res.json().catch(() => null);
+  const text = await res.text();
+  if (!text.trim()) return null;
+  // Cut off on the way: an error, never "nothing saved" (the next save would replace it).
+  try { return JSON.parse(text); } catch (e) { throw new Error("Google Drive sent an unreadable copy of " + name + " - tried again next time."); }
 }
 
 // Over about 4.5 MB Drive wants a resumable upload (simple and multipart uploads stop at 5 MB).

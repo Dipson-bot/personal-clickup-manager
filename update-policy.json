@@ -38,18 +38,6 @@
       "to": "2026-11-12",
       "kind": "holiday",
       "title": "Tihar holidays"
-    },
-    {
-      "from": "2026-12-16",
-      "to": "2026-12-16",
-      "kind": "event",
-      "title": "RankMeTop biweekly meeting",
-      "time": "15:15",
-      "note": "Biweekly strategy meeting, 3:15 PM (Team A, as posted in Slack)",
-      "remind": [
-        15
-      ],
-      "id": "rmt-biweekly-1216"
     }
   ]
 }

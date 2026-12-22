@@ -132,8 +132,8 @@ async function install(extId, msg, find = findFolders, get = fetch) {
       try { old = fs.readFileSync(full); } catch (e) {}
       backup.set(full, old);
       fs.mkdirSync(path.dirname(full), { recursive: true });
+      written.push(full); // before the write: a half-written one is put back too
       fs.writeFileSync(full, f.data);
-      written.push(full);
     }
   } catch (e) {
     for (const full of written.reverse()) {

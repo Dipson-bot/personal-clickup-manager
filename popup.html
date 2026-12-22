@@ -379,17 +379,19 @@
   .cu-task .nmwrap .nm { min-width: 4em; }
   @container cutl (max-width: 700px) { .cu-tasklist .cu-task .nmwrap .cu-parent { display: none; } }
   @container cutl (max-width: 560px) {
-    .cu-tasklist .cu-task .estpairs { width: 76px; min-width: 0; justify-content: flex-end; }
+    .cu-tasklist .cu-task .estpairs { width: auto; min-width: 76px; justify-content: flex-end; }
     .cu-tasklist .cu-task .estpairs .trk-all { display: none; } /* still in the time's hover */
     .cu-tasklist .cu-task .estpairs:has(.est-guess, .est-staged) .est.zero { display: none; }
     .cu-tasklist .cu-task .cu-client { width: 64px; }
     .cu-tasklist .cu-task .cu-due { width: 42px; }
     .cu-tasklist .cu-task .cu-who { width: auto; }
+    .cu-tasklist .cu-task:not(:hover, :focus-within) .tn-marks > :not(.on, .tn-cmt) { display: none; } /* 📌 📝 🎨 show on the row you point at, in the people's place */
+    .cu-tasklist .cu-task:is(:hover, :focus-within) .cu-who { display: none; }
     .cu-tasklist .cu-task .nmwrap, .cu-tasklist .cu-task { gap: 5px; }
   }
   @container cutl (max-width: 470px) { .cu-tasklist .cu-task .cu-client { display: none; } }
   /* narrow: who goes; 📌 / 📝 show only on the row under the pointer (or when pinned / with notes / unread comments) - they used to vanish for good */
-  @container cutl (max-width: 380px) { .cu-tasklist .cu-task .cu-who { display: none; } .cu-tasklist .cu-task:not(:hover) .tn-marks:not(:has(.on, .tn-cmt:not([hidden]))) { display: none; } }
+  @container cutl (max-width: 380px) { .cu-tasklist .cu-task .cu-who { display: none; } }
   @container cutl (max-width: 320px) { .cu-tasklist .cu-task .cu-due { display: none; } }
   /* Split by week: a heading per week (a month heading above them when the list spans months) */
   .cu-mgroup { margin: 10px 0 2px; padding: 4px 8px; border-radius: 7px; background: color-mix(in srgb, var(--indigo) 14%, transparent); font-size: 11.5px; color: var(--muted); }
@@ -702,7 +704,7 @@
 <div class="cu-filter-group">
               <div class="cu-filter-h">Due <small>(nothing ticked = today)</small></div>
               <label class="cu-basis" title="Which date puts a task in the range: its due date, its start date, or both (start and due both inside the range)."><span>Dates by</span> <select data-cf-basis aria-label="Dates by"><option value="">due date</option><option value="start">start date</option><option value="both">start and due date</option></select></label>
-              <label title="Tasks due any day last week (Sunday through Saturday) - including the ones already completed."><input type="checkbox" data-cf="duePrevWeek" /> <span>Previous week</span></label>
+              <label title="Tasks due any day last week (your week, as set under &quot;A week runs&quot;) - including the ones already completed."><input type="checkbox" data-cf="duePrevWeek" /> <span>Previous week</span></label>
               <label title="Tasks due any day this week (Sunday through Saturday)."><input type="checkbox" data-cf="dueWeek" /> <span>This week</span></label>
               <label title="Tasks due any day next week (next Sunday through Saturday)."><input type="checkbox" data-cf="dueNextWeek" /> <span>Next week</span></label>
               <label title="Tasks due any day last month - including the ones already completed."><input type="checkbox" data-cf="duePrevMonth" /> <span>Previous month</span></label>

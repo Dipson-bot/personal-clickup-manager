@@ -234,6 +234,28 @@ export async function gdataMonthly(siteUrl, from, force, gaId) {
   return out;
 }
 
+// ---- Key insights: the searches and pages that moved most between two date ranges (same as team-hub.gs gdMoves) ----
+export function gscMoves(cur, prev) {
+  const m = new Map();
+  const put = (rows, a) => { for (const r of rows || []) { const k = String(r.keys[0]), o = m.get(k) || { k: k.slice(0, 500), c: 0, cb: 0, i: 0, ib: 0, p: null, pb: null }; if (a) { o.c = r.clicks || 0; o.i = r.impressions || 0; o.p = r.position; } else { o.cb = r.clicks || 0; o.ib = r.impressions || 0; o.pb = r.position; } m.set(k, o); } };
+  put(cur, true); put(prev, false);
+  const all = [...m.values()];
+  const top = (f, g, s) => all.filter((x) => (x[f] - x[g]) * s > 0).sort((x, y) => ((y[f] - y[g]) - (x[f] - x[g])) * s || y.ib + y.i - x.ib - x.i).slice(0, 10);
+  return { clicks: { down: top("c", "cb", -1), up: top("c", "cb", 1) }, imp: { down: top("i", "ib", -1), up: top("i", "ib", 1) } };
+}
+export async function gdataMoves(siteUrl, a, b) {
+  if (!(await gdataAccounts()).length) return { ok: false, err: "not connected" };
+  const props = await gdataProps(false), { gdataMap } = await chrome.storage.local.get("gdataMap");
+  const site = gdataPick(siteUrl, props, gdataMap || {}).gsc;
+  if (!site) return { ok: false, err: "No Search Console property for this site" };
+  const email = (props.gscAcct || {})[site] || ((await gdataAccounts())[0] || {}).email, token = await gdataToken(email);
+  if (!token) return { ok: false, err: email + " needs to sign in again (Tools › Google data › Connect)" };
+  const url = "https://www.googleapis.com/webmasters/v3/sites/" + encodeURIComponent(site) + "/searchAnalytics/query";
+  const get = async (r, dim) => (await gget(token, url, { startDate: r[0], endDate: r[1], dimensions: [dim], rowLimit: 25000 })).rows;
+  const [q1, q0, p1, p0] = [await get(a, "query"), await get(b, "query"), await get(a, "page"), await get(b, "page")];
+  return { ok: true, at: Date.now(), q: gscMoves(q1, q0), pg: gscMoves(p1, p0) };
+}
+
 // ---- Google Calendar (read-only): your own meetings in the extension's calendar, with a
 // reminder before each. Same Google project as above (needs the Google Calendar API on and
 // the calendar.readonly scope on its consent screen). Nothing is ever written to the calendar.
@@ -270,10 +292,10 @@ export function gcalItem(e) {
   const start = allDay ? day(s.date) : Date.parse(s.dateTime), end = allDay ? day(en.date) : Date.parse(en.dateTime);
   if (!start) return null;
   const video = ((e.conferenceData && e.conferenceData.entryPoints) || []).find((p) => p && p.entryPointType === "video");
-  return { id: String(e.id || ""), title: String(e.summary || "(no title)").slice(0, 120), start, end: end || start, allDay,
+  return { id: String(e.id || ""), title: String(e.summary || "(no title)").slice(0, 120), start, end: end || start, allDay, ...(e.recurringEventId ? { rec: true } : {}),
     link: String(e.htmlLink || ""), meet: String(e.hangoutLink || (video && video.uri) || ""), where: String(e.location || "").slice(0, 120) };
 }
-// Today and the next 14 days, every 15 minutes (force: now).
+// Today and the next 60 days, every 15 minutes (force: now).
 export async function gcalRefresh(force) {
   const g = await chrome.storage.local.get(["gcalAuth", "gcalEvents"]), a = g.gcalAuth, old = g.gcalEvents || null;
   if (!a) return { ok: false, reason: "off" };
@@ -282,11 +304,13 @@ export async function gcalRefresh(force) {
   const token = await gcalToken(a).catch(() => null);
   if (!token) { await keep("Google sign-in ran out: connect Google Calendar again."); return { ok: false, error: "signed out" }; }
   const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-  const q = new URLSearchParams({ timeMin: d0.toISOString(), timeMax: new Date(d0.getTime() + 15 * 86400000).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "250" });
+  const q = new URLSearchParams({ timeMin: d0.toISOString(), timeMax: new Date(d0.getTime() + 60 * 86400000).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "1000" });
   try {
     const j = await gget(token, "https://www.googleapis.com/calendar/v3/calendars/primary/events?" + q);
     const items = (j.items || []).map(gcalItem).filter(Boolean);
-    await chrome.storage.local.set({ gcalEvents: { at: Date.now(), email: a.email, items, err: "" } });
+    // Declined by me: not in my calendar, but a team meeting still happens for my team (background meetsShare).
+    const no = (j.items || []).filter((e) => e && (e.attendees || []).some((x) => x && x.self && x.responseStatus === "declined")).map((e) => gcalItem({ ...e, attendees: [] })).filter(Boolean);
+    await chrome.storage.local.set({ gcalEvents: { at: Date.now(), email: a.email, items, no, err: "" } });
     return { ok: true, n: items.length };
   } catch (e) {
     const msg = e && e.status === 403 ? "Google Calendar isn't allowed for this sign-in yet (ask the admin to turn on the Calendar API)." : String((e && e.message) || e);

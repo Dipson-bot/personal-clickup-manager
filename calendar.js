@@ -815,10 +815,18 @@
       if (gcal.on) pop.appendChild(gw);
       const tw = el("div", "pcal-gcal");
       const names = (team && team.teams || []).map((t) => (t === "Global" ? "Global" : "Team " + t)).join(" + ");
-      tw.append(el("span", "", "\uD83D\uDC65 " + (!team || !team.has ? "Team meetings: loading\u2026" : !names ? "Team meetings: join a team (Insights \u203A Teams) to see yours" : names + " meetings" + (team.fromSlack ? " (from Slack)" : team.byAdmin ? " (set by " + team.byAdmin + ")" : "") + " \u00b7 reminder 5 min before")));
+      tw.append(el("span", "", "\uD83D\uDC65 " + (!team || !team.has ? "Team meetings: loading\u2026" : !names ? "Team meetings: join a team (Insights \u203A Teams) to see yours" : names + " meetings" + (team.google && team.google.all ? " (Google Calendar" + (team.google.by ? ", shared by " + team.google.by : "") + ")" : team.fromSlack ? " (from Slack)" : team.byAdmin ? " (set by " + team.byAdmin + ")" : "") + " \u00b7 reminder 5 min before")));
       // Admins: Edit opens Admin › Team meetings (the options page only; the card is there for admins).
       const amc = document.getElementById("admMeetCard");
       if (amc && !document.body.classList.contains("no-admin") && typeof window.showOptTab === "function") tw.append(btn("Edit", () => { close(); window.showOptTab("admin"); setTimeout(() => amc.scrollIntoView({ block: "start", behavior: "smooth" }), 60); }));
+      if (!gcal.on) { // one small button on this line; once connected, the line above has Refresh and Disconnect
+        const gb = btn("Connect Google Calendar", async (b) => {
+          const old = tw.querySelector(".err"); if (old) old.remove();
+          b.textContent = "Connecting\u2026"; const r = await ask("GCAL_CONNECT"); b.textContent = "Connect Google Calendar";
+          if (!r || !r.ok) tw.appendChild(el("span", "err", (r && r.error) || "Couldn't connect. Try again."));
+        });
+        gb.title = "Your team's meetings come by themselves. Connect only to see your own other meetings here too (read-only)"; tw.append(gb);
+      }
       if (team && team.has && names) {
         const lb = el("label", "pcal-lead"), cb = document.createElement("input");
         cb.type = "checkbox"; cb.checked = !!team.lead;
@@ -1058,8 +1066,11 @@
       team = g.meetMine ? { ...g.meetMine, has: true } : { has: false, teams: [], items: [] };
       if (!g.meetMine) meetNow(true);
       const gStarts = new Set(meetings.map((m) => m.startTs));
-      meetings = meetings.concat((team.items || []).filter((x) => !gStarts.has(x.start)).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end,
-        time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0"), note: "reminder 5 min before", ...(team.link ? { url: team.link } : {}) })));
+      // Put on another day in Slack while its Google Calendar event is still on the old one: said on both.
+      const dayName = (t) => new Date(t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+      for (const x of (team.items || [])) if (x.movedFrom) for (const m of meetings) if (m.startTs === x.movedFrom && m.title.toLowerCase().includes(x.title.replace(/\s*\(.*$/, "").toLowerCase())) m.title += " - Slack says " + dayName(x.start);
+      meetings = meetings.concat((team.items || []).filter((x) => x.google || !gStarts.has(x.start)).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end,
+        time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0"), note: (x.movedFrom ? (dayName(x.movedFrom) === dayName(x.start) ? "was " + new Date(x.movedFrom).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "moved from " + dayName(x.movedFrom)) + " (Slack) · " : "") + (x.where ? x.where + " · " : "") + "reminder 5 min before", ...(x.link || (team.link && !x.google) ? { url: x.link || team.link } : {}) })));
       leave = g.settings && Array.isArray(g.settings.myLeave) ? g.settings.myLeave : [];
       openAll = g.insOpenCache && Array.isArray(g.insOpenCache.tasks) ? g.insOpenCache : openAll;
       // A time (or cancel) announced in Slack for a company event wins over the calendar's (meetMine.moved, background meetTick).

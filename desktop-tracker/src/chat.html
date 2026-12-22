@@ -167,7 +167,7 @@
     }
     const live = run.idle ? 0 : Math.max(0, Date.now() - run.startMs), tgt = run.today && run.today.targetMs;
     $("rdc").hidden = !tgt;
-    if (tgt) { const d = run.today.closedMs + live, p = d / tgt; $("rdt").textContent = "Today " + hm(d) + " / " + hm(tgt); $("rdb").style.width = Math.min(100, p * 100) + "%"; $("rdb").style.backgroundColor = ssColor(p, true); }
+    if (tgt) { const d = run.today.closedMs + (run.idle ? 0 : Math.max(0, Date.now() - Math.max(run.startMs, new Date().setHours(0, 0, 0, 0)))), p = d / tgt; $("rdt").textContent = "Today " + hm(d) + " / " + hm(tgt); $("rdb").style.width = Math.min(100, p * 100) + "%"; $("rdb").style.backgroundColor = ssColor(p, true); }
     $("rtc").hidden = !!run.idle; $("rcells").hidden = !!run.idle && !tgt;
     if (run.idle) { box.classList.remove("over"); return; }
     const spent = (Number(run.baseMs) || 0) + live, est = Number(run.estimateMs) || 0, over = est && spent - est >= 60000;

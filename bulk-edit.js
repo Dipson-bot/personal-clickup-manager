@@ -316,6 +316,7 @@ function bkMergePeople(current, found, selfId) {
   const closeWho = () => { const box = $("bkWhoList"); if (box) box.hidden = true; whoHi = -1; $("bkWhoSearch").setAttribute("aria-expanded", "false"); };
   // Pick a person by ID from the roster - never from typed text.
   function chooseWho(id, name) {
+    if (running) return; // a batch is changing these tasks: stay on this person until it's done
     const want = String(id == null ? "" : id);
     if (want && want !== myId && !people.some((p) => String(p.id) === want)) return; // not ours: ignore
     const same = scopeId === want;
@@ -632,17 +633,17 @@ function bkMergePeople(current, found, selfId) {
     paintComment();
   }
 
-  async function runBatch(items, makeChange, label, comment) {
+  async function runBatch(items, makeChange, label, comment, scope = scopeId) {
     running = true;
     renderCount();
     const res = $("bkResult");
     res.hidden = false;
-    const undo = [];
+    const undo = [], failed = [];
     let ok = 0, skip = 0, fail = 0, noComment = 0;
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       res.textContent = label + "… " + (i + 1) + " of " + items.length;
-      const r = await send({ type: "CLICKUP_BULK_ONE", taskId: it.id, change: makeChange(it), assignee: scopeId, comment: comment || undefined, _batch: 1 }, 120000);
+      const r = await send({ type: "CLICKUP_BULK_ONE", taskId: it.id, change: makeChange(it), assignee: scope, comment: comment || undefined, _batch: 1 }, 120000);
       if (r && r.ok) {
         ok++;
         // The change is what the owner asked for, so a task whose comment failed
@@ -651,12 +652,12 @@ function bkMergePeople(current, found, selfId) {
         else results.set(it.id, { kind: "ok" });
         if (r.before) undo.push({ id: it.id, name: it.name, before: r.before });
       } else if (r && r.skipped) { skip++; results.set(it.id, { kind: "skip", title: r.error || "skipped" }); }
-      else { fail++; results.set(it.id, { kind: "no", title: (r && (r.error || r.reason)) || "no reply" }); }
+      else { fail++; failed.push(it); results.set(it.id, { kind: "no", title: (r && (r.error || r.reason)) || "no reply" }); }
       render();
     }
     send({ type: "CLICKUP_REFRESH", includeTasks: true, forceWeeks: true }, 60000);
     running = false;
-    return { ok, skip, fail, noComment, undo };
+    return { ok, skip, fail, noComment, undo, failed };
   }
 
   $("bkApply").onclick = () => {
@@ -683,7 +684,7 @@ function bkMergePeople(current, found, selfId) {
       const items = ids.map((id) => { const t = tasks.find((x) => String(x.id) === id); return { id, name: (t && t.name) || "" }; });
       const out = await runBatch(items, () => c.change, "Changing", cmt);
       if (out.undo.length) {
-        try { await chrome.storage.local.set({ bulkUndo: { at: Date.now(), text: c.text.replace("{n}", n), items: out.undo } }); } catch (e) {}
+        try { await chrome.storage.local.set({ bulkUndo: { at: Date.now(), text: c.text.replace("{n}", n), items: out.undo, assignee: scopeId } }); } catch (e) {}
       }
       showSummary(out, true);
       await load(true);
@@ -708,9 +709,11 @@ function bkMergePeople(current, found, selfId) {
     try { saved = (await chrome.storage.local.get("bulkUndo")).bulkUndo; } catch (e) {}
     if (!saved || !Array.isArray(saved.items) || !saved.items.length) { $("bkResult").textContent = "Nothing to undo."; return; }
     results.clear();
-    const out = await runBatch(saved.items, (it) => ({ kind: "restore", before: it.before }), "Undoing");
-    try { await chrome.storage.local.remove("bulkUndo"); } catch (e) {}
-    $("bkResult").innerHTML = "<span>Undone: " + out.ok + " task" + (out.ok === 1 ? "" : "s") + " put back" + (out.fail ? ", " + out.fail + " couldn't be" : "") + ".</span>";
+    const out = await runBatch(saved.items, (it) => ({ kind: "restore", before: it.before }), "Undoing", "", saved.assignee == null ? scopeId : saved.assignee);
+    // The ones ClickUp refused keep their old values, so Undo can be pressed again.
+    try { if (out.failed.length) await chrome.storage.local.set({ bulkUndo: { ...saved, items: out.failed } }); else await chrome.storage.local.remove("bulkUndo"); } catch (e) {}
+    $("bkResult").innerHTML = "<span>Undone: " + out.ok + " task" + (out.ok === 1 ? "" : "s") + " put back" + (out.fail ? ", " + out.fail + " couldn't be (point at ✗ for why)" : "") + ".</span>";
+    if (out.fail) { const b = document.createElement("button"); b.textContent = "Try those again"; b.onclick = undoLast; $("bkResult").appendChild(b); }
     await load(true);
   }
 
@@ -763,8 +766,15 @@ function bkMergePeople(current, found, selfId) {
     const row = chip.closest(".bk-row");
     const t = row && tasks.find((x) => String(x.id) === row.dataset.id);
     if (!t || running || chip._editing) return;
-    chip._editing = true;
     const isStart = chip.classList.contains("bk-start");
+    if (isStart && window.PcmCalendar) {
+      window.PcmCalendar.pick(chip, { value: Number(t.startDateMs) || 0, canClear: !!t.startDateMs, what: "start date", onPick: (ms) => {
+        if (!ms) { if (t.startDateMs) saveOne(t, { kind: "start", mode: "clear" }, chip); return; }
+        if (!t.startDateMs || isoDay(t.startDateMs) !== isoDay(ms)) saveOne(t, { kind: "start", mode: "set", dayMs: fromIso(isoDay(ms)) }, chip);
+      } });
+      return;
+    }
+    chip._editing = true;
     const input = document.createElement("input");
     input.className = "bk-edit";
     if (isStart) {

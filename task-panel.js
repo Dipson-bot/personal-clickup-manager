@@ -371,9 +371,10 @@
     if (!pick) return w;
     // a duplicated / renamed copy: more than one tab looks like What's Next - say so where it's used
     const alike = r.tabs.filter((t) => t.task !== false && wnIsWn(t.name)).map((t) => String(t.name));
-    const next = { ...c, tab: { gid: pick.tab.gid, name: pick.tab.name, at: Date.now(), alike: alike.length > 1 ? alike : undefined } };
+    const cfg2 = ((await chrome.storage.local.get("wnCfg").catch(() => ({}))).wnCfg) || {}; // read again: it may have changed meanwhile
+    const next = { ...(cfg2[w.key] || {}), tab: { gid: pick.tab.gid, name: pick.tab.name, at: Date.now(), alike: alike.length > 1 ? alike : undefined } };
     if (pick.dropPin) delete next.pin;
-    cfg[w.key] = next; await chrome.storage.local.set({ wnCfg: cfg }).catch(() => {});
+    cfg2[w.key] = next; await chrome.storage.local.set({ wnCfg: cfg2 }).catch(() => {});
     return { ...w, orig: safeUrl(wnWithGid(w.base || w.orig, pick.tab.gid)), tab: pick.tab.name, alike: next.tab.alike };
   }
   // tabs [{ name, gid, task }], gid = the link's tab, pin = { gid, name } picked by hand. Pure (tested).
@@ -2080,6 +2081,14 @@
       atRow.hidden = false;
     };
     noAt.onclick = () => { atRow.hidden = true; };
+    // What's typed here, kept over a reload of the panel (load()).
+    ta._keep = () => ({ taskId: String(d.id), text: ta.value, editing, editAt, editSt, attached });
+    ta._restore = (k) => {
+      if (!k.text.trim()) return;
+      ta.value = k.text; editing = k.editing; editAt = k.editAt; editSt = k.editSt; attached = k.attached || [];
+      if (editing) later.textContent = "Save for when I complete it";
+      paintPrev();
+    };
     // The comments waiting for the task to be completed.
     const heldBox = el("div", "pcm-held");
     sec.append(more, list, heldBox, box); // earlier comments above, newest just over the box
@@ -2107,7 +2116,7 @@
           else { now.disabled = false; now.textContent = "Send now"; msg.className = "pcm-err"; msg.textContent = "Couldn't post: " + ((res && res.error) || "no reply"); }
         };
         const edit = el("button", "pcm-btn", "Edit"); edit.type = "button";
-        edit.onclick = () => { ta.value = c.text; editing = c.id; editAt = c.sendAt || 0; editSt = c.status || ""; later.textContent = "Save for when I complete it"; if (c.sendAt) atBtn.onclick(); ta.focus(); };
+        edit.onclick = () => { if (ta.value.trim() && editing !== c.id && !confirm("Replace what you've typed in the comment box?")) return; ta.value = c.text; editing = c.id; editAt = c.sendAt || 0; editSt = c.status || ""; later.textContent = "Save for when I complete it"; if (c.sendAt) atBtn.onclick(); ta.focus(); };
         const del = el("button", "pcm-btn", "Delete"); del.type = "button";
         del.onclick = async () => { if (!confirm("Delete this waiting comment?")) return; const res = await send({ type: "HELD_COMMENTS", op: "delete", taskId: d.id, id: c.id }); if (res && res.ok) paintHeld(res.list); };
         if (c.sendAt) mode.hidden = true; // it goes at its time (completing the task first still asks)
@@ -2418,6 +2427,8 @@
       ta.addEventListener("drop", (e) => { const fl = [...((e.dataTransfer && e.dataTransfer.files) || [])]; if (fl.length) { e.preventDefault(); e.stopPropagation(); uploadInto(ta, d.id, fl, msg); } });
       cancel.onclick = () => { if (ta.value === from || confirm("Discard your changes to the description?")) buildDescription(ds, d); };
       let expected = from;
+      ta._keep = () => (ta.value === from ? null : { text: ta.value, expected });
+      ta._restore = (k) => { ta.value = k.text; expected = k.expected; };
       const submit = async () => {
         save.disabled = true; save.textContent = "Saving…";
         const res = await send({ type: "CLICKUP_TASK_DESCRIPTION", taskId: d.id, text: ta.value, expected });
@@ -3489,7 +3500,7 @@
     const ul = el("ul", "pcm-wncmp");
     for (const x of diff) {
       const li = el("li", "warn", "\u26A0 " + x.d.name + " (row " + x.r.row.n + (x.r.byName ? ", matched by name" : "") + "): ");
-      const cut = (v) => { v = String(dv(v)).replace(/s+/g, " "); return v.length > 70 ? v.slice(0, 70) + "…" : v; };
+      const cut = (v) => { v = String(dv(v)).replace(/\s+/g, " "); return v.length > 70 ? v.slice(0, 70) + "…" : v; };
       li.append(x.r.diffs ? x.r.diffs.map((f) => f.label + " - ClickUp " + cut(f.cuVal) + ", sheet " + cut(f.sheetVal)).join("; ") : "couldn't read the details just now");
       ul.appendChild(li);
     }
@@ -3503,6 +3514,9 @@
   async function load(p, id, force) {
     // A draft made in the extension (local-tasks.js): nothing to fetch.
     if (/^local-/.test(String(id)) && window.PcmLocalTasks) { window.PcmLocalTasks.fill(p, id); return; }
+    // Reloading the same task (new status, roadblock, Refresh): what's typed is put back after.
+    const oldCmt = p.querySelector(".pcm-cmt"), oldDesc = p.querySelector(".pcm-desc-ta");
+    if (oldCmt && oldCmt._keep) { const k = oldCmt._keep(); p._typed = k.taskId === String(id) ? { ...k, desc: oldDesc && oldDesc._keep ? oldDesc._keep() : null } : null; }
     p.textContent = "";
     p.appendChild(el("div", "pcm-note", "Loading task details…"));
     const res = await send({ type: "CLICKUP_TASK_PANEL", taskId: id, force: !!force });
@@ -3514,6 +3528,12 @@
       await enrich(res.data, openClient);
       if (p !== panel) return;
       fill(p, res.data);
+      const typed = p._typed && p._typed.taskId === String(id) ? p._typed : null;
+      p._typed = null;
+      const ta = typed && p.querySelector(".pcm-cmt");
+      if (ta && ta._restore) ta._restore(typed);
+      const eb = typed && typed.desc && p.querySelector(".pcm-edit");
+      if (eb) { eb.click(); const dt = p.querySelector(".pcm-desc-ta"); if (dt && dt._restore) dt._restore(typed.desc); }
       return;
     }
     p.textContent = "";

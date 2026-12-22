@@ -303,13 +303,13 @@
   .pet-card .rk-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
   .pet-card .rk-pmake { margin: 8px 0; font-size: 12px; }
   .pet-card .rk-pmimg { display: block; max-width: 100%; margin: 6px 0; border-radius: 6px; }
-  .pet-card .rk-share button, .pet-card .rk-linkimp button, .pet-card .rk-pmform > button, .pet-card .rk-pmout button { padding: 5px 12px; font-size: 12px; font-weight: 600; border: 1px solid var(--rk-line, #e6c65c); border-radius: 8px; background: var(--rk-btn, #fff); color: inherit; cursor: pointer; line-height: 1.3; flex: none; }
-  .pet-card .rk-share button:hover, .pet-card .rk-linkimp button:hover, .pet-card .rk-pmform > button:hover, .pet-card .rk-pmout button:hover { background: #fff6d6; }
-  .pet-card .rk-pmform > button[data-pmgo] { background: #f5c518; border-color: #e0b000; align-self: flex-start; }
+  .pet-card .rk-share button, .pet-card .rk-linkimp button, .pet-card .rk-pmform > button, .pet-card .rk-pmout button { padding: 5px 12px; font-size: 12px; font-weight: 600; border: 1px solid color-mix(in srgb, var(--text, #18181b) 35%, transparent); border-radius: 8px; background: var(--card, #fff); color: var(--text, #18181b); cursor: pointer; line-height: 1.3; flex: none; }
+  .pet-card .rk-share button:hover, .pet-card .rk-linkimp button:hover, .pet-card .rk-pmform > button:hover, .pet-card .rk-pmout button:hover { background: color-mix(in srgb, var(--st-brand, #fac724) 22%, var(--card, #fff)); }
+  .pet-card .rk-pmform > button[data-pmgo] { background: #f5c518; border-color: #e0b000; color: #3a2a00; align-self: flex-start; }
   .pet-card .rk-pmbox { position: relative; }
   .pet-card .rk-pmbox .rk-pmcopy { position: absolute; top: 6px; right: 18px; z-index: 1; }
   .pet-card .rk-pmout input[data-pmmodel] { flex: 1; min-width: 220px; font-size: 12px; padding: 4px 8px; }
-  .pet-card .rk-btnmsg { font-size: 12px; font-weight: 600; margin-left: 8px; color: #8a5a00; align-self: center; }
+  .pet-card .rk-btnmsg { font-size: 12px; font-weight: 600; margin-left: 8px; color: var(--text, #18181b); align-self: center; }
   .pet-card .rk-syncmsg { font-size: 12px; font-weight: 600; margin-left: 6px; }
   .pet-card .rk-cutas { display: flex; gap: 6px; align-items: center; font-size: 12px; margin: 6px 0; }
   .pet-card .rk-cutas select { max-width: 100%; min-width: 0; flex: 1; }
@@ -839,6 +839,42 @@
     o.list.push({ src, name: String(name || "My look").slice(0, 40) }); o.pick = o.list.length - 1; // eyes and badge: fillEyes after saving
     await putOwn(o);
   }
+  // A looks file (Export my looks): its looks, checked and cleaned.
+  function readLooks(txt) { let d; try { d = JSON.parse(txt); } catch (e) { throw new Error("That isn\u2019t a looks file."); }
+    const L = d && d.pcmLooks === 1 && d.look && Array.isArray(d.look.list) ? d.look : null; if (!L) throw new Error("That isn\u2019t a looks file (use Export my looks to make one).");
+    const img = (v) => typeof v === "string" && OK_SRC.test(v), txt40 = (v) => (typeof v === "string" ? v.slice(0, 120) : undefined);
+    const clean = L.list.slice(0, 2000).filter((x) => x && img(x.src)).map((x) => { const y = { src: x.src, name: txt40(x.name), set: txt40(x.set), group: txt40(x.group), note: txt40(x.note), day: false, pin: false };
+      for (const k of ["mini", "small", "body", "aura"]) if (img(x[k])) y[k] = x[k];
+      for (const k of ["poses", "smallPoses"]) if (Array.isArray(x[k]) && x[k].every(img)) y[k] = x[k].slice(0, 8);
+      for (const k of ["eyes", "badge", "tail", "move", "tone", "bv", "eyesTried", "stay"]) if (x[k] !== undefined && JSON.stringify(x[k]).length < 2000000) y[k] = x[k];
+      return y; });
+    return { d, L, clean };
+  }
+  const sameLook = (x, y) => (y.poses && x.poses && x.name && x.name === y.name && (!x.set || x.set === y.set)) || x.src === y.src;
+  const packGet = (id, head) => fetch("https://drive.usercontent.google.com/download?id=" + encodeURIComponent(id) + "&export=download&confirm=t", { credentials: "omit", cache: "no-store", headers: head ? { Range: "bytes=0-15" } : {} });
+  // Team looks arrive by themselves for anyone who has used Get team looks. A 16-byte request tells when the shared file last changed;
+  // only then is it downloaded. teamLooksGot.keys = every look offered so far, so one you removed stays removed.
+  async function teamLooksAuto() {
+    const g = await chrome.storage.local.get(["teamLooksAsk"]); if (Date.now() - (Number(g.teamLooksAsk) || 0) < 3 * 3600000) return;
+    await chrome.storage.local.set({ teamLooksAsk: Date.now() });
+    await new Promise((ok) => chrome.runtime.sendMessage({ type: "LOOKS_PACK_GET" }, () => { void chrome.runtime.lastError; ok(); })); // the team may have a new link
+    const { teamLooksPack: p, teamLooksGot: got, petOwnLook: mine } = await chrome.storage.local.get(["teamLooksPack", "teamLooksGot", "petOwnLook"]);
+    if (!p || !p.id || (!got && !ownSet({ petOwnLook: mine }).list.length)) return; // never used it
+    const h = await packGet(p.id, true), mod = h.headers.get("last-modified") || "";
+    if (!h.ok || !mod || !/^\s*\{/.test((await h.text()).slice(0, 16)) || (got && got.id === p.id && got.mod === mod)) return;
+    const r = await packGet(p.id); if (!r.ok) return;
+    const { clean } = readLooks(await r.text());
+    const g2 = await chrome.storage.local.get(["petOwnLook", "teamLooksGot"]), o = ownSet({ petOwnLook: g2.petOwnLook }), was = g2.teamLooksGot; // read again: the download takes a while
+    const has = (y) => o.list.some((x) => sameLook(x, y)), used = was ? !was.no : clean.filter(has).length >= 3; // older versions kept no note: having 3 of the team's looks means it was used
+    const keys = new Set(((was && was.keys) || []).concat(clean.map(ownKey))), old = new Set((was && was.keys) || []);
+    const add = used ? clean.filter((y) => !old.has(ownKey(y)) && !has(y)) : [];
+    const room = OWN_MAX * 5 - o.list.reduce((n, x) => n + x.src.length, 0); while (add.length && add.reduce((n, x) => n + x.src.length, 0) > room) keys.delete(ownKey(add.pop())); // the same limit as adding by hand
+    const put = { teamLooksGot: { id: p.id, mod, keys: [...keys], no: !used } };
+    if (add.length) put.petOwnLook = Object.assign({}, g2.petOwnLook, { list: o.list.concat(add), at: Date.now() });
+    await chrome.storage.local.set(put);
+    if (add.length) say(add.length + " new team look" + (add.length === 1 ? "" : "s") + " added: " + add.slice(0, 3).map((x) => x.name).join(", ") + (add.length > 3 ? "\u2026" : ""), 8000);
+  }
+  const teamLooksTick = () => { if (navigator.onLine !== false) navigator.locks.request("pcm-team-looks", { ifAvailable: true }, (l) => (l ? teamLooksAuto() : null)).catch(() => {}); }; // one tab at a time
   // Split a sheet: one picture with several looks on a plain light background -> one transparent square per character,
   // row by row, left to right. All on this computer (canvas), no AI. Text labels, titles and frame lines are left out.
   async function sliceSheet(src) {
@@ -1086,15 +1122,15 @@
     const x = c.getContext("2d", { willReadFrequently: true }); x.imageSmoothingQuality = "high";
     const out = [];
     for (const l of meta.looks) {
-      if (!l.boxes && (l.y + meta.cell > img.naturalHeight || meta.cols * meta.cell > img.naturalWidth)) continue;
+      if (!l.figs && (l.y + meta.cell > img.naturalHeight || meta.cols * meta.cell > img.naturalWidth)) continue;
       const pics = [];
       for (let i = 0; i < meta.cols; i++) {
         x.clearRect(0, 0, S, S);
-        if (l.boxes) { const [bx, by, bw, bh] = l.boxes[i], sd = Math.max(bw, bh), ox = bx - (sd - bw) / 2, oy = by - (sd - bh) / 2, z = S / sd, [cx, cy, cw, ch] = l.cells[i];
-          x.fillStyle = "#00ff00"; x.fillRect(0, 0, S, S); x.save(); x.beginPath(); x.rect((cx - ox) * z, (cy - oy) * z, cw * z, ch * z); x.clip(); x.drawImage(img, ox, oy, sd, sd, 0, 0, S, S); x.restore(); } // only this figure's own cell: no slice of the neighbour
-        else x.drawImage(img, i * meta.cell, l.y, meta.cell, meta.cell, 0, 0, S, S);
+        if (l.figs) { const f = l.figs[i], z = S * 0.94 / Math.max(f.w, f.h), t = document.createElement("canvas"); t.width = f.w; t.height = f.h; t.getContext("2d").putImageData(new ImageData(f.data, f.w, f.h), 0, 0);
+          x.drawImage(t, (S - f.w * z) / 2, (S - f.h * z) / 2, f.w * z, f.h * z); pics.push(c.toDataURL("image/webp", 0.85)); continue; } // already cut out (cutGreen)
+        x.drawImage(img, i * meta.cell, l.y, meta.cell, meta.cell, 0, 0, S, S);
         const d = x.getImageData(0, 0, S, S), A = d.data, bg = new Uint8Array(N), nh = new Uint8Array(N), near = new Uint8Array(N);
-        for (let q = 0; q < N; q++) { const p = q * 4; if (A[p + 1] > 200 && A[p + 1] - Math.max(A[p], A[p + 2]) > 170) bg[q] = 1; }
+        for (let q = 0; q < N; q++) { const p = q * 4; if (A[p + 3] > 60 && A[p + 1] > 200 && A[p + 1] - Math.max(A[p], A[p + 2]) > 170) bg[q] = 1; }
         // only pixels within 3 px of the screen are keyed (edges mixed with it); further in the picture stays solid, green hair too
         for (let y = 0; y < S; y++) for (let X = 0; X < S; X++) { let f = 0; for (let k = -R; k <= R && !f; k++) { const Z = X + k; if (Z >= 0 && Z < S && bg[y * S + Z]) f = 1; } nh[y * S + X] = f; }
         for (let y = 0; y < S; y++) for (let X = 0; X < S; X++) { let f = 0; for (let k = -R; k <= R && !f; k++) { const Z = y + k; if (Z >= 0 && Z < S && nh[Z * S + X]) f = 1; } near[y * S + X] = f; }
@@ -1113,18 +1149,62 @@
     }
     return out;
   }
+  // A 4-poses-a-row sheet on a green screen, cut into its figures. The green is measured, not assumed; a glow painted over it
+  // becomes a see-through glow; a figure that reaches over its cell's line (a beam, antlers) is kept whole.
+  function cutGreen(A, w, h, rows) {
+    const N = w * h, med = (k) => { const v = []; for (let X = 0; X < w; X += 3) for (const Y of [1, 2, h - 3, h - 2]) v.push(A[(Y * w + X) * 4 + k]); return v.sort((p, q) => p - q)[v.length >> 1]; };
+    const bg = [med(0), med(1), med(2)], G = bg[1] - Math.max(bg[0], bg[2]); if (G < 90) return null; // not a green screen
+    const sp = new Int16Array(N), al = new Uint8Array(N).fill(255), seen = new Uint8Array(N), st = new Int32Array(N), lv = Array.from({ length: 256 }, () => []); let n = 0;
+    const nb = (q) => { const X = q % w; return [X ? q - 1 : -1, X < w - 1 ? q + 1 : -1, q - w, q + w < N ? q + w : -1]; };
+    for (let q = 0; q < N; q++) { const p = q * 4; sp[q] = A[p + 1] - Math.max(A[p], A[p + 2]); if (sp[q] > G * 0.7 && A[p + 1] > bg[1] * 0.75) { seen[q] = 1; lv[Math.min(255, sp[q])].push(q); } }
+    // from the screen inwards, greenest first, only while the green keeps fading and not through a dark outline:
+    // a glow fades, a green leaf behind its outline does not
+    for (let v = 255; v > 8; v--) while (lv[v].length) { const q = lv[v].pop(), p = q * 4; if (Math.max(A[p], A[p + 1], A[p + 2]) < 110) continue;
+      for (const t of nb(q)) if (t >= 0 && !seen[t] && sp[t] > 8 && sp[t] <= v + 4) { seen[t] = 1; lv[Math.min(v, sp[t])].push(t); } }
+    // each mixed pixel = the nearest solid colour over the screen; how much of each gives how see-through it is
+    const from = new Int32Array(N).fill(-1); let ring = [];
+    for (let q = 0; q < N; q++) if (!seen[q]) { from[q] = q; ring.push(q); }
+    while (ring.length) { const nx = []; for (const q of ring) for (const t of nb(q)) if (t >= 0 && from[t] < 0) { from[t] = from[q]; nx.push(t); } ring = nx; }
+    const C = A.slice();
+    for (let q = 0; q < N; q++) { if (!seen[q]) continue; const p = q * 4, f = from[q] * 4, sf = f < 0 ? 0 : Math.min(0, Math.max(-60, C[f + 1] - Math.max(C[f], C[f + 2]))), a = Math.max(0, Math.min(1, 1 - (sp[q] - sf) / (G * 0.95 - sf)));
+      if (a < 0.08) { al[q] = 0; continue; }
+      for (let k = 0; k < 3; k++) A[p + k] = Math.max(0, Math.min(255, Math.round((C[p + k] - (1 - a) * bg[k]) / a)));
+      const m = Math.max(A[p], A[p + 2]); A[p + 1] = Math.min(A[p + 1], Math.max(0, m + sf)); al[q] = Math.round(a * 255); }
+    // dark lines next to the screen (whiskers, outlines) lose its green tint
+    ring = []; for (let q = 0; q < N; q++) if (seen[q]) ring.push(q);
+    const near = seen.slice(); for (let d = 0; d < 4; d++) { const nx = []; for (const q of ring) for (const t of nb(q)) if (t >= 0 && !near[t]) { near[t] = 1; nx.push(t); const p = t * 4, m = Math.max(A[p], A[p + 2]); if (m < 80 && A[p + 1] < 115) A[p + 1] = Math.min(A[p + 1], m); } ring = nx; }
+    // the separate pieces (faint glow does not join two figures)
+    const id = new Int32Array(N), parts = [null];
+    for (let s0 = 0; s0 < N; s0++) { if (id[s0] || al[s0] < 110) continue; const P = { n: 0, x: 0, y: 0, a: w, b: h, e: 0, f: 0 }, k = parts.length; id[s0] = k; st[0] = s0; n = 1;
+      while (n) { const q = st[--n], X = q % w, Y = (q - X) / w; P.n++; P.x += X; P.y += Y; P.a = Math.min(P.a, X); P.e = Math.max(P.e, X); P.b = Math.min(P.b, Y); P.f = Math.max(P.f, Y);
+        for (const t of [X ? q - 1 : -1, X < w - 1 ? q + 1 : -1, q - w, q + w]) if (t >= 0 && t < N && !id[t] && al[t] >= 110) { id[t] = k; st[n++] = t; } }
+      parts.push(P); }
+    const cw = w / 4, ch = h / rows, cellOf = (X, Y) => Math.min(rows - 1, Math.floor(Y / ch)) * 4 + Math.min(3, Math.floor(X / cw)), main = Array(rows * 4).fill(null);
+    // two figures that touch make one piece: that one is shared out by the cell lines
+    for (const P of parts.slice(1)) { P.big = P.e - P.a > cw * 1.5 || P.f - P.b > ch * 1.5; P.c = P.big ? -1 : cellOf(P.x / P.n, P.y / P.n); if (!P.big && (!main[P.c] || P.n > main[P.c].n)) main[P.c] = P; }
+    // small pieces (petals, drops) go with the nearest figure
+    for (const P of parts.slice(1)) { if (P.big || main[P.c] === P || P.n > cw * ch * 0.05) continue; const X = P.x / P.n, Y = P.y / P.n; let best = 1e9;
+      main.forEach((M, c) => { if (!M || M.n < cw * ch * 0.05) return; const d = Math.hypot(Math.max(M.a - X, 0, X - M.e), Math.max(M.b - Y, 0, Y - M.f)); if (d < best) { best = d; P.c = c; } }); }
+    // the faint glow joins the piece it surrounds
+    const own = new Int8Array(N).fill(-1); let cur = [];
+    for (let q = 0; q < N; q++) if (id[q]) { const P = parts[id[q]]; own[q] = P.big ? cellOf(q % w, Math.floor(q / w)) : P.c; cur.push(q); }
+    while (cur.length) { const nx = []; for (const q of cur) { const X = q % w; for (const t of [X ? q - 1 : -1, X < w - 1 ? q + 1 : -1, q - w, q + w]) if (t >= 0 && t < N && own[t] < 0 && al[t]) { own[t] = own[q]; nx.push(t); } } cur = nx; }
+    const figs = [];
+    for (let c = 0; c < rows * 4; c++) { let a0 = w, b0 = h, e0 = -1, f0 = -1; for (let q = 0; q < N; q++) if (own[q] === c) { const X = q % w, Y = (q - X) / w; if (X < a0) a0 = X; if (X > e0) e0 = X; if (Y < b0) b0 = Y; if (Y > f0) f0 = Y; }
+      if (e0 < 0) { figs.push(null); continue; }
+      const W = e0 - a0 + 1, H = f0 - b0 + 1, D = new Uint8ClampedArray(W * H * 4);
+      for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) { const q = (Y + b0) * w + X + a0; if (own[q] !== c) continue; const i = (Y * W + X) * 4; D[i] = A[q * 4]; D[i + 1] = A[q * 4 + 1]; D[i + 2] = A[q * 4 + 2]; D[i + 3] = al[q]; }
+      figs.push({ w: W, h: H, data: D }); }
+    return figs;
+  }
   async function gridMeta(src, sheet) {
     const img = new Image(); img.src = src; await img.decode();
-    const W = img.naturalWidth, H = img.naturalHeight, rows = sheet.names.length, k = Math.min(1, 1200 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k);
+    const W = img.naturalWidth, H = img.naturalHeight, rows = sheet.names.length, k = Math.min(1, 2400 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k);
     const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
-    const A = x.getImageData(0, 0, w, h).data, fg = (X, Y) => { const p = (Y * w + X) * 4; return !(A[p + 1] > 160 && A[p + 1] - Math.max(A[p], A[p + 2]) > 90); };
-    const cw = w / 4, ch = h / rows, looks = [];
-    for (let r = 0; r < rows; r++) { const boxes = [], cells = [];
-      for (let i = 0; i < 4; i++) { const x0 = Math.floor(i * cw), x1 = Math.floor((i + 1) * cw), y0 = Math.floor(r * ch), y1 = Math.floor((r + 1) * ch); let a = x1, b = y1, e = x0, f = y0;
-        for (let Y = y0 + 1; Y < y1 - 1; Y++) for (let X = x0 + 1; X < x1 - 1; X++) if (fg(X, Y)) { if (X < a) a = X; if (X > e) e = X; if (Y < b) b = Y; if (Y > f) f = Y; }
-        if (e <= a || f <= b) { a = x0; b = y0; e = x1; f = y1; } // nothing found: the whole cell
-        const pad = 0.06 * Math.max(e - a, f - b); boxes.push([(a - pad) / k, (b - pad) / k, (e - a + 2 * pad) / k, (f - b + 2 * pad) / k]); cells.push([x0 / k, y0 / k, (x1 - x0) / k, (y1 - y0) / k]); }
-      looks.push({ name: String(sheet.names[r] || "Look " + (r + 1)).slice(0, 40), group: "", note: "", y: 0, boxes, cells }); }
+    const figs = cutGreen(x.getImageData(0, 0, w, h).data, w, h, rows);
+    if (!figs) throw new Error("This sheet needs one flat green background (#00FF00). Ask the image AI for it again, or choose Plain sheet in Cut as.");
+    const looks = [];
+    for (let r = 0; r < rows; r++) { const four = figs.slice(r * 4, r * 4 + 4), nm = String(sheet.names[r] || "Look " + (r + 1)).slice(0, 40); if (four[0]) looks.push({ name: nm, group: "", note: "", y: 0, figs: four.map((f) => f || four[0]) }); }
     return { cols: 4, cell: 0, looks, title: String(sheet.series || "").slice(0, 40) };
   }
   window.PcmRankySheet = { sliceSheet, sheetList, cutPoses, gridMeta };
@@ -1176,11 +1256,11 @@
       + pmOut.map((t, i) => '<div class="rk-pmout"><b>Sheet ' + (i + 1) + "</b>"
         + (G.automationTab ? ' <select data-pmmodel="' + i + '" aria-label="NVIDIA image model">' + (nvLive.length ? nvLive.map((m) => '<option value="' + esc(m) + '"' + (m === G.rankyNvImgModel ? " selected" : "") + ">" + esc(m.split("/")[1]) + "</option>").join("") : '<option value="">' + (nvChecked ? "No NVIDIA picture model answers your key" : "Checking NVIDIA\u2019s picture models\u2026") + "</option>") + '</select> <button type="button" data-pmimg="' + i + '">Try NVIDIA picture</button>' : "")
         + '<div class="rk-pmbox"><button type="button" class="rk-pmcopy" data-pmcopy="' + i + '">Copy</button><pre>' + esc(t) + "</pre></div>" + (pmImg[i] ? '<img class="rk-pmimg" src="' + esc(pmImg[i]) + '" alt="" /><button type="button" data-pmuse="' + i + '">Use this picture</button>' : "") + "</div>").join("") + "</div></details>"
-    + (G.teamLooksPack && G.teamLooksPack.id ? '<div class="rk-share"><button type="button" data-teamlooks title="Adds the looks your team shares that you don\u2019t have yet">Get team looks</button><small>' + esc(G.teamLooksPack.name || "") + (G.teamLooksPack.at ? " \u00b7 updated " + esc(new Date(G.teamLooksPack.at).toLocaleDateString()) : "") + "</small></div>" : "")
+    + (G.teamLooksPack && G.teamLooksPack.id ? '<div class="rk-share"><button type="button" data-teamlooks title="Adds the looks your team shares that you don\u2019t have yet. After that, new ones are added by themselves">Get team looks</button><small>' + esc(G.teamLooksPack.name || "") + (G.teamLooksPack.at ? " \u00b7 updated " + esc(new Date(G.teamLooksPack.at).toLocaleDateString()) : "") + "</small></div>" : "")
     + (G.automationTab ? '<div class="rk-share"><span class="rk-linkimp"><input type="url" data-teamlink placeholder="Google Drive link for your team" aria-label="Team looks link" value="' + esc(G.teamLooksPack && G.teamLooksPack.id ? "https://drive.google.com/file/d/" + G.teamLooksPack.id + "/view" : "") + '" /><button type="button" data-teamlinksave>Save for my team</button></span><details class="rk-teamhow"><summary>How to update the team looks later</summary><ol>'
         + "<li>Ranky \u203a palette icon \u203a \uff0b My own \u203a <b>Export my looks</b> (ranky-looks.json goes to Downloads).</li>"
         + "<li>drive.google.com: right-click your shared looks file \u203a <b>File information</b> \u203a <b>Manage versions</b> \u203a <b>Upload new version</b> \u203a pick the new ranky-looks.json \u203a Close.</li>"
-        + "<li>The link stays the same. Teammates press <b>Get team looks</b>; only new looks are added. Tell them in Slack.</li></ol></details></div>" : "")
+        + "<li>The link stays the same. Teammates who pressed <b>Get team looks</b> before get the new looks by themselves within a few hours; others press it once.</li></ol></details></div>" : "")
     + (G.automationTab ? (() => { const p = G.rankyPackFile, url = p && p.id ? "https://drive.google.com/file/d/" + p.id + "/view" : "";
         return '<div class="rk-share"><label class="rk-ownfile">' + (url ? "Replace shared file" : "Upload a file to share") + ' <input type="file" data-packup accept=".zip,application/zip,.json,application/json,image/png,image/webp,image/jpeg,image/gif" /></label>'
           + (url ? '<span class="rk-linkimp"><input type="text" readonly value="' + esc(url) + '" aria-label="Shared file link" /><button type="button" data-packcopy>Copy link</button></span><small>' + esc(p.name || "") + (p.at ? " \u00b7 updated " + esc(new Date(p.at).toLocaleString()) : "") + "</small>" : "") + "</div>"; })() : "")
@@ -1720,7 +1800,7 @@
             const pp = Array.isArray(G.rankyPromptSheets) && sheetAs >= 0 ? G.rankyPromptSheets[sheetAs + k] : null;
             const meta = sheetList(src) || (pp ? await gridMeta(src, pp) : null), set = fl.name.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").replace(/\s*anime avatars\s*$/i, "").trim().slice(0, 40), set0 = /\d{6}|[0-9a-f]{8}|^(image|img|screenshot|untitled|download)\b/i.test(set) || !/[a-z]{3}/i.test(set) ? "My looks" : set;
             all.push(...(meta ? await cutPoses(src, meta) : (await sliceSheet(src)).map((c, k) => Object.assign(c, { set: set0.charAt(0).toUpperCase() + set0.slice(1), name: set0 + " " + (k + 1) })))); }
-          catch (e) { bad.push(fl.name); } }
+          catch (e) { bad.push(fl.name + (/green background/.test(String(e && e.message)) ? " (" + e.message.replace(/\.$/, "") + ")" : "")); } }
         sheetCuts = all; sheetPick = new Set(all.map((_, i) => i).filter((i) => !ownHas(all[i]))); if (!sheetPick.size && all.length) om("All of these looks are already added. Tick any you want to replace."); if (bad.length) om("Couldn\u2019t read " + bad.join(", ") + "."); }
       finally { sheetBusy = ""; sh.value = ""; paintCard(); } };
     sh.onchange = () => takeSheets(sh.files);
@@ -1729,16 +1809,9 @@
     const ex = of.querySelector("[data-ownexport]"); if (ex) ex.onclick = () => { const o = ownSet(G), S0 = G.settings || {}, data = { pcmLooks: 1, at: Date.now(), look: { list: o.list.map((x) => Object.assign({}, x, { day: false, pin: false })), lists: o.lists, turns: o.turns, turnsMove: o.turnsMove },
         prefs: { byDay: o.byDay, turns: o.turns, turnsMove: o.turnsMove, list: o.lists[o.listOn] ? o.lists[o.listOn].name : "", moveMs: S0.petMoveMs, moveEvery: S0.petMoveEvery, moveDone: S0.petMoveDone, moveOver: S0.petMoveOver } };
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" })); a.download = "ranky-looks.json"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); om("Saved ranky-looks.json (" + o.list.length + " looks). Share it: others use Import looks."); };
-    const takeLooks = async (txt) => { let d; try { d = JSON.parse(txt); } catch (e) { throw new Error("That isn\u2019t a looks file."); }
-      const L = d && d.pcmLooks === 1 && d.look && Array.isArray(d.look.list) ? d.look : null; if (!L) throw new Error("That isn\u2019t a looks file (use Export my looks to make one).");
-      const img = (v) => typeof v === "string" && OK_SRC.test(v), txt40 = (v) => (typeof v === "string" ? v.slice(0, 120) : undefined);
-      const clean = L.list.slice(0, 2000).filter((x) => x && img(x.src)).map((x) => { const y = { src: x.src, name: txt40(x.name), set: txt40(x.set), group: txt40(x.group), note: txt40(x.note), day: false, pin: false };
-        for (const k of ["mini", "small", "body", "aura"]) if (img(x[k])) y[k] = x[k];
-        for (const k of ["poses", "smallPoses"]) if (Array.isArray(x[k]) && x[k].every(img)) y[k] = x[k].slice(0, 8);
-        for (const k of ["eyes", "badge", "tail", "move", "tone", "bv", "eyesTried", "stay"]) if (x[k] !== undefined && JSON.stringify(x[k]).length < 2000000) y[k] = x[k];
-        return y; });
+    const takeLooks = async (txt) => { const { d, L, clean } = readLooks(txt);
       let added = 0, lists = 0; const fresh = !ownSet(G).list.length, P = fresh && d.prefs && typeof d.prefs === "object" ? d.prefs : null; // starting settings only for someone with no looks yet
-      await ownDo((o) => { for (const y of clean) if (!o.list.some((x) => (y.poses && x.poses && x.name && x.name === y.name && (!x.set || x.set === y.set)) || x.src === y.src)) { o.list.push(y); added++; }
+      await ownDo((o) => { for (const y of clean) if (!o.list.some((x) => sameLook(x, y))) { o.list.push(y); added++; }
         for (const l of Array.isArray(L.lists) ? L.lists : []) if (l && typeof l.name === "string" && Array.isArray(l.marks) && o.lists.length < 30 && !o.lists.some((m) => m.name.toLowerCase() === l.name.toLowerCase())) { o.lists.push({ name: l.name.slice(0, 40), marks: l.marks.filter((k) => typeof k === "string").slice(0, 2000), turns: Number(l.turns) || 0, turnsMove: !!l.turnsMove, byDay: !!l.byDay }); lists++; }
         if (P) { o.byDay = !!P.byDay; o.turnsMove = !!P.turnsMove; o.turns = Math.max(0, Math.min(1440, Number(P.turns) || 0)); const k = o.lists.findIndex((l) => typeof P.list === "string" && l.name.toLowerCase() === P.list.toLowerCase()); if (k >= 0) { o.listOn = k; const m = new Set(o.lists[k].marks); o.list.forEach((x) => { x.day = m.has(ownKey(x)); }); } } })();
       if (P) { const patch = { petLook: "own" }; if ([900, 1500, 2500, 4000].includes(Number(P.moveMs))) patch.petMoveMs = Number(P.moveMs); if (Number.isFinite(Number(P.moveEvery))) patch.petMoveEvery = Math.max(-1, Math.min(240, Number(P.moveEvery))); if (typeof P.moveDone === "boolean") patch.petMoveDone = P.moveDone; if (typeof P.moveOver === "boolean") patch.petMoveOver = P.moveOver;
@@ -1806,9 +1879,9 @@
     const dg = of.querySelector("[data-owndrivego]"); if (dg && G.automationTab) dg.onclick = () => { const id = driveId(of.querySelector("[data-owndrive]").value); if (!id) return om("Paste a Google Drive file link (Share > Copy link)."); getDrive(id, dg); };
     async function getDrive(id, dg) {
       dg.disabled = true; om("Downloading\u2026");
-      try { const r = await fetch("https://drive.usercontent.google.com/download?id=" + encodeURIComponent(id) + "&export=download&confirm=t", { credentials: "omit" }); if (!r.ok) throw new Error("Drive said " + r.status + ".");
+      try { const r = await packGet(id); if (!r.ok) throw new Error("Drive said " + r.status + ".");
         const b = await r.blob(), head = new Uint8Array(await b.slice(0, 8).arrayBuffer()), t = String.fromCharCode(...head);
-        if (/^\s*\{/.test(t)) await takeLooks(await b.text());
+        if (/^\s*\{/.test(t)) { const txt = await b.text(); await takeLooks(txt); if (dg.hasAttribute("data-teamlooks")) await chrome.storage.local.set({ teamLooksGot: { id, mod: r.headers.get("last-modified") || "", keys: readLooks(txt).clean.map(ownKey), no: false } }); } // from now on new team looks come by themselves
         else if (t.startsWith("PK")) await takeSheets([new File([b], "looks.zip", { type: "application/zip" })]);
         else if (t.startsWith("\x89PNG") || t.startsWith("RIFF") || t.startsWith("GIF8") || t.startsWith("\xff\xd8")) await takeSheets([new File([b], (r.headers.get("content-disposition") || "").match(/filename="?([^";]+)/)?.[1] || "looks.png", { type: b.type || "image/png" })]);
         else throw new Error("Couldn\u2019t download it: set the file to \u201cAnyone with the link\u201d in Drive.");
@@ -2025,6 +2098,7 @@
   setTimeout(keepColor, 1500);
   new MutationObserver(() => { mood = ""; paint(); setTimeout(keepColor, 100); }).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "data-pal-light", "data-pal-dark"] }); // theme, palette, rail, weather on/off
   load();
+  setTimeout(teamLooksTick, 20000); setInterval(teamLooksTick, 30 * 60000); // it asks Drive at most every 3 hours
   // Ranky waves hello, then waves again every 20 to 35 s (now and then another trick) - the same as the desktop Ranky.
   // Calm Ranky (General › Features) skips all of this: it only moves when something happens or when you play with it.
   const calm = () => !!(G.settings && G.settings.petCalm);
