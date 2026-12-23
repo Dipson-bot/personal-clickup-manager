@@ -11,6 +11,15 @@ static WANT: LazyLock<Mutex<HashMap<String, (Value, i64)>>> = LazyLock::new(Defa
 static CMDS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
 pub fn on() -> bool { win::is("cheatAuto", false) && EXT.lock().unwrap()["tab"] == true }
+/// "/automation [on|off]" in the comment box; unknown to anyone whose extension doesn't have that tab on.
+pub fn command(c: &str) -> Value {
+    let c = c.trim().to_lowercase();
+    let w: Vec<&str> = c.split_whitespace().collect();
+    if EXT.lock().unwrap()["tab"] != true || !matches!(w[..], ["/automation"] | ["/automation", "on" | "off"]) { return json!({ "ok": false, "error": "Unknown command" }); }
+    let on = w.last() != Some(&"off");
+    win::put("cheatAuto", json!(on));
+    json!({ "ok": true, "msg": if on { "Automation is in the ▾ menu ✓" } else { "Automation hidden" } })
+}
 fn ext_setup(id: &str) -> Value {
     let e = EXT.lock().unwrap();
     let s = &e["setup"][id];

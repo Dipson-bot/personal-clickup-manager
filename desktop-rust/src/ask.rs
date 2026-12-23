@@ -1,0 +1,75 @@
+//! What is asked of the extension: the chat's questions (its AI answers them), the mic, the Client Description.
+use crate::{link, page::{self, Kind, Reply}, pet};
+use serde_json::{json, Value};
+use std::{collections::HashMap, sync::{atomic::{AtomicI64, Ordering}, LazyLock, Mutex}, time::Duration};
+
+enum What { Chat, Mic, Desc(Reply) }
+static OPEN: LazyLock<Mutex<HashMap<i64, What>>> = LazyLock::new(Default::default);
+static NEXT: AtomicI64 = AtomicI64::new(0);
+const NO_CHROME: &str = "The extension didn't pick that up. Is Chrome open with Personal ClickUp Manager in it? Try again in a moment.";
+
+fn later(s: u64, f: impl FnOnce() + Send + 'static) { std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(s)); f(); }); }
+fn put(what: What, mut q: Value) -> i64 {
+    let id = NEXT.fetch_add(1, Ordering::Relaxed) + 1;
+    q["id"] = json!(id);
+    OPEN.lock().unwrap().insert(id, what);
+    link::ask(q);
+    id
+}
+/// Something is still being answered: the chat's page has to stay.
+pub fn busy() -> bool { !OPEN.lock().unwrap().is_empty() }
+pub fn listening() -> bool { OPEN.lock().unwrap().values().any(|w| matches!(w, What::Mic)) }
+
+pub fn chat(q: &str, past: &str, files: &Value) -> i64 {
+    // pictures (shrunk by the page) and text files
+    let files: Vec<Value> = files.as_array().into_iter().flatten().take(4).filter_map(|f| {
+        let name: String = f["name"].as_str().unwrap_or("file").chars().take(80).collect();
+        match f["kind"].as_str()? {
+            "image" => f["url"].as_str().filter(|u| u.starts_with("data:image/") && u.len() < 4_000_000).map(|u| json!({ "kind": "image", "name": name, "url": u })),
+            "text" => Some(json!({ "kind": "text", "name": name, "text": f["text"].as_str().unwrap_or("").chars().take(30_000).collect::<String>() })),
+            _ => None,
+        }
+    }).collect();
+    let cut = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
+    let id = put(What::Chat, json!({ "q": cut(q, 2000), "past": cut(past, 1500), "files": files }));
+    later(45, move || if link::unask(id) { answer(id, NO_CHROME); });
+    later(180, move || answer(id, "No answer came back this time. Ask me again in a moment."));
+    id
+}
+/// The extension opens its small listening window in Chrome.
+pub fn listen() -> Option<i64> {
+    if !link::met() { return None; }
+    let id = put(What::Mic, json!({ "q": "", "listen": true }));
+    later(40, move || { link::unask(id); heard(id, "", "timeout"); });
+    Some(id)
+}
+pub fn describe(text: &str, to: Reply) {
+    let id = put(What::Desc(to), json!({ "q": "\u{1}clientdesc", "past": "", "files": [{ "kind": "text", "name": "Description", "text": text.chars().take(20_000).collect::<String>() }] }));
+    later(90, move || { link::unask(id); answer(id, &json!({ "ok": false, "error": NO_CHROME }).to_string()); });
+}
+
+fn answer(id: i64, text: &str) {
+    let Some(what) = OPEN.lock().unwrap().remove(&id) else { return };
+    match what {
+        What::Mic => {}
+        What::Desc(to) => to.send(serde_json::from_str(text).ok().filter(Value::is_object).unwrap_or(json!({ "ok": false, "error": "The AI couldn't write it just now." }))),
+        What::Chat => {
+            let text: String = text.chars().take(2000).collect();
+            if !page::chat_open() { pet::say(&text); } // closed meanwhile: he says it himself (and the chat keeps it)
+            page::tell(Kind::Chat, "answer", json!({ "id": id, "text": text }));
+        }
+    }
+}
+fn heard(id: i64, text: &str, error: &str) {
+    if OPEN.lock().unwrap().remove(&id).is_none() { return; }
+    page::tell(Kind::Chat, "heard", json!({ "id": id, "text": text.chars().take(400).collect::<String>(), "error": error.chars().take(40).collect::<String>() }));
+    page::front();
+}
+/// What came back.
+pub fn answered(list: &Value) {
+    for a in list.as_array().into_iter().flatten().take(5) {
+        let Some(id) = a["id"].as_i64() else { continue };
+        let s = |k: &str| a[k].as_str().unwrap_or("");
+        if a.get("heard").is_some() || a.get("listenErr").is_some() { heard(id, s("heard"), s("listenErr")); } else { answer(id, s("text")); }
+    }
+}

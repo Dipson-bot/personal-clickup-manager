@@ -1,5 +1,5 @@
 //! Everything that waits for ClickUp, on its own thread: one thing at a time, so an answer is never older than the last change.
-use crate::{auto, clickup::{ClickUp, Fail, Run}, link, rules::{self, Task}, strip, win};
+use crate::{ask, auto, clickup::{good_id, ClickUp, Fail, Run}, link, page::{self, Kind, Reply}, rules::{self, Task}, strip, win};
 use serde_json::{json, Value};
 use std::{sync::{mpsc::{channel, RecvTimeoutError, Sender}, Mutex, OnceLock}, time::Duration};
 
@@ -20,12 +20,18 @@ pub struct State {
     pub error: String,
     /// "Stopping…" while ClickUp hasn't answered yet
     pub busy: String,
+    /// comments by others on the running task, not looked at yet
+    pub news: usize,
+    pub me: String,
 }
 #[derive(Clone, Debug, PartialEq)]
-pub enum Act { Nothing, Stop, Done, DoneToday, Extra(&'static str), Resume, Start(String),
+pub enum Act { Nothing, Stop, Done, DoneToday, Extra(String), Resume, Start(String),
     /// the start date (else the due date), 0 = none
     Date(bool, i64) }
-pub enum Job { Refresh, SignIn(String, String), SignOut, Do(Act) }
+impl Act { pub fn extra(note: &str) -> Self { Act::Extra(note.into()) } }
+pub enum Job { Refresh, SignIn(String, String), SignOut, Do(Act, Option<Reply>),
+    /// what a page asked for, by name ("details", "comment"…)
+    Page(Value, Reply), Comments }
 
 static ST: Mutex<Option<State>> = Mutex::new(None);
 static JOBS: OnceLock<Sender<Job>> = OnceLock::new();
@@ -37,6 +43,7 @@ pub static NOTICES: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 pub fn heard(m: &Value) {
     if let Some(n) = m["notices"].as_array() { *NOTICES.lock().unwrap() = n.iter().take(30).cloned().collect(); }
     if m["auto"].is_object() { auto::heard(&m["auto"]); }
+    ask::answered(&m["chatAnswers"]);
     if let Some(w) = m["warnEmpty"].as_bool() { win::put("warnEmpty", json!(w)); }
     strip::heard(m);
     // the extension hands over its own ClickUp connection when this app has none
@@ -53,12 +60,31 @@ pub fn says(m: &Value) -> Value {
 pub fn state() -> State { ST.lock().unwrap().clone().unwrap_or_default() }
 fn change(f: impl FnOnce(&mut State)) { f(ST.lock().unwrap().get_or_insert_with(State::default)); if let Some(c) = CHANGED.get() { c(); } }
 pub fn send(j: Job) { if let Some(s) = JOBS.get() { let _ = s.send(j); } }
-pub fn act(a: Act) {
+pub fn act(a: Act) { act_for(a, None); }
+pub fn act_for(a: Act, to: Option<Reply>) {
     let st = state();
-    if !st.busy.is_empty() { return; } // one change at a time: a second click does nothing
+    if !st.busy.is_empty() { if let Some(r) = to { r.send(json!({ "ok": false, "error": "Still busy with the last change." })); } return; } // one change at a time
     let say = match &a { Act::Stop => "Stopping…", Act::Done | Act::DoneToday => "Completing…", Act::Date(..) => "Saving the date…", _ if st.run.is_some() => "Switching…", _ => "Starting…" };
     change(|s| { s.busy = say.into(); s.error.clear(); });
-    send(Job::Do(a));
+    send(Job::Do(a, to));
+}
+/// The task's comments were read.
+pub fn seen(id: &str) {
+    let mut s = win::get("commentsSeen");
+    if !s.is_object() || s.as_object().unwrap().len() > 300 { s = json!({}); }
+    s[id] = json!(win::now());
+    win::put("commentsSeen", s);
+    change(|s| s.news = 0);
+}
+/// Reads the running task's comments: the bigger view shows them, the strip counts the new ones.
+fn comments(cu: &ClickUp, id: &str) {
+    let Ok(all) = cu.comments(id) else { return };
+    let at = |c: &Value| c["at"].as_i64().unwrap_or(0);
+    if win::get("commentsSeen")[id].is_null() { let mut s = win::get("commentsSeen"); if !s.is_object() { s = json!({}); } s[id] = json!(all.first().map_or(win::now(), at)); win::put("commentsSeen", s); }
+    let seen = win::get("commentsSeen")[id].as_i64().unwrap_or(0);
+    let news = all.iter().filter(|c| at(c) > seen && c["userId"] != cu.me.as_str()).count();
+    if state().run.is_some_and(|r| r.task == id) { change(|s| s.news = news); }
+    page::tell(Kind::Big, "comments", json!({ "taskId": id, "list": &all[..all.len().min(8)], "seen": seen, "newCount": news }));
 }
 
 pub fn start(changed: fn()) {
@@ -68,7 +94,7 @@ pub fn start(changed: fn()) {
     let token = win::token();
     change(|s| s.signed = token.is_some());
     std::thread::spawn(move || {
-        let mut w = Worker { cu: token.map(|t| ClickUp::new(&t)), denied: 0, resume: None, stopped: None };
+        let mut w = Worker { cu: token.map(|t| ClickUp::new(&t)), denied: 0, resume: None, stopped: None, read: Default::default() };
         w.refresh();
         loop {
             match rx.recv_timeout(Duration::from_secs(60)) {
@@ -84,13 +110,17 @@ pub fn start(changed: fn()) {
                     w.denied = 0;
                     change(|s| { s.signed = true; s.error.clear(); });
                 }
-                Ok(Job::Do(a)) => {
+                Ok(Job::Do(a, to)) => {
                     let r = w.run(a);
                     w.refresh();
+                    let said = match &r { Ok(true) => json!({ "ok": true }), Ok(false) => json!({ "ok": true, "cancelled": true }), Err(e) => json!({ "ok": false, "error": e.text }) };
                     change(|s| { s.busy.clear(); if let Err(e) = r { s.error = e.text; } });
                     link::push(json!({ "type": "timerChanged" }));
+                    if let Some(to) = to { to.send(said); }
                     continue;
                 }
+                Ok(Job::Comments) => { w.read.1 = 0; w.comments(); continue; }
+                Ok(Job::Page(a, to)) => { w.page(a, to); continue; }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             w.refresh();
@@ -98,8 +128,49 @@ pub fn start(changed: fn()) {
     });
 }
 
-struct Worker { cu: Option<ClickUp>, denied: u32, resume: Option<Named>, stopped: Option<Named> }
+struct Worker { cu: Option<ClickUp>, denied: u32, resume: Option<Named>, stopped: Option<Named>, /** comments read: of which task, when */ read: (String, i64) }
 impl Worker {
+    /// Every 3 minutes, or when the running task is another one.
+    fn comments(&mut self) {
+        let (Some(cu), Some(r)) = (&self.cu, state().run) else { return };
+        if self.read.0 == r.task && win::now() - self.read.1 < 180_000 { return; }
+        if self.read.0 != r.task { change(|s| s.news = 0); }
+        self.read = (r.task.clone(), win::now());
+        let cu = cu.twin();
+        std::thread::spawn(move || comments(&cu, &r.task));
+    }
+    /// Reading happens beside, so it never holds up Stop; changing waits its turn here.
+    fn page(&mut self, a: Value, to: Reply) {
+        let st = state();
+        let Some(cu) = self.cu.as_mut() else { return to.send(json!({ "ok": false, "error": "Not connected to ClickUp yet." })) };
+        let id = a["taskId"].as_str().map(String::from).or(st.run.as_ref().map(|r| r.task.clone())).unwrap_or_default();
+        let kind = a["type"].as_str().unwrap_or("").to_string();
+        if kind == "lists" || kind == "details" && good_id(&id) {
+            let cu = cu.twin();
+            std::thread::spawn(move || {
+                let r = if kind == "lists" { cu.lists(a["force"] == true).map(|l| json!({ "ok": true, "lists": l })) } else { cu.details(&id).map(|t| json!({ "ok": true, "task": t })) };
+                to.send(r.unwrap_or_else(|e| json!({ "ok": false, "error": e.text })));
+            });
+            return;
+        }
+        let no = |t: &str| Err(Fail { status: 0, text: t.into() });
+        let r = match kind.as_str() {
+            "note" => match &st.run { Some(r) if good_id(&r.entry) => cu.set_note(&r.entry, a["text"].as_str().unwrap_or("")).map(|_| Value::Null), _ => no("No timer running.") },
+            "create" => {
+                let list = a["listId"].as_str().unwrap_or("");
+                if !good_id(list) { no("Pick the client it's for.") } else {
+                    cu.create(list, &a["fields"]).and_then(|t| { if a["start"] == true { self.run(Act::Start(t["id"].as_str().unwrap_or("").into()))?; link::push(json!({ "type": "timerChanged" })); } Ok(t) })
+                }
+            }
+            _ if !good_id(&id) => no("No task."),
+            "update" => cu.update(&id, &a["fields"]).map(|_| Value::Null),
+            "addTime" => cu.add_time(&id, a["ms"].as_f64().unwrap_or(0.0) as i64).map(|_| Value::Null),
+            "comment" => cu.comment(&id, a["text"].as_str().unwrap_or(""), &a["files"]).map(|_| Value::Null),
+            _ => no("Not available here."),
+        };
+        self.refresh();
+        to.send(match r { Ok(Value::Null) => json!({ "ok": true }), Ok(t) => json!({ "ok": true, "task": t }), Err(e) => json!({ "ok": false, "error": e.text }) });
+    }
     fn sign_out(&mut self) {
         self.cu = None;
         win::save_token(None);
@@ -107,7 +178,7 @@ impl Worker {
     }
     fn refresh(&mut self) {
         match self.read() {
-            Ok(()) => self.denied = 0,
+            Ok(()) => { self.denied = 0; self.comments(); }
             Err(e) => {
                 // taken back or replaced: ask the extension for a new one (twice, so one odd answer doesn't sign out)
                 if e.status == 401 { self.denied += 1; if self.denied >= 2 { self.denied = 0; self.sign_out(); return; } }
@@ -128,14 +199,15 @@ impl Worker {
             task.closed_today = today.iter().filter(|e| e.0 == r.task).map(|e| e.1).sum();
             task.closed_all = cu.total(&r.task, r.start).ok();
         } else { nexts = cu.due_today().unwrap_or_default(); nexts.truncate(3); }
-        let (user, last) = (cu.user.clone(), self.resume.clone().or(self.stopped.clone()));
+        let (me, user, last) = (cu.me.clone(), cu.user.clone(), self.resume.clone().or(self.stopped.clone()));
         change(|s| {
-            s.ready = true; s.user = user; s.run = run; s.task = task; s.nexts = nexts; s.extra = extra; s.last = last;
+            s.ready = true; s.me = me; s.user = user; s.run = run; s.task = task; s.nexts = nexts; s.extra = extra; s.last = last;
             s.today_closed = today.iter().map(|e| e.1).sum(); s.error.clear();
         });
         Ok(())
     }
-    fn run(&mut self, a: Act) -> Result<(), Fail> {
+    /// false: the person said no to a question, or there was nothing to do.
+    fn run(&mut self, a: Act) -> Result<bool, Fail> {
         let no = |t: &str| Err(Fail { status: 0, text: t.into() });
         let st = state();
         let Some(cu) = self.cu.as_mut() else { return no("Not connected to ClickUp yet.") };
@@ -145,22 +217,22 @@ impl Worker {
             Act::Nothing => {}
             Act::Date(start, ms) => { if let Some(r) = st.run { cu.set_date(&r.task, start, ms)?; } }
             Act::Stop => {
-                let Some(r) = run else { return Ok(()) };
+                let Some(r) = run else { return Ok(false) };
                 cu.stop()?;
                 let _ = cu.set_status(&r.task, "to do");
                 if !st.task.extra { self.stopped = Some((r.task, r.name)); }
             }
             Act::Done | Act::DoneToday => {
-                let Some(r) = run else { return Ok(()) };
+                let Some(r) = run else { return Ok(false) };
                 if st.run.as_ref().map(|x| &x.task) != Some(&r.task) { return no("Another task is running now. Look again, then complete it."); }
                 if st.task.extra { return no("The recurring Extra Task can't be completed here."); }
                 let t = cu.task(&r.task, true)?;
                 if rules::file_link_missing(&t.desc) {
                     win::tell(&format!("“{}” can't be completed yet.\n\nIts File: \"\" has no link. Attach the file (or paste its link) in File: \"\" in ClickUp, then complete it.", r.name));
-                    return Ok(());
+                    return Ok(false);
                 }
                 if win::is("warnEmpty", true) && !rules::has_words(&t.desc) && !cu.has_comments(&r.task).unwrap_or(true)
-                    && !win::ask(&format!("“{}” has nothing to show for it yet.\n\nNo Description: \"…\", no File: \"…\" and no comment. Complete it anyway?", r.name)) { return Ok(()); }
+                    && !win::ask(&format!("“{}” has nothing to show for it yet.\n\nNo Description: \"…\", no File: \"…\" and no comment. Complete it anyway?", r.name)) { return Ok(false); }
                 cu.stop()?;
                 let due = if matches!(a, Act::DoneToday) { win::day(win::now(), 0, 17) } else { win::now() };
                 cu.complete(&r.task, due)?;
@@ -168,7 +240,7 @@ impl Worker {
                 if self.stopped.as_ref().is_some_and(|x| x.0 == r.task) { self.stopped = None; }
             }
             Act::Extra(_) | Act::Resume | Act::Start(_) => {
-                let (id, note) = match &a { Act::Extra(n) => (st.extra.map(|e| e.0), *n), Act::Resume => (st.last.map(|l| l.0), ""), Act::Start(id) => (Some(id.clone()), ""), _ => (None, "") };
+                let (id, note) = match &a { Act::Extra(n) => (st.extra.map(|e| e.0), n.as_str()), Act::Resume => (st.last.map(|l| l.0), ""), Act::Start(id) => (Some(id.clone()), ""), _ => (None, "") };
                 let is_extra = matches!(a, Act::Extra(_));
                 let Some(id) = id else { return no(if is_extra { "No Extra Task found for you." } else { "Nothing to start." }) };
                 let notices = NOTICES.lock().unwrap().clone();
@@ -176,12 +248,12 @@ impl Worker {
                     if let Ok(t) = cu.task(&id, false) {
                         if let Some(n) = notices.iter().find(|n| rules::same_name(n["client"].as_str().unwrap_or(""), &t.client)) {
                             let s = |k: &str| n[k].as_str().unwrap_or("").to_string();
-                            if !win::ask(&format!("{} {} for {}\n\n{}\n\nStart “{}” anyway?", s("icon"), s("label"), s("client"), s("summary"), t.name)) { return Ok(()); }
+                            if !win::ask(&format!("{} {} for {}\n\n{}\n\nStart “{}” anyway?", s("icon"), s("label"), s("client"), s("summary"), t.name)) { return Ok(false); }
                         }
                     }
                 }
                 if let Some(r) = run {
-                    if r.task == id && !is_extra { return Ok(()); }
+                    if r.task == id && !is_extra { return Ok(true); }
                     cu.stop()?;
                     if r.task != id {
                         let _ = cu.set_status(&r.task, "to do");
@@ -193,6 +265,6 @@ impl Worker {
                 if matches!(a, Act::Resume) { self.resume = None; self.stopped = None; }
             }
         }
-        Ok(())
+        Ok(true)
     }
 }

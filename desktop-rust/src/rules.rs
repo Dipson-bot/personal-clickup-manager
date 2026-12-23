@@ -53,7 +53,7 @@ fn work_days(from: i64, to: i64) -> i64 {
 }
 
 #[derive(Clone, Default, Debug)]
-pub struct Task { pub name: String, pub url: String, pub client: String, pub desc: String, pub estimate: i64, pub subtasks: i64, pub start: i64, pub due: i64, pub closed_today: i64, pub closed_all: Option<i64>, pub extra: bool }
+pub struct Task { pub name: String, pub url: String, pub client: String, pub desc: String, pub status: String, pub list: String, pub estimate: i64, pub subtasks: i64, pub start: i64, pub due: i64, pub closed_today: i64, pub closed_all: Option<i64>, pub extra: bool }
 #[derive(Clone, Default, Debug)]
 pub struct Now { pub tracked: i64, pub est: i64, pub over: bool, pub today: i64, pub target: i64, pub task_today: i64, pub share: i64 }
 /// Where the running task and the day stand. `start` 0 = no timer.

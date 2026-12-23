@@ -1,7 +1,7 @@
 //! ClickUp's API through Windows' own web functions (its certificates and proxy settings, nothing bundled).
 use crate::{rules::{self, Task}, win::{self, wide}};
 use serde_json::{json, Value};
-use std::{collections::HashMap, ffi::c_void, ptr::{null, null_mut}, sync::OnceLock, time::Duration};
+use std::{collections::{HashMap, HashSet}, ffi::c_void, ptr::{null, null_mut}, sync::{Mutex, OnceLock}, time::Duration};
 use windows_sys::Win32::Networking::WinHttp::*;
 
 pub struct Fail { pub status: u32, pub text: String }
@@ -12,7 +12,7 @@ struct Handle(*mut c_void);
 impl Drop for Handle { fn drop(&mut self) { if !self.0.is_null() { unsafe { WinHttpCloseHandle(self.0); } } } }
 
 /// (status, body, seconds to wait when ClickUp is busy)
-fn http(method: &str, path: &str, token: &str, body: &str) -> Option<(u32, String, u64)> {
+fn http(method: &str, path: &str, token: &str, kind: &str, body: &[u8]) -> Option<(u32, String, u64)> {
     static SESSION: OnceLock<usize> = OnceLock::new();
     // tests only: a pretend ClickUp on this computer
     let local: Option<u16> = if win::hidden() { std::env::var("PCM_API").ok().and_then(|p| p.parse().ok()) } else { None };
@@ -28,7 +28,7 @@ fn http(method: &str, path: &str, token: &str, body: &str) -> Option<(u32, Strin
         if r.0.is_null() { return None; }
         let never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER; // the sign-in goes to ClickUp's address and nowhere else
         WinHttpSetOption(r.0, WINHTTP_OPTION_REDIRECT_POLICY, &never as *const u32 as _, 4);
-        let h = wide(&format!("Authorization: {token}\r\nContent-Type: application/json\r\n"));
+        let h = wide(&format!("Authorization: {token}\r\nContent-Type: {kind}\r\n"));
         if WinHttpSendRequest(r.0, h.as_ptr(), u32::MAX, body.as_ptr() as _, body.len() as u32, body.len() as u32, 0) == 0 || WinHttpReceiveResponse(r.0, null_mut()) == 0 { return None; }
         let number = |what: u32| { let (mut v, mut n) = (0u32, 4u32); if WinHttpQueryHeaders(r.0, what | WINHTTP_QUERY_FLAG_NUMBER, null(), &mut v as *mut u32 as _, &mut n, null_mut()) == 0 { 0 } else { v } };
         let (status, wait) = (number(WINHTTP_QUERY_STATUS_CODE), number(WINHTTP_QUERY_RETRY_AFTER));
@@ -50,7 +50,15 @@ pub fn text(v: &Value) -> String { v.as_str().map(String::from).unwrap_or_else(|
 fn list(v: &Value) -> &[Value] { v.as_array().map_or(&[], |a| a) }
 
 #[derive(Clone, Default, Debug)]
-pub struct Run { pub task: String, pub name: String, pub start: i64 }
+pub struct Run { pub task: String, pub name: String, pub start: i64, pub entry: String, pub note: String }
+/// The lists a new task can go to, kept 6 hours.
+static LISTS: Mutex<(i64, Vec<Value>)> = Mutex::new((0, Vec::new()));
+pub fn good_id(s: &str) -> bool { (1..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') }
+/// Too long is said, never cut off without a word.
+fn fits<'a>(s: &'a str, max: usize, what: &str) -> Res<&'a str> {
+    let n = s.chars().count();
+    if n > max { fail(0, &format!("{what} is too long ({n} characters, {max} at most here) - nothing was saved.")) } else { Ok(s) }
+}
 
 pub struct ClickUp {
     token: String,
@@ -63,10 +71,12 @@ pub struct ClickUp {
 }
 impl ClickUp {
     pub fn new(token: &str) -> Self { ClickUp { token: token.trim().into(), team: String::new(), me: String::new(), user: String::new(), tasks: HashMap::new(), totals: HashMap::new(), extra: (0, None) } }
-    fn req(&self, method: &str, path: &str, body: Option<Value>) -> Res<Value> {
-        let b = body.map(|b| b.to_string()).unwrap_or_default();
+    /// The same sign-in for a second thread, so a slow read never holds up Stop.
+    pub fn twin(&self) -> Self { ClickUp { team: self.team.clone(), me: self.me.clone(), user: self.user.clone(), ..Self::new(&self.token) } }
+    fn req(&self, method: &str, path: &str, body: Option<Value>) -> Res<Value> { self.send(method, path, "application/json", body.map(|b| b.to_string()).unwrap_or_default().as_bytes()) }
+    fn send(&self, method: &str, path: &str, kind: &str, b: &[u8]) -> Res<Value> {
         for _ in 0..3 {
-            let Some((status, t, wait)) = http(method, path, &self.token, &b) else { return fail(0, "ClickUp can't be reached. Is the internet on?") };
+            let Some((status, t, wait)) = http(method, path, &self.token, kind, b) else { return fail(0, "ClickUp can't be reached. Is the internet on?") };
             if status == 429 { std::thread::sleep(Duration::from_secs(if wait == 0 { 15 } else { wait.min(60) })); continue; }
             let j: Value = serde_json::from_str(&t).unwrap_or(Value::Null);
             if (200..300).contains(&status) { return Ok(j); }
@@ -96,6 +106,7 @@ impl ClickUp {
         let name = text(&j["name"]);
         let t = Task {
             url: text(&j["url"]), client: text(&j["list"]["name"]), estimate, start: num(&j["start_date"]), due: num(&j["due_date"]),
+            status: text(&j["status"]["status"]), list: text(&j["list"]["id"]),
             subtasks: if ms >= 60_000 && estimate > 0 && estimate >= est { ms } else { 0 },
             desc: Some(text(&j["text_content"])).filter(|d| !d.is_empty()).unwrap_or_else(|| text(&j["description"])), extra: rules::is_extra(&name), name, ..Default::default()
         };
@@ -107,7 +118,7 @@ impl ClickUp {
         let j = self.req("GET", &self.team_path("/time_entries/current"), None)?;
         let d = &j["data"];
         if !d["task"].is_object() { return Ok(None); }
-        Ok(Some(Run { task: text(&d["task"]["id"]), name: text(&d["task"]["name"]), start: num(&d["start"]) }))
+        Ok(Some(Run { task: text(&d["task"]["id"]), name: text(&d["task"]["name"]), start: num(&d["start"]), entry: text(&d["id"]), note: text(&d["description"]) }))
     }
     fn entries(&self, from: i64, to: i64, more: &str) -> Res<Vec<(String, i64, i64)>> {
         let j = self.req("GET", &self.team_path(&format!("/time_entries?start_date={from}&end_date={to}&assignee={}{more}", self.me)), None)?;
@@ -166,6 +177,112 @@ impl ClickUp {
         let mut b = json!({ "tid": id });
         if !note.is_empty() { b["description"] = json!(note); }
         self.req("POST", &self.team_path("/time_entries/start"), Some(b)).map(|_| ())
+    }
+    // ---------- the bigger view, the chat's card, New task ----------
+    pub fn set_note(&self, entry: &str, note: &str) -> Res<()> { self.req("PUT", &self.team_path(&format!("/time_entries/{entry}")), Some(json!({ "description": note.chars().take(500).collect::<String>() }))).map(|_| ()) }
+    /// The task as the details panel shows it: always fresh, with the Markdown description and its list's statuses.
+    pub fn details(&self, id: &str) -> Res<Value> {
+        let j = self.req("GET", &format!("/task/{id}?include_markdown_description=true"), None)?;
+        let l = self.req("GET", &format!("/list/{}", text(&j["list"]["id"])), None).unwrap_or(Value::Null);
+        let date = |k: &str| match num(&j[k]) { 0 => Value::Null, d => json!(d) };
+        let names = |k: &str, a: &str, b: &str| list(&j[k]).iter().map(|x| Some(text(&x[a])).filter(|s| !s.is_empty()).unwrap_or_else(|| text(&x[b]))).filter(|s| !s.is_empty()).collect::<Vec<_>>();
+        let desc = ["markdown_description", "text_content", "description"].iter().map(|k| text(&j[*k])).find(|s| !s.is_empty()).unwrap_or_default();
+        Ok(json!({
+            "id": text(&j["id"]), "name": text(&j["name"]), "url": text(&j["url"]), "status": text(&j["status"]["status"]), "priority": num(&j["priority"]["id"]),
+            "statuses": list(&l["statuses"]).iter().map(|s| json!({ "name": text(&s["status"]), "color": text(&s["color"]) })).collect::<Vec<_>>(),
+            "startMs": date("start_date"), "dueMs": date("due_date"), "estimateMs": num(&j["time_estimate"]), "spentMs": num(&j["time_spent"]), "description": desc,
+            "assignees": names("assignees", "username", "email"), "tags": names("tags", "name", "name"), "client": text(&j["list"]["name"]),
+        }))
+    }
+    /// Only the fields given change.
+    pub fn update(&mut self, id: &str, f: &Value) -> Res<()> {
+        let mut b = json!({});
+        if let Some(n) = f["name"].as_str().map(str::trim).filter(|n| !n.is_empty()) { b["name"] = json!(n.chars().take(500).collect::<String>()); }
+        if let Some(s) = f["status"].as_str().filter(|s| !s.is_empty()) { b["status"] = json!(s); }
+        let some = |v: &Value| match num(v) { n if n > 0 => json!(n), _ => Value::Null };
+        if let Some(p) = f.get("priority") { b["priority"] = some(p); }
+        for (k, to) in [("startMs", "start_date"), ("dueMs", "due_date")] { if let Some(d) = f.get(k) { b[to] = some(d); b[format!("{to}_time")] = json!(false); } }
+        if let Some(e) = f.get("estimateMs") { b["time_estimate"] = json!(num(e).max(0)); }
+        if let Some(d) = f["description"].as_str() { b["markdown_content"] = json!(fits(d, 20_000, "The description")?); }
+        if b.as_object().is_some_and(|b| b.is_empty()) { return Ok(()); }
+        self.put_task(id, b)
+    }
+    /// Time worked but not tracked: one entry ending now.
+    pub fn add_time(&mut self, id: &str, ms: i64) -> Res<()> {
+        if ms < 60_000 { return fail(0, "Add at least 1 minute."); }
+        self.tasks.remove(id);
+        self.totals.clear();
+        self.req("POST", &self.team_path("/time_entries"), Some(json!({ "tid": id, "start": win::now() - ms, "duration": ms, "description": "Added from the tracker" }))).map(|_| ())
+    }
+    pub fn create(&self, to: &str, f: &Value) -> Res<Value> {
+        let name: String = f["name"].as_str().unwrap_or("").trim().chars().take(500).collect();
+        if name.is_empty() { return fail(0, "Give the task a name."); }
+        let mut b = json!({ "name": name });
+        if let Some(d) = f["description"].as_str().filter(|d| !d.is_empty()) { b["markdown_content"] = json!(fits(d, 20_000, "The description")?); }
+        if f["me"] != false { b["assignees"] = json!([self.me.parse::<i64>().unwrap_or(0)]); }
+        for (k, to) in [("priority", "priority"), ("startMs", "start_date"), ("dueMs", "due_date"), ("estimateMs", "time_estimate")] { let n = num(&f[k]); if n > 0 { b[to] = json!(n); if to.ends_with("_date") { b[format!("{to}_time")] = json!(false); } } }
+        let j = self.req("POST", &format!("/list/{to}/task"), Some(b))?;
+        let id = text(&j["id"]);
+        Ok(json!({ "url": format!("https://app.clickup.com/t/{id}"), "id": id, "name": name }))
+    }
+    /// Every list I can reach: shared with me, in my spaces, and where my open tasks are. One refusal doesn't lose the rest.
+    pub fn lists(&self, fresh: bool) -> Res<Vec<Value>> {
+        { let c = LISTS.lock().unwrap(); if !fresh && !c.1.is_empty() && win::now() - c.0 < 6 * 3_600_000 { return Ok(c.1.clone()); } }
+        let get = |path: &str| match self.req("GET", path, None) { Ok(j) => Ok(j), Err(e) if e.status == 429 || e.status == 0 => Err(e), Err(_) => Ok(Value::Null) };
+        let (mut out, mut seen): (HashMap<String, (String, String)>, HashSet<String>) = Default::default();
+        let mut add = |l: &Value, place: &str| { let id = text(&l["id"]); if !id.is_empty() { out.entry(id).or_insert_with(|| (text(&l["name"]), place.into())); } };
+        let mut folders: Vec<(String, String)> = Vec::new(); // still to be read
+        let j = get(&self.team_path("/shared"))?;
+        for l in list(&j["shared"]["lists"]) { add(l, ""); }
+        for f in list(&j["shared"]["folders"]) { folders.push((text(&f["id"]), text(&f["name"]))); }
+        for s in list(&get(&self.team_path("/space?archived=false"))?["spaces"]) {
+            let id = text(&s["id"]);
+            for f in list(&get(&format!("/space/{id}/folder?archived=false"))?["folders"]) { seen.insert(text(&f["id"])); for l in list(&f["lists"]) { add(l, &text(&f["name"])); } }
+            for l in list(&get(&format!("/space/{id}/list?archived=false"))?["lists"]) { add(l, &text(&s["name"])); }
+        }
+        for t in list(&get(&self.team_path(&format!("/task?assignees[]={}&subtasks=true&page=0", self.me)))?["tasks"]) {
+            let f = if t["folder"]["hidden"] == true { (String::new(), String::new()) } else { (text(&t["folder"]["id"]), text(&t["folder"]["name"])) };
+            add(&t["list"], &f.1);
+            folders.push(f);
+        }
+        for (id, name) in folders { if !id.is_empty() && seen.insert(id.clone()) { for l in list(&get(&format!("/folder/{id}/list?archived=false"))?["lists"]) { add(l, &name); } } }
+        let mut v: Vec<_> = out.into_iter().collect();
+        v.sort_by_key(|l| l.1.0.to_lowercase());
+        let v: Vec<Value> = v.into_iter().map(|(id, (name, place))| json!({ "id": id, "name": name, "where": place })).collect();
+        if v.is_empty() { return fail(0, "ClickUp gave no clients (lists) for this account."); }
+        *LISTS.lock().unwrap() = (win::now(), v.clone());
+        Ok(v)
+    }
+    /// Newest first.
+    pub fn comments(&self, id: &str) -> Res<Vec<Value>> {
+        let j = self.req("GET", &format!("/task/{id}/comment"), None)?;
+        let mut v: Vec<Value> = list(&j["comments"]).iter().map(|c| {
+            let who = [&c["user"]["username"], &c["user"]["email"]].iter().map(|w| text(w)).find(|w| !w.is_empty()).unwrap_or("Someone".into());
+            let words = Some(text(&c["comment_text"])).filter(|t| !t.is_empty()).unwrap_or_else(|| list(&c["comment"]).iter().map(|x| text(&x["text"])).collect());
+            json!({ "who": who, "userId": text(&c["user"]["id"]), "at": num(&c["date"]), "text": words.trim() })
+        }).filter(|c| c["text"] != "").collect();
+        v.sort_by_key(|c| -num(&c["at"]));
+        Ok(v)
+    }
+    /// ClickUp can't put files in a comment: they go to the task, and the comment lists them.
+    pub fn comment(&self, id: &str, words: &str, files: &Value) -> Res<()> {
+        fits(words, 5000, "The comment")?; // before any file goes up
+        let mut links = Vec::new();
+        for f in list(files).iter().take(10) {
+            let name: String = f["name"].as_str().unwrap_or("file").chars().map(|c| if c == '"' || c.is_control() { '_' } else { c }).take(120).collect();
+            let kind: String = f["type"].as_str().filter(|t| t.contains('/') && t.bytes().all(|b| b.is_ascii_graphic())).unwrap_or("application/octet-stream").into();
+            let Some(data) = win::unbase64(f["b64"].as_str().unwrap_or("")) else { return fail(0, &format!("{name} couldn't be read.")) };
+            let edge = format!("----tracker{}", win::now());
+            let mut b = format!("--{edge}\r\nContent-Disposition: form-data; name=\"attachment\"; filename=\"{name}\"\r\nContent-Type: {kind}\r\n\r\n").into_bytes();
+            b.extend(data);
+            b.extend(format!("\r\n--{edge}--\r\n").bytes());
+            let j = self.send("POST", &format!("/task/{id}/attachment"), &format!("multipart/form-data; boundary={edge}"), &b)?;
+            links.push(match text(&j["url"]) { u if u.is_empty() => name, u => format!("{name}: {u}") });
+        }
+        let files = if links.is_empty() { String::new() } else { format!("Attached: {}", links.join("\n")) };
+        let all = [words.trim(), &files].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+        if all.is_empty() { return Ok(()); }
+        self.req("POST", &format!("/task/{id}/comment"), Some(json!({ "comment_text": all, "notify_all": false }))).map(|_| ())
     }
     pub fn has_comments(&self, id: &str) -> Res<bool> { Ok(!list(&self.req("GET", &format!("/task/{id}/comment"), None)?["comments"]).is_empty()) }
 }

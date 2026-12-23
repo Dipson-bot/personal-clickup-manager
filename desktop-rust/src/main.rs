@@ -5,6 +5,8 @@
 #![windows_subsystem = "windows"]
 mod art;
 #[cfg(windows)]
+mod ask;
+#[cfg(windows)]
 mod auto;
 #[cfg(windows)]
 mod bubble;
@@ -15,6 +17,8 @@ mod draw;
 mod link;
 #[cfg(windows)]
 mod menu;
+#[cfg(windows)]
+mod page;
 #[cfg(windows)]
 mod pet;
 #[cfg(windows)]

@@ -1,6 +1,6 @@
 //! Ranky's window: a see-through ("layered") Windows window. Windows keeps the picture itself and lets clicks through
 //! wherever it is empty; moving him only moves the window. No timer runs while he has nothing to do.
-use crate::{art::{self, Frame}, bubble, link, strip, win::{self, wide, write}, work, Look};
+use crate::{art::{self, Frame}, bubble, link, page, strip, win::{self, wide, write}, work, Look};
 use serde_json::{json, Value};
 use std::{cell::{Cell, RefCell}, fs, ptr::{null, null_mut}, sync::{atomic::{AtomicIsize, Ordering}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use windows_sys::Win32::{
@@ -48,6 +48,8 @@ struct Pet {
     looks: Vec<(String, String)>,
     worn: String,
     look_key: String,
+    /// he reads his answers aloud (the extension does the talking)
+    voice: bool,
     act_at: u64,
     move_every: u64,
     drag: Option<(POINT, (i32, i32), bool)>,
@@ -56,6 +58,7 @@ thread_local! {
     static PET: RefCell<Option<Pet>> = const { RefCell::new(None) };
     /// in the air: every frame of the screen, not a timer's uneven steps
     static SMOOTH: Cell<bool> = const { Cell::new(false) };
+    static CLICKED: Cell<Option<Instant>> = const { Cell::new(None) };
     /// shown / hidden here, when
     static WANT: RefCell<Option<(bool, u64)>> = const { RefCell::new(None) };
 }
@@ -231,6 +234,7 @@ unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
                 let Some((from, home, moved)) = p.drag else { return };
                 let (dx, dy) = (at.x - from.x, at.y - from.y);
                 if !moved && dx.abs() + dy.abs() < 5 { return; }
+                if !moved && page::chat_open() { page::on_main(page::close_chat); }
                 p.drag = Some((from, home, true));
                 p.home = (home.0 + dx, home.1 + dy);
                 p.lift = 0;
@@ -238,15 +242,18 @@ unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             });
         }
         WM_LBUTTONUP => {
-            PET.with_borrow_mut(|p| {
-                let Some(p) = p else { return };
+            let clicked = PET.with_borrow_mut(|p| {
+                let Some(p) = p else { return false };
                 match p.drag.take() {
                     Some((_, _, true)) => { p.clamp(); p.place(hwnd); p.remember(); p.since = Instant::now(); }
-                    Some(_) => p.hop(),
+                    Some(_) => return true,
                     None => {}
                 }
+                false
             });
             ReleaseCapture();
+            // the second click of a double one doesn't close what the first opened
+            if clicked && CLICKED.replace(Some(Instant::now())).is_none_or(|t| t.elapsed().as_millis() > GetDoubleClickTime() as u128) { page::ranky_clicked(); }
             go(hwnd);
         }
         WM_CAPTURECHANGED => PET.with_borrow_mut(|p| if let Some(p) = p { if p.drag.take().is_some_and(|d| d.2) { p.clamp(); p.remember(); } }),
@@ -292,6 +299,7 @@ fn hide(hwnd: HWND) {
     link::UP.store(false, Ordering::Relaxed);
     win::put("petUp", json!(false));
     bubble::close();
+    page::close_chat();
     unsafe { ShowWindow(hwnd, SW_HIDE); }
 }
 pub fn shown() -> bool { win::is("petUp", true) }
@@ -303,6 +311,25 @@ pub fn set_shown(on: bool) {
     if on { win::put("petUp", json!(true)); up(hwnd); } else { hide(hwnd); }
 }
 fn up(hwnd: HWND) { if !win::hidden() { unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); } link::UP.store(true, Ordering::Relaxed); } }
+/// His place on the screen (px), his head's height, that screen's free part, its scaling.
+pub fn spot() -> (RECT, i32, RECT, f32) {
+    PET.with_borrow(|p| p.as_ref().map(|p| {
+        let (w, h) = p.px();
+        let r = RECT { left: p.home.0, top: p.home.1, right: p.home.0 + w, bottom: p.home.1 + h };
+        (r, p.home.1 + p.head.get(), work_area(&r), p.dpi)
+    })).unwrap_or_else(strip::spot)
+}
+pub fn voice() -> Value { json!({ "voice": PET.with_borrow(|p| p.as_ref().is_some_and(|p| p.voice)) }) }
+/// From any thread: an answer that came after the chat was closed.
+pub fn say(text: &str) {
+    let text = text.to_string();
+    page::on_main(move || {
+        if !shown() || bubble::waiting() { return; }
+        let dpi = PET.with_borrow(|p| p.as_ref().map_or(1.0, |p| p.dpi));
+        bubble::say(&text, "", "", dpi, 8000);
+        PET.with_borrow(|p| if let Some(p) = p { p.place_bubble(); });
+    });
+}
 /// The palette colour the strip's face wears too.
 pub fn color() -> String { PET.with_borrow(|p| p.as_ref().map_or(String::new(), |p| p.look.color.clone())) }
 /// What the extension sent (background.js deskPet).
@@ -322,6 +349,7 @@ fn hear(hwnd: HWND, v: Value) {
         let changed = !p.look_key.is_empty() && !key.is_empty() && key != p.look_key;
         p.look_key = key;
         p.calm = v["calm"] == true;
+        p.voice = v["voice"] == true;
         p.move_every = v["moveEvery"].as_u64().unwrap_or(0).min(240);
         p.special_s = v["moveMs"].as_f64().filter(|m| (500.0..=10000.0).contains(m)).unwrap_or(4000.0) as f32 / 1000.0;
         p.turn = if turning { (v["turn"]["ms"].as_u64().unwrap_or(0).clamp(1000, 3_600_000), v["turn"]["keys"].as_array().unwrap().iter().filter_map(|k| k.as_str().map(String::from)).take(500).collect()) } else { (0, Vec::new()) };
@@ -332,6 +360,7 @@ fn hear(hwnd: HWND, v: Value) {
         p.act_at = p.act_at.max(at);
         (changed, new, p.dpi)
     })) else { return };
+    page::tell(page::Kind::Chat, "pet", voice());
     if turning { PET.with_borrow_mut(|p| if let Some(p) = p { p.look.color = look.color.clone(); }); }
     else if !svg.is_empty() && wear(hwnd, look.clone()) { write("look.json", &json!({ "svg": look.svg, "color": look.color }).to_string()); }
     win::put("petUp", json!(true));
@@ -376,7 +405,7 @@ pub fn run(look: Look) {
         let hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() { return; }
         let eyes = art::has_eyes(&look.svg);
-        let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), jump: None, special: None, special_s: 4.0, head: Cell::new(0), calm: false, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), act_at: 0, move_every: 0, drag: None };
+        let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), jump: None, special: None, special_s: 4.0, head: Cell::new(0), calm: false, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), voice: false, act_at: 0, move_every: 0, drag: None };
         let spot = win::get("petBounds");
         match (spot["x"].as_i64(), spot["y"].as_i64()) { (Some(x), Some(y)) => { p.home = (x as i32, y as i32); p.clamp(); } _ => p.reset() }
         p.show(hwnd);
@@ -384,6 +413,7 @@ pub fn run(look: Look) {
         HWND_OF.store(hwnd as isize, Ordering::Relaxed);
         PostMessageW(hwnd, WM_NEWS, 0, 0); // what came in while the window was being made
         if shown() { up(hwnd); }
+        page::start();
         strip::start();
         if eyes { SetTimer(hwnd, EYES, 4400, None); }
         go(hwnd);
@@ -391,6 +421,7 @@ pub fn run(look: Look) {
         loop {
             if !SMOOTH.get() {
                 if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 { return; }
+                TranslateMessage(&m);
                 DispatchMessageW(&m);
                 continue;
             }

@@ -10,15 +10,22 @@ const BODY_MAX: usize = 48 * 1048576;
 const LOOK_MAX: usize = 1_500_000;
 /// Ranky is on the screen: the extension hands him its notices instead of Chrome's pop-ups.
 pub static UP: AtomicBool = AtomicBool::new(false);
-/// Picked here, waiting for the extension to fetch it; the number counts its waiting requests (a new one ends the old one).
-static CMDS: Mutex<(Vec<Value>, u64)> = Mutex::new((Vec::new(), 0));
+/// Waiting for the extension to fetch it: what was picked here, the questions for its AI, whether the chat is open.
+/// `turn` counts its waiting requests (a new one ends the old one).
+struct Mail { cmds: Vec<Value>, asks: Vec<Value>, chat: bool, turn: u64 }
+static MAIL: Mutex<Mail> = Mutex::new(Mail { cmds: Vec::new(), asks: Vec::new(), chat: false, turn: 0 });
+static MET: AtomicBool = AtomicBool::new(false);
 static WAKE: Condvar = Condvar::new();
 static FILES: Mutex<()> = Mutex::new(());
 
-pub fn push(cmd: Value) {
-    CMDS.lock().unwrap().0.push(cmd);
-    WAKE.notify_all();
-}
+fn mail(f: impl FnOnce(&mut Mail)) { f(&mut MAIL.lock().unwrap()); WAKE.notify_all(); }
+pub fn push(cmd: Value) { mail(|m| m.cmds.push(cmd)); }
+pub fn ask(q: Value) { mail(|m| m.asks.push(q)); }
+/// true: it was still waiting here, nobody had fetched it.
+pub fn unask(id: i64) -> bool { let mut was = false; mail(|m| { let n = m.asks.len(); m.asks.retain(|a| a["id"] != id); was = m.asks.len() < n; }); was }
+pub fn chat(open: bool) { mail(|m| m.chat = open); }
+/// The extension has been here since the start.
+pub fn met() -> bool { MET.load(Ordering::Relaxed) }
 
 /// false: the port is taken (the full tracker, or another copy of this one).
 pub fn start(port: u16, dir: PathBuf, on_pet: fn(Value), on_rest: fn(&Value), says: fn(&Value) -> Value) -> bool {
@@ -84,19 +91,25 @@ fn answer(mut m: Value, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says
         have = keep_looks(&mut pet, dir);
         on_pet(pet);
     }
-    if main { on_rest(&m); }
-    let mut c = CMDS.lock().unwrap();
-    if main && m["petWait"] == true && c.0.is_empty() {
-        c.1 += 1;
-        let me = c.1;
+    if main { MET.store(true, Ordering::Relaxed); on_rest(&m); }
+    let mut c = MAIL.lock().unwrap();
+    // held until there is something to fetch: always while the chat is open, else the desktop Ranky's own check
+    let polls = m["chatPoll"] == true;
+    let waits = |c: &Mail| c.cmds.is_empty() && c.asks.is_empty() && c.chat == polls;
+    if main && (polls || m["petWait"] == true) && waits(&c) {
+        c.turn += 1;
+        let me = c.turn;
         WAKE.notify_all();
-        c = WAKE.wait_timeout_while(c, Duration::from_secs(20), |c| c.0.is_empty() && c.1 == me).unwrap().0;
+        c = WAKE.wait_timeout_while(c, Duration::from_secs(20), |c| waits(c) && c.turn == me).unwrap().0;
     }
-    let n = c.0.len().min(10);
-    let cmds: Vec<Value> = if main { c.0.drain(..n).collect() } else { Vec::new() };
+    let n = c.cmds.len().min(10);
+    let cmds: Vec<Value> = if main { c.cmds.drain(..n).collect() } else { Vec::new() };
+    let chat = main && (c.chat || !c.asks.is_empty());
+    let n = if main && polls { c.asks.len().min(3) } else { 0 };
+    let asks: Vec<Value> = c.asks.drain(..n).collect();
     drop(c);
     let mut a = json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "ears": false, "rankyUp": UP.load(Ordering::Relaxed),
-        "petCmds": cmds, "turnHave": have, "big": false, "chat": false, "asks": [],
+        "petCmds": cmds, "turnHave": have, "big": false, "chat": chat, "asks": asks,
         "platform": "win32", "folders": false, "folderFiles": false, "extUpdate": false });
     if let Value::Object(s) = says(if main { &m } else { &Value::Null }) { a.as_object_mut().unwrap().extend(s); }
     a

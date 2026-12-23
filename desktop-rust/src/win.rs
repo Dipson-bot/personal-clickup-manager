@@ -107,7 +107,22 @@ fn boxed(text: &str, how: u32) -> i32 {
 pub fn open_task(url: &str) {
     if url.starts_with("https://app.clickup.com/") && !hidden() { unsafe { ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL); } }
 }
+/// A link from a description or a comment.
+pub fn open_web(url: &str) {
+    if (url.starts_with("https://") || url.starts_with("http://")) && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"') && !hidden() { unsafe { ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL); } }
+}
+pub fn unbase64(s: &str) -> Option<Vec<u8>> {
+    unsafe {
+        let mut n = 0;
+        if s.is_empty() || CryptStringToBinaryA(s.as_ptr(), s.len() as u32, CRYPT_STRING_BASE64, null_mut(), &mut n, null_mut(), null_mut()) == 0 { return None; }
+        let mut v = vec![0; n as usize];
+        if CryptStringToBinaryA(s.as_ptr(), s.len() as u32, CRYPT_STRING_BASE64, v.as_mut_ptr(), &mut n, null_mut(), null_mut()) == 0 { return None; }
+        v.truncate(n as usize);
+        Some(v)
+    }
+}
 pub fn dark() -> bool {
+    if hidden() { if let Ok(v) = std::env::var("PCM_DARK") { return v == "1"; } }
     let (mut v, mut n) = (1u32, 4u32);
     unsafe { RegGetValueW(HKEY_CURRENT_USER, wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize").as_ptr(), wide("AppsUseLightTheme").as_ptr(), RRF_RT_REG_DWORD, null_mut(), &mut v as *mut u32 as _, &mut n); }
     v == 0

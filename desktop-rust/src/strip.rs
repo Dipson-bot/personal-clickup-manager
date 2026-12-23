@@ -1,6 +1,6 @@
 //! The taskbar timer: one line on the taskbar (or floating), and a card above it while the pointer is there.
 //! Its window is also the one Windows tells about the icon by the clock.
-use crate::{auto, draw::{self, at, Mood, Panel, Side}, menu, pet, rules::{self, Now}, win::{self, wide}, work::{self, Act, State}};
+use crate::{auto, page, draw::{self, at, Mood, Panel, Side}, menu, pet, rules::{self, Now}, win::{self, wide}, work::{self, Act, State}};
 use serde_json::{json, Value};
 use std::{cell::RefCell, ptr::{null, null_mut}, sync::atomic::{AtomicIsize, Ordering}};
 use windows_sys::{core::BOOL, Win32::{
@@ -20,7 +20,7 @@ const W: f32 = 300.0;
 static HOST: AtomicIsize = AtomicIsize::new(0);
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Hit { Do(Act), Menu, Ranky, Open(String), Cal(bool), CalNav(i32), CalPick(i64), CalClear }
+pub enum Hit { Do(Act), Menu, Ranky, Open(String), Cal(bool), CalNav(i32), CalPick(i64), CalClear, Big }
 
 #[derive(Default)]
 struct Strip {
@@ -44,6 +44,8 @@ thread_local! { static S: RefCell<Strip> = RefCell::new(Strip::default()); }
 /// From any thread.
 pub fn look() { let h = HOST.load(Ordering::Relaxed); if h != 0 { unsafe { PostMessageW(h as HWND, WM_LOOK, 0, 0); } } }
 fn host() -> HWND { HOST.load(Ordering::Relaxed) as HWND }
+/// Where it is (or would be), its top, that screen's free part, its scaling.
+pub fn spot() -> (RECT, i32, RECT, f32) { let (r, k, _) = place(); (r, r.top, screen_at(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }).work, k) }
 pub fn wanted() -> bool { work::state().signed && !win::is("hiddenByExt", false) }
 pub fn toggle() { win::put("hiddenByExt", json!(!win::is("hiddenByExt", false))); look(); }
 
@@ -150,6 +152,7 @@ fn strip_panel(st: &State, docked: bool, h: f32, hot: Option<usize>) -> Panel {
         return p;
     }
     if !running { p.text(room, &today_text(&n), 12.0, false, t.muted, Side::Left); return p; }
+    let room = news(&mut p, room, st.news);
     let day = n.today as f32 / n.target.max(1) as f32;
     let words = if n.over { format!("+{} over", rules::short(n.tracked - n.est)) } else if n.share > 0 { format!("{}/{}", rules::short(n.task_today), rules::short(n.share)) } else { rules::short(n.task_today) };
     let task = if n.over { (1.0, t.red) } else { part.map_or((1.0, t.blue), |v| (v, rules::colour(v, false))) };
@@ -157,6 +160,15 @@ fn strip_panel(st: &State, docked: bool, h: f32, hot: Option<usize>) -> Panel {
     p
 }
 
+/// "3 new comments", in front of the numbers.
+fn news(p: &mut Panel, r: draw::Box4, n: usize) -> draw::Box4 {
+    if n == 0 { return r; }
+    let b = at(r.x, r.y + r.h / 2.0 - 8.0, 17.0, 16.0);
+    p.shape(b, 8.0, 0xef4444, None);
+    p.text(b, &if n > 9 { "9+".into() } else { n.to_string() }, 10.0, true, 0xffffff, Side::Mid);
+    p.spot(b, Hit::Big, &format!("{n} new comment{} on this task: click to read", if n == 1 { "" } else { "s" }));
+    at(r.x + 21.0, r.y, r.w - 21.0, r.h)
+}
 fn card_panel(st: &State, cal: Option<(bool, i32)>, hint: &str, hot: Option<usize>) -> Panel {
     let t = draw::theme();
     let cal = cal.filter(|_| st.run.is_some() && !st.task.extra);
@@ -185,8 +197,8 @@ fn card_panel(st: &State, cal: Option<(bool, i32)>, hint: &str, hot: Option<usiz
         }
         let mut v = Vec::new();
         if st.extra.is_some() {
-            v.push(("Start Extra Task", Hit::Do(Act::Extra("")), "Start the Extra Task now".to_string()));
-            v.push(("Meeting", Hit::Do(Act::Extra("Meeting")), "Track a meeting on the daily Extra Task".to_string()));
+            v.push(("Start Extra Task", Hit::Do(Act::extra("")), "Start the Extra Task now".to_string()));
+            v.push(("Meeting", Hit::Do(Act::extra("Meeting")), "Track a meeting on the daily Extra Task".to_string()));
         }
         if let Some(last) = &st.last { v.push(("Resume last", Hit::Do(Act::Resume), format!("Resume {}", last.1))); }
         row(&mut p, y, v);
@@ -195,6 +207,8 @@ fn card_panel(st: &State, cal: Option<(bool, i32)>, hint: &str, hot: Option<usiz
     let k = &st.task;
     let n = numbers(st);
     let client = if k.client.is_empty() { 0.0 } else { draw::width(&k.client, 12.0, true).min(w * 0.45) + 8.0 };
+    p.button(at(W - 32.0, 6.0, 22.0, 18.0), "⤢", 11.5, t.text, Hit::Big, "Bigger view: note, comments, files");
+    let w = w - 28.0;
     let title = draw::width(&run.name, 12.5, true).min(w - client - if client > 0.0 { 14.0 } else { 0.0 }) + 2.0;
     p.text(at(l, 6.0, title, 18.0), if run.name.is_empty() { "(task)" } else { &run.name }, 12.5, true, t.text, Side::Left);
     p.spot(at(l, 6.0, title, 18.0), Hit::Open(k.url.clone()), "Open the task in ClickUp");
@@ -206,6 +220,7 @@ fn card_panel(st: &State, cal: Option<(bool, i32)>, hint: &str, hot: Option<usiz
     let a = if k.extra { String::new() } else { auto::summary(&run.task) };
     if !a.is_empty() { s += &format!(" · {a}"); }
     line(&mut p, 24.0, &s);
+    let w = w + 28.0;
     let mut v = Vec::new();
     if k.extra {
         if let Some(last) = &st.last { v.push(("↩ Back to task", Hit::Do(Act::Resume), format!("Stop the Extra Task, go back to {}", last.1))); }
@@ -214,8 +229,8 @@ fn card_panel(st: &State, cal: Option<(bool, i32)>, hint: &str, hot: Option<usiz
         v.push(("Start", Hit::Cal(true), format!("Change the start date{}", now(k.start))));
         v.push(("Due", Hit::Cal(false), format!("Change the due date{}", now(k.due))));
         if st.extra.is_some() {
-            v.push(("Extra", Hit::Do(Act::Extra("")), "Stop this timer and start the Extra Task".into()));
-            v.push(("Meeting", Hit::Do(Act::Extra("Meeting")), "Stop this timer, track a meeting on the Extra Task".into()));
+            v.push(("Extra", Hit::Do(Act::extra("")), "Stop this timer and start the Extra Task".into()));
+            v.push(("Meeting", Hit::Do(Act::extra("Meeting")), "Stop this timer, track a meeting on the Extra Task".into()));
         }
     }
     row(&mut p, 46.0, v);
@@ -319,6 +334,7 @@ fn tray(hwnd: HWND, what: NOTIFY_ICON_MESSAGE, tip: &str) {
 }
 pub fn quit() {
     tray(host(), NIM_DELETE, "");
+    page::stop();
     unsafe { PostQuitMessage(0); }
 }
 
@@ -326,7 +342,8 @@ pub fn quit() {
 fn click(hwnd: HWND, hit: Hit) {
     match hit {
         Hit::Do(a) => work::act(a),
-        Hit::Menu => menu::open(hwnd, false),
+        Hit::Menu => menu::open(hwnd, menu::Full::Strip),
+        Hit::Big => page::open_big("task"),
         Hit::Ranky => pet::set_shown(!pet::shown()),
         Hit::Open(u) => win::open_task(&u),
         Hit::Cal(start) => S.with_borrow_mut(|s| s.cal = if s.cal.is_some_and(|c| c.0 == start) { None } else {
@@ -418,8 +435,8 @@ unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             if let Some(h) = hit { click(main, h); }
         }
         WM_CAPTURECHANGED => { if S.with_borrow_mut(|s| s.drag.take().is_some_and(|d| d.2)) { dropped(); look(); } }
-        WM_RBUTTONUP => menu::open(main, false),
-        WM_TRAY => match l as u32 { WM_LBUTTONUP => toggle(), WM_RBUTTONUP => menu::open(hwnd, true), _ => {} },
+        WM_RBUTTONUP => menu::open(main, menu::Full::Strip),
+        WM_TRAY => match l as u32 { WM_LBUTTONUP => toggle(), WM_RBUTTONUP => menu::open(hwnd, menu::Full::Tray), _ => {} },
         WM_PICK if win::hidden() => menu::pick(hwnd, w),
         WM_SETCURSOR => { SetCursor(LoadCursorW(null_mut(), IDC_HAND)); return 1; }
         WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => { PostMessageW(main, WM_LOOK, 1, 0); } // the taskbar, the scaling or light / dark
@@ -461,7 +478,7 @@ pub fn start() {
         SetTimer(hwnd, T_TICK, 15_000, None);
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(front), 0, 0, WINEVENT_OUTOFCONTEXT);
     }
-    work::start(look);
+    work::start(|| { look(); page::changed(); });
 }
 
 #[cfg(test)]

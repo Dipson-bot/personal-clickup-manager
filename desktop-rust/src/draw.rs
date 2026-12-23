@@ -195,7 +195,7 @@ pub fn strip_style(p: &mut Panel, r: Box4, style: &str, task: (f32, u32, &str), 
             p.text(at(r.x, y, half, h), task.2, 13.0, true, ink, Side::Left);
             p.text(at(d.x, y, half, h), &format!("today {}", day.2), 11.0, false, t.green, Side::Right);
         }
-        _ => for (b, v, s, c, line) in [(l, task, task.2.to_string(), ink, if over { t.red } else { t.border }), (d, day, format!("Today {}", day.2), t.green, t.border)] {
+        _ => for (b, v, s, c, line) in [(l, task, task.2.to_string(), ink, if over { t.red } else { t.border }), (d, day, Some(format!("Today {}", day.2)).filter(|s| width(s, 10.5, true) <= half - 6.0).unwrap_or(day.2.into()), t.green, t.border)] {
             let b = at(b.x, y + h / 2.0 - 10.0, b.w, 20.0);
             p.fill(b, v.0, 5.0, v.1, 0.38);
             p.raw(&format!(r##"<rect x="{}" y="{}" width="{}" height="19" rx="5" fill="none" stroke="#{line:06x}"/>"##, b.x + 0.5, b.y + 0.5, b.w - 1.0));

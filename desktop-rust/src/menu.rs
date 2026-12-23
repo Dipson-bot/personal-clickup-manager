@@ -1,11 +1,14 @@
 //! The menu of the icon by the clock, and of the strip's arrow: the same lines as the full tracker's.
-use crate::{auto, pet, rules, strip, win::{self, wide}, work::{self, Act, Job, State}};
+use crate::{auto, page, pet, rules, strip, win::{self, wide}, work::{self, Act, Job, State}};
 use serde_json::{json, Value};
 use std::ptr::null;
 use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
+/// Which menu: the strip's arrow, the icon by the clock, or the arrow in the chat and the bigger view.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Full { Strip, Tray, Page }
 #[derive(Clone)]
-enum Cmd { None, Do(Act), Auto(Value), Ranky, Strip, Put(&'static str, Value), Refresh, Login, Reconnect, Quit }
+enum Cmd { None, Do(Act), Auto(Value), Ranky, Strip, Put(&'static str, Value), Big(&'static str), Open(String), Refresh, Login, Reconnect, Quit }
 /// `id` = place in `cmds` + 1, so a line can never do another line's work.
 struct Lines { cmds: Vec<Cmd>, names: Vec<String> }
 impl Lines {
@@ -20,11 +23,22 @@ impl Lines {
 }
 fn short(s: &str) -> String { if s.chars().count() > 60 { s.chars().take(58).collect::<String>() + "…" } else { s.into() } }
 
-fn build(m: HMENU, full: bool) -> Lines {
+fn build(m: HMENU, full: Full) -> Lines {
     let (st, mut l) = (work::state(), Lines { cmds: Vec::new(), names: Vec::new() });
-    if st.signed { actions(&mut l, m, &st); automation(&mut l, m, &st); } else { l.add(m, "Waiting for the extension to connect ClickUp (keep Chrome open)", None, Cmd::None); }
-    if !full { return l; }
+    if st.signed { 
+        actions(&mut l, m, &st);
+        l.line(m);
+        if st.run.is_some() && full != Full::Page { l.add(m, "⤢ Bigger view (note, comments, files)", None, Cmd::Big("task")); }
+        if st.run.is_some() && !st.task.url.is_empty() { l.add(m, "Open in ClickUp", None, Cmd::Open(st.task.url.clone())); }
+        l.add(m, "＋ New task…", None, Cmd::Big("new"));
+        automation(&mut l, m, &st);
+    } else { l.add(m, "Waiting for the extension to connect ClickUp (keep Chrome open)", None, Cmd::None); }
     l.line(m);
+    if full != Full::Tray {
+        l.add(m, "Refresh now", None, Cmd::Refresh);
+        l.add(m, "Show Ranky on the desktop", Some(pet::shown()), Cmd::Ranky);
+        return l;
+    }
     l.add(m, "Show Ranky on the desktop", Some(pet::shown()), Cmd::Ranky);
     l.add(m, "Show taskbar tracker", Some(!win::is("hiddenByExt", false)), Cmd::Strip);
     let dock = win::is("dock", true);
@@ -57,12 +71,12 @@ fn actions(l: &mut Lines, m: HMENU, st: &State) {
         } else {
             go("✓ Done", Act::Done);
             go("✓ Done today (due date set to today)", Act::DoneToday);
-            if st.extra.is_some() { go("⇄ Switch to the Extra Task (Meeting)", Act::Extra("Meeting")); go("⇄ Switch to the Extra Task", Act::Extra("")); }
+            if st.extra.is_some() { go("⇄ Switch to the Extra Task (Meeting)", Act::extra("Meeting")); go("⇄ Switch to the Extra Task", Act::extra("")); }
         }
     } else {
         go(if st.ready { "No timer running" } else { "Reading ClickUp…" }, Act::Nothing);
         for n in &st.nexts { go(&format!("▶ {}", short(&n.1)), Act::Start(n.0.clone())); }
-        if st.extra.is_some() { go("▶ Start the Extra Task", Act::Extra("")); }
+        if st.extra.is_some() { go("▶ Start the Extra Task", Act::extra("")); }
         if let Some(x) = &st.last { go(&format!("▶ Resume {}", short(&x.1)), Act::Resume); }
     }
 }
@@ -89,7 +103,10 @@ fn automation(l: &mut Lines, m: HMENU, st: &State) {
         l.add(s, if times.is_empty() { "At an exact time today - none left" } else { "At an exact time today" }, None, Cmd::None);
         for ms in times { l.add(s, &format!("    {}", win::clock(ms)), Some(on && cur["when"] == "clock" && cur["atMs"].as_i64() == Some(ms)), make(mode, json!({ "when": "clock", "atMs": ms }))); }
     }
-    if !completing { return; }
+    if completing { dates(l, m, &cur); }
+    l.add(m, "Hide Automation here", None, Cmd::Put("cheatAuto", json!(false)));
+}
+fn dates(l: &mut Lines, m: HMENU, cur: &Value) {
     for (k, name, first) in [("start", "Start date", ["keep", "today"]), ("due", "Due date", ["today", "keep"])] {
         let s = l.sub(m, &format!("    {name}: {}", auto::day(&cur[k])));
         let with = |v: Value| { let mut c = cur.clone(); c[k] = v; Cmd::Auto(c) };
@@ -102,7 +119,7 @@ fn automation(l: &mut Lines, m: HMENU, st: &State) {
     }
 }
 
-pub fn open(hwnd: HWND, full: bool) {
+pub fn open(hwnd: HWND, full: Full) {
     unsafe {
         let m = CreatePopupMenu();
         let l = build(m, full);
@@ -119,7 +136,7 @@ pub fn open(hwnd: HWND, full: bool) {
 pub fn pick(_: HWND, n: usize) {
     unsafe {
         let m = CreatePopupMenu();
-        let l = build(m, true);
+        let l = build(m, Full::Tray);
         DestroyMenu(m);
         if let Some(d) = std::env::var_os("PCM_SHOTS") { let _ = std::fs::write(std::path::PathBuf::from(d).join("menu.json"), json!(l.names).to_string()); }
         run(l.cmds.get(n.wrapping_sub(1)).cloned().unwrap_or(Cmd::None));
@@ -133,6 +150,8 @@ fn run(c: Cmd) {
         Cmd::Ranky => pet::set_shown(!pet::shown()),
         Cmd::Strip => strip::toggle(),
         Cmd::Put(k, v) => win::put(k, v),
+        Cmd::Big(t) => page::open_big(t),
+        Cmd::Open(u) => win::open_task(&u),
         Cmd::Refresh => work::send(Job::Refresh),
         Cmd::Login => win::set_at_login(!win::at_login()),
         Cmd::Reconnect => work::send(Job::SignOut),

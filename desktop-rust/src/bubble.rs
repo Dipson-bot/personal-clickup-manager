@@ -1,10 +1,10 @@
 //! What Ranky says: a small window of its own, there only while he has something to say.
-use crate::{link, win::{dark, wide}};
+use crate::{link, page, win::{dark, wide}};
 use serde_json::json;
 use std::{cell::RefCell, ptr::{null, null_mut}};
 use windows_sys::Win32::{
     Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::LibraryLoader::GetModuleHandleW,
-    UI::{Shell::ShellExecuteW, WindowsAndMessaging::*},
+    UI::WindowsAndMessaging::*,
 };
 
 #[derive(Default)]
@@ -113,8 +113,10 @@ unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             if !rem.is_empty() {
                 let Some(btn) = hit else { return 0 };
                 link::push(json!({ "type": "remAct", "id": rem, "btn": btn }));
-            } else if !url.is_empty() { ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&url).as_ptr(), null(), null(), SW_SHOWNORMAL); }
+            }
+            let text = SAY.with_borrow(|s| s.text.clone());
             close();
+            if rem.is_empty() { page::notice(&text, &url); }
         }
         _ => return DefWindowProcW(hwnd, msg, w, l),
     }
