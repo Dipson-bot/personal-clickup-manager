@@ -220,7 +220,7 @@
     .rm-meet .mt-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
     .rm-meet .mt-row time { flex: 0 0 142px; color: var(--muted); font-variant-numeric: tabular-nums; }
     .rm-meet .mt-row div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .rm-meet .mt-row small { display: block; color: var(--muted); font-size: 11.5px; }
-    .rm-meet .mt-row small.warn { color: var(--amber, #b45309); font-weight: 600; }
+    .rm-meet .mt-row small.noans { color: var(--amber, #b45309); font-weight: 600; }
     .rm-meet .mt-row.now time { color: var(--green, #16a34a); font-weight: 700; }
     @media (max-width: 520px) { .rm-meet .mt-row { flex-wrap: wrap; gap: 2px 10px; } .rm-meet .mt-row time { flex-basis: 100%; } }
     .rm-page .rm-note { margin: 0; } .rm-page .rm-note .md-area { min-height: 70px; }
@@ -787,7 +787,7 @@
   // The month is the extension's own calendar (calendar.js: Nepali dates, holidays, leave, festivals, tasks due,
   // reminders and meetings); this adds a red ring on days whose times clash and the day list under it.
   // Meetings: Google Calendar and the team's, every one from now to 60 days ahead (calendar.js keeps the list).
-  let meetAll = false, meetMail = null, meetErr = "";
+  let meetAll = false, meetMail = null, meetErr = "", meetNo = ""; // meetNo: the repeating invite whose No is being chosen
   function renderMeets() {
     const host = document.getElementById("meetList"), C = window.PcmCalendar;
     if (!host || !C || !C.meetings || host.querySelector("button:disabled") || (host.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
@@ -809,7 +809,7 @@
       lb.append(sel); bar.append(lb);
       if (gcal.err) box.append(el("div", "mt-bar err", gcal.err));
     } else {
-      bar.append(el("span", "", "Connect once to see your own meetings here and get a reminder before each one (read-only)."), btn("Connect Google Calendar" + (meetMail ? " (" + meetMail + ")" : ""), "Connecting…", connect(false), "go"));
+      bar.append(el("span", "", "Connect once to see your own meetings here and get a reminder before each one."), btn("Connect Google Calendar" + (meetMail ? " (" + meetMail + ")" : ""), "Connecting…", connect(false), "go"));
       if (meetMail) bar.append(btn("Use another account", "Connecting…", connect(true)));
     }
     if (!gcal.on || out) box.append(el("div", "mt-bar", "If Google says it hasn't verified this app: click Advanced, then the \"Go to…\" link under it, then Continue."));
@@ -817,6 +817,13 @@
     const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
     const l = (list || []).filter((x) => x && Number(x.startTs) && (x.allDay ? Math.max(Number(x.endTs) || 0, x.startTs + 1) > now : (Number(x.endTs) || x.startTs) > now)).sort((a, b) => a.startTs - b.startTs || (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0));
     const tm = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    // Invites: answered here, a repeating one for all its dates at once.
+    const answer = (t, ids, say, tip, more) => { const b = btn(t, "Saving…", async () => { host.querySelectorAll("button").forEach((o) => { o.disabled = true; }); const r = await ask("GCAL_ANSWER", { ids, say, ...(more || {}) }); host.querySelectorAll("button").forEach((o) => { o.disabled = false; }); meetNo = ""; if (C.refresh) await C.refresh(); return r || { ok: false, error: "Your answer wasn't saved. Try again." }; }); b.title = tip; return b; };
+    const open = new Map(); for (const x of l) if (x.ask) open.set(x.rec ? x.ask.replace(/_[^_]+$/, "") : x.ask, x);
+    if (gcal.on && open.size > 1) {
+      const b = el("div", "mt-bar"); b.append(el("span", "", open.size + " invites aren't answered yet."));
+      const y = answer("Yes to all " + open.size, [...open.values()].map((x) => x.ask), "accepted", "Says yes to: " + [...open.values()].map((x) => x.title).join(", ") + ". Repeating ones: every date"); y.className = "go"; b.append(y); box.append(b);
+    }
     let day = "";
     for (const x of meetAll ? l : l.slice(0, 8)) {
       const at = Math.max(x.startTs, day0.getTime()), n = Math.round((new Date(at).setHours(0, 0, 0, 0) - day0.getTime()) / 86400000);
@@ -824,10 +831,18 @@
       if (dl !== day) { day = dl; box.append(el("h4", "", dl)); }
       const live = !x.allDay && x.startTs <= now, row = el("div", "mt-row" + (live ? " now" : "")), t = el("div", "", x.title);
       if (x.note) t.append(el("small", "", x.note));
-      if (x.ask) t.append(el("small", "warn", "Not answered yet"));
+      if (x.ask) t.append(el("small", "noans", "Not answered yet"));
       row.append(el("time", "", x.allDay ? "All day" : (live ? "Now, until " + tm(x.endTs) : tm(x.startTs) + (Number(x.endTs) > x.startTs ? " - " + tm(x.endTs) : ""))), t);
-      if (/^https:\/\//.test(x.ask || "")) { const b = el("button", "", "Answer"); b.type = "button"; b.title = "Opens the invite in Google Calendar: press Yes there (All events, if it asks)"; b.onclick = () => window.open(x.ask, "_blank", "noopener"); row.append(b); }
-      if (/^https:\/\//.test(x.url || "") && x.url !== x.ask) { const b = el("button", x.meet ? "go" : "", x.meet ? "Join" : "Open"); b.type = "button"; b.onclick = () => window.open(x.url, "_blank", "noopener"); row.append(b); }
+      if (x.ask && meetNo === x.ask) {
+        const back = el("button", "", "Back"); back.type = "button"; back.onclick = () => { meetNo = ""; renderMeets(); };
+        row.append(answer("No, only this date", [x.ask], "declined", "The other dates stay as they are", { one: true }), answer("No, every date", [x.ask], "declined", "The whole series leaves your list"), back);
+      } else if (x.ask) {
+        const all = x.rec ? " for every date of this repeating meeting" : "";
+        row.append(answer("Yes", [x.ask], "accepted", "Says yes" + all), answer("Maybe", [x.ask], "tentative", "Says maybe" + all));
+        if (x.rec) { const n = el("button", "", "No…"); n.type = "button"; n.title = "Only this date, or every date"; n.onclick = () => { meetNo = x.ask; renderMeets(); }; row.append(n); }
+        else row.append(answer("No", [x.ask], "declined", "Says no; it leaves your list"));
+      }
+      if (/^https:\/\//.test(x.url || "")) { const b = el("button", x.meet ? "go" : "", x.meet ? "Join" : "Open"); b.type = "button"; b.onclick = () => window.open(x.url, "_blank", "noopener"); row.append(b); }
       box.append(row);
     }
     if (!l.length) box.append(el("div", "mt-bar", team && team.has ? "No meetings in the next 60 days." : "Loading your team's meetings…"));

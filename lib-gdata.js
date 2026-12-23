@@ -63,8 +63,8 @@ export async function gdataDisconnect(email) {
   await chrome.storage.local.remove(["gdataProps", "gdataCache"]);
 }
 
-async function gget(token, url, body) {
-  const res = await fetch(url, body ? { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(body) } : { headers: { Authorization: "Bearer " + token } });
+async function gget(token, url, body, method = "POST") {
+  const res = await fetch(url, body ? { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(body) } : { headers: { Authorization: "Bearer " + token } });
   if (!res.ok) {
     let msg = "HTTP " + res.status;
     try { const j = await res.json(); msg = (j && j.error && (j.error.message || j.error.status)) || msg; } catch (e) {}
@@ -256,9 +256,10 @@ export async function gdataMoves(siteUrl, a, b) {
   return { ok: true, at: Date.now(), q: gscMoves(q1, q0), pg: gscMoves(p1, p0) };
 }
 
-// ---- Google Calendar (read-only): your own meetings in the extension's calendar, with a
+// ---- Google Calendar: your own meetings in the extension's calendar, with a
 // reminder before each. Same Google project as above (needs the Google Calendar API on and
-// the calendar.readonly scope on its consent screen). Nothing is ever written to the calendar.
+// the calendar.readonly scope on its consent screen). Only your answer to an
+// invite is ever written (gcalAnswer), with a permission of its own that is asked for the first time you answer here.
 // storage gcalAuth { email, token, expiresAt } · gcalEvents { at, email, items, err } · gcalSeen { [id|start]: ms }
 const GCAL_SCOPE = "https://www.googleapis.com/auth/calendar.readonly openid email";
 const GCAL_EVERY_MS = 5 * 60000;
@@ -300,6 +301,60 @@ async function gcalToken(a) {
   if (!r || !r.token) return null;
   await chrome.storage.local.set({ gcalAuth: { ...a, token: r.token, expiresAt: Date.now() + (r.expiresIn - 60) * 1000 } });
   return r.token;
+}
+// Answering an invite needs more than reading. gcalAuth.reply { token, expiresAt }: kept apart, reading goes on without it.
+const GCAL_REPLY = "https://www.googleapis.com/auth/calendar.events.owned";
+async function gcalReplyToken(why) {
+  const { gcalAuth: a } = await chrome.storage.local.get("gcalAuth");
+  if (!a) { why.error = "Connect Google Calendar first."; return null; }
+  if (a.reply && a.reply.expiresAt > Date.now() + 60000) return a.reply.token;
+  const base = { scope: GCAL_SCOPE + " " + GCAL_REPLY, clientId: GDATA_CLIENT_ID, loginHint: a.email || "" }, may = (r) => !!(r && r.token && (!r.scope || r.scope.split(" ").includes(GCAL_REPLY)));
+  let r = await launchAuth({ ...base, interactive: false, prompt: "none" });
+  if (!may(r)) r = await launchAuth({ ...base, why, interactive: true });
+  if (!r || !r.token) { why.error = gcalWhy(why.reason).replace(/Connect again/g, "your answer again"); return null; }
+  if (!may(r)) { why.error = "Google didn't allow answering invites. Press your answer again and tick the box about changing events before Continue."; return null; }
+  let email = "";
+  try { email = String((await gget(r.token, "https://www.googleapis.com/oauth2/v3/userinfo")).email || ""); } catch (e) {}
+  if (a.email && email.toLowerCase() !== a.email.toLowerCase()) { why.error = "That was another Google account" + (email ? " (" + email + ")" : "") + ". Press your answer again and pick " + a.email + "."; return null; }
+  const { gcalAuth: b } = await chrome.storage.local.get("gcalAuth");
+  if (!b || b.email !== a.email) { why.error = "Google Calendar was disconnected meanwhile."; return null; }
+  await chrome.storage.local.set({ gcalAuth: { ...b, reply: { token: r.token, expiresAt: Date.now() + (r.expiresIn - 60) * 1000 } } });
+  return r.token;
+}
+// The whole series an occurrence belongs to: "abc_20270211T034500Z" -> "abc".
+const gcalSeries = (id) => String(id).replace(/_[^_]+$/, "");
+// say: accepted | tentative | declined. ids: meetings of mine that ask; one: only that date, else the whole series.
+export async function gcalAnswer({ ids = [], say = "", one = false } = {}) {
+  if (!["accepted", "tentative", "declined"].includes(say)) return { ok: false, error: "Unknown answer." };
+  const items = async () => (((await chrome.storage.local.get("gcalEvents")).gcalEvents || {}).items || []).filter((x) => x.ask);
+  const want = new Set(ids.map(String)), jobs = new Map();
+  for (const x of await items()) if (want.has(x.id)) { const k = x.rec && !one ? gcalSeries(x.id) : x.id; if (!jobs.has(k)) jobs.set(k, x.id); }
+  if (!jobs.size) { await gcalRefresh(true); return { ok: false, error: "That invite was already answered or is gone." }; }
+  const why = {}, token = await gcalReplyToken(why);
+  if (!token) return { ok: false, error: why.error };
+  const url = (id) => "https://www.googleapis.com/calendar/v3/calendars/primary/events/" + encodeURIComponent(id);
+  // Only my own line is sent (attendeesOmitted): the other guests can't be changed by it.
+  const put = async (id) => {
+    const me = ((await gget(token, url(id))).attendees || []).find((x) => x && x.self);
+    if (!me) { const e = new Error("You aren't on its guest list"); e.status = 404; throw e; }
+    await gget(token, url(id) + "?sendUpdates=externalOnly", { attendeesOmitted: true, attendees: [{ email: me.email, responseStatus: say, ...(me.comment ? { comment: me.comment } : {}), ...(me.additionalGuests ? { additionalGuests: me.additionalGuests } : {}) }] }, "PATCH");
+  };
+  let done = 0, error = "";
+  const run = async (list) => {
+    for (const [k, id] of list) {
+      try { try { await put(k); } catch (e) { if (k === id || (e.status !== 404 && e.status !== 403)) throw e; await put(id); } done++; } // invited to one date of a series only
+      catch (e) {
+        error = String((e && e.message) || e);
+        if (e && e.status === 401) { const { gcalAuth: b } = await chrome.storage.local.get("gcalAuth"); if (b) { delete b.reply; await chrome.storage.local.set({ gcalAuth: b }); } error = "Google sign-in ran out. Press your answer again."; return; }
+      }
+    }
+  };
+  await run(jobs);
+  await gcalRefresh(true).catch(() => {});
+  // dates of a series that were changed on their own keep their own answer
+  const left = one || error ? [] : (await items()).filter((x) => x.rec && jobs.has(gcalSeries(x.id))).slice(0, 30);
+  if (left.length) { const n = done; await run(left.map((x) => [x.id, x.id])); done = n; await gcalRefresh(true).catch(() => {}); }
+  return error ? { ok: false, done, error: (done ? done + " answered, but not all: " : "Your answer wasn't saved: ") + error } : { ok: true, done };
 }
 // One Calendar API event -> what the extension keeps. null: cancelled, declined, or not a meeting.
 export function gcalItem(e) {

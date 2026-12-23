@@ -825,7 +825,7 @@
           b.textContent = "Connecting\u2026"; const r = await ask("GCAL_CONNECT"); b.textContent = "Connect Google Calendar";
           if (!r || !r.ok) tw.appendChild(el("span", "err", (r && r.error) || "Couldn't connect. Try again."));
         });
-        gb.title = "Shows your own meetings here (read-only) and reminds you before each one. Uses the Google account of your ClickUp email; Reminders \u203A Meetings has Use another account"; tw.append(gb);
+        gb.title = "Shows your own meetings here and reminds you before each one. Uses the Google account of your ClickUp email; Reminders \u203A Meetings has Use another account"; tw.append(gb);
       }
       if (team && team.has && names) {
         const lb = el("label", "pcal-lead"), cb = document.createElement("input");
@@ -1061,7 +1061,7 @@
       gcal = { on: !!g.gcalAuth, email: (g.gcalAuth && g.gcalAuth.email) || "", err: ge.err || "", at: ge.at || 0 };
       meetings = g.gcalAuth ? (ge.items || []).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: !!x.allDay, startTs: x.start, endTs: x.end,
         ...(x.allDay ? {} : { time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0") }),
-        ...(x.where ? { note: x.where } : {}), url: x.meet || x.link, meet: !!x.meet, ...(x.ask && x.link ? { ask: x.link } : {}) })) : [];
+        ...(x.where ? { note: x.where } : {}), url: x.meet || x.link, meet: !!x.meet, ...(x.ask ? { ask: x.id, rec: !!x.rec } : {}) })) : [];
       // Team meetings from Slack; one already in Google Calendar at the same time is shown once.
       team = g.meetMine ? { ...g.meetMine, has: true } : { has: false, teams: [], items: [] };
       if (!g.meetMine) meetNow(true);

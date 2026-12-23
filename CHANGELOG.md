@@ -2,6 +2,7 @@
 
 ## v4.8.8
 
+- Reminders › Meetings: answer invites right there with Yes, Maybe or No instead of in Google Calendar. One click covers every date of a repeating meeting, and "Yes to all" answers every open invite at once. Google asks once for the permission to answer.
 - Desktop Ranky no longer turns into the plain one for a moment when a second Chrome profile, set up as a helper, is open too. The helper profile also no longer changes where the timer shows.
 
 ## v4.8.7
