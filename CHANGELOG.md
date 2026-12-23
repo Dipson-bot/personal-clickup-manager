@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.8.3
+
+- Desktop Ranky: right-click › Bounce turns the steady up and down (and the waves and jumps on its own) on or off. Your own pictures now stand still unless you tick it; notices, moves and dragging work as before.
+
 ## v4.8.2
 
 - ClickUp Tracker is much lighter: Ranky and the strip used to redraw as fast as the screen could (165 times a second on some laptops), which kept a processor core busy. They now draw only as often as needed, about 6 times less work, and hardly anything while you are away from the computer. Everything still moves at its normal speed. Get the new Tracker from General › Floating tracker (Windows and Linux now, Mac shortly).

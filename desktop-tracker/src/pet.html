@@ -5,7 +5,10 @@
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; font: 12px/1.35 "Segoe UI", system-ui, sans-serif; }
   :root { --pet-body: #fac724; --pet-edge: #b8890a; --pet-belly: #fff6d6; }
   #me { position: absolute; left: 50%; bottom: 6px; width: 110px; height: 110px; margin-left: -55px; cursor: grab; transform-origin: 50% 90%;
-    animation: bob 2.6s ease-in-out infinite; filter: drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+    filter: drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+  /* Bounce (right-click menu): the steady up and down. Off: Ranky stands still; reactions, moves and dragging still play */
+  :where(body:not(.nobounce)) #me { animation: bob 2.6s ease-in-out infinite; }
+  .nobounce .rk-obody, .nobounce .rk-ohop { animation: none; }
   #me svg { width: 100%; height: 100%; overflow: visible; }
   #me .pet-drop { display: none; }
   #me .eye { transform-origin: center; transform-box: fill-box; animation: blink 4.5s infinite; }
@@ -37,8 +40,9 @@
   .a-over #me:has(.rk-osvg) { filter: none; }
   .g2.stomp #me { animation: shake .09s linear 10; } .g3.stomp #me { animation: shake .07s linear 22; }
   /* what Ranky keeps doing: working (a task is running) / over (past its estimate) */
-  .s-working #me { animation: work 1.1s ease-in-out infinite; }
-  .s-over #me { animation: work .8s ease-in-out infinite; filter: drop-shadow(0 0 10px rgba(239,68,68,.85)) drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
+  .s-working:where(:not(.nobounce)) #me { animation: work 1.1s ease-in-out infinite; }
+  .s-over:where(:not(.nobounce)) #me { animation: work .8s ease-in-out infinite; }
+  .s-over #me { filter: drop-shadow(0 0 10px rgba(239,68,68,.85)) drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
   .calm #me { animation: none; } /* Light Ranky: nothing moves (eyes, glow, steam) until you play with it - easy on slow computers */
   .calm #me:not([class*="rk-"]), .calm #me:not([class*="rk-"]) *, .calm #me:not([class*="rk-"]) *::before, .calm #me:not([class*="rk-"]) *::after { animation: none !important; transition: none !important; }
   /* the genie: out of the strip's face (grows from a puff of sparkles), back in (shrinks into it). Scale and squash only. */
@@ -139,7 +143,7 @@
     const r = document.documentElement.style;
     if (p.color) { r.setProperty("--pet-body", p.color); r.setProperty("--pet-edge", "color-mix(in srgb, " + p.color + " 70%, #000)"); r.setProperty("--pet-belly", "color-mix(in srgb, " + p.color + " 22%, #fffdf2)"); }
     else for (const v of ["--pet-body", "--pet-edge", "--pet-belly"]) r.removeProperty(v);
-    document.body.classList.toggle("calm", !!p.calm);
+    document.body.classList.toggle("calm", !!p.calm); document.body.classList.toggle("nobounce", p.bounce === false);
     document.body.classList.remove("s-idle", "s-working", "s-over"); document.body.classList.add("s-" + (p.state || "idle"));
     if (turnOn) turnTick();
     if (actNew) react(p.act, p.actText); // a bubble already showing (a notice, an answer) keeps its words until it times out
@@ -189,7 +193,7 @@
   if (window.ranky.onTrick) window.ranky.onTrick((k) => trick(k, true));
   // a wave every 20 to 35 s (now and then another trick), every other wave says hi - the same as the sidebar Ranky. Calm: none of it.
   (function idle() { setTimeout(() => {
-    if (!pet.calm && !/\ba-/.test(document.body.className) && !down && !document.body.classList.contains("run")) {
+    if (!pet.calm && pet.bounce !== false && !/\ba-/.test(document.body.className) && !down && !document.body.classList.contains("run")) {
       const k = Math.random() < 0.6 ? "wave" : Object.keys(TRICK)[Math.floor(Math.random() * Object.keys(TRICK).length)];
       trick(k);
       if (k === "wave" && ++helloN % 2 === 0) talk(HELLO[1 + (helloN / 2) % (HELLO.length - 1)], 4000);

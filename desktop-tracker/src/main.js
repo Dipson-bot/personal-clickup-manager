@@ -1372,7 +1372,7 @@ function petFromExt(p, ext) {
   }
   const wasOn = !!petData;
   if (p && p.svg) { petLast = petParse(p); rankySync(); }
-  if ((!p || !p.on) && petWant && petWant.on && petLast) { petData = petLast; if (!petWin) petShow(); else petWin.webContents.send("pet", petData); return; } // called out from the strip: show it until the extension agrees
+  if ((!p || !p.on) && petWant && petWant.on && petLast) { petData = petLast; if (!petWin) petShow(); else petWin.webContents.send("pet", petOut()); return; } // called out from the strip: show it until the extension agrees
   if (process.env.PCM_DEBUG_EARS) console.log("[pet]", !!p, p && p.on, p && typeof p.rankyOnly, p && p.rankyOnly, p && !!p.svg, rankyOnlyOn(), "strip:", stripWanted());
   if (!p || !p.on) { if (stripWait) { stripWait = false; setTimeout(stripSync, 0); } petData = null; if (settings.petUp) { settings.petUp = false; saveSettings(); } if (!(petWant && petWant.on)) petClose(); if (wasOn) buildTray(); return; }
   if (!wasOn) setTimeout(buildTray, 0);
@@ -1392,16 +1392,19 @@ function petFromExt(p, ext) {
   rankySync(true);
   if (petData.actAt) petShownAt = Math.max(petShownAt, petData.actAt); // Ranky shows this one (now, or as its window opens)
   if (petData.actAt > petVisitAt && Date.now() - petData.actAt < 60000 && ["reminder", "slack", "meeting", "over", "note"].includes(petData.act) && petData.actText) { petVisitAt = petData.actAt; setTimeout(petVisit, 50); }
-  if (petWin && !petWin.webContents.isLoading()) petWin.webContents.send("pet", petData);
+  if (petWin && !petWin.webContents.isLoading()) petWin.webContents.send("pet", petOut());
   if (chatWin && !chatWin.isDestroyed() && !chatWin.webContents.isLoading()) chatWin.webContents.send("pet", petData);
 }
-ipcMain.handle("pet-get", () => petData);
+// Bounce: as picked in the right-click menu; not picked yet, Ranky's own drawings bounce and your own pictures stand still.
+const petBounce = () => (typeof settings.petBounce === "boolean" ? settings.petBounce : !/rk-osvg/.test(((petData && petData.svg) || "") + ((petData && petData.turn && petData.turn.svgs) || []).join("")));
+const petOut = () => petData && { ...petData, bounce: petBounce() };
+ipcMain.handle("pet-get", () => petOut());
 // A Ranky switch changed here (right-click menu or the chat's speaker button): show it at once, the extension follows within 30 s.
 function petOpt(key, type, on) {
   if (!petData) return;
   petOptPick[key] = { on: !!on, at: Date.now() }; petData = { ...petData, [key]: !!on };
   petCmdPush({ type, on: !!on });
-  if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petData);
+  if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petOut());
   if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send("pet", petData);
 }
 ipcMain.handle("pet-opt", (e, key, on) => { if (key === "voice") petOpt("voice", "petVoice", !!on); });
@@ -1678,7 +1681,7 @@ function lookMenu() {
   const item = (l, label) => ({ label: label || l.name, type: "radio", checked: wearing(l), click: () => {
     petPick = { look: l.id, at: Date.now() }; petData = { ...petData, look: l.id, svg: l.svg, svgDrag: "" };
     petCmdPush({ type: "petLook", look: l.id }); // the extension picks it up within 30 s (its Ranky changes too)
-    if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petData);
+    if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petOut());
   } });
   const base = all.filter((l) => !l.id.startsWith("pin:")), own = all.filter((l) => l.id.startsWith("pin:")), pins = own.filter((l) => l.pin);
   const sets = [...new Set(own.map((l) => l.set || "My looks"))], m = base.map((l) => item(l));
@@ -1710,7 +1713,11 @@ ipcMain.handle("pet-menu", () => {
     { label: "Light Ranky (still, no animations)", toolTip: "Easier on slow computers: Ranky stays still; chat, tasks and notices work the same", type: "checkbox", checked: !!(petData && petData.calm), click: (mi) => {
       petCalmPick = { calm: mi.checked, at: Date.now() }; petData = { ...petData, calm: mi.checked };
       petCmdPush({ type: "petCalm", calm: mi.checked }); // General › Calm Ranky in the extension follows
-      if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petData);
+      if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petOut());
+    } },
+    { label: "Bounce", type: "checkbox", enabled: !(petData && petData.calm), checked: petBounce() && !(petData && petData.calm), toolTip: "The steady up and down, and the waves and jumps on its own. Off: Ranky stands still, and still reacts to notices", click: (mi) => {
+      settings.petBounce = mi.checked; saveSettings();
+      if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petOut());
     } },
     { label: "Bring my notifications (instead of pop-ups)", type: "checkbox", checked: !!(petData && petData.notify), click: (mi) => petOpt("notify", "petNotify", mi.checked) },
     { label: "Come to my screen for notices", type: "checkbox", checked: petVisitOn(), toolTip: "With more than one screen: for a notice or reminder Ranky comes to the screen your mouse is on, then goes back once you have dealt with it. Already on that screen, it stays where it is", click: (mi) => { settings.petVisit = mi.checked; saveSettings(); if (!mi.checked) petVisitEnd(); } },

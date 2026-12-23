@@ -13245,7 +13245,7 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.6.6";
+const DESK_TAG = "desktop-v0.6.7";
 const DESK_TAG_MAC = "desktop-v0.6.4"; // the newest one with Mac files (the 0.6.6 Mac build is waiting for GitHub); the same as DESK_TAG again once they're there
 const deskTag = (osOrFile) => (/^mac|\.dmg$/.test(osOrFile) ? DESK_TAG_MAC : DESK_TAG);
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
