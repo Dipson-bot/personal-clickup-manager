@@ -2102,6 +2102,21 @@
   // Ranky waves hello, then waves again every 20 to 35 s (now and then another trick) - the same as the desktop Ranky.
   // Calm Ranky (General › Features) skips all of this: it only moves when something happens or when you play with it.
   const calm = () => !!(G.settings && G.settings.petCalm);
+  // Ranky is drawn 15 times a second (30 while he does something) instead of at the screen's full rate, which kept a whole
+  // CPU core busy on fast screens. Each animation is paused and moved along by hand, so it lasts as long as before.
+  let drawnAt = performance.now();
+  (function draw15() {
+    const now = performance.now(), d = Math.min(1000, now - drawnAt); drawnAt = now;
+    let any = false;
+    if (!document.hidden) for (const box of document.querySelectorAll(".pet-row, .pet-big, .pet-fly, .pet-card")) for (const a of box.getAnimations({ subtree: true })) {
+      if (!a.animationName) continue; // transitions
+      any = true;
+      if (a.playState !== "paused") a.pause();
+      a.currentTime = (Number(a.currentTime) || 0) + d;
+    }
+    const busy = /\b(rk-(?!nologo)|bounce|land)/.test(me.className) || !!document.querySelector(".pet-fly");
+    setTimeout(draw15, document.hidden ? 1000 : !any ? 200 : busy ? 33 : 66);
+  })();
   const HELLO = ["Hi, I'm Ranky! 👋", "Hey! Click me if you need anything 🙂", "Still here, keeping an eye on your day 👀", "Hi again! 👋", "Need a hand? Just ask 🙂"];
   let helloN = 0;
   setTimeout(() => { if (!calm()) { trick("wave"); say(HELLO[0], 4000); } }, 1200);
