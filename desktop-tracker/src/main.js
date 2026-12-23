@@ -10,6 +10,8 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, screen, safeStorage, nativeImag
 protocol.registerSchemesAsPrivileged([{ scheme: "ranky-ears", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 // Linux: see-through windows (the desktop Ranky) need this before the app starts, or they paint a black box.
 if (process.platform === "linux") app.commandLine.appendSwitch("enable-transparent-visuals");
+// Windows: the small windows are drawn by the processor. Chrome's graphics process took 100 to 200 MB for two of them.
+if (process.platform === "win32") app.disableHardwareAcceleration();
 const path = require("path");
 const http = require("http");
 const fs = require("fs");
@@ -1150,7 +1152,14 @@ function chatShow() {
   chatWin.focus();
 }
 function chatReveal() { clearTimeout(chatOpT); if (chatWin && !chatWin.isDestroyed()) try { chatWin.setOpacity(1); } catch (e) {} }
-function chatGone() { clearTimeout(chatHideT); if (chatWin && !chatWin.isDestroyed() && !petChatOpen) { try { chatWin.setOpacity(0); } catch (e) {} chatWin.hide(); } }
+function chatGone() { clearTimeout(chatHideT); if (chatWin && !chatWin.isDestroyed() && !petChatOpen) { try { chatWin.setOpacity(0); } catch (e) {} chatWin.hide(); clearTimeout(chatFreeT); chatFreeT = setTimeout(chatFree, 300000); } }
+// Closed for 5 minutes with nothing said or typed in it: the window is let go (its memory too); the next click makes it again
+let chatFreeT = 0;
+async function chatFree() {
+  const w = chatWin; if (!w || w.isDestroyed() || petChatOpen) return;
+  const empty = await w.webContents.executeJavaScript('chat.length < 2 && !waiting && !atts.length && ![...document.querySelectorAll("input, textarea")].some((i) => i.type !== "file" && i.value)').catch(() => false);
+  if (empty && !petChatOpen && !w.isDestroyed() && !w.isVisible()) w.close();
+}
 ipcMain.on("chat-painted", (e, open) => {
   if (!chatWin || chatWin.isDestroyed() || e.sender !== chatWin.webContents) return;
   if (open) { if (petChatOpen) chatReveal(); } else chatGone();
@@ -1396,11 +1405,14 @@ function petFromExt(p, ext) {
   if (petData.actAt) petShownAt = Math.max(petShownAt, petData.actAt); // Ranky shows this one (now, or as its window opens)
   if (petData.actAt > petVisitAt && Date.now() - petData.actAt < 60000 && ["reminder", "slack", "meeting", "over", "note"].includes(petData.act) && petData.actText) { petVisitAt = petData.actAt; setTimeout(petVisit, 50); }
   if (petWin && !petWin.webContents.isLoading()) petWin.webContents.send("pet", petOut());
-  if (chatWin && !chatWin.isDestroyed() && !chatWin.webContents.isLoading()) chatWin.webContents.send("pet", petData);
+  if (chatWin && !chatWin.isDestroyed() && !chatWin.webContents.isLoading()) chatWin.webContents.send("pet", petSlim());
 }
 // Bounce: off unless ticked in the right-click menu.
 const petBounce = () => settings.petBounce === true;
-const petOut = () => petData && { ...petData, bounce: petBounce() };
+// What a window gets: without the menu's small pictures, and of Take turns only the names (pet.html asks for the one it is about to show)
+const petSlim = () => petData && { ...petData, looks: [], turn: petData.turn && { ms: petData.turn.ms, keys: petData.turn.keys, have: petData.turn.svgs.map(Boolean) } };
+const petOut = () => petData && { ...petSlim(), bounce: petBounce() };
+ipcMain.handle("pet-turn", (e, key) => turnCache.get(String(key)) || "");
 ipcMain.handle("pet-get", () => petOut());
 // A Ranky switch changed here (right-click menu or the chat's speaker button): show it at once, the extension follows within 30 s.
 function petOpt(key, type, on) {
@@ -1408,7 +1420,7 @@ function petOpt(key, type, on) {
   petOptPick[key] = { on: !!on, at: Date.now() }; petData = { ...petData, [key]: !!on };
   petCmdPush({ type, on: !!on });
   if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet", petOut());
-  if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send("pet", petData);
+  if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send("pet", petSlim());
 }
 ipcMain.handle("pet-opt", (e, key, on) => { if (key === "voice") petOpt("voice", "petVoice", !!on); });
 // "Hi Ranky" in the Tracker (Right-click Ranky › Listen for "Hi Ranky", off unless picked): a hidden window listens with

@@ -3,6 +3,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("ranky", {
   get: () => ipcRenderer.invoke("pet-get"),
+  turn: (key) => ipcRenderer.invoke("pet-turn", String(key)), // one Take turns picture
   drag: (phase, x, y) => ipcRenderer.invoke("pet-drag", phase, x, y),
   menu: () => ipcRenderer.invoke("pet-menu"),
   on: (cb) => ipcRenderer.on("pet", (e, v) => cb(v)),

@@ -2133,6 +2133,8 @@
     let shut = false;
     if (!document.hidden) for (const l of drawn) for (const box of l) if (!box.hidden) for (const a of box.getAnimations({ subtree: true })) {
       if (!a.animationName) continue; // transitions
+      // Paused by us, Chrome no longer ends it when its style goes away (another look or mood): end it here
+      if (a.playState === "paused" && !getComputedStyle(a.effect.target, a.effect.pseudoElement).animationName.split(", ").includes(a.animationName)) { a.cancel(); continue; }
       const t = Number(a.currentTime) || 0, tm = a.effect.getComputedTiming();
       if (t >= tm.endTime) continue; // over (it only holds its last picture)
       if (a.playState !== "paused") a.pause();

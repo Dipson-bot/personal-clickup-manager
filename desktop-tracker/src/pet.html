@@ -8,7 +8,8 @@
     filter: drop-shadow(0 8px 10px rgba(0,0,0,.28)); }
   /* Bounce (right-click menu): the steady up and down. Off: Ranky stands still; reactions, moves and dragging still play */
   :where(body:not(.nobounce)) #me { animation: bob 2.6s ease-in-out infinite; }
-  .nobounce .rk-obody, .nobounce .rk-ohop { animation: none; }
+  body:not(.nobounce):not(.calm):not(.run):not(.land) #me:has(.rk-mv-poses) { animation: bob 2.6s ease-in-out infinite; } /* full-character looks stand still by their own style: ticked, they bounce too */
+  .nobounce .rk-obody, .nobounce .rk-ohop, .nobounce #me:not([class*="rk-"]) .rk-ohop { animation: none; } /* (the last: the party mood's dance too) */
   #me svg { width: 100%; height: 100%; overflow: visible; }
   #me .pet-drop { display: none; }
   #me .eye { transform-origin: center; transform-box: fill-box; animation: blink 4.5s infinite; }
@@ -123,22 +124,24 @@
   // Take turns: switch the marked looks on this computer's clock (the same clock the extension uses), playing each one's Move
   let turnIdx = -1;
   let lastSwitchAt = 0; // a look switch already plays the Move: Play Moves on the same moment skips it
-  function turnTick() { const t = pet.turn; if (!t || !t.svgs || t.svgs.length < 2 || !t.svgs.some(Boolean)) { turnIdx = -1; return; }
+  async function turnTick() { const t = pet.turn; if (!t || !t.have || t.have.length < 2 || !t.have.some(Boolean)) { turnIdx = -1; return; }
     if (carried || voice) { turnIdx = -1; return; }
-    const i = Math.floor(Date.now() / t.ms) % t.svgs.length; if (i === turnIdx) return; const first = turnIdx < 0; turnIdx = i; me.innerHTML = t.svgs[i] || pet.svg;
+    const i = Math.floor(Date.now() / t.ms) % t.have.length; if (i === turnIdx) return; const first = turnIdx < 0; turnIdx = i;
+    const svg = t.have[i] ? await window.ranky.turn(t.keys[i]).catch(() => "") : ""; if (turnIdx !== i || carried || voice) return;
+    me.innerHTML = svg || pet.svg;
     if (!first) lastSwitchAt = Date.now(); if (!first && !pet.calm) setTimeout(() => trick("special"), 50); }
   setInterval(turnTick, 100);
   let pet = {}, css = null, bubT = 0, carried = false, voice = "";
   function paint(p) {
     if (!p || !p.svg) return;
     if (p.css && !css) { css = document.createElement("style"); css.textContent = p.css; document.head.appendChild(css); }
-    const turnOn = !!(p.turn && p.turn.svgs && p.turn.svgs.length > 1 && p.turn.svgs.some(Boolean));
+    const turnOn = !!(p.turn && p.turn.have && p.turn.have.length > 1 && p.turn.have.some(Boolean));
     if (p.svg !== pet.svg && !carried && !voice && !turnOn) me.innerHTML = p.svg;
     if (!turnOn || !pet.turn || pet.turn.keys.join("\n") !== p.turn.keys.join("\n") || pet.turn.ms !== p.turn.ms) turnIdx = -1;
     const actNew = p.actAt && p.actAt !== lastAct, lookNew = !turnOn && pet.svg && p.lookKey && pet.lookKey && p.lookKey !== pet.lookKey;
     pet = p;
     if (lookNew && !p.calm) setTimeout(() => trick("special"), 400);
-    if (!hello && !p.calm) { hello = true; setTimeout(() => { trick("wave"); talk(HELLO[0], 4000); }, 600); } // a hello when Ranky appears
+    if (!hello && !p.calm) { hello = true; setTimeout(() => { if (pet.bounce !== false) trick("wave"); talk(HELLO[0], 4000); }, 600); } // a hello when Ranky appears
     // the extension's palette colour (else Ranky's own gold)
     const r = document.documentElement.style;
     if (p.color) { r.setProperty("--pet-body", p.color); r.setProperty("--pet-edge", "color-mix(in srgb, " + p.color + " 70%, #000)"); r.setProperty("--pet-belly", "color-mix(in srgb, " + p.color + " 22%, #fffdf2)"); }
@@ -217,7 +220,7 @@
   if (window.ranky.onGenie) window.ranky.onGenie((out) => {
     const b = document.body;
     b.classList.remove("genie-out", "genie-in"); void me.offsetWidth; b.classList.add(out ? "genie-out" : "genie-in");
-    if (out) { hello = true; setTimeout(() => { b.classList.remove("genie-out"); if (!pet.calm) { trick("wave"); talk(HELLO[0], 3500); } }, 700); }
+    if (out) { hello = true; setTimeout(() => { b.classList.remove("genie-out"); if (!pet.calm) { if (pet.bounce !== false) trick("wave"); talk(HELLO[0], 3500); } }, 700); }
     else { bub.classList.remove("on", "link"); bubNote = null; bubUrl = ""; }
   });
   window.ranky.on(paint);

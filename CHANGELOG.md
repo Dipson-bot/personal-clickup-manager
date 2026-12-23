@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.8.5
+
+- ClickUp Tracker 0.6.8 needs far less of your computer: about a third less memory on Windows, and much less work while Ranky changes looks or plays moves. The pictures are as sharp as before.
+- ClickUp Tracker 0.6.8: with Bounce unticked, the desktop Ranky now really stands still. He kept moving up and down whatever the tick said. Ticking it works for every look, your own full-character ones too.
+- The taskbar tracker's stripes and face now move for a moment, then rest, unless the pointer is on them.
+- Ranky in the sidebar: a movement no longer carries on after the look or mood it belongs to has changed.
+
 ## v4.8.4
 
 - Wrap up the day › Send it to #daily-task-update by itself: the update is now scheduled in Slack itself, so Slack posts it at your time even if your computer is off, asleep or closed by then. The line under the tick says when Slack has it. While Chrome is open the text is renewed every few minutes, and an edit of yours replaces it. Chrome has to have been open that day.
