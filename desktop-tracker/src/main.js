@@ -2134,7 +2134,8 @@ app.whenReady().then(async () => {
   if (stripForgot) { saveSettings(); setRankyOnly(true); } // the extension is told too (an old "Ranky only: off" there would bring the strip back)
   setInterval(() => refresh(), 60000);       // the timer, today's time, next tasks
   setInterval(() => checkComments(false), 30000); // each task at most every 3 minutes
-  checkUpdate();
+  const lookNow = async () => { if (!(await checkUpdate())) setTimeout(lookNow, 15 * 60000); }; // GitHub didn't answer: again soon, not in 6 hours
+  lookNow();
   setInterval(checkUpdate, 6 * 3600000);
   nativeTheme.on("updated", () => send("settings", publicSettings()));
 });
