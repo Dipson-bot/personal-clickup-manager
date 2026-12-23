@@ -13246,8 +13246,10 @@ if ($("admCalCard")) {
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
 const DESK_TAG = "desktop-v0.6.6";
+const DESK_TAG_MAC = "desktop-v0.6.4"; // the newest one with Mac files (the 0.6.6 Mac build is waiting for GitHub); the same as DESK_TAG again once they're there
+const deskTag = (osOrFile) => (/^mac|\.dmg$/.test(osOrFile) ? DESK_TAG_MAC : DESK_TAG);
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
-document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + DESK_TAG + "/" + a.dataset.deskAsset; });
+document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + deskTag(a.dataset.deskAsset) + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {
   document.querySelectorAll("[data-gd-os]").forEach((x) => x.classList.toggle("on", x === b));
   document.querySelectorAll("[data-gd-pane]").forEach((p) => { p.hidden = p.dataset.gdPane !== b.dataset.gdOs; });
@@ -13266,7 +13268,7 @@ async function deskDownload() {
   if (!file) { chrome.tabs.create({ url: DESK_REL }).catch(() => {}); return ""; }
   // Is it published yet? (GitHub's API: one read, only when the button is pressed.)
   try {
-    const r = await fetch("https://api.github.com/repos/Dipson-bot/personal-clickup-manager/releases/tags/" + DESK_TAG, { cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
+    const r = await fetch("https://api.github.com/repos/Dipson-bot/personal-clickup-manager/releases/tags/" + deskTag(os), { cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
     if (r.status === 404) return "The taskbar app isn't published yet - it will be available here soon. Nothing was changed.";
     if (r.ok) { const j = await r.json(); if (!(j.assets || []).some((x) => x && x.name === file)) return "The taskbar app for this computer isn't ready yet - try again in a little while. Nothing was changed."; }
   } catch (e) { /* offline or GitHub busy: try the download anyway */ }
@@ -13279,9 +13281,9 @@ async function deskDownload() {
   // Chrome's own download, never a page navigation: a tab that had gone to the
   // file's address was restored with the browser the next day and quietly
   // downloaded the installer again.
-  const url = DESK_REL + "/download/" + DESK_TAG + "/" + file;
+  const url = DESK_REL + "/download/" + deskTag(os) + "/" + file;
   try { await chrome.downloads.download({ url, filename: file, conflictAction: "overwrite", saveAs: false }); }
-  catch (e) { return "Couldn't start the download (" + (e && e.message ? e.message : e) + "). Get it from " + DESK_REL + "/tag/" + DESK_TAG + " instead."; }
+  catch (e) { return "Couldn't start the download (" + (e && e.message ? e.message : e) + "). Get it from " + DESK_REL + "/tag/" + deskTag(os) + " instead."; }
   deskWatch();
   if (os === "linux") return "Downloading\u2026 Then, once:\n" +
     "1. Make it runnable: right-click ClickUp-Tracker-linux.AppImage \u203A Properties \u203A Permissions \u203A Allow executing as a program (or in a terminal:  chmod +x ~/Downloads/ClickUp-Tracker-linux.AppImage ).\n" +
@@ -13326,7 +13328,7 @@ async function deskRefresh() {
         : (os === "win" || os.startsWith("mac") || os === "linux") ? "The ClickUp Tracker app puts the timer in the " + where + ", with Stop and Done. One download; it starts with your computer and signs in by itself." : "The taskbar timer is for Windows, Mac and Linux.";
   }
   // An older app than the newest one: say so and make the button the update.
-  const newest = DESK_TAG.replace(/^desktop-v/, "");
+  const newest = deskTag(await deskPlatform()).replace(/^desktop-v/, "");
   const older = !!(app.version && deskVerLess(app.version, newest));
   if (el && older && app.running) el.innerHTML += " <b>v" + escapeHtml(newest) + " is out</b> - press Update below (it installs over this one and keeps your sign-in).";
   if ($("deskGet")) $("deskGet").textContent = older ? "Update to v" + newest : app.seenAt ? "Download it again" : "Get the taskbar timer";

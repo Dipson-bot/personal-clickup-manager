@@ -2,7 +2,7 @@
 
 ## v4.8.2
 
-- ClickUp Tracker is much lighter: Ranky and the strip used to redraw as fast as the screen could (165 times a second on some laptops), which kept a processor core busy. They now draw only as often as needed, about 6 times less work, and hardly anything while you are away from the computer. Everything still moves at its normal speed. Get the new Tracker from General › Floating tracker.
+- ClickUp Tracker is much lighter: Ranky and the strip used to redraw as fast as the screen could (165 times a second on some laptops), which kept a processor core busy. They now draw only as often as needed, about 6 times less work, and hardly anything while you are away from the computer. Everything still moves at its normal speed. Get the new Tracker from General › Floating tracker (Windows and Linux now, Mac shortly).
 - The extension's own page is much lighter too: the sidebar Ranky no longer redraws at the screen's full rate, which kept a processor core busy while the page was open.
 - Team meetings shared by a teammate show as soon as you open the page or the calendar, instead of up to 30 minutes later.
 - A full check of the extension and ClickUp Tracker for problems. The fixes:
