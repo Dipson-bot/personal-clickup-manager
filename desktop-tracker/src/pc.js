@@ -7,7 +7,7 @@ const cp = require("child_process");
 // "the words" -> { act, arg }; null = not a PC command (it goes to Ranky's chat as usual)
 const NOT_APP = /\b(timer|task|tracking|tracker|break|meeting|day|work|next|report|focus)\b/; // "start my timer", "open my next task": the extension's
 function parse(text) {
-  const t = String(text || "").toLowerCase().replace(/[^\w\s.'-]/g, " ").replace(/\s+/g, " ").trim();
+  const t = String(text || "").toLowerCase().replace(/[^\w\s.'-]/g, " ").split(/\s+/).map((w) => w.replace(/\.+$/, "")).filter(Boolean).join(" ");
   if (!t) return null;
   const PCW = "(pc|computer|laptop|machine|system|desktop|mac|everything)";
   if (new RegExp("\\b(shut ?down|shot down|turn off|power off|switch off)\\b.*\\b" + PCW + "\\b|^(shut ?down|power off)( now)?$|\\bshut (it|everything) down\\b").test(t)) return { act: "shutdown" };
@@ -66,7 +66,7 @@ async function exec(cmd, os, openUrl) {
     const name = String(cmd.arg || ""), site = siteOf(name), app = (APPS[os] || {})[name];
     if (site && !app) { try { await openUrl(site); return { ok: true, say: "Opening " + name + "." }; } catch (e) { return { ok: false, say: "I couldn't open " + name + "." }; } }
     const safe = app || (/^[a-z0-9 .+-]{2,40}$/.test(name) ? name : "");
-    if (!safe) return { ok: false, say: "I don't know how to open that." };
+    if (!safe || /^(logoff|shutdown|tsdiscon|rundll32|rwinsta)(\.exe)?$/.test(safe.replace(/ /g, ""))) return { ok: false, say: "I don't know how to open that." };
     // a name we don't know: only if this computer has it (Windows would otherwise pop up a "cannot find" box)
     const has = app || (W ? await run("where.exe", ["/q", safe.replace(/ /g, "")]) : M ? true : await run("sh", ["-c", 'command -v "$0" >/dev/null', safe.replace(/ /g, "-")]));
     const ok = has && await (W ? run("cmd.exe", ["/d", "/c", "start", "", app || safe.replace(/ /g, "")]) : M ? run("open", ["-a", app || safe.replace(/\b\w/g, (c) => c.toUpperCase())]) : run(app || safe.replace(/ /g, "-"), []));

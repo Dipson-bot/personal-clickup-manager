@@ -1,6 +1,6 @@
 //! Ranky's window: a see-through ("layered") Windows window. Windows keeps the picture itself and lets clicks through
 //! wherever it is empty; moving him only moves the window. No timer runs while he has nothing to do.
-use crate::{art::{self, Frame}, bubble, link, page, pill, strip, win::{self, wide, write}, work, Look};
+use crate::{art::{self, Frame}, bubble, link, page, pc, pill, strip, win::{self, wide, write}, work, Look};
 use serde_json::{json, Value};
 use std::{cell::{Cell, RefCell}, fs, ptr::{null, null_mut}, sync::{atomic::{AtomicIsize, Ordering}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use windows_sys::Win32::{
@@ -22,6 +22,8 @@ const M_RESET: usize = 4;
 const M_HIDE: usize = 5;
 const M_STRIP: usize = 6;
 const M_TIME: usize = 7;
+const M_PC: usize = 8;
+const M_PC_STOP: usize = 9;
 const M_SIZE: usize = 10;
 const M_LOOK: usize = 1000;
 
@@ -176,6 +178,8 @@ fn menu(hwnd: HWND) {
         // the taskbar tracker shows it already: nothing to add while that is there
         let bar = !win::is("hiddenByExt", false);
         AppendMenuW(m, MF_STRING | if win::is("petTime", true) { MF_CHECKED } else { 0 }, M_TIME, wide(if bar { "Show time under Ranky (when the taskbar tracker is hidden)" } else { "Show time under Ranky" }).as_ptr());
+        AppendMenuW(m, MF_STRING | if win::is("pcCmds", false) { MF_CHECKED } else { 0 }, M_PC, wide("Allow PC commands (lock, volume, open apps, shut down…)").as_ptr());
+        if let Some((what, s)) = pc::counting(win::now()) { AppendMenuW(m, MF_STRING, M_PC_STOP, wide(&format!("Cancel: {what} ({s} s)")).as_ptr()); }
         AppendMenuW(m, MF_STRING, M_RESET, wide("Reset position").as_ptr());
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         AppendMenuW(m, MF_STRING, M_HIDE, wide("Hide Ranky").as_ptr());
@@ -186,6 +190,8 @@ fn menu(hwnd: HWND) {
         DestroyMenu(m);
         if pick == M_HIDE { set_shown(false); return; }
         if pick == M_STRIP { strip::toggle(); return; }
+        if pick == M_PC { win::put("pcCmds", json!(!win::is("pcCmds", false))); pc::cancel(); return; }
+        if pick == M_PC_STOP { pc::cancel(); say("Okay, cancelled."); return; }
         if pick == M_TIME { win::put("petTime", json!(!win::is("petTime", true))); pill::look(); return; }
         PET.with_borrow_mut(|p| {
             let Some(p) = p.as_mut() else { return };

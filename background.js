@@ -4440,8 +4440,8 @@ async function deskPet(s) {
   { const o = g0.petOwnLook || {}, tm = Number(o.turns) || 0, ch = A.ownChain(o);
     if (own && hq && tm > 0 && !o.byDay && ch.length > 1) {
       const keys = []; let room = deskBig ? 30000000 : 2500000;
-      for (const i of ch.slice(0, 500)) { const x = ownAll[i], k = [x.set || "", x.name || i, String(x.src).length, s.petLogo === false ? 0 : 1, Number(x.stay) || 0, 2].join("|"); keys.push(k);
-        if (!deskTurnHave.has(k) && !deskTurnFly.has(k) && room > 0 && Object.keys(turnSvgs).length < 20) { const again = deskTurnSent.has(k); let v = again ? "" : nl(A.ownSvg(x, "happy")); const pic = String(x.small || x.mini || "");
+      for (const i of ch.slice(0, 500)) { const x = ownAll[i], k = [x.set || "", x.name || i, String(x.src).length, s.petLogo === false ? 0 : 1, Number(x.stay) || 0, 3].join("|"); keys.push(k);
+        if ((deskTurnKnown || deskResending) && !deskTurnHave.has(k) && !deskTurnFly.has(k) && room > 0 && Object.keys(turnSvgs).length < 20) { const again = deskTurnSent.has(k); let v = again ? "" : nl(A.ownSvg(x, "happy")); const pic = String(x.small || x.mini || "");
           if (again && /^data:image\//.test(String(x.small || ""))) v = nl(A.ownSvg(Object.assign({}, x, { src: x.small, body: x.smallBody || "", aura: x.smallAura || "", poses: x.smallPoses || null }), "happy"));
           if (again && (!v || v.length > 1400000) && /^data:image\//.test(String(x.mini || ""))) v = '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + x.mini + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>'; // refused before: the smaller copy
           if (!v) v = nl(A.ownSvg(x, "happy")); // no smaller copy: the full one again
@@ -4488,7 +4488,9 @@ async function deskTimerChanged() {
   refreshClickup({ includeTasks: true }).catch(() => {});
 }
 let deskResending = false, deskTurnFly = new Set(); // looks on their way to the Tracker: never sent again (small) until its reply says whether it kept them
-const deskTurnDone = (pet, r) => { for (const k of Object.keys((pet && pet.turnSvgs) || {})) { deskTurnFly.delete(k); if (!r || !Array.isArray(r.turnHave) || !r.turnHave.includes(String(k))) deskTurnSent.add(k); } };
+const deskTurnDone = (pet, r) => { for (const k of Object.keys((pet && pet.turnSvgs) || {})) { deskTurnFly.delete(k); if (r && Array.isArray(r.turnHave) ? !r.turnHave.includes(String(k)) : (deskTurnLost[k] = (deskTurnLost[k] || 0) + 1) > 1) deskTurnSent.add(k); } deskTurnKnown = !!(r && Array.isArray(r.turnHave)); };
+// Known: the Tracker has said which looks it holds; until then none are sent (it may hold them all). Lost: no answer at all, e.g. the Tracker was just closed: only the second time counts as "too big", so a good look is never replaced by its small copy
+let deskTurnKnown = false, deskTurnLost = {};
 let deskBig = false, deskTurnHave = new Set(), deskTurnMiss = Infinity, deskTurnState = null, deskTurnSent = new Set(), deskTurnSize = {}, deskTurnSame = 0, deskTurnLog = []; // Sent: looks already posted once (a second time they go small) // Take-turns looks the Tracker already holds (its reply says)
 async function deskPetCmds(r) {
   const cs = r && Array.isArray(r.petCmds) ? r.petCmds : [];
@@ -4799,9 +4801,9 @@ async function deskLink(force) {
   deskTurnState = { at: Date.now(), ok: !!r, total: pet && pet.turn ? pet.turn.keys.length : 0, have: pet && pet.turn && r && Array.isArray(r.turnHave) ? pet.turn.keys.filter((k) => r.turnHave.includes(k)).length : 0, turn: !!(pet && pet.turn),
     missing: pet && pet.turn && r && Array.isArray(r.turnHave) ? pet.turn.keys.filter((k) => !r.turnHave.includes(k)) : [] };
   if (r && Array.isArray(r.turnHave)) {
-    deskTurnHave = new Set(r.turnHave.map(String));
+    deskTurnHave = new Set(r.turnHave.map(String)); for (const k of deskTurnHave) delete deskTurnLost[k];
     if (r.big) deskBig = true; // a Tracker that takes big posts gets many looks at a time
-    if (!r.turnHave.length) deskTurnSent.clear(); // the Tracker restarted: full pictures again
+    if (!r.turnHave.length) for (const k of [...deskTurnSent]) if (!(deskTurnLost[k] > 1)) deskTurnSent.delete(k); // the Tracker restarted: full pictures again (not the ones it never took)
     // Take turns: keep sending the looks the Tracker still lacks while each post gets more there; one post without gain is retried (refused looks then go small)
     const miss = pet && pet.turn ? pet.turn.keys.filter((k) => !deskTurnHave.has(k)).length : 0;
     if (miss && !deskResending && (miss < deskTurnMiss || !deskTurnSame++)) setTimeout(() => deskLink(true).catch(() => {}), 1500);
@@ -16073,7 +16075,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         break;
       }
       case "DESK_RESEND_LOOKS": { // one batch per round, progress in storage deskSyncProgress (shown next to the button), stops when a round brings nothing new
-        deskTurnHave = new Set(); deskTurnMiss = Infinity; deskTurnSent = new Set(); deskTurnFly = new Set(); deskResending = true; deskTurnSize = {}; deskTurnLog = []; let prev = -1, st = null, why = "", stuck = 0;
+        deskTurnHave = new Set(); deskTurnMiss = Infinity; deskTurnSent = new Set(); deskTurnLost = {}; deskTurnFly = new Set(); deskResending = true; deskTurnSize = {}; deskTurnLog = []; let prev = -1, st = null, why = "", stuck = 0;
         for (let round = 1; round <= 12; round++) { deskTurnState = null; const t0 = Date.now(); await deskLink(true).catch(() => {}); st = deskTurnState;
           if (!st || !st.ok) { why = Date.now() - t0 > 19000 ? "timeout" : "noanswer"; break; }
           if (!st.turn) { why = "noturn"; break; }

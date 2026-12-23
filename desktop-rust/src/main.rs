@@ -27,6 +27,8 @@ mod page;
 #[cfg(windows)]
 mod pet;
 #[cfg(windows)]
+mod pc;
+#[cfg(windows)]
 mod pill;
 #[cfg(windows)]
 mod relay;

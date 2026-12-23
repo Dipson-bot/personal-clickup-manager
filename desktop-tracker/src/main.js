@@ -1559,7 +1559,7 @@ function pcTake(id, q) {
     pcPending = null;
     if (pc.NO.test(t)) { pcSay(id, "Okay, I won't."); return true; }
   }
-  const cmd = pc.parse(t);
+  const cmd = pc.parse(q); // with its dots: "open example.com"
   if (!cmd) return false;
   if (pc.RISKY[cmd.act]) { pcCancel(); pcPending = { act: cmd.act, at: Date.now() }; pcSay(id, "Do you want me to " + pc.WHAT[cmd.act] + "? Say or type yes to confirm."); return true; }
   pcDo(id, cmd);

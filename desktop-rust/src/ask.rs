@@ -1,5 +1,5 @@
 //! What is asked of the extension: the chat's questions (its AI answers them), the mic, the Client Description.
-use crate::{link, page::{self, Kind, Reply}, pet};
+use crate::{link, page::{self, Kind, Reply}, pc::{self, Take}, pet, win};
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::{atomic::{AtomicI64, Ordering}, LazyLock, Mutex}, time::Duration};
 
@@ -31,9 +31,28 @@ pub fn chat(q: &str, past: &str, files: &Value) -> i64 {
         }
     }).collect();
     let cut = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
+    if files.is_empty() && win::is("pcCmds", false) { if let Some(t) = pc::take(&cut(q, 2000), win::now()) { return command(t); } }
     let id = put(What::Chat, json!({ "q": cut(q, 2000), "past": cut(past, 1500), "files": files }));
     later(45, move || if link::unask(id) { answer(id, NO_CHROME); });
     later(180, move || answer(id, "No answer came back this time. Ask me again in a moment."));
+    id
+}
+/// Done here, not by the AI. The page has the question's number before the answer comes.
+fn command(t: Take) -> i64 {
+    let id = NEXT.fetch_add(1, Ordering::Relaxed) + 1;
+    OPEN.lock().unwrap().insert(id, What::Chat);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(60));
+        match t {
+            Take::Say(s) => answer(id, &s),
+            Take::Run(c) => answer(id, &pc::exec(&c).1),
+            Take::Count(act, at, s) => {
+                answer(id, &s);
+                std::thread::sleep(Duration::from_millis((at - win::now()).max(0) as u64));
+                if pc::due(act, at) { let (ok, s) = pc::exec(&pc::Cmd { act, arg: String::new() }); if !ok { pet::say(&s); } }
+            }
+        }
+    });
     id
 }
 /// The extension opens its small listening window in Chrome.

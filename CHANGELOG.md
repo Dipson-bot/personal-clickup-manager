@@ -3,7 +3,9 @@
 ## v4.8.3
 
 - Desktop Ranky: right-click › Bounce turns the steady up and down (and the waves and jumps on its own) on or off. It starts unticked, so Ranky stands still unless you tick it; notices, moves and dragging work as before.
-- Teams opens with Side by side, and it is the first choice in the row. If you picked another view yourself, it stays on that one.
+- Teams opens with Side by side, and it is the first choice in the row. Everyone starts on it once; a view you pick after that stays.
+- Desktop Ranky with Take turns: some looks could turn blurry after the extension was reloaded while ClickUp Tracker was closed. That no longer happens, and all looks are sent again once in full quality.
+- Ranky's PC commands: "open example.com" typed with its dot now works, and so does a command that ends with a full stop.
 
 ## v4.8.2
 

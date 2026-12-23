@@ -255,7 +255,7 @@
   const traffic = { loading: false, loadingM: false, by: {}, mon: {}, mv: {} }; // mv: Key insights per site and dates
   let winsOn = false, mvUp = false; // ★ Show wins open; a win was clicked: Key insights opens on what went up
   const VIEWS = [["side", "Side by side", "All teams next to each other, as many as fit"], ["wide", "Wide", "Bigger cards, two in a row"], ["compare", "Compare", "One row per team, the same numbers in columns"], ["people", "People", "Everyone from every team in one list"], ["projects", "Projects", "Every project from every team in one list"]];
-  let cardsView = (VIEWS.find((v) => v[0] === localStorage.getItem("teamsCards")) || VIEWS[0])[0];
+  let cardsView = (VIEWS.find((v) => v[0] === localStorage.getItem("teamsView")) || VIEWS[0])[0];
   let backTo = null; // the all-clients view a client was opened from: { range, cmp, metric, y, name }
   let mvDir = {}; // Key insights: "down" | "up" picked by hand, per view
   let hist = {}, projOpen = "", projPerson = "", personOpen = "", trafExport = [], dailyExport = [];
@@ -1258,7 +1258,7 @@
       if (!b && !edit && !e.target.closest("a")) { const c = e.target.closest("[data-card]"); if (c) return openDetail(c.dataset.card, "all"); }
       if (!b || !host.contains(b)) return;
       const d = b.dataset, i = Number(d.i);
-      if (d.cards) { cardsView = d.cards; localStorage.setItem("teamsCards", cardsView); return paint(); }
+      if (d.cards) { cardsView = d.cards; localStorage.setItem("teamsView", cardsView); return paint(); }
       if (d.period) { period = d.period; localStorage.setItem("teamsPeriod", period); data = null; prevData = null; drill = null; return fetchData(false); }
       if (d.open) { open[d.open] = open[d.open] === false; return paint(); }
       if (d.tdesc) { if (!roOpen.delete(d.tdesc)) roOpen.add(d.tdesc); return paint(); }
