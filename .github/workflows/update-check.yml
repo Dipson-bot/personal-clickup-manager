@@ -10,7 +10,7 @@ on:
       rust:
         description: "Version the Rust one should become (X.Y.Z, empty = skip)"
         default: ""
-      on:
+      systems:
         description: "Electron: which systems"
         default: '["windows-latest", "macos-latest", "ubuntu-latest"]'
 permissions:
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.on) }}
+        os: ${{ fromJSON(inputs.systems) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
