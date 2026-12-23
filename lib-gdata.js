@@ -301,7 +301,7 @@ export function gcalItem(e) {
   const start = allDay ? day(s.date) : Date.parse(s.dateTime), end = allDay ? day(en.date) : Date.parse(en.dateTime);
   if (!start) return null;
   const video = ((e.conferenceData && e.conferenceData.entryPoints) || []).find((p) => p && p.entryPointType === "video");
-  return { id: String(e.id || ""), title: String(e.summary || "(no title)").slice(0, 120), start, end: end || start, allDay, ...(e.recurringEventId ? { rec: true } : {}), ...(e.organizer && e.organizer.self ? { own: true } : {}),
+  return { id: String(e.id || ""), title: String(e.summary || "(no title)").slice(0, 120), start, end: end || start, allDay, ...(e.recurringEventId ? { rec: true } : {}), ...(e.organizer && e.organizer.self ? { own: true } : {}), ...((e.attendees || []).some((x) => x && x.self && x.responseStatus === "needsAction") ? { ask: true } : {}), // ask: an invite I haven't answered
     link: String(e.htmlLink || ""), meet: String(e.hangoutLink || (video && video.uri) || ""), where: String(e.location || "").slice(0, 120) };
 }
 // What changed between two reads: [{ kind: "new" | "moved" | "gone", x, was }]. Only meetings still to come, timed, not made
@@ -330,7 +330,7 @@ export async function gcalRefresh(force) {
   const token = await gcalToken(a).catch(() => null);
   if (!token) { await keep("Google sign-in ran out: connect Google Calendar again."); return { ok: false, error: "signed out" }; }
   const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-  const q = new URLSearchParams({ timeMin: d0.toISOString(), timeMax: new Date(d0.getTime() + 60 * 86400000).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "1000" });
+  const q = new URLSearchParams({ timeMin: d0.toISOString(), timeMax: new Date(d0.getTime() + 60 * 86400000).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "1000", showHiddenInvitations: "true" }); // hidden: an invite Google keeps out of the calendar until it is answered
   try {
     const j = await gget(token, "https://www.googleapis.com/calendar/v3/calendars/primary/events?" + q);
     const items = (j.items || []).map(gcalItem).filter(Boolean);

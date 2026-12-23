@@ -244,7 +244,7 @@
   .pet-bub .sub { display: block; margin-top: 3px; color: var(--muted, #71717a); font-size: 11px; }
   .pet-row[hidden] { display: none; }
   #sideNav .pet-me { display: block; position: relative; width: var(--pet-size); height: var(--pet-size); padding: 0; border: 0; background: transparent; cursor: pointer; animation: petBob 3s ease-in-out infinite; }
-  .pet-me svg { width: var(--pet-size); height: var(--pet-size); overflow: visible; filter: drop-shadow(0 3px 4px rgba(0,0,0,.18)); }
+  .pet-me svg { width: var(--pet-size); height: var(--pet-size); overflow: visible; filter: none; }
   .pet-me .eye { transform-origin: center; transform-box: fill-box; animation: petBlink 4.5s infinite; }
   .pet-mw { position: relative; flex: none; }
   .pet-n { position: absolute; top: -2px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red, #dc2626); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
@@ -2119,7 +2119,7 @@
   // Ranky waves hello, then waves again every 20 to 35 s (now and then another trick) - the same as the desktop Ranky.
   // Calm Ranky (General › Features) skips all of this: it only moves when something happens or when you play with it.
   const calm = () => !!(G.settings && G.settings.petCalm);
-  // Ranky is drawn 15 times a second (30 while he does something) instead of at the screen's full rate, which kept a whole
+  // Ranky is drawn 15 times a second (20 while he does something) instead of at the screen's full rate, which kept a whole
   // CPU core busy on fast screens. Each animation is paused and moved along by hand, so it lasts as long as before.
   // Every step makes Chrome redraw the page, so while nothing happens he moves for 2.5 s, then rests 7.5 s (never with his
   // eyes shut), and rests all the time while you work in another window.
@@ -2147,10 +2147,10 @@
       a.currentTime = t + d;
     }
     if (busy || !awake) movedAt = now; else if (now - movedAt > 2500 && !shut && !row.matches(":hover")) restAt = movedAt = now;
-    setTimeout(draw15, document.hidden ? 1000 : !any ? 200 : !busy ? 66 : me.querySelector(".rk-mv-poses") && !drawn[1].length && !drawn[2].length ? 120 : 33); // a look with poses only swaps pictures
+    setTimeout(draw15, document.hidden ? 1000 : !any ? 200 : !busy ? 66 : me.querySelector(".rk-mv-poses") && !drawn[1].length && !drawn[2].length ? 120 : 50); // a look with poses only swaps pictures
   })();
   const HELLO = ["Hi, I'm Ranky! 👋", "Hey! Click me if you need anything 🙂", "Still here, keeping an eye on your day 👀", "Hi again! 👋", "Need a hand? Just ask 🙂"];
   let helloN = 0;
   setTimeout(() => { if (!calm()) { trick("wave"); say(HELLO[0], 4000); } }, 1200);
-  (function waveOn() { setTimeout(() => { if (!calm() && !row.hidden && !row.classList.contains("away") && !document.hidden) { const k = trick(Math.random() < 0.6 ? "wave" : ""); if (k === "wave" && ++helloN % 2 === 0 && Date.now() > lineUntil) say(HELLO[1 + (helloN / 2) % (HELLO.length - 1)], 4000); } waveOn(); }, 20000 + Math.random() * 15000); })();
+  (function waveOn() { setTimeout(() => { if (!calm() && !row.hidden && !row.classList.contains("away") && !document.hidden && document.hasFocus()) { const k = trick(Math.random() < 0.6 ? "wave" : ""); if (k === "wave" && ++helloN % 2 === 0 && Date.now() > lineUntil) say(HELLO[1 + (helloN / 2) % (HELLO.length - 1)], 4000); } waveOn(); }, 20000 + Math.random() * 15000); })();
 })();

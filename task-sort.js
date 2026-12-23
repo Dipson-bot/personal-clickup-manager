@@ -182,14 +182,15 @@
     const n = rowsOf(list).length;
     const state = stateOf(list);
     const back = head.querySelector(".pcs-back");
-    if (back) back.hidden = !state.key;
+    if (back && back.hidden !== !state.key) back.hidden = !state.key; // written only when it changes: every write wakes the page's watchers
     for (const btn of head.querySelectorAll("button")) {
       const col = COLS.find((c) => c.key === btn.dataset.key);
       const on = state.key === col.key;
       btn.classList.toggle("on", on);
       const text = (btn._narrow ? col.short : col.label) + (col.key === "name" ? " (" + n + ")" : "") + (on ? (state.dir === 1 ? " ▲" : " ▼") : "");
       if (btn.textContent !== text) btn.textContent = text;
-      btn.title = col.tip + " (this list only - your own order comes back with \u21BA Your order)" + (on ? (state.dir === 1 ? " - click for the other way" : " - click for your order") : "");
+      const tip = col.tip + " (this list only - your own order comes back with \u21BA Your order)" + (on ? (state.dir === 1 ? " - click for the other way" : " - click for your order") : "");
+      if (btn.title !== tip) btn.title = tip;
     }
     place(head, list);
   }

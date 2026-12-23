@@ -220,6 +220,7 @@
     .rm-meet .mt-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
     .rm-meet .mt-row time { flex: 0 0 142px; color: var(--muted); font-variant-numeric: tabular-nums; }
     .rm-meet .mt-row div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .rm-meet .mt-row small { display: block; color: var(--muted); font-size: 11.5px; }
+    .rm-meet .mt-row small.warn { color: var(--amber, #b45309); font-weight: 600; }
     .rm-meet .mt-row.now time { color: var(--green, #16a34a); font-weight: 700; }
     @media (max-width: 520px) { .rm-meet .mt-row { flex-wrap: wrap; gap: 2px 10px; } .rm-meet .mt-row time { flex-basis: 100%; } }
     .rm-page .rm-note { margin: 0; } .rm-page .rm-note .md-area { min-height: 70px; }
@@ -823,8 +824,10 @@
       if (dl !== day) { day = dl; box.append(el("h4", "", dl)); }
       const live = !x.allDay && x.startTs <= now, row = el("div", "mt-row" + (live ? " now" : "")), t = el("div", "", x.title);
       if (x.note) t.append(el("small", "", x.note));
+      if (x.ask) t.append(el("small", "warn", "Not answered yet"));
       row.append(el("time", "", x.allDay ? "All day" : (live ? "Now, until " + tm(x.endTs) : tm(x.startTs) + (Number(x.endTs) > x.startTs ? " - " + tm(x.endTs) : ""))), t);
-      if (/^https:\/\//.test(x.url || "")) { const b = el("button", x.meet ? "go" : "", x.meet ? "Join" : "Open"); b.type = "button"; b.onclick = () => window.open(x.url, "_blank", "noopener"); row.append(b); }
+      if (/^https:\/\//.test(x.ask || "")) { const b = el("button", "", "Answer"); b.type = "button"; b.title = "Opens the invite in Google Calendar: press Yes there (All events, if it asks)"; b.onclick = () => window.open(x.ask, "_blank", "noopener"); row.append(b); }
+      if (/^https:\/\//.test(x.url || "") && x.url !== x.ask) { const b = el("button", x.meet ? "go" : "", x.meet ? "Join" : "Open"); b.type = "button"; b.onclick = () => window.open(x.url, "_blank", "noopener"); row.append(b); }
       box.append(row);
     }
     if (!l.length) box.append(el("div", "mt-bar", team && team.has ? "No meetings in the next 60 days." : "Loading your team's meetings…"));
