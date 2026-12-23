@@ -14820,6 +14820,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   setTimeout(() => { getClickupState().then((st) => maybeAutoFloat(st)).catch(() => {}); }, 4000);
   // Alarms don't survive an update / reload: put the reminders' back.
   ensureDefaultReminders().catch(() => {}).then(() => fireDueReminders()).then(() => scheduleReminders()).catch(() => {});
+  setTimeout(() => { deskLink(false).catch(() => {}); }, 1500); // an update: the ClickUp Tracker hears it now and updates too
   deskTryNotice().catch(() => {});
   // Brand-new install: offer one-click update setup while the folder is fresh in mind.
   if (details && details.reason === "install") openUpdater(true);
