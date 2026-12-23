@@ -41,6 +41,7 @@ pub static NOTICES: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
 /// What the extension sent (background.js deskLink), all but Ranky's part.
 pub fn heard(m: &Value) {
+    if let Some(v) = m["ver"].as_str() { crate::selfup::asked(v); }
     if let Some(n) = m["notices"].as_array() { *NOTICES.lock().unwrap() = n.iter().take(30).cloned().collect(); }
     if m["auto"].is_object() { auto::heard(&m["auto"]); }
     ask::answered(&m["chatAnswers"]);

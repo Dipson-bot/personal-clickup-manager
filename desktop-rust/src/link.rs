@@ -4,7 +4,7 @@ use crate::{extup, files, relay, win};
 use serde_json::{json, Value};
 use std::{
     fs, hash::{DefaultHasher, Hash, Hasher}, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream},
-    path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc, Condvar, Mutex}, time::Duration,
+    path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc, Condvar, Mutex}, time::Duration,
 };
 
 const BODY_MAX: usize = 48 * 1048576;
@@ -38,6 +38,12 @@ pub fn start(port: u16, dir: PathBuf, on_pet: fn(Value), on_rest: fn(&Value), sa
     });
     true
 }
+
+/// Files are being read or written for the extension right now.
+static WORKING: AtomicUsize = AtomicUsize::new(0);
+struct AtIt;
+impl Drop for AtIt { fn drop(&mut self) { WORKING.fetch_sub(1, Ordering::SeqCst); } }
+pub fn working() -> bool { WORKING.load(Ordering::SeqCst) > 0 }
 
 fn is_id(s: &str) -> bool { s.len() == 32 && s.bytes().all(|c| (b'a'..=b'p').contains(&c)) }
 
@@ -96,6 +102,7 @@ fn serve(s: TcpStream, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says:
     r.read_exact(&mut body)?;
     let m = serde_json::from_slice(&body).unwrap_or(Value::Null);
     drop(body);
+    let _at_it = (to != "/pcm").then(|| { WORKING.fetch_add(1, Ordering::SeqCst); AtIt });
     let a = match to {
         "/pcm/files" => relay::op(&m).unwrap_or_else(|| files::op(&m)),
         "/pcm/update" => extup::op(id, &m),

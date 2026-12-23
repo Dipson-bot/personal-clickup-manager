@@ -1,0 +1,182 @@
+//! Updates itself: a newer version is fetched from this project's GitHub release, checked, and put in place of this
+//! program while nobody is at the computer. Same checks as desktop-tracker/src/selfupdate.js: only this project's file,
+//! only a newer version, exactly the size and SHA-256 GitHub lists - and here the new one must also run on this computer.
+use crate::{bubble, clickup, link, page, pc, strip, win, work};
+use serde_json::{json, Value};
+use std::{fs, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, ptr::null, sync::{atomic::{AtomicBool, Ordering}, mpsc::{channel, Sender}, Mutex, OnceLock}, time::{Duration, Instant}};
+use windows_sys::Win32::{Security::Cryptography::*, System::SystemInformation::GetTickCount, UI::Input::KeyboardAndMouse::*};
+
+const REPO: &str = "Dipson-bot/personal-clickup-manager";
+const FILE: &str = "ClickUp-Tracker-Light.exe";
+/// an update that doesn't take is not tried for ever by itself; the menu still does it
+const TRIES: i64 = 3;
+const MAX: usize = 40 * 1048576;
+/// GitHub answers 60 questions an hour per internet connection, shared by a whole office
+const EVERY: Duration = Duration::from_secs(2 * 3600);
+
+#[derive(Clone, Debug, PartialEq)]
+struct Up { version: String, url: String, sha: String, size: usize }
+static READY: Mutex<Option<(Up, PathBuf)>> = Mutex::new(None);
+static ASKED: OnceLock<Sender<String>> = OnceLock::new();
+/// the extension was updated just now: don't wait for a break
+static SOON: AtomicBool = AtomicBool::new(false);
+
+fn parts(v: &str) -> Option<[u32; 3]> {
+    let mut n = v.split('.').map(|x| if x.bytes().all(|b| b.is_ascii_digit()) { x.parse().ok() } else { None });
+    let r = [n.next()??, n.next()??, n.next()??];
+    n.next().is_none().then_some(r)
+}
+/// GitHub's list of releases -> the newest published one with a file for Windows, if it is newer than this one.
+fn pick(list: &Value, current: &str) -> Option<Up> {
+    let mut best = (parts(current)?, None);
+    for r in list.as_array()? {
+        let Some((v, n)) = r["tag_name"].as_str().and_then(|t| t.strip_prefix("light-v")).and_then(|v| Some((v, parts(v)?))) else { continue };
+        if r["draft"] != false || r["prerelease"] != false || n <= best.0 { continue; }
+        let Some(a) = r["assets"].as_array().and_then(|a| a.iter().find(|a| a["name"] == FILE && a["state"] == "uploaded")) else { continue };
+        let sha = a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).unwrap_or("");
+        let (url, size) = (format!("https://github.com/{REPO}/releases/download/light-v{v}/{FILE}"), a["size"].as_u64().unwrap_or(0) as usize);
+        if sha.len() != 64 || a["browser_download_url"] != url || size == 0 || size > MAX { continue; }
+        best = (n, Some(Up { version: v.into(), url, sha: sha.into(), size }));
+    }
+    best.1
+}
+fn sha256(b: &[u8]) -> Option<String> {
+    let mut h = [0u8; 32];
+    let ok = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, null(), 0, b.as_ptr(), b.len() as u32, h.as_mut_ptr(), 32) } == 0;
+    ok.then(|| h.iter().map(|b| format!("{b:02x}")).collect())
+}
+fn same(b: &[u8], u: &Up) -> bool { b.len() == u.size && sha256(b).as_deref() == Some(&u.sha) }
+fn good(f: &Path, u: &Up) -> bool { fs::read(f).is_ok_and(|b| same(&b, u)) }
+
+pub fn on() -> bool { win::is("autoUpdate", true) }
+/// The version that is here and checked, waiting for a quiet moment.
+pub fn ready() -> Option<String> { READY.lock().unwrap().as_ref().map(|r| r.0.version.clone()) }
+
+/// The checked new program's path. One already here is used again; older ones go.
+fn fetch(u: &Up) -> Option<PathBuf> {
+    let (dir, name) = (crate::dir().join("update"), format!("ClickUp-Tracker-Light-{}.exe", u.version));
+    fs::create_dir_all(&dir).ok()?;
+    for f in fs::read_dir(&dir).ok()?.flatten() {
+        let n = f.file_name().to_string_lossy().into_owned();
+        if n != name && n.starts_with("ClickUp-Tracker-Light-") { let _ = fs::remove_file(f.path()); }
+    }
+    let f = dir.join(&name);
+    if !good(&f, u) {
+        let (_, b) = clickup::download(&u.url, None, u.size).filter(|(s, _)| *s == 200)?;
+        if !same(&b, u) { return None; }
+        fs::write(&f, b).ok()?;
+    }
+    // blocked by the computer or broken: found out now, not after this one is gone
+    let shot = dir.join("check.png");
+    let _ = fs::remove_file(&shot);
+    let mut p = Command::new(&f).arg("--shot").arg(&shot).creation_flags(0x0800_0000).spawn().ok()?;
+    for _ in 0..200 {
+        match p.try_wait() { Ok(Some(s)) => { let ok = s.success() && shot.exists(); let _ = fs::remove_file(&shot); return ok.then_some(f); } Ok(None) => std::thread::sleep(Duration::from_millis(100)), Err(_) => break }
+    }
+    let _ = p.kill();
+    None
+}
+/// false: couldn't ask, or the file didn't arrive whole.
+fn look() -> bool {
+    let Some((200, b)) = clickup::download(&format!("https://api.github.com/repos/{REPO}/releases?per_page=100"), None, MAX) else { return false };
+    let Some(u) = serde_json::from_slice(&b).ok().and_then(|l| pick(&l, env!("CARGO_PKG_VERSION"))) else { return true };
+    if ready().as_ref() == Some(&u.version) { return true; }
+    let Some(f) = fetch(&u) else { return false };
+    *READY.lock().unwrap() = Some((u, f));
+    true
+}
+/// The extension's version, with each of its messages. A newer one than before: the two belong together, so look now.
+pub fn asked(ver: &str) {
+    if parts(ver) > parts(win::get("extVer").as_str().unwrap_or("")) { if let Some(s) = ASKED.get() { let _ = s.send(ver.into()); } }
+}
+
+fn tried(v: &str) -> i64 { let t = win::get("updTry"); if t["v"] == v { t["n"].as_i64().unwrap_or(0) } else { 0 } }
+/// Nothing is open, waiting for an answer or being saved. On the main thread.
+fn quiet() -> bool { !page::any_open() && !bubble::waiting() && pc::counting(win::now()).is_none() && !working() }
+fn working() -> bool { link::working() || !work::state().busy.is_empty() }
+fn idle_secs() -> u32 {
+    if let Some(s) = test() { return s; }
+    unsafe {
+        let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        if GetLastInputInfo(&mut i) == 0 { 0 } else { GetTickCount().wrapping_sub(i.dwTime) / 1000 }
+    }
+}
+/// Tests: PCM_UPDATE = for how many seconds nobody has been at the computer.
+fn test() -> Option<u32> { if win::hidden() { std::env::var("PCM_UPDATE").ok()?.parse().ok() } else { None } }
+
+fn beside(exe: &Path, end: &str) -> PathBuf { let mut s = exe.as_os_str().to_owned(); s.push(end); s.into() }
+/// This program's file becomes the new one, under the same name, so "Start with Windows" and shortcuts keep working.
+fn swap(exe: &Path, f: &Path, u: &Up) -> Result<(), String> {
+    let (new, old) = (beside(exe, ".new"), beside(exe, ".old"));
+    let _ = fs::remove_file(&old);
+    let made = fs::copy(f, &new).map_err(|e| e.to_string()).and_then(|_| if good(&new, u) { Ok(()) } else { Err("the new file changed on disk".into()) })
+        .and_then(|_| fs::rename(exe, &old).map_err(|e| e.to_string()));
+    if made.is_err() { let _ = fs::remove_file(&new); return made; }
+    let run = fs::rename(&new, exe).and_then(|_| Command::new(exe).arg("--updated").spawn());
+    run.map(|_| ()).map_err(|e| { let _ = fs::remove_file(exe); let _ = fs::rename(&old, exe); let _ = fs::remove_file(&new); e.to_string() })
+}
+/// Puts the new version in place and ends this one. On the main thread.
+fn run() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let Some((u, f)) = READY.lock().unwrap().take() else { return Ok(()) }; // taken: never twice
+    win::put("updTry", json!({ "v": u.version, "n": tried(&u.version) + 1 })); // counted before: a failing one can't restart it for ever
+    let r = swap(&exe, &f, &u);
+    if r.is_ok() { strip::quit(); } else { *READY.lock().unwrap() = Some((u, f)); }
+    r
+}
+/// From the menu.
+pub fn now() {
+    if working() { return win::tell("Still saving your last change. Try again in a moment."); }
+    if let Err(e) = run() { win::tell(&format!("The update couldn't be put in place ({e}).\n\nNothing was changed, this version keeps working.")); }
+}
+
+pub fn start() {
+    if win::hidden() && test().is_none() { return; }
+    let (tx, rx) = channel();
+    let _ = ASKED.set(tx);
+    std::thread::spawn(move || {
+        // the version before this one, once it has ended
+        if let Ok(exe) = std::env::current_exe() {
+            let old = beside(&exe, ".old");
+            for _ in 0..20 { if !old.exists() || fs::remove_file(&old).is_ok() { break; } std::thread::sleep(Duration::from_millis(500)); }
+        }
+        if test().is_none() { std::thread::sleep(Duration::from_secs(20)); }
+        let (mut last, mut ver): (Option<Instant>, Option<String>) = (None, None);
+        loop {
+            // the extension says it every minute: after a failure not more often than every 10 minutes
+            let every = if ver.is_some() { Duration::from_secs(600) } else { EVERY };
+            let new = ver.is_some() && !SOON.load(Ordering::Relaxed) && win::get("updAsked") != json!(ver);
+            if on() && (new || last.is_none_or(|t| t.elapsed() >= every)) {
+                last = Some(Instant::now());
+                if let Some(v) = &ver { win::put("updAsked", json!(v)); }
+                if look() { if let Some(v) = ver.take() { win::put("extVer", json!(v)); SOON.store(ready().is_some(), Ordering::Relaxed); } }
+            }
+            let wait = ready().is_some_and(|v| on() && tried(&v) < TRIES);
+            if wait && idle_secs() >= if SOON.load(Ordering::Relaxed) { 5 } else { 120 } { page::on_main(|| if quiet() { let _ = run(); }); }
+            let nap = if test().is_some() { Duration::from_millis(300) } else { Duration::from_secs(if !wait { 600 } else if SOON.load(Ordering::Relaxed) { 3 } else { 15 }) };
+            if let Ok(v) = rx.recv_timeout(nap) { if win::get("extVer") != json!(v) { ver = Some(v); } }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn rel(tag: &str, f: impl Fn(&mut Value)) -> Value {
+        let mut r = json!({ "tag_name": tag, "draft": false, "prerelease": false, "assets": [{ "name": FILE, "state": "uploaded", "size": 9, "digest": format!("sha256:{}", "a".repeat(64)),
+            "browser_download_url": format!("https://github.com/{REPO}/releases/download/{tag}/{FILE}") }] });
+        f(&mut r);
+        r
+    }
+    #[test]
+    fn only_a_newer_published_one() {
+        let got = |l: Vec<Value>| pick(&json!(l), "0.7.9").map(|u| u.version);
+        assert_eq!(got(vec![rel("light-v0.7.9", |_| ()), rel("light-v0.7.8", |_| ()), rel("desktop-v9.0.0", |_| ()), rel("v9.0.0", |_| ()), rel("light-v0.8", |_| ()), rel("light-v0.8.0-b", |_| ())]), None);
+        assert_eq!(got(vec![rel("light-v0.7.10", |_| ()), rel("light-v0.8.0", |_| ()), rel("light-v0.7.11", |_| ())]).as_deref(), Some("0.8.0"));
+        assert_eq!(got(vec![rel("light-v1.0.0", |r| r["draft"] = json!(true)), rel("light-v1.0.0", |r| r["prerelease"] = json!(true)), rel("light-v1.0.0", |r| r["assets"][0]["digest"] = Value::Null),
+            rel("light-v1.0.0", |r| r["assets"][0]["browser_download_url"] = json!("https://example.com/ClickUp-Tracker-Light.exe")), rel("light-v1.0.0", |r| r["assets"][0]["state"] = json!("new")), rel("light-v1.0.0", |r| r["assets"][0]["size"] = json!(MAX + 1))]), None);
+        assert_eq!(pick(&json!({ "message": "rate limit" }), "0.7.9"), None);
+    }
+    #[test]
+    fn sha() { assert_eq!(sha256(b"abc").unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"); }
+}

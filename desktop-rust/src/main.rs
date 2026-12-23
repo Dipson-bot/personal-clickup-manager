@@ -1,7 +1,8 @@
 //! ClickUp Tracker, the light version: Ranky without a browser. Windows first; the released app is still desktop-tracker/.
 //!   clickup-tracker --shot <file.png> [idle|blink|1|2|3] [size]   draws a frame to a file and ends (tests)
 //! For tests: PCM_PET = a json file with { svg, color }, PCM_PORT, PCM_USERDATA, PCM_HIDDEN; with that last one also
-//! PCM_API = the port of a pretend ClickUp, PCM_SHOTS = a folder for pictures, PCM_SAY = yes to every question.
+//! PCM_API = the port of a pretend ClickUp, PCM_SHOTS = a folder for pictures, PCM_SAY = yes to every question,
+//! PCM_UPDATE = seconds nobody was at the computer (looks for updates of itself, at PCM_API too).
 #![windows_subsystem = "windows"]
 mod art;
 #[cfg(windows)]
@@ -34,6 +35,8 @@ mod pill;
 mod relay;
 #[cfg(windows)]
 mod rules;
+#[cfg(windows)]
+mod selfup;
 #[cfg(windows)]
 mod strip;
 #[cfg(windows)]

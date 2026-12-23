@@ -75,6 +75,8 @@ fn post(kind: Kind, gen: Option<u32>, m: Value) {
     if let Some(w) = web { unsafe { let _ = w.PostWebMessageAsJson(&HSTRING::from(m.to_string())); } }
 }
 pub fn chat_open() -> bool { CHAT.load(Ordering::Relaxed) }
+/// The chat or the bigger view is on the screen. On the main thread.
+pub fn any_open() -> bool { chat_open() || with(Kind::Big, |p| p.shown) }
 pub fn front() { on_main(|| if chat_open() { focus(Kind::Chat); }); }
 /// Something changed in ClickUp or here.
 pub fn changed() { on_main(|| if with(Kind::Big, |p| p.hwnd != 0) { if work::state().signed { tell(Kind::Big, "state", state()); } else { hide(Kind::Big); } }); }

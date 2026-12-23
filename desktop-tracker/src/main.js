@@ -1756,6 +1756,7 @@ ipcMain.handle("pet-menu", () => {
 });
 
 async function fromExtension(m) {
+  if (typeof m.ver === "string") selfUpdateAsked(m.ver);
   if (/^[a-p]{32}$/.test(String(m.ext || ""))) { petExtSeenAt = Date.now(); petExt = String(m.ext); } // any message from Chrome: Ranky's look can take a minute to arrive
   if (m.saidDone && /^[a-p]{32}$/.test(String(m.ext || ""))) earsSaid(m.saidDone); // the extension finished saying a "Hi Ranky" answer
   if (m.pet && typeof m.pet === "object") petFromExt(m.pet, m.ext);
@@ -1794,15 +1795,16 @@ let updateInfo = null;
 async function checkUpdate() {
   try {
     const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=60", { headers: { Accept: "application/vnd.github+json" } });
-    if (!res.ok) return;
+    if (!res.ok) return false;
     const list = await res.json();
-    selfUpdateGet(list).catch((e) => { console.log("[update] " + ((e && e.message) || e)); });
+    const got = selfUpdateGet(list).then(() => true, (e) => { console.log("[update] " + ((e && e.message) || e)); return false; });
     const rel = list.filter((r) => /^desktop-v/.test(r.tag_name || "") && !r.draft && !r.prerelease)[0];
-    if (!rel) return;
+    if (!rel) return got;
     const v = rel.tag_name.replace(/^desktop-v/, "");
     const cmp = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
     if (cmp(v, app.getVersion()) > 0) { updateInfo = { version: v, url: rel.html_url }; buildTray(); send("update", updateInfo); }
-  } catch (e) {}
+    return got;
+  } catch (e) { return false; }
 }
 
 // ---------- updating itself (Windows, selfupdate.js) ----------
@@ -1828,8 +1830,15 @@ async function selfUpdateRun() {
   try { await selfupdate.run(file, u); app.isQuitting = true; app.quit(); }
   catch (e) { console.log("[update] " + ((e && e.message) || e)); updReady = null; updBusy = false; buildTray(); }
 }
+// The extension was updated: the two belong together, so this looks at once, and installs without waiting for a break.
+let updAsked = false, updAskAt = 0;
+function selfUpdateAsked(ver) {
+  if (!/^\d+\.\d+\.\d+$/.test(ver) || !selfUpdateOk() || selfupdate.cmp(ver, settings.extVer || "0") <= 0 || Date.now() - updAskAt < 10 * 60000) return;
+  updAskAt = Date.now();
+  checkUpdate().then((ok) => { if (!ok) return; settings.extVer = ver; saveSettings(); updAsked = !!updReady || updBusy; });
+}
 function selfUpdateIdle(idleSecs) {
-  if (updReady && selfUpdateOk() && idleSecs >= 120 && !petChatOpen && !pcCount && !expanded) selfUpdateRun();
+  if (updReady && selfUpdateOk() && idleSecs >= (updAsked ? 5 : 120) && !petChatOpen && !pcCount && !expanded) selfUpdateRun();
 }
 
 // ---------- IPC ----------

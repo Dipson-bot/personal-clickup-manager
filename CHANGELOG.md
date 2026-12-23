@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.8.7
+
+- ClickUp Tracker 0.7.0 updates together with the extension on Windows: as soon as the extension has a new version, the Tracker looks for its own and installs it when the chat is closed, instead of waiting hours for its next check. (0.6.8 and 0.6.9 still find it by themselves when they start, or within 6 hours.)
+
 ## v4.8.6
 
 - ClickUp Tracker 0.6.9 fixes 0.6.8 on Windows: the taskbar tracker and Ranky's chat were open but could not be seen. Both show again, and memory use stays as low as in 0.6.8.

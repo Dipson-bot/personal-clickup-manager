@@ -4935,7 +4935,7 @@ async function deskLink(force) {
   const pet = await deskPet(s);
   const big = !!(pet && pet.turnSvgs && Object.keys(pet.turnSvgs).length); // looks attached: a few MB, more than the usual 2.5 s
   const sentKeys = big ? Object.keys(pet.turnSvgs) : [], t0 = Date.now(); let postErr = "";
-  try { r = await deskPost({ show, style, anim, warnEmpty, auto, notices, pet, ext: chrome.runtime.id }, big ? 20000 : 0); } catch (e) { r = null; postErr = String((e && e.name) || e).slice(0, 40); }
+  try { r = await deskPost({ show, style, anim, warnEmpty, auto, notices, pet, ext: chrome.runtime.id, ver: chrome.runtime.getManifest().version /* a newer one than last time: the Tracker looks for its own update at once */ }, big ? 20000 : 0); } catch (e) { r = null; postErr = String((e && e.name) || e).slice(0, 40); }
   const autoCmds = r && Array.isArray(r.cmds) ? r.cmds : []; // kept now: r is replaced by later answers below, and the Tracker hands each change over only once
   deskTurnDone(pet, r);
   if (big) deskTurnLog = deskTurnLog.concat([{ n: sentKeys.length, kb: Math.round(JSON.stringify(pet).length / 1024), ms: Date.now() - t0, err: postErr || (r ? "" : "no reply"), kept: r && Array.isArray(r.turnHave) ? sentKeys.filter((k) => r.turnHave.includes(k)).length : -1 }]).slice(-4);

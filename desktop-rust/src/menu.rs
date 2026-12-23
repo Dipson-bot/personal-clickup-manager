@@ -1,5 +1,5 @@
 //! The menu of the icon by the clock, and of the strip's arrow: the same lines as the full tracker's.
-use crate::{auto, page, pet, rules, strip, win::{self, wide}, work::{self, Act, Job, State}};
+use crate::{auto, page, pet, rules, selfup, strip, win::{self, wide}, work::{self, Act, Job, State}};
 use serde_json::{json, Value};
 use std::ptr::null;
 use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
@@ -8,7 +8,7 @@ use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Full { Strip, Tray, Page }
 #[derive(Clone)]
-enum Cmd { None, Do(Act), Auto(Value), Ranky, Strip, Put(&'static str, Value), Big(&'static str), Open(String), Refresh, Login, Reconnect, Quit }
+enum Cmd { None, Do(Act), Auto(Value), Ranky, Strip, Put(&'static str, Value), Big(&'static str), Open(String), Refresh, Login, Reconnect, Update, Quit }
 /// `id` = place in `cmds` + 1, so a line can never do another line's work.
 struct Lines { cmds: Vec<Cmd>, names: Vec<String> }
 impl Lines {
@@ -54,6 +54,8 @@ fn build(m: HMENU, full: Full) -> Lines {
     let s = l.sub(m, &format!("Daily target: {}", rules::dur(strip::target())));
     for v in 4..=9 { l.add(s, &format!("{v} hours"), Some(h == v), Cmd::Put("targetHours", json!(v))); }
     l.add(m, "Start with Windows", Some(win::at_login()), Cmd::Login);
+    l.add(m, "Update by itself", Some(selfup::on()), Cmd::Put("autoUpdate", json!(!selfup::on())));
+    if let Some(v) = selfup::ready() { l.add(m, &format!("Update to v{v} now (takes a few seconds)"), None, Cmd::Update); }
     l.line(m);
     l.add(m, "Connect ClickUp again (from the extension)", None, Cmd::Reconnect);
     l.add(m, "Quit", None, Cmd::Quit);
@@ -155,6 +157,7 @@ fn run(c: Cmd) {
         Cmd::Refresh => work::send(Job::Refresh),
         Cmd::Login => win::set_at_login(!win::at_login()),
         Cmd::Reconnect => work::send(Job::SignOut),
+        Cmd::Update => { selfup::now(); return; }
         Cmd::Quit => { strip::quit(); return; }
     }
     strip::look();

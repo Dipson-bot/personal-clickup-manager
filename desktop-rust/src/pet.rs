@@ -416,11 +416,14 @@ pub fn run(look: Look) {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         win::load_settings();
         let port = std::env::var("PCM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(47615);
-        let linked = link::start(port, crate::dir(), |v| {
+        let link = || link::start(port, crate::dir(), |v| {
             NEWS.lock().unwrap().push(v);
             let h = HWND_OF.load(Ordering::Relaxed);
             if h != 0 { PostMessageW(h as HWND, WM_NEWS, 0, 0); }
         }, work::heard, work::says);
+        let mut linked = link();
+        // just updated: the version before is still closing
+        if std::env::args().any(|a| a == "--updated") { for _ in 0..40 { if linked { break; } std::thread::sleep(Duration::from_millis(250)); linked = link(); } }
         if !linked {
             if std::env::var("PCM_HIDDEN").is_err() { MessageBoxW(null_mut(), wide("The ClickUp Tracker is already running, and only one can talk to the extension.\n\nQuit it first (right-click its icon by the clock, then Quit), and start this one again.").as_ptr(), wide("Ranky (light version)").as_ptr(), MB_OK | MB_ICONINFORMATION); }
             return;
@@ -446,6 +449,7 @@ pub fn run(look: Look) {
         page::start();
         pill::start();
         strip::start();
+        crate::selfup::start();
         if PET.with_borrow(|p| p.as_ref().is_some_and(|p| art::has_eyes(&p.look.svg))) { SetTimer(hwnd, EYES, 4400, None); }
         go(hwnd);
         let mut m: MSG = std::mem::zeroed();
