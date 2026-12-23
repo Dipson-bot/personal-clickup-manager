@@ -21,17 +21,19 @@
 <body>
 <main>
   <h1>Privacy Policy</h1>
-  <p class="lead">Personal ClickUp Manager (Chrome extension) · Last updated 12 October 2026</p>
+  <p class="lead">Personal ClickUp Manager (Chrome extension) · Last updated 23 December 2026</p>
 
   <section>
     <h2>The short version</h2>
-    <p>The extension works for you, inside your own browser. It does not have a server of its own, does not collect analytics, does not show ads and does not sell or share your data.</p>
+    <p>The extension works for you, inside your own browser. It does not collect analytics, does not show ads and never sells your data. What it reads from Google stays in your browser, apart from the few things listed under "What is shared with your team".</p>
   </section>
 
   <section>
     <h2>What it stores, and where</h2>
     <ul>
       <li><b>In your browser:</b> your settings, your ClickUp connection (kept encrypted) and the task information it shows you.</li>
+      <li><b>In your browser, only if you connect Google Calendar:</b> your meetings from today to 60 days ahead (title, time, place, meeting link). Disconnecting deletes them.</li>
+      <li><b>In your browser, only if you connect Search Console or Google Analytics:</b> the reports you open.</li>
       <li><b>In your own Google Drive, only if you turn on Drive sync:</b> a backup of your settings in the extension's private app folder, which only this extension can read.</li>
       <li><b>In your own Google Drive, only when you export:</b> the Google Sheets or Google Docs files you ask it to create.</li>
     </ul>
@@ -39,15 +41,36 @@
 
   <section>
     <h2>Google permissions</h2>
-    <p>For exports the extension asks for permission to create files in your Google Drive (<code>drive.file</code>). With it, the extension can only see and change the files it created itself - never your other Drive files. It uses the Google Sheets API on those files, for example to make the links in an exported sheet clickable. The files stay in your Drive, and you can delete them at any time.</p>
-    <p>The use of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+    <p>Each permission is asked for separately, only when you turn that feature on.</p>
+    <p><b>Google Calendar</b> (<code>calendar.readonly</code>): reads the events of your main calendar to show your meetings, remind you before they start and tell you when one is added, moved or cancelled. It can't add, change or delete anything.</p>
+    <p><b>Search Console and Google Analytics</b> (<code>webmasters.readonly</code>, <code>analytics.readonly</code>): reads clicks, impressions, positions, visits and similar numbers for the websites you pick, to show them as charts and reports. It can't change anything.</p>
+    <p><b>Your email address</b> (<code>openid</code>, <code>email</code>): to show which Google account is connected.</p>
+    <p><b>Google Drive settings backup</b> (<code>drive.appdata</code>): the extension's own private folder, nothing else in your Drive.</p>
+    <p><b>Exports to Google Drive</b> (<code>drive.file</code>): for exports the extension asks for permission to create files in your Google Drive. With it, the extension can only see and change the files it created itself - never your other Drive files. It uses the Google Sheets API on those files, for example to make the links in an exported sheet clickable. The files stay in your Drive, and you can delete them at any time.</p>
+    <p>Information from Google is used only for the features above. It is not used for advertising, not sold, and not used to train AI models.</p>
+    <p>Personal ClickUp Manager's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+  </section>
+
+  <section>
+    <h2>What is shared with your team</h2>
+    <p>Teams that work together can use a shared "team hub", a script in the team's own Google account. Only copies of the extension that an admin of the team approved can use it. From Google data, it receives only:</p>
+    <ul>
+      <li><b>Team meetings:</b> events whose title names a team (for example "Team A - Weekly delivery"), with their time, place and link. Every other event, such as a one-to-one or a private appointment, is never sent.</li>
+      <li><b>Website numbers:</b> Search Console and Google Analytics reports of the team's websites, when a team member turns on sharing them.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>The built-in assistant</h2>
+    <p>The assistant answers questions about your day. By default it uses the AI built into Chrome, which runs on your computer. If you set up an online AI service yourself, your question and the facts needed to answer it (for example your next meeting) are sent to that service to write the answer.</p>
   </section>
 
   <section>
     <h2>Who it talks to</h2>
     <ul>
       <li><b>ClickUp</b>, to read and update your tasks and timers.</li>
-      <li><b>Google</b>, for Drive sync and exports, only if you use them.</li>
+      <li><b>Google</b>, for Calendar, Search Console, Analytics, Drive sync and exports, only if you use them.</li>
+      <li><b>Slack</b>, only if you connect it.</li>
       <li><b>GitHub</b>, to check for and download updates of the extension.</li>
       <li>Other services only when you use the feature that needs them, for example an online AI service if you choose it for a report and agree first, or websites you ask it to monitor.</li>
     </ul>
@@ -56,6 +79,7 @@
   <section>
     <h2>Your choices</h2>
     <ul>
+      <li>Press Disconnect next to Google Calendar: the permission is withdrawn and the saved meetings are deleted.</li>
       <li>Sign out of Google in the extension at any time, or remove its access in your <a href="https://myaccount.google.com/permissions">Google Account permissions</a>.</li>
       <li>Removing the extension from Chrome deletes what it stored in your browser.</li>
     </ul>
@@ -66,7 +90,7 @@
     <p>Open an issue on <a href="https://github.com/Dipson-bot/personal-clickup-manager/issues">GitHub</a>.</p>
   </section>
 
-  <footer><a href="index.html">Home</a></footer>
+  <footer><a href="index.html">Home</a> · <a href="terms.html">Terms of service</a></footer>
 </main>
 </body>
 </html>
