@@ -16,19 +16,20 @@ pub enum Frame {
     Pose(u8),
 }
 
-/// The page's CSS that matters for a still picture; var() is not known to the SVG library, so the colours are put in here.
-fn css(color: &str, frame: Frame) -> String {
-    let hex = color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit());
-    let (body, edge, belly) = if hex {
-        let ch = |i: usize| u8::from_str_radix(&color[i..i + 2], 16).unwrap_or(0) as f32;
-        let mix = |k: f32, to: [f32; 3]| {
-            let v = [ch(1), ch(3), ch(5)];
-            format!("#{:02x}{:02x}{:02x}", (v[0] * k + to[0] * (1.0 - k)) as u8, (v[1] * k + to[1] * (1.0 - k)) as u8, (v[2] * k + to[2] * (1.0 - k)) as u8)
-        };
-        (color.to_string(), mix(0.7, [0.0; 3]), mix(0.22, [255.0, 253.0, 242.0]))
-    } else {
-        ("#fac724".into(), "#b8890a".into(), "#fff6d6".into())
+/// Ranky's three colours from the extension's palette colour ("#rgb", "#rrggbb" or "rgb(...)"); anything else: his own gold.
+fn colours(color: &str) -> [String; 3] {
+    let hex = |s: &str| -> Option<Vec<f32>> { (0..3).map(|i| if s.len() >= 6 { u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok() } else { u8::from_str_radix(s.get(i..i + 1)?, 16).ok().map(|v| v * 17) }).map(|v| v.map(f32::from)).collect() };
+    let c = color.trim();
+    let v = if let Some(h) = c.strip_prefix('#') { hex(h) } else {
+        c.strip_prefix("rgb").and_then(|t| t.trim_start_matches('a').strip_prefix('(')).map(|t| t.split([',', ' ', ')', '/']).filter(|p| !p.is_empty()).take(3).filter_map(|p| p.parse().ok()).collect())
     };
+    let Some(v) = v.filter(|v: &Vec<f32>| v.len() == 3) else { return ["#fac724".into(), "#b8890a".into(), "#fff6d6".into()] };
+    let mix = |k: f32, to: [f32; 3]| { let m = |i: usize| (v[i] * k + to[i] * (1.0 - k)).clamp(0.0, 255.0) as u8; format!("#{:02x}{:02x}{:02x}", m(0), m(1), m(2)) };
+    [mix(1.0, [0.0; 3]), mix(0.7, [0.0; 3]), mix(0.22, [255.0, 253.0, 242.0])]
+}
+
+/// The page's CSS that matters for a still picture.
+fn css([body, edge, belly]: &[String; 3], frame: Frame) -> String {
     let mut s = format!(
         ".pb{{fill:{body}}}.pe{{fill:{edge}}}.ps{{stroke:{edge}}}.pl{{fill:{belly}}}.pet-aura{{opacity:.5}}\
          .pet-drop,.fx,.pet-bolt,.rk-oball,.rk-oorbs,.rk-ospark,.rk-oburst,.rk-ologo,.rk-oshine{{display:none}}.rk-op{{opacity:0}}"
@@ -46,16 +47,13 @@ pub fn prepare(svg: &str, color: &str, frame: Frame) -> String {
         if b < a { break; }
         s.replace_range(a..b + 8, "");
     }
-    if color.is_empty() {
-        s = s.replace("var(--pet-body,#fac724)", "#fac724").replace("var(--pet-edge,#b8890a)", "#b8890a").replace("var(--pet-belly,#fff6d6)", "#fff6d6");
-    } else {
-        s = s.replace("var(--pet-body,#fac724)", color).replace("var(--pet-edge,#b8890a)", "#b8890a").replace("var(--pet-belly,#fff6d6)", "#fff6d6");
-    }
+    let c = colours(color); // var() is not known to the drawing library
+    s = s.replace("var(--pet-body,#fac724)", &c[0]).replace("var(--pet-edge,#b8890a)", &c[1]).replace("var(--pet-belly,#fff6d6)", &c[2]);
     if frame == Frame::Blink {
         s = s.replace("<g class=\"eye\">", "<g class=\"eye\" transform=\"translate(0 20.25) scale(1 .1)\">");
     }
     let Some(end) = s.find('>') else { return s };
-    s.insert_str(end + 1, &format!("<style>{}</style>", css(color, frame)));
+    s.insert_str(end + 1, &format!("<style>{}</style>", css(&c, frame)));
     if !s[..end].contains("xmlns=") {
         s.insert_str(4, " xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"");
     }
@@ -64,8 +62,6 @@ pub fn prepare(svg: &str, color: &str, frame: Frame) -> String {
 
 pub fn has_poses(svg: &str) -> bool { svg.contains("rk-mv-poses") }
 pub fn has_eyes(svg: &str) -> bool { svg.contains("<g class=\"eye\">") }
-/// A picture the person added themselves (it stands still unless Bounce is ticked).
-pub fn is_own(svg: &str) -> bool { svg.contains("rk-osvg") }
 
 /// Draws one frame at `scale` (size x screen scaling), with the soft shadow under it.
 pub fn draw(svg: &str, color: &str, frame: Frame, scale: f32) -> Result<Pixmap, String> {
@@ -120,6 +116,12 @@ mod tests {
         assert!(open.data().chunks_exact(4).any(|c| c == [255, 0, 0, 255]));
         let shut = draw(EYE, "#ff0000", Frame::Blink, 1.0).unwrap();
         assert!(solid(&shut) * 5 < solid(&open) && solid(&shut) > 0);
+    }
+    #[test]
+    fn palette_colours() {
+        assert_eq!(colours("#f00")[0], "#ff0000");
+        assert_eq!(colours("rgb(10, 20, 30)")[0], "#0a141e");
+        for bad in ["", "#zz", "red", "url(x)", "#é1"] { assert_eq!(colours(bad)[0], "#fac724"); }
     }
     #[test]
     fn hidden_effects_stay_hidden_and_size_scales() {

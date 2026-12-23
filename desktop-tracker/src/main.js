@@ -1395,8 +1395,8 @@ function petFromExt(p, ext) {
   if (petWin && !petWin.webContents.isLoading()) petWin.webContents.send("pet", petOut());
   if (chatWin && !chatWin.isDestroyed() && !chatWin.webContents.isLoading()) chatWin.webContents.send("pet", petData);
 }
-// Bounce: as picked in the right-click menu; not picked yet, Ranky's own drawings bounce and your own pictures stand still.
-const petBounce = () => (typeof settings.petBounce === "boolean" ? settings.petBounce : !/rk-osvg/.test(((petData && petData.svg) || "") + ((petData && petData.turn && petData.turn.svgs) || []).join("")));
+// Bounce: off unless ticked in the right-click menu.
+const petBounce = () => settings.petBounce === true;
 const petOut = () => petData && { ...petData, bounce: petBounce() };
 ipcMain.handle("pet-get", () => petOut());
 // A Ranky switch changed here (right-click menu or the chat's speaker button): show it at once, the extension follows within 30 s.

@@ -561,7 +561,7 @@
       a: "General › Features › Light Ranky (also in the desktop Ranky's right-click menu). One click: Ranky stays still in the sidebar and on the desktop, with no animations, hello, waving or tricks on its own, so it uses less CPU. Chat, tasks, commands, reminders and notices work the same, and you can still play with it." },
     { id: "rankybounce", title: "Stop the desktop Ranky bouncing (or let it bounce)", tab: "general",
       keys: "ranky bounce bouncing hop jump up down moving still desktop bot stop untick right click",
-      a: "Right-click the desktop Ranky › Bounce (ClickUp Tracker 0.6.7 and newer). Unticked, it stands still but still reacts to notices, plays its Moves and can be dragged. Your own pictures stand still until you tick it. Light Ranky stops every animation." },
+      a: "Right-click the desktop Ranky › Bounce (ClickUp Tracker 0.6.7 and newer). It starts unticked: Ranky stands still, but still reacts to notices, plays its Moves and can be dragged. Light Ranky stops every animation." },
     { id: "navfold", title: "Fold the sidebar groups (Work, Monitor, Settings, Help)", tab: "dashboard",
       keys: "sidebar menu groups fold collapse dropdown hide pages work monitor settings help shorter nav navigation",
       a: "Click a heading in the sidebar (Work, Monitor, Settings or Help) to fold its pages away, and again to open them. It's remembered, and the page you're on always stays in sight. Insights and Teams sit under Monitor." },

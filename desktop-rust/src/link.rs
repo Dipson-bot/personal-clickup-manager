@@ -1,0 +1,126 @@
+//! The extension's side door: 127.0.0.1:47615, this computer only. Same questions and answers as desktop-tracker/src/main.js.
+//! Only browser extensions are answered, and only the first one that connects (kept in trusted.txt).
+use serde_json::{json, Value};
+use std::{
+    fs, hash::{DefaultHasher, Hash, Hasher}, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream},
+    path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc, Condvar, Mutex}, time::Duration,
+};
+
+const BODY_MAX: usize = 48 * 1048576;
+const LOOK_MAX: usize = 1_500_000;
+/// Ranky is on the screen: the extension hands him its notices instead of Chrome's pop-ups.
+pub static UP: AtomicBool = AtomicBool::new(false);
+/// Picked here, waiting for the extension to fetch it; the number counts its waiting requests (a new one ends the old one).
+static CMDS: Mutex<(Vec<Value>, u64)> = Mutex::new((Vec::new(), 0));
+static WAKE: Condvar = Condvar::new();
+static FILES: Mutex<()> = Mutex::new(());
+
+pub fn push(cmd: Value) {
+    CMDS.lock().unwrap().0.push(cmd);
+    WAKE.notify_all();
+}
+
+/// false: the port is taken (the full tracker, or another copy of this one).
+pub fn start(port: u16, dir: PathBuf, on_pet: fn(Value)) -> bool {
+    let Ok(l) = TcpListener::bind(("127.0.0.1", port)) else { return false };
+    let dir = Arc::new(dir);
+    std::thread::spawn(move || for s in l.incoming().flatten() {
+        let dir = dir.clone();
+        std::thread::spawn(move || { let _ = serve(s, &dir, on_pet); });
+    });
+    true
+}
+
+fn is_id(s: &str) -> bool { s.len() == 32 && s.bytes().all(|c| (b'a'..=b'p').contains(&c)) }
+
+// shortcut: any other extension is turned away without a question; ask once there is a tray menu to undo it in.
+fn trusted(dir: &Path, id: &str) -> bool {
+    let _one = FILES.lock().unwrap();
+    let f = dir.join("trusted.txt");
+    match fs::read_to_string(&f) {
+        Ok(t) if !t.trim().is_empty() => t.lines().any(|l| l.trim() == id),
+        _ => { let _ = fs::create_dir_all(dir); fs::write(&f, id).is_ok() }
+    }
+}
+
+fn serve(s: TcpStream, dir: &Path, on_pet: fn(Value)) -> std::io::Result<()> {
+    s.set_read_timeout(Some(Duration::from_secs(15)))?;
+    s.set_write_timeout(Some(Duration::from_secs(15)))?;
+    let mut out = s.try_clone()?;
+    let mut r = BufReader::new(s);
+    let (mut head, mut lines) = (String::new(), Vec::new());
+    (&mut r).take(4096).read_line(&mut head)?;
+    let (mut origin, mut len) = (String::new(), 0usize);
+    loop {
+        let mut l = String::new();
+        if (&mut r).take(8192).read_line(&mut l)? == 0 || l.trim().is_empty() { break; }
+        if let Some((k, v)) = l.split_once(':') {
+            match k.to_ascii_lowercase().as_str() { "origin" => origin = v.trim().into(), "content-length" => len = v.trim().parse().unwrap_or(0), _ => {} }
+        }
+        lines.push(());
+        if lines.len() > 100 { return Ok(()); }
+    }
+    let id = origin.strip_prefix("chrome-extension://").unwrap_or("");
+    let ok = is_id(id) && trusted(dir, id);
+    if ok && head.starts_with("OPTIONS ") {
+        return write!(out, "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: Content-Type\r\nConnection: close\r\n\r\n");
+    }
+    if !ok || !head.starts_with("POST /pcm ") || len > BODY_MAX {
+        return write!(out, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    }
+    let mut body = vec![0; len];
+    r.read_exact(&mut body)?;
+    let m = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    drop(body);
+    let a = answer(m, dir, on_pet).to_string();
+    write!(out, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {origin}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{a}", a.len())
+}
+
+fn answer(mut m: Value, dir: &Path, on_pet: fn(Value)) -> Value {
+    let main = is_id(m["ext"].as_str().unwrap_or(""));
+    let mut have = Vec::new();
+    if m["pet"].is_object() {
+        let mut pet = m["pet"].take();
+        have = keep_looks(&mut pet, dir);
+        on_pet(pet);
+    }
+    let mut c = CMDS.lock().unwrap();
+    if main && m["petWait"] == true && c.0.is_empty() {
+        c.1 += 1;
+        let me = c.1;
+        WAKE.notify_all();
+        c = WAKE.wait_timeout_while(c, Duration::from_secs(20), |c| c.0.is_empty() && c.1 == me).unwrap().0;
+    }
+    let n = c.0.len().min(10);
+    let cmds: Vec<Value> = if main { c.0.drain(..n).collect() } else { Vec::new() };
+    // signedIn: this version doesn't use ClickUp itself yet, so the extension must not hand over its connection
+    json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "signedIn": true, "ears": false, "rankyUp": UP.load(Ordering::Relaxed),
+        "cmds": [], "petCmds": cmds, "turnHave": have, "big": false, "chat": false, "asks": [], "timer": null, "user": "", "shown": false,
+        "platform": "win32", "folders": false, "folderFiles": false, "extUpdate": false })
+}
+
+pub fn look_file(dir: &Path, key: &str) -> PathBuf {
+    let mut h = DefaultHasher::new();
+    key.hash(&mut h);
+    dir.join("looks").join(format!("{:016x}.svg", h.finish()))
+}
+
+/// Take turns: each look is sent once and kept on disk, not in memory. Returns the ones that are here.
+fn keep_looks(pet: &mut Value, dir: &Path) -> Vec<String> {
+    let _one = FILES.lock().unwrap();
+    if let Some(o) = pet.as_object_mut().and_then(|o| o.remove("turnSvgs")) {
+        let _ = fs::create_dir_all(dir.join("looks"));
+        for (k, v) in o.as_object().into_iter().flatten() {
+            let Some(v) = v.as_str().filter(|v| v.len() <= LOOK_MAX) else { continue };
+            let f = look_file(dir, k);
+            let t = f.with_extension("tmp");
+            if fs::write(&t, v).is_ok() { let _ = fs::rename(&t, &f); }
+        }
+    }
+    let keys: Vec<String> = pet["turn"]["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(String::from)).take(500).collect();
+    let files: Vec<PathBuf> = keys.iter().map(|k| look_file(dir, k)).collect();
+    for f in fs::read_dir(dir.join("looks")).into_iter().flatten().flatten() {
+        if !files.contains(&f.path()) { let _ = fs::remove_file(f.path()); }
+    }
+    keys.into_iter().zip(files).filter(|(_, f)| f.exists()).map(|(k, _)| k).collect()
+}

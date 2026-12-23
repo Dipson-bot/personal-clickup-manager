@@ -2,7 +2,7 @@
 
 ## v4.8.3
 
-- Desktop Ranky: right-click › Bounce turns the steady up and down (and the waves and jumps on its own) on or off. Your own pictures now stand still unless you tick it; notices, moves and dragging work as before.
+- Desktop Ranky: right-click › Bounce turns the steady up and down (and the waves and jumps on its own) on or off. It starts unticked, so Ranky stands still unless you tick it; notices, moves and dragging work as before.
 
 ## v4.8.2
 
