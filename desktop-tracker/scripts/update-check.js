@@ -11,7 +11,7 @@ const ask = () => new Promise((ok) => {
   q.on("error", () => ok("")); q.on("timeout", () => { q.destroy(); ok(""); }); q.end(JSON.stringify({ ext: "a".repeat(32) }));
 });
 (async () => {
-  const before = fs.statSync(installed).mtimeMs;
+  const before = fs.statSync(installed).mtimeMs, stamp = () => { try { return fs.statSync(installed).mtimeMs; } catch (e) { return 0; } };
   spawn(exe, process.platform === "linux" ? ["--no-sandbox"] : [], { detached: true, stdio: "ignore" }).unref();
   let first = "", now = "";
   for (const t = Date.now(); Date.now() - t < 9 * 60000; await wait(3000)) {
@@ -20,6 +20,6 @@ const ask = () => new Promise((ok) => {
   }
   await wait(5000);
   const still = await ask();
-  console.log("started as " + first + ", now " + (still || "not running") + ", should be " + want + "; the installed file " + (fs.statSync(installed).mtimeMs !== before ? "was replaced" : "is the old one"));
+  console.log("started as " + first + ", now " + (still || "not running") + ", should be " + want + "; the installed file " + (stamp() !== before ? "was replaced" : "is the old one"));
   process.exit(first && first !== want && still === want ? 0 : 1);
 })();

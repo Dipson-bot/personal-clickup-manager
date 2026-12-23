@@ -10,6 +10,9 @@ on:
       rust:
         description: "Version the Rust one should become (X.Y.Z, empty = skip)"
         default: ""
+      on:
+        description: "Electron: which systems"
+        default: '["windows-latest", "macos-latest", "ubuntu-latest"]'
 permissions:
   contents: read
 jobs:
@@ -18,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: ${{ fromJSON(inputs.on) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -40,11 +43,15 @@ jobs:
           npx electron-builder $t --publish never -c.extraMetadata.version=0.0.1
       - name: It updates itself (Windows)
         if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          ./release/ClickUp-Tracker-Setup.exe //S
-          exe="$(cygpath -u "$LOCALAPPDATA")/Programs/clickup-tracker/ClickUp Tracker.exe"
-          for i in $(seq 60); do [ -f "$exe" ] && break; sleep 1; done; sleep 5
-          node scripts/update-check.js "$exe" "$exe" "$WANT"
+          $p = Start-Process release/ClickUp-Tracker-Setup.exe -ArgumentList '/S' -PassThru -Wait
+          Write-Host "installer ended with $($p.ExitCode)"
+          $exe = "$env:LOCALAPPDATA\Programs\clickup-tracker\ClickUp Tracker.exe"
+          node scripts/update-check.js $exe $exe $env:WANT
+          $ok = $LASTEXITCODE
+          Write-Host "installed now: $((Get-Item $exe).VersionInfo.ProductVersion), running: $(@(Get-Process 'ClickUp Tracker' -ErrorAction Ignore).Count)"
+          exit $ok
       - name: It updates itself (Mac)
         if: runner.os == 'macOS'
         run: |
