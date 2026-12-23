@@ -1,13 +1,30 @@
 //! ClickUp Tracker, the light version: Ranky without a browser. Windows first; the released app is still desktop-tracker/.
 //!   clickup-tracker --shot <file.png> [idle|blink|1|2|3] [size]   draws a frame to a file and ends (tests)
-//! For tests: PCM_PET = a json file with { svg, color }, PCM_PORT, PCM_USERDATA, PCM_HIDDEN.
+//! For tests: PCM_PET = a json file with { svg, color }, PCM_PORT, PCM_USERDATA, PCM_HIDDEN; with that last one also
+//! PCM_API = the port of a pretend ClickUp, PCM_SHOTS = a folder for pictures, PCM_SAY = yes to every question.
 #![windows_subsystem = "windows"]
 mod art;
 #[cfg(windows)]
+mod auto;
+#[cfg(windows)]
 mod bubble;
+#[cfg(windows)]
+mod clickup;
+#[cfg(windows)]
+mod draw;
 mod link;
 #[cfg(windows)]
+mod menu;
+#[cfg(windows)]
 mod pet;
+#[cfg(windows)]
+mod rules;
+#[cfg(windows)]
+mod strip;
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+mod work;
 
 use std::path::PathBuf;
 

@@ -21,12 +21,12 @@ pub fn push(cmd: Value) {
 }
 
 /// false: the port is taken (the full tracker, or another copy of this one).
-pub fn start(port: u16, dir: PathBuf, on_pet: fn(Value)) -> bool {
+pub fn start(port: u16, dir: PathBuf, on_pet: fn(Value), on_rest: fn(&Value), says: fn(&Value) -> Value) -> bool {
     let Ok(l) = TcpListener::bind(("127.0.0.1", port)) else { return false };
     let dir = Arc::new(dir);
     std::thread::spawn(move || for s in l.incoming().flatten() {
         let dir = dir.clone();
-        std::thread::spawn(move || { let _ = serve(s, &dir, on_pet); });
+        std::thread::spawn(move || { let _ = serve(s, &dir, on_pet, on_rest, says); });
     });
     true
 }
@@ -43,7 +43,7 @@ fn trusted(dir: &Path, id: &str) -> bool {
     }
 }
 
-fn serve(s: TcpStream, dir: &Path, on_pet: fn(Value)) -> std::io::Result<()> {
+fn serve(s: TcpStream, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says: fn(&Value) -> Value) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(15)))?;
     s.set_write_timeout(Some(Duration::from_secs(15)))?;
     let mut out = s.try_clone()?;
@@ -72,11 +72,11 @@ fn serve(s: TcpStream, dir: &Path, on_pet: fn(Value)) -> std::io::Result<()> {
     r.read_exact(&mut body)?;
     let m = serde_json::from_slice(&body).unwrap_or(Value::Null);
     drop(body);
-    let a = answer(m, dir, on_pet).to_string();
+    let a = answer(m, dir, on_pet, on_rest, says).to_string();
     write!(out, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {origin}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{a}", a.len())
 }
 
-fn answer(mut m: Value, dir: &Path, on_pet: fn(Value)) -> Value {
+fn answer(mut m: Value, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says: fn(&Value) -> Value) -> Value {
     let main = is_id(m["ext"].as_str().unwrap_or(""));
     let mut have = Vec::new();
     if m["pet"].is_object() {
@@ -84,6 +84,7 @@ fn answer(mut m: Value, dir: &Path, on_pet: fn(Value)) -> Value {
         have = keep_looks(&mut pet, dir);
         on_pet(pet);
     }
+    if main { on_rest(&m); }
     let mut c = CMDS.lock().unwrap();
     if main && m["petWait"] == true && c.0.is_empty() {
         c.1 += 1;
@@ -93,10 +94,12 @@ fn answer(mut m: Value, dir: &Path, on_pet: fn(Value)) -> Value {
     }
     let n = c.0.len().min(10);
     let cmds: Vec<Value> = if main { c.0.drain(..n).collect() } else { Vec::new() };
-    // signedIn: this version doesn't use ClickUp itself yet, so the extension must not hand over its connection
-    json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "signedIn": true, "ears": false, "rankyUp": UP.load(Ordering::Relaxed),
-        "cmds": [], "petCmds": cmds, "turnHave": have, "big": false, "chat": false, "asks": [], "timer": null, "user": "", "shown": false,
-        "platform": "win32", "folders": false, "folderFiles": false, "extUpdate": false })
+    drop(c);
+    let mut a = json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "ears": false, "rankyUp": UP.load(Ordering::Relaxed),
+        "petCmds": cmds, "turnHave": have, "big": false, "chat": false, "asks": [],
+        "platform": "win32", "folders": false, "folderFiles": false, "extUpdate": false });
+    if let Value::Object(s) = says(if main { &m } else { &Value::Null }) { a.as_object_mut().unwrap().extend(s); }
+    a
 }
 
 pub fn look_file(dir: &Path, key: &str) -> PathBuf {

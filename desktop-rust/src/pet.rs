@@ -1,6 +1,6 @@
 //! Ranky's window: a see-through ("layered") Windows window. Windows keeps the picture itself and lets clicks through
 //! wherever it is empty; moving him only moves the window. No timer runs while he has nothing to do.
-use crate::{art::{self, Frame}, bubble, link, Look};
+use crate::{art::{self, Frame}, bubble, link, strip, win::{self, wide, write}, work, Look};
 use serde_json::{json, Value};
 use std::{cell::{Cell, RefCell}, fs, ptr::{null, null_mut}, sync::{atomic::{AtomicIsize, Ordering}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use windows_sys::Win32::{
@@ -20,6 +20,7 @@ const M_JUMP: usize = 2;
 const M_BOUNCE: usize = 3;
 const M_RESET: usize = 4;
 const M_HIDE: usize = 5;
+const M_STRIP: usize = 6;
 const M_SIZE: usize = 10;
 const M_LOOK: usize = 1000;
 
@@ -30,7 +31,6 @@ const SMOOTH_STEP: u32 = 1;
 
 struct Pet {
     look: Look,
-    set: Value,
     frame: Frame,
     dpi: f32,
     /// where he stands (the window is this plus the bounce)
@@ -56,24 +56,17 @@ thread_local! {
     static PET: RefCell<Option<Pet>> = const { RefCell::new(None) };
     /// in the air: every frame of the screen, not a timer's uneven steps
     static SMOOTH: Cell<bool> = const { Cell::new(false) };
+    /// shown / hidden here, when
+    static WANT: RefCell<Option<(bool, u64)>> = const { RefCell::new(None) };
 }
 
-fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
-/// Whole or not at all.
-fn write(name: &str, text: &str) {
-    let f = crate::dir().join(name);
-    let _ = fs::create_dir_all(crate::dir());
-    let tmp = f.with_extension("tmp");
-    if fs::write(&tmp, text).is_ok() { let _ = fs::rename(&tmp, &f); }
-}
 
 impl Pet {
-    fn size(&self) -> f32 { let v = self.set["petScale"].as_f64().unwrap_or(1.0) as f32; if SIZES.iter().any(|s| s.1 == v) { v } else { 1.0 } }
+    fn size(&self) -> f32 { let v = win::get("petScale").as_f64().unwrap_or(1.0) as f32; if SIZES.iter().any(|s| s.1 == v) { v } else { 1.0 } }
     fn scale(&self) -> f32 { self.size() * self.dpi }
     fn px(&self) -> (i32, i32) { ((art::ROOM.0 * self.scale()).round() as i32, (art::ROOM.1 * self.scale()).round() as i32) }
-    fn bounce(&self) -> bool { self.set["petBounce"] == true && !self.calm }
-    fn save(&self) { write("settings.json", &self.set.to_string()); }
+    fn bounce(&self) -> bool { win::is("petBounce", false) && !self.calm }
     /// Keeps him on the usable part of the screen he is on.
     fn clamp(&mut self) {
         let (w, h) = self.px();
@@ -165,26 +158,28 @@ fn menu(hwnd: HWND) {
         let lm = CreatePopupMenu();
         for (i, (id, name)) in looks.iter().enumerate() { AppendMenuW(lm, MF_STRING | if *id == worn { MF_CHECKED } else { 0 }, M_LOOK + i, wide(&name.replace('&', "&&")).as_ptr()); }
         AppendMenuW(m, MF_POPUP | if looks.is_empty() { MF_GRAYED } else { 0 }, lm as usize, wide("Look").as_ptr());
+        AppendMenuW(m, MF_STRING | if win::is("hiddenByExt", false) { 0 } else { MF_CHECKED }, M_STRIP, wide("Show taskbar tracker").as_ptr());
         AppendMenuW(m, MF_STRING, M_RESET, wide("Reset position").as_ptr());
         AppendMenuW(m, MF_SEPARATOR, 0, null());
-        AppendMenuW(m, MF_STRING, M_HIDE, wide("Close Ranky").as_ptr());
+        AppendMenuW(m, MF_STRING, M_HIDE, wide("Hide Ranky").as_ptr());
         let mut at = POINT { x: 0, y: 0 };
         GetCursorPos(&mut at);
         SetForegroundWindow(hwnd); // else the menu stays open after a click elsewhere
         let pick = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd, null()) as usize;
         DestroyMenu(m);
-        if pick == M_HIDE { DestroyWindow(hwnd); return; }
+        if pick == M_HIDE { set_shown(false); return; }
+        if pick == M_STRIP { strip::toggle(); return; }
         PET.with_borrow_mut(|p| {
             let Some(p) = p.as_mut() else { return };
             match pick {
                 n if n >= M_LOOK && n < M_LOOK + looks.len() => { p.worn = looks[n - M_LOOK].0.clone(); link::push(json!({ "type": "petLook", "look": p.worn })); } // the extension answers with its picture
                 M_SPECIAL => p.special = Some(Instant::now()),
                 M_JUMP => p.hop(),
-                M_BOUNCE => { p.set["petBounce"] = json!(!bounce); p.since = Instant::now(); p.save(); }
-                M_RESET => { p.reset(); p.set["petBounds"] = Value::Null; p.save(); p.place(hwnd); }
+                M_BOUNCE => { win::put("petBounce", json!(!bounce)); p.since = Instant::now(); }
+                M_RESET => { p.reset(); win::put("petBounds", Value::Null); p.place(hwnd); }
                 n if n >= M_SIZE && n < M_SIZE + SIZES.len() => {
                     let (w, h) = p.px();
-                    p.set["petScale"] = json!(SIZES[n - M_SIZE].1);
+                    win::put("petScale", json!(SIZES[n - M_SIZE].1));
                     let (w2, h2) = p.px(); // his feet stay where they were
                     p.home = (p.home.0 + (w - w2) / 2, p.home.1 + h - h2);
                     p.clamp(); p.remember(); p.show(hwnd);
@@ -198,7 +193,7 @@ fn menu(hwnd: HWND) {
 impl Pet {
     /// A click during a jump doesn't start it over in mid-air.
     fn hop(&mut self) { if self.jump.is_none() { self.jump = Some(Instant::now()); } }
-    fn remember(&mut self) { self.set["petBounds"] = json!({ "x": self.home.0, "y": self.home.1 }); self.save(); }
+    fn remember(&mut self) { win::put("petBounds", json!({ "x": self.home.0, "y": self.home.1 })); }
 }
 
 unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -293,13 +288,30 @@ fn turn(hwnd: HWND, first: bool) {
     if moved && !first { special(hwnd); }
     unsafe { if next < u64::MAX { SetTimer(hwnd, TURN, next.min(3_600_000) as u32 + 20, None); } else { KillTimer(hwnd, TURN); } }
 }
+fn hide(hwnd: HWND) {
+    link::UP.store(false, Ordering::Relaxed);
+    win::put("petUp", json!(false));
+    bubble::close();
+    unsafe { ShowWindow(hwnd, SW_HIDE); }
+}
+pub fn shown() -> bool { win::is("petUp", true) }
+/// Hidden or called back here; the extension follows.
+pub fn set_shown(on: bool) {
+    let hwnd = HWND_OF.load(Ordering::Relaxed) as HWND;
+    WANT.set(Some((on, now())));
+    link::push(json!({ "type": "petDesktop", "on": on }));
+    if on { win::put("petUp", json!(true)); up(hwnd); } else { hide(hwnd); }
+}
+fn up(hwnd: HWND) { if !win::hidden() { unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); } link::UP.store(true, Ordering::Relaxed); } }
+/// The palette colour the strip's face wears too.
+pub fn color() -> String { PET.with_borrow(|p| p.as_ref().map_or(String::new(), |p| p.look.color.clone())) }
 /// What the extension sent (background.js deskPet).
 fn hear(hwnd: HWND, v: Value) {
     let text = |k: &str, n: usize| v[k].as_str().unwrap_or("").chars().take(n).collect::<String>();
-    if v["on"] != true {
-        link::UP.store(false, Ordering::Relaxed);
-        bubble::close();
-        unsafe { ShowWindow(hwnd, SW_HIDE); }
+    // shown or hidden here a moment ago: that holds until the extension has it too
+    let want = WANT.with_borrow_mut(|w| { if w.is_some_and(|(on, at)| on == (v["on"] == true) || now() > at + 120_000) { *w = None; } w.map(|w| w.0) });
+    if v["on"] != true || want == Some(false) {
+        if want != Some(true) { hide(hwnd); }
         return;
     }
     let svg = v["svg"].as_str().filter(|s| s.len() <= 1_500_000).unwrap_or("");
@@ -322,7 +334,8 @@ fn hear(hwnd: HWND, v: Value) {
     })) else { return };
     if turning { PET.with_borrow_mut(|p| if let Some(p) = p { p.look.color = look.color.clone(); }); }
     else if !svg.is_empty() && wear(hwnd, look.clone()) { write("look.json", &json!({ "svg": look.svg, "color": look.color }).to_string()); }
-    if std::env::var("PCM_HIDDEN").is_err() { unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); } link::UP.store(true, Ordering::Relaxed); }
+    win::put("petUp", json!(true));
+    up(hwnd);
     turn(hwnd, true);
     if changed && !turning { special(hwnd); }
     if !act_new { return; }
@@ -347,12 +360,13 @@ fn hear(hwnd: HWND, v: Value) {
 pub fn run(look: Look) {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        win::load_settings();
         let port = std::env::var("PCM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(47615);
         let linked = link::start(port, crate::dir(), |v| {
             NEWS.lock().unwrap().push(v);
             let h = HWND_OF.load(Ordering::Relaxed);
             if h != 0 { PostMessageW(h as HWND, WM_NEWS, 0, 0); }
-        });
+        }, work::heard, work::says);
         if !linked {
             if std::env::var("PCM_HIDDEN").is_err() { MessageBoxW(null_mut(), wide("The ClickUp Tracker is already running, and only one can talk to the extension.\n\nQuit it first (right-click its icon by the clock, then Quit), and start this one again.").as_ptr(), wide("Ranky (light version)").as_ptr(), MB_OK | MB_ICONINFORMATION); }
             return;
@@ -361,15 +375,16 @@ pub fn run(look: Look) {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(on), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_HAND), ..std::mem::zeroed() });
         let hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() { return; }
-        let set = fs::read_to_string(crate::dir().join("settings.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object).unwrap_or(json!({}));
         let eyes = art::has_eyes(&look.svg);
-        let mut p = Pet { look, set, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), jump: None, special: None, special_s: 4.0, head: Cell::new(0), calm: false, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), act_at: 0, move_every: 0, drag: None };
-        match (p.set["petBounds"]["x"].as_i64(), p.set["petBounds"]["y"].as_i64()) { (Some(x), Some(y)) => { p.home = (x as i32, y as i32); p.clamp(); } _ => p.reset() }
+        let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), jump: None, special: None, special_s: 4.0, head: Cell::new(0), calm: false, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), act_at: 0, move_every: 0, drag: None };
+        let spot = win::get("petBounds");
+        match (spot["x"].as_i64(), spot["y"].as_i64()) { (Some(x), Some(y)) => { p.home = (x as i32, y as i32); p.clamp(); } _ => p.reset() }
         p.show(hwnd);
         PET.set(Some(p));
         HWND_OF.store(hwnd as isize, Ordering::Relaxed);
         PostMessageW(hwnd, WM_NEWS, 0, 0); // what came in while the window was being made
-        if std::env::var("PCM_HIDDEN").is_err() { ShowWindow(hwnd, SW_SHOWNOACTIVATE); link::UP.store(true, Ordering::Relaxed); }
+        if shown() { up(hwnd); }
+        strip::start();
         if eyes { SetTimer(hwnd, EYES, 4400, None); }
         go(hwnd);
         let mut m: MSG = std::mem::zeroed();

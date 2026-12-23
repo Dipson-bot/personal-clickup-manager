@@ -1,9 +1,9 @@
 //! What Ranky says: a small window of its own, there only while he has something to say.
-use crate::link;
+use crate::{link, win::{dark, wide}};
 use serde_json::json;
 use std::{cell::RefCell, ptr::{null, null_mut}};
 use windows_sys::Win32::{
-    Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::{LibraryLoader::GetModuleHandleW, Registry::*},
+    Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::LibraryLoader::GetModuleHandleW,
     UI::{Shell::ShellExecuteW, WindowsAndMessaging::*},
 };
 
@@ -13,17 +13,11 @@ thread_local! {
     static SAY: RefCell<Say> = RefCell::new(Say::default());
     static WIN: RefCell<HWND> = const { RefCell::new(null_mut()) };
 }
-fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 pub fn window() -> HWND { WIN.with_borrow(|w| *w) }
 pub fn open() -> bool { !window().is_null() }
 /// A reminder waits for Snooze or Done; nothing else takes its place.
 pub fn waiting() -> bool { open() && SAY.with_borrow(|s| !s.rem.is_empty()) }
 
-fn dark() -> bool {
-    let (mut v, mut n) = (1u32, 4u32);
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize").as_ptr(), wide("AppsUseLightTheme").as_ptr(), RRF_RT_REG_DWORD, null_mut(), &mut v as *mut u32 as _, &mut n); }
-    v == 0
-}
 fn font(dpi: f32, px: f32, weight: i32) -> HFONT {
     unsafe { CreateFontW(-(px * dpi).round() as i32, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as _, 0, 0, CLEARTYPE_QUALITY as _, 0, wide("Segoe UI").as_ptr()) }
 }
