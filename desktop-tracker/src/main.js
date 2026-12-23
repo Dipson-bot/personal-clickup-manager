@@ -217,6 +217,13 @@ function onSomeScreen(b) {
     return ix > b.width / 2 && iy > b.height / 2;
   });
 }
+// How see-through a window is. Windows without the graphics process stops drawing a window for good after setOpacity
+// (0.6.8: no strip, no chat), so there the page fades itself.
+function see(w, v) {
+  w.seeNow = v;
+  if (process.platform !== "win32") return w.setOpacity(v);
+  w.webContents.executeJavaScript("document.documentElement.style.opacity = " + Number(v) + "; 1").catch(() => {});
+}
 function createWindow() {
   const [w, h] = cu ? smallSize() : SETUP;
   const wa = screen.getPrimaryDisplay().workArea;
@@ -236,7 +243,8 @@ function createWindow() {
   });
   win.setAlwaysOnTop(true, dock ? "screen-saver" : "floating");
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  win.setOpacity(dock ? 1 : Number(settings.opacity) || 1);
+  see(win, dock ? 1 : Number(settings.opacity) || 1);
+  win.webContents.on("did-finish-load", () => { if (win && !win.isDestroyed()) see(win, win.seeNow); });
   win.loadFile(path.join(__dirname, "index.html"));
   win.once("ready-to-show", () => { if (process.env.PCM_DEBUG_EARS) console.log("[strip] first", stripWanted()); if (stripWanted()) win.showInactive(); });
   setSolid(!room);
@@ -273,7 +281,7 @@ function setExpanded(on) {
     room = null; setSolid(true);
     expanded = true;
     win.setBounds(rankyPanelBounds());
-    win.setOpacity(1);
+    see(win, 1);
   } else if (on) {
     beforeBig = baseOf(win.getBounds());
     room = null; setSolid(true);
@@ -283,15 +291,15 @@ function setExpanded(on) {
     const y = Math.max(wa.y, Math.min(beforeBig.y + beforeBig.height - h, wa.y + wa.height - h));
     expanded = true;
     win.setBounds({ x, y, width: w, height: h });
-    win.setOpacity(1);
+    see(win, 1);
   } else {
     expanded = false;
     if (rankyPanel) { rankyPanel = false; if (petWin && !petWin.isDestroyed()) petWin.webContents.send("pet-tab", ""); }
     // Opened from the menu bar while the strip is hidden (Mac): hide it again.
-    if (bigShownForIt && !stripWanted()) { bigShownForIt = false; if (beforeBig) placeStrip(docked() ? dockBounds() : beforeBig); win.setOpacity(Number(settings.opacity) || 1); win.hide(); return; }
+    if (bigShownForIt && !stripWanted()) { bigShownForIt = false; if (beforeBig) placeStrip(docked() ? dockBounds() : beforeBig); see(win, Number(settings.opacity) || 1); win.hide(); return; }
     bigShownForIt = false;
     if (beforeBig) placeStrip(docked() ? dockBounds() : beforeBig);
-    win.setOpacity(docked() ? 1 : Number(settings.opacity) || 1);
+    see(win, docked() ? 1 : Number(settings.opacity) || 1);
   }
 }
 
@@ -589,7 +597,7 @@ function toggleWindow() {
   saveSettings();
   buildTray();
 }
-function setOpacity(v) { settings.opacity = v; saveSettings(); if (win && !expanded) win.setOpacity(v); buildTray(); }
+function setOpacity(v) { settings.opacity = v; saveSettings(); if (win && !expanded) see(win, v); buildTray(); }
 function setSize(s) {
   settings.size = s; saveSettings();
   if (win && !expanded) {
@@ -1147,12 +1155,12 @@ function chatShow() {
   // Windows / macOS show a hidden window's last frame first (the old chat: it looked like it opened twice), so the
   // window stays see-through until the page says its new frame is drawn (chat-painted). Linux: hidden only after the
   // fade-out was drawn, so its last frame is already empty.
-  if (!chatWin.isVisible()) { try { chatWin.setOpacity(0); } catch (e) {} chatWin.show(); clearTimeout(chatOpT); chatOpT = setTimeout(chatReveal, 250); }
+  if (!chatWin.isVisible()) { try { see(chatWin, 0); } catch (e) {} chatWin.show(); clearTimeout(chatOpT); chatOpT = setTimeout(chatReveal, 250); }
   chatWin.moveTop(); // in front of Ranky's window (a tall costume reaches into the chat)
   chatWin.focus();
 }
-function chatReveal() { clearTimeout(chatOpT); if (chatWin && !chatWin.isDestroyed()) try { chatWin.setOpacity(1); } catch (e) {} }
-function chatGone() { clearTimeout(chatHideT); if (chatWin && !chatWin.isDestroyed() && !petChatOpen) { try { chatWin.setOpacity(0); } catch (e) {} chatWin.hide(); clearTimeout(chatFreeT); chatFreeT = setTimeout(chatFree, 300000); } }
+function chatReveal() { clearTimeout(chatOpT); if (chatWin && !chatWin.isDestroyed()) try { see(chatWin, 1); } catch (e) {} }
+function chatGone() { clearTimeout(chatHideT); if (chatWin && !chatWin.isDestroyed() && !petChatOpen) { try { see(chatWin, 0); } catch (e) {} chatWin.hide(); clearTimeout(chatFreeT); chatFreeT = setTimeout(chatFree, 300000); } }
 // Closed for 5 minutes with nothing said or typed in it: the window is let go (its memory too); the next click makes it again
 let chatFreeT = 0;
 async function chatFree() {
@@ -1901,7 +1909,7 @@ ipcMain.handle("drag", (e, phase, x, y) => {
   win.setBounds({ x: dragFrom.bx + x - dragFrom.x, y: dragFrom.by + y - dragFrom.y, width: dragFrom.w, height: dragFrom.h });
   if (phase === "end") { dragFrom = null; if (rememberPlace) rememberPlace(); }
 });
-ipcMain.handle("hover", (e, on) => { if (win && !expanded) win.setOpacity(on ? 1 : Number(settings.opacity) || 1); });
+ipcMain.handle("hover", (e, on) => { if (win && !expanded) see(win, on ? 1 : Number(settings.opacity) || 1); });
 // Windows doesn't send mouse events over a drag area, so watch the cursor here.
 let pointerIn = false;
 // The strip belongs on the taskbar: after sleep, an Explorer restart, a DPI or
@@ -1931,7 +1939,7 @@ function watchPointer() {
   if (inside === pointerIn) return;
   pointerIn = inside;
   if (inside) keepOnTop();
-  if (!expanded) win.setOpacity(inside ? 1 : Number(settings.opacity) || 1);
+  if (!expanded) see(win, inside ? 1 : Number(settings.opacity) || 1);
   send("pointer", inside);
 }
 ipcMain.handle("open", (e, url) => { if (/^https?:\/\/[^\s]+$/i.test(String(url))) shell.openExternal(url); });

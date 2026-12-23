@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.8.6
+
+- ClickUp Tracker 0.6.9 fixes 0.6.8 on Windows: the taskbar tracker and Ranky's chat were open but could not be seen. Both show again, and memory use stays as low as in 0.6.8.
+- Desktop Ranky: Bounce works again after you have dragged him, and he no longer keeps the computer busy after a drag.
+- Ranky in the sidebar: a click or a flight no longer keeps him redrawing all the time.
+
 ## v4.8.5
 
 - ClickUp Tracker 0.6.8 needs far less of your computer: about a third less memory on Windows, and much less work while Ranky changes looks or plays moves. The pictures are as sharp as before.

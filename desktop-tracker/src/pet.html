@@ -226,7 +226,7 @@
   window.ranky.on(paint);
   window.ranky.get().then((p) => { if (p && p.actAt && Date.now() - p.actAt > 20000) lastAct = p.actAt; paint(p); });
   // Drag: the window follows the pointer (screen coordinates); Ranky leans into the run.
-  let down = null, moved = false, lx = 0, vx = 0;
+  let down = null, moved = false, lx = 0, vx = 0, landT = 0;
   // carried: eyes wide open (the extension's surprised drawing) and arms / boots / tail wriggling
   function carry(on) {
     carried = on; me.classList.toggle("rk-carry", on);
@@ -256,7 +256,7 @@
     down = null;
     document.body.classList.remove("run", "fast");
     if (carried) carry(false);
-    if (moved) { document.body.classList.remove("land"); void me.offsetWidth; document.body.classList.add("land"); setTimeout(() => trick(), 500); return; }
+    if (moved) { document.body.classList.remove("land"); void me.offsetWidth; document.body.classList.add("land"); clearTimeout(landT); landT = setTimeout(() => document.body.classList.remove("land"), 900); setTimeout(() => trick(), 500); return; } // left on, it kept Bounce from ever coming back
     // a click: the chat opens (or closes)
     clearTimeout(clickT); clickT = setTimeout(() => window.ranky.chat("toggle"), 220);
   });

@@ -2049,7 +2049,7 @@
       const back = me.getBoundingClientRect(), f = fly;
       f.classList.remove("fast"); f.classList.add("home");
       f.style.left = (back.left + back.width / 2) + "px"; f.style.top = (back.top + back.height / 2) + "px";
-      setTimeout(() => { f.remove(); row.classList.remove("away"); me.classList.remove("land"); void me.offsetWidth; me.classList.add("land"); say(pick(["Wheee! What a ride 😄", "Again? 😆", "Home sweet home!", "Zoom zoom! ⚡"]), 3000); setTimeout(() => { const k = trick(); if (k === "wave") say("Hi there! 👋", 3000); }, 560); }, 560);
+      setTimeout(() => { f.remove(); row.classList.remove("away"); me.classList.remove("land"); void me.offsetWidth; me.classList.add("land"); setTimeout(() => me.classList.remove("land"), 900); say(pick(["Wheee! What a ride 😄", "Again? 😆", "Home sweet home!", "Zoom zoom! ⚡"]), 3000); setTimeout(() => { const k = trick(); if (k === "wave") say("Hi there! 👋", 3000); }, 560); }, 560);
     };
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
   });
@@ -2058,7 +2058,7 @@
   me.addEventListener("click", (e) => { if (e.detail === 3) { trick("special"); say(moveLine(), 3000); } }); // triple-click: the look's own move, every time
   me.onclick = (e) => {
     if (dragged || (e && e.detail === 3)) return; // the end of a drag isn't a click
-    me.classList.remove("bounce"); void me.offsetWidth; me.classList.add("bounce");
+    me.classList.remove("bounce"); void me.offsetWidth; me.classList.add("bounce"); setTimeout(() => me.classList.remove("bounce"), 900);
     card.hidden = !card.hidden;
     place();
     if (!card.hidden) paintCard(); else say(pick(LINES[mood.split("|")[0]] || LINES.happy), 4000);
