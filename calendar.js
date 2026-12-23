@@ -1061,7 +1061,7 @@
       gcal = { on: !!g.gcalAuth, email: (g.gcalAuth && g.gcalAuth.email) || "", err: ge.err || "", at: ge.at || 0 };
       meetings = g.gcalAuth ? (ge.items || []).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: !!x.allDay, startTs: x.start, endTs: x.end,
         ...(x.allDay ? {} : { time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0") }),
-        ...(x.where ? { note: x.where } : {}), url: x.meet || x.link, meet: !!x.meet, ...(x.ask ? { ask: x.id, rec: !!x.rec } : {}) })) : [];
+        ...(x.where ? { note: x.where } : {}), url: x.meet || x.link, meet: !!x.meet, ...(x.ask ? { ask: x.id, askUrl: x.link, rec: !!x.rec } : {}) })) : [];
       // Team meetings from Slack; one already in Google Calendar at the same time is shown once.
       team = g.meetMine ? { ...g.meetMine, has: true } : { has: false, teams: [], items: [] };
       if (!g.meetMine) meetNow(true);

@@ -1,0 +1,81 @@
+# Installs an older ClickUp Tracker on Windows, Mac and Linux and waits until it has updated itself to the
+# newest published release. Started by hand (Actions > Tracker update check > Run workflow) after a release.
+name: Tracker update check
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Version the Electron one should become (X.Y.Z, empty = skip)"
+        default: ""
+      rust:
+        description: "Version the Rust one should become (X.Y.Z, empty = skip)"
+        default: ""
+permissions:
+  contents: read
+jobs:
+  full:
+    if: inputs.full != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop-tracker
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      WANT: ${{ inputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - name: The same app under an older number
+        run: |
+          case "$RUNNER_OS" in Windows) t="--win nsis";; macOS) t="--mac dmg --arm64";; *) t="--linux AppImage --x64";; esac
+          npx electron-builder $t --publish never -c.extraMetadata.version=0.0.1
+      - name: It updates itself (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          ./release/ClickUp-Tracker-Setup.exe //S
+          exe="$(cygpath -u "$LOCALAPPDATA")/Programs/clickup-tracker/ClickUp Tracker.exe"
+          for i in $(seq 60); do [ -f "$exe" ] && break; sleep 1; done; sleep 5
+          node scripts/update-check.js "$exe" "$exe" "$WANT"
+      - name: It updates itself (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg release/ClickUp-Tracker-arm64.dmg
+          ditto "/tmp/dmg/ClickUp Tracker.app" "/Applications/ClickUp Tracker.app"
+          hdiutil detach /tmp/dmg
+          node scripts/update-check.js "/Applications/ClickUp Tracker.app/Contents/MacOS/ClickUp Tracker" "/Applications/ClickUp Tracker.app" "$WANT"
+          ls /Applications | grep -i clickup
+      - name: It updates itself (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb libfuse2t64 || sudo apt-get install -y xvfb libfuse2
+          mkdir -p ~/Apps && cp release/ClickUp-Tracker-linux.AppImage ~/Apps/ && chmod +x ~/Apps/ClickUp-Tracker-linux.AppImage
+          xvfb-run -a node scripts/update-check.js ~/Apps/ClickUp-Tracker-linux.AppImage ~/Apps/ClickUp-Tracker-linux.AppImage "$WANT"
+  rust:
+    if: inputs.rust != ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop-rust
+    env:
+      WANT: ${{ inputs.rust }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The same app under an older number
+        run: |
+          sed -i '0,/^version = .*/s//version = "0.0.1"/' Cargo.toml
+          cargo build --release
+      - name: It updates itself
+        run: |
+          mkdir -p /c/tracker && cp target/release/clickup-tracker.exe /c/tracker/ClickUp-Tracker-Light.exe
+          node ../desktop-tracker/scripts/update-check.js "C:/tracker/ClickUp-Tracker-Light.exe" "C:/tracker/ClickUp-Tracker-Light.exe" "$WANT"

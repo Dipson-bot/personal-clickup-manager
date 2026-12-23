@@ -2357,7 +2357,7 @@
       <div class="desk-try-txt">
         <h2 style="margin:0 0 4px;display:block;">New: your timer in the <span data-desk-where>taskbar</span></h2>
         <p class="hint" style="margin:0 0 10px;line-height:1.5;">The task you're tracking, its time, <b>Stop</b> and <b>Done</b> sit right in the <span data-desk-where2>Windows taskbar</span> - always visible, never in the way. One download, run it once, and it starts with your computer from then on. It signs in by itself through this extension, and the floating window stops popping up (you can have both in Settings).</p>
-        <div class="btns"><button type="button" class="primary" id="deskTryGet">Get the taskbar timer</button><button type="button" id="deskTryLater">Not now</button><button type="button" id="deskTryNo">No thanks, keep the floating window</button></div>
+        <div class="btns"><button type="button" class="primary" id="deskTryGet">Get the taskbar timer</button><button type="button" id="deskTryPick">Compare the two versions</button><button type="button" id="deskTryLater">Not now</button><button type="button" id="deskTryNo">No thanks, keep the floating window</button></div>
         <p class="hint" id="deskTryMsg" style="margin:8px 0 0;"></p>
       </div>
     </div>
@@ -3090,7 +3090,7 @@
       </div>
       <div class="gd-ospane" data-gd-pane="win">
         <ol class="gd-steps">
-          <li>Download <a data-desk-asset="ClickUp-Tracker-Setup.exe" href="#" target="_blank" rel="noopener"><b>ClickUp-Tracker-Setup.exe</b></a> and open it.</li>
+          <li>Download the <a data-desk-asset="ClickUp-Tracker-Light-Setup.exe" href="#" target="_blank" rel="noopener"><b>Rust version</b></a> and open it. It uses the least memory and processor, so it suits every computer. Want voice (“Hi Ranky”), dances and glow, on a fast computer? Take the <a data-desk-asset="ClickUp-Tracker-Setup.exe" href="#" target="_blank" rel="noopener"><b>Electron version</b></a> instead. You can switch later: install the other one.</li>
           <li>Windows shows <b>“Windows protected your PC”</b>. Click <b>More info</b>, then <b>Run anyway</b>.</li>
           <li>If Chrome or Edge says the download “isn't commonly downloaded”, open the downloads list (Ctrl+J), click <b>⋯ › Keep › Keep anyway</b> first.</li>
           <li>It installs by itself and starts. The timer shows in the taskbar; it starts with Windows from now on.</li>
@@ -3101,7 +3101,7 @@
           <ol class="gd-steps">
             <li>Press the <b>Start</b> button, type <b>Smart App Control</b> and open <b>Smart App Control settings</b>.<br>(Or: Start › Settings › Privacy &amp; security › <b>Windows Security</b> › <b>App &amp; browser control</b> › <b>Smart App Control settings</b>.)</li>
             <li>Choose <b>Off</b>, and click <b>Yes</b> if Windows asks.</li>
-            <li>Open <b>ClickUp-Tracker-Setup.exe</b> again. If it says “Windows protected your PC”, click <b>More info › Run anyway</b>.</li>
+            <li>Open the downloaded file again. If it says “Windows protected your PC”, click <b>More info › Run anyway</b>.</li>
             <li>Keep an antivirus on: Windows Security › <b>Virus &amp; threat protection</b> should say no action needed, or show your Bitdefender / Kaspersky.</li>
           </ol>
           <p class="hint">Turning it back on later: up-to-date Windows 11 (24H2 / 25H2) lets you switch it back on from the same page. On older versions it could only come back after resetting Windows, so update Windows first if you want to keep that option.</p>
@@ -3686,6 +3686,21 @@
           .adm-cal-item .past { opacity: .55; }
           .desk-try { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; border: 1px solid var(--indigo); }
           .desk-try-txt { flex: 1 1 320px; min-width: 0; }
+          .desk-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; margin: 0 0 8px; }
+          .desk-opt { display: flex; flex-direction: column; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; line-height: 1.45; }
+          .desk-opt.first { border-color: var(--indigo); }
+          .desk-opt[hidden] { display: none; }
+          .desk-opt-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
+          .desk-tag { padding: 1px 8px; border-radius: 99px; background: var(--indigo); color: #fff; font-size: 11px; font-weight: 600; }
+          .desk-tag.on { background: none; color: var(--green, #16a34a); border: 1px solid currentColor; }
+          .desk-tag[hidden] { display: none; }
+          .desk-opt p { margin: 6px 0; }
+          .desk-opt ul { margin: 0 0 12px; padding: 0; list-style: none; }
+          .desk-opt li { position: relative; padding-left: 18px; }
+          .desk-opt li::before { content: "✓"; position: absolute; left: 0; color: var(--green, #16a34a); }
+          .desk-opt li.no { color: var(--muted); }
+          .desk-opt li.no::before { content: "–"; color: inherit; }
+          .desk-opt button { margin-top: auto; align-self: flex-start; }
           .desk-try-pic { flex: none; display: flex; align-items: center; gap: 8px; width: 300px; max-width: 100%; height: 42px; padding: 0 10px; box-sizing: border-box; border-radius: 8px; background: #1f2430; color: #f3f4f6; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
           .desk-try-pic b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
           .desk-try-pic .dt-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; flex: none; }
@@ -4394,12 +4409,26 @@
         <option value="both">Both</option>
         <option value="off">Neither</option>
       </select>
-      <button type="button" id="deskGet">Get the taskbar timer</button>
     </div>
-    <p class="hint" id="deskStatus" style="margin:4px 0 12px;"></p>
+    <p class="hint" id="deskStatus" style="margin:4px 0 8px;"></p>
+    <div class="desk-pick" id="deskPick">
+      <div class="desk-opt first" id="deskOptRust">
+        <div class="desk-opt-h"><b>Rust version</b><span class="desk-tag">Recommended</span><span class="desk-tag on" id="deskOnRust" hidden>You have this one</span></div>
+        <p>For every computer, slow ones too: uses the least memory and processor. A 1 MB download.</p>
+        <ul><li>Timer in the taskbar with Stop and Done</li><li>Ranky with your looks, notices and chat</li><li>Task, New task and client folders</li><li>Updates itself</li><li class="no">No voice, dances or glow</li></ul>
+        <button type="button" class="primary" id="deskGetRust">Get the Rust version</button>
+      </div>
+      <div class="desk-opt" id="deskOptFull">
+        <div class="desk-opt-h"><b>Electron version</b><span class="desk-tag on" id="deskOnFull" hidden>You have this one</span></div>
+        <p id="deskFullTxt">For a fast computer, if you want every extra. Uses much more memory and processor. A download of about 90 MB.</p>
+        <ul><li id="deskFullAll">Everything in the Rust version</li><li>Voice: say “Hi Ranky”, and Ranky talks</li><li>Dances, waves and glow</li><li>Ranky's full right-click menu</li><li id="deskFullUpd">Updates itself</li></ul>
+        <button type="button" id="deskGet">Get the Electron version</button>
+      </div>
+    </div>
+    <p class="hint" id="deskPickNote" style="margin:0 0 12px;"></p>
     <details class="set-more" id="deskInstallHelp" style="margin:0 0 12px;"><summary>How to install it (Windows says &ldquo;Windows protected your PC&rdquo;?)</summary><div>
       <ol style="margin:6px 0 0;padding-left:20px;line-height:1.55;">
-        <li>Open the downloaded <b>ClickUp-Tracker-Setup.exe</b>.</li>
+        <li>Open the downloaded file: <b>ClickUp-Tracker-Light-Setup.exe</b> (Rust) or <b>ClickUp-Tracker-Setup.exe</b> (Electron).</li>
         <li>If Windows shows <b>Windows protected your PC</b>, click <b>More info</b>. The app is safe; it just isn&rsquo;t signed with a paid certificate.<br><img src="icons/install-more-info.png" alt="Windows protected your PC, with More info circled" width="531" height="488" style="max-width:360px;width:100%;height:auto;border-radius:8px;margin:6px 0;"></li>
         <li>Click <b>Run anyway</b>. It installs by itself and the timer appears on your taskbar.<br><img src="icons/install-run-anyway.png" alt="The same window with Run anyway circled" width="527" height="492" style="max-width:360px;width:100%;height:auto;border-radius:8px;margin:6px 0;"></li>
         <li>On a Mac: open the .dmg, drag ClickUp Tracker to Applications, then the first time right-click it and choose <b>Open</b> (or System Settings &rsaquo; Privacy &amp; Security &rsaquo; <b>Open Anyway</b>).</li>

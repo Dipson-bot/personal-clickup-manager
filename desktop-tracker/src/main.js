@@ -581,7 +581,7 @@ function buildTray() {
     { label: "See-through (when not pointed at)", submenu: [1, 0.9, 0.8, 0.7, 0.6, 0.5].map(op) },
     { label: "Daily target: " + (settings.targetHours || 7) + "h", submenu: [4, 5, 6, 7, 8, 9].map((hrs) => ({ label: hrs + " hours", type: "radio", checked: Number(settings.targetHours) === hrs, click: () => { settings.targetHours = hrs; saveSettings(); refresh(); buildTray(); } })) },
     { label: "Start with " + (process.platform === "darwin" ? "macOS" : process.platform === "win32" ? "Windows" : "the computer"), type: "checkbox", checked: !!login.openAtLogin, click: (m) => { try { loginSet(m.checked); } catch (e) {} } },
-    ...(process.platform === "win32" ? [{ label: "Update by itself", type: "checkbox", checked: settings.autoUpdate !== false, toolTip: "New versions are installed while you're away from the computer; ClickUp Tracker opens again by itself", click: (m) => { settings.autoUpdate = m.checked; saveSettings(); if (m.checked) checkUpdate(); else updReady = null; buildTray(); } }] : []),
+    ...(updFile ? [{ label: "Update by itself", type: "checkbox", checked: settings.autoUpdate !== false, toolTip: "New versions are installed while you're away from the computer; ClickUp Tracker opens again by itself", click: (m) => { settings.autoUpdate = m.checked; saveSettings(); if (m.checked) checkUpdate(); else updReady = null; buildTray(); } }] : []),
     ...(updReady ? [{ type: "separator" }, { label: "Update to v" + updReady.version + " now (takes a few seconds)", click: () => selfUpdateRun() }] : updateInfo ? [{ type: "separator" }, { label: "Update available: v" + updateInfo.version + " (download)", click: () => shell.openExternal(updateInfo.url) }] : []),
     { type: "separator" },
     { label: "Change ClickUp token…", click: () => { setToken(null); cu = null; state = null; recreate(); } },
@@ -1808,15 +1808,16 @@ async function checkUpdate() {
   } catch (e) { return false; }
 }
 
-// ---------- updating itself (Windows, selfupdate.js) ----------
+// ---------- updating itself (selfupdate.js) ----------
 // Downloaded as soon as it's out; installed when nobody has touched the computer for 2 minutes and nothing is open in
 // Ranky's chat, or at once from the tray menu. settings.autoUpdate (default on), settings.updTry { v, n }.
 const selfupdate = require("./selfupdate");
 let updReady = null, updBusy = false; // { version, file, u }
-const selfUpdateOk = () => process.platform === "win32" && app.isPackaged && settings.autoUpdate !== false;
+const updFile = app.isPackaged ? selfupdate.fileFor(process) : ""; // "" = this copy can't replace itself
+const selfUpdateOk = () => !!updFile && settings.autoUpdate !== false;
 async function selfUpdateGet(releases) {
   if (!selfUpdateOk() || updBusy) return;
-  const u = selfupdate.pick(releases, app.getVersion(), REPO);
+  const u = selfupdate.pick(releases, app.getVersion(), REPO, updFile);
   if (!u || (updReady && updReady.version === u.version)) return;
   if (settings.updTry && settings.updTry.v === u.version && settings.updTry.n >= selfupdate.TRIES) return; // it didn't take: the menu offers the download
   updBusy = true;

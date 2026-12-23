@@ -1,6 +1,6 @@
 [package]
 name = "clickup-tracker"
-version = "0.7.1"
+version = "0.7.2"
 edition = "2021"
 description = "Taskbar timer for Personal ClickUp Manager, drawn without a browser"
 license = "MIT"

@@ -787,13 +787,13 @@
   // The month is the extension's own calendar (calendar.js: Nepali dates, holidays, leave, festivals, tasks due,
   // reminders and meetings); this adds a red ring on days whose times clash and the day list under it.
   // Meetings: Google Calendar and the team's, every one from now to 60 days ahead (calendar.js keeps the list).
-  let meetAll = false, meetMail = null, meetErr = "", meetNo = ""; // meetNo: the repeating invite whose No is being chosen
+  let meetAll = false, meetMail = null, meetErr = "", meetErrUrl = "", meetNo = ""; // meetNo: the repeating invite whose No is being chosen
   function renderMeets() {
     const host = document.getElementById("meetList"), C = window.PcmCalendar;
     if (!host || !C || !C.meetings || host.querySelector("button:disabled") || (host.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
     const { list, gcal, team } = C.meetings(), now = Date.now(), box = el("div", "rm-meet"), bar = el("div", "mt-bar");
     const ask = (type, more) => new Promise((ok) => { try { chrome.runtime.sendMessage({ type, ...(more || {}) }, (r) => { void chrome.runtime.lastError; ok(r || null); }); } catch (e) { ok(null); } });
-    const btn = (t, busy, f, cls) => { const b = el("button", cls || "", t); b.type = "button"; b.onclick = async () => { b.disabled = true; b.textContent = busy; meetErr = ""; const r = await f(); if (r && !r.ok) meetErr = r.error || "Couldn't do that. Try again."; b.disabled = false; renderMeets(); }; return b; };
+    const btn = (t, busy, f, cls) => { const b = el("button", cls || "", t); b.type = "button"; b.onclick = async () => { b.disabled = true; b.textContent = busy; meetErr = ""; meetErrUrl = ""; const r = await f(); if (r && !r.ok) meetErr = r.error || "Couldn't do that. Try again."; b.disabled = false; renderMeets(); }; return b; };
     const connect = (pick) => async () => (await ask("GCAL_CONNECT", { pick })) || { ok: false, error: "Couldn't connect. Try again." };
     if (meetMail == null) { meetMail = ""; ask("GCAL_EMAIL").then((r) => { if (r && r.email) { meetMail = r.email; renderMeets(); } }); }
     box.append(el("h3", "", "📅 Meetings"), bar);
@@ -813,12 +813,12 @@
       if (meetMail) bar.append(btn("Use another account", "Connecting…", connect(true)));
     }
     if (!gcal.on || out) box.append(el("div", "mt-bar", "If Google says it hasn't verified this app: click Advanced, then the \"Go to…\" link under it, then Continue."));
-    if (meetErr) box.append(el("div", "mt-bar err", meetErr));
+    if (meetErr) { const e = el("div", "mt-bar err"); e.append(el("span", "", meetErr)); if (meetErrUrl) { const b = el("button", "", "Answer in Google Calendar"); b.type = "button"; b.onclick = () => window.open(meetErrUrl, "_blank", "noopener"); e.append(b); } box.append(e); }
     const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
     const l = (list || []).filter((x) => x && Number(x.startTs) && (x.allDay ? Math.max(Number(x.endTs) || 0, x.startTs + 1) > now : (Number(x.endTs) || x.startTs) > now)).sort((a, b) => a.startTs - b.startTs || (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0));
     const tm = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     // Invites: answered here, a repeating one for all its dates at once.
-    const answer = (t, ids, say, tip, more) => { const b = btn(t, "Saving…", async () => { host.querySelectorAll("button").forEach((o) => { o.disabled = true; }); const r = await ask("GCAL_ANSWER", { ids, say, ...(more || {}) }); host.querySelectorAll("button").forEach((o) => { o.disabled = false; }); meetNo = ""; if (C.refresh) await C.refresh(); return r || { ok: false, error: "Your answer wasn't saved. Try again." }; }); b.title = tip; return b; };
+    const answer = (t, ids, say, tip, more) => { const b = btn(t, "Saving…", async () => { host.querySelectorAll("button").forEach((o) => { o.disabled = true; }); const r = await ask("GCAL_ANSWER", { ids, say, ...(more || {}) }); host.querySelectorAll("button").forEach((o) => { o.disabled = false; }); meetNo = ""; if (!r || !r.ok) { const u = ((list || []).find((q) => q.ask === ids[0]) || {}).askUrl || ""; if (/^https:\/\//.test(u)) meetErrUrl = u; } if (C.refresh) await C.refresh(); return r || { ok: false, error: "Your answer wasn't saved. Try again." }; }); b.title = tip; return b; };
     const open = new Map(); for (const x of l) if (x.ask) open.set(x.rec ? x.ask.replace(/_[^_]+$/, "") : x.ask, x);
     if (gcal.on && open.size > 1) {
       const b = el("div", "mt-bar"); b.append(el("span", "", open.size + " invites aren't answered yet."));

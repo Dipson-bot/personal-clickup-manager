@@ -4,6 +4,8 @@
 
 - Reminders › Meetings: answer invites right there with Yes, Maybe or No instead of in Google Calendar. One click covers every date of a repeating meeting, and "Yes to all" answers every open invite at once. Google asks once for the permission to answer.
 - Desktop Ranky no longer turns into the plain one for a moment when a second Chrome profile, set up as a helper, is open too. The helper profile also no longer changes where the timer shows.
+- New: a light ClickUp Tracker for Windows, written in Rust. It needs only a small part of the memory and processor the other one does. It has no voice, dances or glow. General › Floating tracker now shows both versions side by side, with what each is for; Rust is the recommended one. Installing one takes over from the other, so you can switch any time.
+- ClickUp Tracker 0.7.1 (Electron) now updates itself on Mac and on Linux (the AppImage) too, not only on Windows. Install 0.7.1 once by hand on those; after that it is automatic. The .deb and .rpm are still updated by hand.
 
 ## v4.8.7
 

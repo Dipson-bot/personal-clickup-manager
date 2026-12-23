@@ -1,0 +1,51 @@
+# Builds the light (Rust) ClickUp Tracker for Windows.
+# Pushing a tag light-vX.Y.Z builds it and attaches two files to that GitHub release:
+#   ClickUp-Tracker-Light-Setup.exe   the installer (the extension's "Get the Rust version" downloads it)
+#   ClickUp-Tracker-Light.exe         the program itself (installed copies update themselves with it)
+# The version in desktop-rust/Cargo.toml must be the tag's. The files are unsigned.
+name: Light tracker build
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "light-v*"
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop-rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag and Cargo.toml have the same version
+        id: v
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+          case "$GITHUB_REF" in refs/tags/*) [ "$GITHUB_REF_NAME" = "light-v$v" ] || { echo "the tag is $GITHUB_REF_NAME, Cargo.toml says $v"; exit 1; } ;; esac
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - name: Installer
+        env:
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          mkdir -p dist && cp target/release/clickup-tracker.exe dist/ClickUp-Tracker-Light.exe
+          nsis="C:/Program Files (x86)/NSIS/makensis.exe"
+          [ -f "$nsis" ] || choco install nsis -y --no-progress
+          "$nsis" -V2 -DVERSION=${{ steps.v.outputs.v }} '-DEXE=dist\ClickUp-Tracker-Light.exe' '-DOUT=dist\ClickUp-Tracker-Light-Setup.exe' installer.nsi
+          ./dist/ClickUp-Tracker-Light.exe --shot dist/check.png && [ -s dist/check.png ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: light-tracker
+          path: desktop-rust/dist/*.exe
+          if-no-files-found: error
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/light-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "ClickUp Tracker ${GITHUB_REF_NAME#light-v} (Rust, Windows)" --notes "The light ClickUp Tracker for Personal ClickUp Manager: a fraction of the memory and processor use, without voice." --latest=false
+          gh release upload "$GITHUB_REF_NAME" dist/ClickUp-Tracker-Light-Setup.exe dist/ClickUp-Tracker-Light.exe --clobber

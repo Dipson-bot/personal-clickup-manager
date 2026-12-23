@@ -27,6 +27,7 @@ Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 Var Quiet
+Var Auto
 
 !macro Close un
 Function ${un}CloseLight
@@ -66,7 +67,12 @@ Section
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${FILE}" "" "$INSTDIR\icon.ico"
   ; starts with Windows in place of the full one; installing it again keeps what was chosen
   ReadRegStr $3 HKCU "${UNINST}" "UninstallString"
+  StrCpy $Auto ""
+  ${If} $Quiet = 0
+    ReadRegStr $Auto HKCU "${RUN}" "electron.app.ClickUp Tracker"
+  ${EndIf}
   ${If} $3 == ""
+  ${OrIf} $Auto != ""
     WriteRegStr HKCU "${RUN}" "${NAME}" '"$INSTDIR\${FILE}" --auto'
   ${EndIf}
   ${If} $Quiet = 0
