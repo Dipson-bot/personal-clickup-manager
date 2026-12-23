@@ -49,6 +49,23 @@ fn same(b: &[u8], u: &Up) -> bool { b.len() == u.size && sha256(b).as_deref() ==
 fn good(f: &Path, u: &Up) -> bool { fs::read(f).is_ok_and(|b| same(&b, u)) }
 
 pub fn on() -> bool { win::is("autoUpdate", true) }
+pub const NAME: &str = concat!("ClickUp Tracker v", env!("CARGO_PKG_VERSION"), " · Rust version");
+/// One look at a time: the menu's and the one by itself.
+static LOOKING: Mutex<()> = Mutex::new(());
+/// The menu's update line.
+pub fn line() -> String {
+    if let Some(v) = ready() { return format!("Update to v{v} now (takes a few seconds)"); }
+    if LOOKING.try_lock().is_err() { "Checking for updates…" } else { "Check for updates" }.into()
+}
+/// The menu's update line was clicked: puts a newer version in place, or says there is none.
+pub fn check() {
+    if ready().is_some() { return now(); }
+    if LOOKING.try_lock().is_err() { return; }
+    std::thread::spawn(|| {
+        let ok = look();
+        page::on_main(move || if ready().is_some() { now() } else { win::tell(&if ok { format!("{NAME}\n\nThis is the newest version.") } else { format!("{NAME}\n\nCouldn't reach GitHub to check for updates. Try again in a few minutes.") }) });
+    });
+}
 /// The version that is here and checked, waiting for a quiet moment.
 pub fn ready() -> Option<String> { READY.lock().unwrap().as_ref().map(|r| r.0.version.clone()) }
 
@@ -78,6 +95,7 @@ fn fetch(u: &Up) -> Option<PathBuf> {
 }
 /// false: couldn't ask, or the file didn't arrive whole.
 fn look() -> bool {
+    let _one = LOOKING.lock().unwrap();
     let Some((200, b)) = clickup::download(&format!("https://api.github.com/repos/{REPO}/releases?per_page=100"), None, MAX) else { return false };
     let Some(u) = serde_json::from_slice(&b).ok().and_then(|l| pick(&l, env!("CARGO_PKG_VERSION"))) else { return true };
     if ready().as_ref() == Some(&u.version) { return true; }

@@ -55,10 +55,11 @@ fn build(m: HMENU, full: Full) -> Lines {
     for v in 4..=9 { l.add(s, &format!("{v} hours"), Some(h == v), Cmd::Put("targetHours", json!(v))); }
     l.add(m, "Start with Windows", Some(win::at_login()), Cmd::Login);
     l.add(m, "Update by itself", Some(selfup::on()), Cmd::Put("autoUpdate", json!(!selfup::on())));
-    if let Some(v) = selfup::ready() { l.add(m, &format!("Update to v{v} now (takes a few seconds)"), None, Cmd::Update); }
+    l.add(m, &selfup::line(), None, Cmd::Update);
     l.line(m);
     l.add(m, "Connect ClickUp again (from the extension)", None, Cmd::Reconnect);
     l.add(m, "Quit", None, Cmd::Quit);
+    l.add(m, selfup::NAME, None, Cmd::None);
     l
 }
 
@@ -157,7 +158,7 @@ fn run(c: Cmd) {
         Cmd::Refresh => work::send(Job::Refresh),
         Cmd::Login => win::set_at_login(!win::at_login()),
         Cmd::Reconnect => work::send(Job::SignOut),
-        Cmd::Update => { selfup::now(); return; }
+        Cmd::Update => { selfup::check(); return; }
         Cmd::Quit => { strip::quit(); return; }
     }
     strip::look();

@@ -13327,7 +13327,7 @@ async function deskRefresh() {
     const os = await deskPlatform();
     const where = os.startsWith("mac") ? "menu bar" : os === "linux" ? "small floating strip" : "taskbar";
     el.innerHTML = app.running
-      ? '<span class="ok">✓ Taskbar timer is running</span>' + (app.version ? " (v" + escapeHtml(app.version) + ")" : "") + (app.signedIn ? (app.user ? " · signed in as " + escapeHtml(app.user) : " · signed in") : " · signing in…") +
+      ? '<span class="ok">✓ Taskbar timer is running</span>' + (app.version ? " (v" + escapeHtml(app.version) + (app.light ? ", Rust version" : "") + ")" : "") + (app.signedIn ? (app.user ? " · signed in as " + escapeHtml(app.user) : " · signed in") : " · signing in…") +
         (app.shown === false ? " · hidden, because the timer is set to show in " + ($("timerPlace") && $("timerPlace").value === "off" ? "neither place" : "the floating window") + " - pick Taskbar or Both to see it." : ". Hide it with its own tray menu, or choose here.")
       : app.seenAt
         ? "The taskbar timer isn't running right now - open ClickUp Tracker from the Start menu" + (os.startsWith("mac") ? " / Applications" : "") + "."
@@ -13335,8 +13335,9 @@ async function deskRefresh() {
   }
   // An older app than the newest one: say so and make the button the update.
   const newest = deskTag(await deskPlatform()).replace(/^desktop-v/, "");
-  const older = !!(app.version && deskVerLess(app.version, newest));
+  const older = !!(app.version && !app.light && deskVerLess(app.version, newest)); // the light one has its own releases and updates itself
   if (el && older && app.running) el.innerHTML += " <b>v" + escapeHtml(newest) + " is out</b> - press Update below (it installs over this one and keeps your sign-in).";
+  if ($("deskGet")) $("deskGet").style.display = app.light && app.running ? "none" : ""; // never the other app over it
   if ($("deskGet")) $("deskGet").textContent = older ? "Update to v" + newest : app.seenAt ? "Download it again" : "Get the taskbar timer";
   return app;
 }

@@ -136,7 +136,7 @@ fn answer(mut m: Value, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says
     let n = if main && polls { c.asks.len().min(3) } else { 0 };
     let asks: Vec<Value> = c.asks.drain(..n).collect();
     drop(c);
-    let mut a = json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "ears": false, "rankyUp": UP.load(Ordering::Relaxed),
+    let mut a = json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "light": true, "ears": false, "rankyUp": UP.load(Ordering::Relaxed),
         "petCmds": cmds, "turnHave": have, "big": false, "chat": chat, "asks": asks,
         "platform": "win32", "folders": true, "folderFiles": true, "extUpdate": true });
     if let Value::Object(s) = says(if main { &m } else { &Value::Null }) { a.as_object_mut().unwrap().extend(s); }
@@ -163,6 +163,7 @@ fn keep_looks(pet: &mut Value, dir: &Path) -> Vec<String> {
     }
     let keys: Vec<String> = pet["turn"]["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(String::from)).take(500).collect();
     let files: Vec<PathBuf> = keys.iter().map(|k| look_file(dir, k)).collect();
+    if keys.is_empty() { return Vec::new(); } // Take turns is off, maybe only for a moment: what is here stays, to be used again
     for f in fs::read_dir(dir.join("looks")).into_iter().flatten().flatten() {
         if !files.contains(&f.path()) { let _ = fs::remove_file(f.path()); }
     }

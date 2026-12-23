@@ -4880,7 +4880,7 @@ async function deskAnswerAI(q, past, files, spoken) {
 // changes there, so both Rankys follow each other within a second. An older Tracker answers at once: then one check per alarm.
 let deskPetPolling = false;
 async function deskPetPoll() {
-  if (deskPetPolling) return;
+  if (deskPetPolling || (await isHelperOnly()) || deskPetPolling) return; // (again: another call may have started meanwhile)
   const da = (await chrome.storage.local.get("deskApp")).deskApp || {};
   if (!da.seenAt) return;
   deskPetPolling = true;
@@ -4908,6 +4908,13 @@ async function deskLink(force) {
   const da = (await chrome.storage.local.get("deskApp")).deskApp || {};
   // Nobody asked for it and it was never seen: don't knock on the port at all.
   if (!force && place !== "taskbar" && place !== "both" && !da.seenAt && !da.wanted && !s.petDesktop) return null;
+  // A helper profile only asks whether the Tracker runs: its own Ranky, timer place and answers must never replace the main profile's.
+  if (await isHelperOnly()) {
+    let h = null; try { h = await deskPost({}); } catch (e) {}
+    const on = !!(h && h.app === "clickup-tracker"), out = { ...da, running: on, checkedAt: Date.now(), ...(on ? { seenAt: Date.now(), version: String(h.version || ""), light: !!h.light, signedIn: !!h.signedIn, user: String(h.user || ""), shown: h.shown !== false } : {}) };
+    await chrome.storage.local.set({ deskApp: out });
+    return out;
+  }
   const show = place === "taskbar" || place === "both";
   let r = null;
   const style = ["B", "L", "F", "H", "J"].includes(s.stripStyle) ? s.stripStyle : "B", anim = s.stripAnim !== false, warnEmpty = s.clickupWarnEmptyComplete !== false;
@@ -4991,7 +4998,7 @@ async function deskLink(force) {
     deskAutoSoon(); // the Tracker sees it was taken, at once
     getClickupConfig().then((c) => maybeNotifyRunningTask(c)).catch(() => {}); // worked out now, with its alarm
   }
-  const out = { ...da, running: true, seenAt: Date.now(), checkedAt: Date.now(), version: String(r.version || ""), signedIn: !!r.signedIn, user: String(r.user || ""), shown: r.shown !== false, folders: !!r.folders, ears: !!r.ears };
+  const out = { ...da, running: true, seenAt: Date.now(), checkedAt: Date.now(), version: String(r.version || ""), light: !!r.light, signedIn: !!r.signedIn, user: String(r.user || ""), shown: r.shown !== false, folders: !!r.folders, ears: !!r.ears };
   if (r.timer && r.timer.taskId) {
     const st = await getClickupState().catch(() => null);
     if (st && (!st.running || String(st.running.taskId) !== String(r.timer.taskId))) {

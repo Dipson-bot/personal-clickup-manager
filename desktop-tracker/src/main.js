@@ -1752,6 +1752,7 @@ ipcMain.handle("pet-menu", () => {
     { label: "Reset position", click: () => { petVoiceBox = null; settings.petBounds = null; saveSettings(); const at = petPlace(); if (petWin) petWin.setPosition(at.x, at.y); if (petChatOpen) { petChatOpen = false; chatHide(); } } },
     { type: "separator" },
     { label: "Hide Ranky", click: () => petSetShown(false) },
+    { label: "ClickUp Tracker v" + app.getVersion() + " · Electron version", enabled: false },
   ]).popup({ window: petWin });
 });
 

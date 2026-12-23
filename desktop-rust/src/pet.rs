@@ -1,10 +1,10 @@
 //! Ranky's window: a see-through ("layered") Windows window. Windows keeps the picture itself and lets clicks through
 //! wherever it is empty; moving him only moves the window. No timer runs while he has nothing to do.
-use crate::{art::{self, Frame}, bubble, link, page, pc, pill, strip, win::{self, wide, write}, work, Look};
+use crate::{art::{self, Frame}, bubble, link, page, pc, pill, selfup, strip, win::{self, wide, write}, work, Look};
 use serde_json::{json, Value};
 use std::{cell::{Cell, RefCell}, fs, ptr::{null, null_mut}, sync::{atomic::{AtomicIsize, Ordering}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use windows_sys::Win32::{
-    Foundation::*, Graphics::{Dwm::DwmFlush, Gdi::*}, System::LibraryLoader::GetModuleHandleW,
+    Foundation::*, Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW,
     UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
@@ -16,7 +16,6 @@ const WM_NEWS: u32 = WM_APP + 1;
 const WM_SCREEN: u32 = WM_APP + 2;
 const SIZES: [(&str, f32); 4] = [("Small", 0.8), ("Normal", 1.0), ("Large", 1.5), ("Extra large", 2.0)];
 const M_SPECIAL: usize = 1;
-const M_JUMP: usize = 2;
 const M_BOUNCE: usize = 3;
 const M_RESET: usize = 4;
 const M_HIDE: usize = 5;
@@ -25,12 +24,12 @@ const M_TIME: usize = 7;
 const M_PC: usize = 8;
 const M_PC_STOP: usize = 9;
 const M_SIZE: usize = 10;
+const M_UPDATE: usize = 2;
+const M_AUTO: usize = 20;
 const M_LOOK: usize = 1000;
 
 static NEWS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 static HWND_OF: AtomicIsize = AtomicIsize::new(0);
-
-const SMOOTH_STEP: u32 = 1;
 
 struct Pet {
     look: Look,
@@ -40,12 +39,13 @@ struct Pet {
     home: (i32, i32),
     lift: i32,
     since: Instant,
-    jump: Option<Instant>,
     special: Option<Instant>,
     special_s: f32,
     /// the head's height in the picture
     head: Cell<i32>,
     calm: bool,
+    /// how long one bounce takes (s)
+    beat: f32,
     /// Take turns: how long each look stays (ms) and the looks
     turn: (u64, Vec<String>),
     looks: Vec<(String, String)>,
@@ -59,8 +59,6 @@ struct Pet {
 }
 thread_local! {
     static PET: RefCell<Option<Pet>> = const { RefCell::new(None) };
-    /// in the air: every frame of the screen, not a timer's uneven steps
-    static SMOOTH: Cell<bool> = const { Cell::new(false) };
     static CLICKED: Cell<Option<Instant>> = const { Cell::new(None) };
     /// shown / hidden here, when
     static WANT: RefCell<Option<(bool, u64)>> = const { RefCell::new(None) };
@@ -113,7 +111,9 @@ impl Pet {
             DeleteDC(dc);
         }
     }
-    fn place(&self, hwnd: HWND) { unsafe { SetWindowPos(hwnd, null_mut(), self.home.0, self.home.1 + self.lift, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } self.place_time(); self.place_bubble(); }
+    /// Only he moves, not the time under him or his bubble.
+    fn moved(&self, hwnd: HWND) { unsafe { SetWindowPos(hwnd, null_mut(), self.home.0, self.home.1 + self.lift, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } }
+    fn place(&self, hwnd: HWND) { self.moved(hwnd); self.place_time(); self.place_bubble(); }
     fn place_time(&self) {
         let (w, h) = self.px();
         let a = work_area(&RECT { left: self.home.0, top: self.home.1, right: self.home.0 + w, bottom: self.home.1 + h });
@@ -134,15 +134,12 @@ impl Pet {
             if k >= 1.0 { self.special = None } else { next = 100; frame = if k < 0.19 { Frame::Idle } else { Frame::Pose(if k < 0.45 { 1 } else if k < 0.72 { 2 } else { 3 }) }; }
         }
         let mut lift = 0.0;
-        if let Some(t) = self.jump {
-            let k = t.elapsed().as_secs_f32() / 0.75;
-            if k >= 1.0 { self.jump = None } else { next = SMOOTH_STEP; lift = -35.0 * 4.0 * k * (1.0 - k); }
-        } else if self.bounce() && self.drag.is_none() {
-            next = if next == 0 { 66 } else { next };
-            lift = -2.0 * (1.0 - (self.since.elapsed().as_secs_f32() / 2.6 * std::f32::consts::TAU).cos());
+        if self.bounce() && self.drag.is_none() {
+            next = 16; // he moves a whole pixel at a time: each one has to come on time
+            lift = -2.0 * (1.0 - (self.since.elapsed().as_secs_f32() / self.beat * std::f32::consts::TAU).cos());
         }
         let lift = (lift * self.scale()).round() as i32;
-        if frame != self.frame { self.frame = frame; self.lift = lift; self.show(hwnd); } else if lift != self.lift { self.lift = lift; self.place(hwnd); }
+        if frame != self.frame { self.frame = frame; self.lift = lift; self.show(hwnd); } else if lift != self.lift { self.lift = lift; self.moved(hwnd); }
         next
     }
 }
@@ -157,8 +154,7 @@ fn work_area(r: &RECT) -> RECT {
 /// The timer runs only while something moves.
 fn go(hwnd: HWND) {
     let next = PET.with_borrow_mut(|p| p.as_mut().map_or(0, |p| p.step(hwnd)));
-    SMOOTH.set(next == SMOOTH_STEP);
-    unsafe { if next > 0 && next != SMOOTH_STEP { SetTimer(hwnd, TICK, next, None); } else { KillTimer(hwnd, TICK); } }
+    unsafe { if next > 0 { SetTimer(hwnd, TICK, next, None); } else { KillTimer(hwnd, TICK); } }
 }
 
 pub fn open_menu() { menu(HWND_OF.load(Ordering::Relaxed) as HWND); }
@@ -168,7 +164,6 @@ fn menu(hwnd: HWND) {
         let (m, sub) = (CreatePopupMenu(), CreatePopupMenu());
         for (i, (name, v)) in SIZES.iter().enumerate() { AppendMenuW(sub, MF_STRING | if *v == size { MF_CHECKED } else { 0 }, M_SIZE + i, wide(name).as_ptr()); }
         if poses { AppendMenuW(m, MF_STRING, M_SPECIAL, wide("Special move").as_ptr()); }
-        AppendMenuW(m, MF_STRING, M_JUMP, wide("Jump").as_ptr());
         AppendMenuW(m, MF_STRING | if bounce { MF_CHECKED } else { 0 }, M_BOUNCE, wide("Bounce").as_ptr());
         AppendMenuW(m, MF_POPUP, sub as usize, wide("Size").as_ptr());
         let lm = CreatePopupMenu();
@@ -183,12 +178,18 @@ fn menu(hwnd: HWND) {
         AppendMenuW(m, MF_STRING, M_RESET, wide("Reset position").as_ptr());
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         AppendMenuW(m, MF_STRING, M_HIDE, wide("Hide Ranky").as_ptr());
+        AppendMenuW(m, MF_SEPARATOR, 0, null());
+        AppendMenuW(m, MF_STRING | MF_GRAYED, 0, wide(selfup::NAME).as_ptr());
+        AppendMenuW(m, MF_STRING, M_UPDATE, wide(&selfup::line()).as_ptr());
+        AppendMenuW(m, MF_STRING | if selfup::on() { MF_CHECKED } else { 0 }, M_AUTO, wide("Update by itself").as_ptr());
         let mut at = POINT { x: 0, y: 0 };
         GetCursorPos(&mut at);
         SetForegroundWindow(hwnd); // else the menu stays open after a click elsewhere
         let pick = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd, null()) as usize;
         DestroyMenu(m);
         if pick == M_HIDE { set_shown(false); return; }
+        if pick == M_UPDATE { selfup::check(); return; }
+        if pick == M_AUTO { win::put("autoUpdate", json!(!selfup::on())); return; }
         if pick == M_STRIP { strip::toggle(); return; }
         if pick == M_PC { win::put("pcCmds", json!(!win::is("pcCmds", false))); pc::cancel(); return; }
         if pick == M_PC_STOP { pc::cancel(); say("Okay, cancelled."); return; }
@@ -198,7 +199,6 @@ fn menu(hwnd: HWND) {
             match pick {
                 n if n >= M_LOOK && n < M_LOOK + looks.len() => { p.worn = looks[n - M_LOOK].0.clone(); link::push(json!({ "type": "petLook", "look": p.worn })); } // the extension answers with its picture
                 M_SPECIAL => p.special = Some(Instant::now()),
-                M_JUMP => p.hop(),
                 M_BOUNCE => { win::put("petBounce", json!(!bounce)); p.since = Instant::now(); }
                 M_RESET => { p.reset(); win::put("petBounds", Value::Null); p.place(hwnd); }
                 n if n >= M_SIZE && n < M_SIZE + SIZES.len() => {
@@ -215,8 +215,6 @@ fn menu(hwnd: HWND) {
     }
 }
 impl Pet {
-    /// A click during a jump doesn't start it over in mid-air.
-    fn hop(&mut self) { if self.jump.is_none() { self.jump = Some(Instant::now()); } }
     fn remember(&mut self) { win::put("petBounds", json!({ "x": self.home.0, "y": self.home.1 })); }
 }
 
@@ -301,7 +299,7 @@ fn wear(hwnd: HWND, look: Look) -> bool {
     })
 }
 fn special(hwnd: HWND) {
-    PET.with_borrow_mut(|p| if let Some(p) = p { if !p.calm { if art::has_poses(&p.look.svg) { p.special = Some(Instant::now()); } else { p.hop(); } } });
+    PET.with_borrow_mut(|p| if let Some(p) = p { if !p.calm && art::has_poses(&p.look.svg) { p.special = Some(Instant::now()); } });
     go(hwnd);
 }
 /// Take turns / Play its moves every N minutes: on the clock, the same moment as the sidebar Ranky.
@@ -371,6 +369,8 @@ fn hear(hwnd: HWND, v: Value) {
         let changed = !p.look_key.is_empty() && !key.is_empty() && key != p.look_key;
         p.look_key = key;
         p.calm = v["calm"] == true;
+        let beat = if v["state"] == "over" { 0.8 } else { 1.1 }; // quicker over the estimate, as always
+        if beat != p.beat { p.beat = beat; p.since = Instant::now(); }
         p.voice = v["voice"] == true;
         p.move_every = v["moveEvery"].as_u64().unwrap_or(0).min(240);
         p.special_s = v["moveMs"].as_f64().filter(|m| (500.0..=10000.0).contains(m)).unwrap_or(4000.0) as f32 / 1000.0;
@@ -391,14 +391,14 @@ fn hear(hwnd: HWND, v: Value) {
     win::put("petUp", json!(true));
     up(hwnd);
     turn(hwnd, true);
+    go(hwnd); // Light Ranky switched off: the bounce goes on
     if changed && !turning { special(hwnd); }
     if !act_new { return; }
     let (kind, say) = (text("act", 20), text("actText", 2000));
     match kind.as_str() {
         "done" if v["moveDone"] != false => special(hwnd),
         "over" if v["moveOver"] != false => special(hwnd),
-        "reminder" | "slack" | "meeting" | "note" => { PET.with_borrow_mut(|p| if let Some(p) = p { if !p.calm { p.hop(); } }); go(hwnd); }
-        "done" | "over" => {}
+        "reminder" | "slack" | "meeting" | "note" | "done" | "over" => {}
         _ => return,
     }
     if say.is_empty() || bubble::waiting() { return; }
@@ -432,7 +432,7 @@ pub fn run(look: Look) {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(on), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_HAND), ..std::mem::zeroed() });
         let hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() { return; }
-        let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), jump: None, special: None, special_s: 4.0, head: Cell::new(0), calm: false, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), voice: false, act_at: 0, move_every: 0, drag: None };
+        let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), special: None, special_s: 4.0, head: Cell::new(0), calm: false, beat: 1.1, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), voice: false, act_at: 0, move_every: 0, drag: None };
         let t = win::get("petTurn");
         if let (Some(ms), Some(k)) = (t["ms"].as_u64(), t["keys"].as_array()) {
             p.turn = (ms.clamp(1000, 3_600_000), k.iter().filter_map(|k| k.as_str().map(String::from)).take(500).collect());
@@ -453,16 +453,6 @@ pub fn run(look: Look) {
         if PET.with_borrow(|p| p.as_ref().is_some_and(|p| art::has_eyes(&p.look.svg))) { SetTimer(hwnd, EYES, 4400, None); }
         go(hwnd);
         let mut m: MSG = std::mem::zeroed();
-        loop {
-            if !SMOOTH.get() {
-                if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 { return; }
-                TranslateMessage(&m);
-                DispatchMessageW(&m);
-                continue;
-            }
-            while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 { if m.message == WM_QUIT { return; } DispatchMessageW(&m); }
-            if SMOOTH.get() { go(hwnd); }
-            if DwmFlush() < 0 { std::thread::sleep(Duration::from_millis(8)); } // waits for the screen's next frame
-        }
+        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 { TranslateMessage(&m); DispatchMessageW(&m); }
     }
 }
