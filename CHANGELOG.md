@@ -2,6 +2,7 @@
 
 ## v4.8.2
 
+- ClickUp Tracker is much lighter: Ranky and the strip used to redraw as fast as the screen could (165 times a second on some laptops), which kept a processor core busy. They now draw only as often as needed, about 6 times less work, and hardly anything while you are away from the computer. Everything still moves at its normal speed. Get the new Tracker from General › Floating tracker.
 - A full check of the extension and ClickUp Tracker for problems. The fixes:
 - Timer: a built-in timer left on for more than a day is saved in full, and one that couldn't be saved is kept instead of lost.
 - The timer shortcut no longer starts a second timer when ClickUp can't be reached.

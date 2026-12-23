@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld("ranky", {
   do: (a) => ipcRenderer.invoke("pet-do", a && typeof a === "object" ? a : {}), // the tracker card in the chat
   trkMenu: () => ipcRenderer.invoke("pet-trkmenu"),
   act: (type) => ipcRenderer.invoke("pet-act", String(type)), // Stop / Done from the timer under Ranky
+  onAway: (cb) => ipcRenderer.on("away", (e, v) => cb(!!v)), // nobody at the computer: hardly any drawing (fps.js)
   onRankyOnly: (cb) => ipcRenderer.on("pet-ronly", (e, v) => cb(!!v)),
   solid: (on) => ipcRenderer.send("pet-solid", !!on), // catch clicks (over Ranky) or let them through (empty parts)
 });

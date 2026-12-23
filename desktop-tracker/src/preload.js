@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld("tracker", {
   rankyState: () => ipcRenderer.invoke("ranky-state"),
   rankyTab: (tab) => ipcRenderer.invoke("ranky-tab", String(tab)), // Ranky's Chat / Task / New task tabs
   on: (ch, cb) => {
-    if (!["state", "comments", "settings", "update", "pointer", "big", "error", "newtask", "ranky", "rankypanel"].includes(ch)) return;
+    if (!["state", "comments", "settings", "update", "pointer", "big", "error", "newtask", "ranky", "rankypanel", "away"].includes(ch)) return;
     ipcRenderer.on(ch, (e, v) => cb(v));
   },
 });

@@ -2048,6 +2048,13 @@ app.whenReady().then(async () => {
   setInterval(watchPointer, 70); // quick enough that a click on the strip is never let through
   setInterval(keepOnTop, 700);                      // back above the taskbar if Windows covered it
   setInterval(paintTrayText, 15000);                 // menu-bar time / tooltip
+  // Nobody at the computer for 2 minutes, or it's locked: the windows hardly draw (fps.js)
+  let away = false;
+  const awayTell = (w) => { if (w && !w.isDestroyed()) w.webContents.send("away", away); };
+  const awaySet = (v) => { if (v !== away) { away = v; [win, petWin, chatWin].forEach(awayTell); } };
+  const { powerMonitor } = require("electron");
+  setInterval(() => { try { awaySet(powerMonitor.getSystemIdleTime() >= 120); } catch (e) {} }, 5000);
+  powerMonitor.on("lock-screen", () => awaySet(true)); powerMonitor.on("unlock-screen", () => awaySet(false));
   setInterval(syncSecsTimer, 2000);                  // seconds on: a 1 s repaint only while a timer runs
   screen.on("display-metrics-changed", () => { if (win && docked() && !expanded && !peekBase) placeStrip(dockBounds()); });
   // A monitor unplugged: the strip goes back to a taskbar / a screen that is there.
