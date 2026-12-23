@@ -41,7 +41,8 @@
   let told = false;
   // Closed with something half written in it: the page stays, so it is still there next time.
   const has = (id) => { const e = document.getElementById(id); return !!e && !!(e.value ? e.value.trim() : e.children.length); };
-  when("hidden", () => setTimeout(() => post("keep", ["cmt", "files", "nName"].some(has)), 500));
+  const half = () => post("keep", ["cmt", "files", "nName"].some(has));
+  when("hidden", () => { half(); setTimeout(half, 500); }); // again: a form just sent or cancelled is gone by then
   window.tracker = {
     state: async () => { const v = await call("state"); if (!told) { told = true; setTimeout(() => post("ready"), 0); } return v; }, // events only once it knows the task
     settings: () => call("settings"), expand: (o) => call("expand", !!o), open: (u) => call("open", String(u)), comments: () => call("comments"),
