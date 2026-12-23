@@ -1,0 +1,123 @@
+// The light tracker on the Mac and Linux, used like a person would: a pretend ClickUp on this computer, real pointer
+// clicks, pictures of the screen. Made-up names. node test/unix.js <program> <folder for pictures>
+// Linux needs a screen (xvfb-run), xdotool and ImageMagick; the Mac uses its own tools.
+const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), cp = require("child_process");
+const exe = path.resolve(process.argv[2]), shots = path.resolve(process.argv[3] || "shots"), mac = process.platform === "darwin";
+const port = 47998, api = 47997, ID = "a".repeat(32), TOK = "pk_test_only_1234567890", H = 3600000;
+fs.mkdirSync(shots, { recursive: true });
+let pass = 0, fail = 0;
+const ok = (c, n, x) => { c ? pass++ : (fail++, console.log("FAIL " + n, x === undefined ? "" : JSON.stringify(x))); };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 6000) => { for (const t = Date.now(); Date.now() - t < ms; await wait(60)) { try { const v = await f(); if (v) return v; } catch (e) {} } return null; };
+const run = (c, a) => { try { return cp.execFileSync(c, a, { timeout: 20000, stdio: ["ignore", "pipe", "pipe"] }).toString(); } catch (e) { console.log("  " + c + ": " + String(e.stderr || e.message).slice(0, 300)); return ""; } };
+const photo = (n) => mac ? run("screencapture", ["-x", path.join(shots, n + ".png")]) : run("import", ["-window", "root", path.join(shots, n + ".png")]);
+
+// ---- the pointer ----
+const swift = path.join(os.tmpdir(), "pcm-pointer");
+if (mac) {
+  fs.writeFileSync(swift + ".swift", `import CoreGraphics
+import Foundation
+let a = CommandLine.arguments, p = CGPoint(x: Double(a[2])!, y: Double(a[3])!)
+func e(_ t: CGEventType, _ b: CGMouseButton, _ p: CGPoint) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: b)?.post(tap: .cghidEventTap); usleep(60000) }
+e(.mouseMoved, .left, CGPoint(x: p.x - 1, y: p.y)); e(.mouseMoved, .left, p)
+if a[1] == "click" { e(.leftMouseDown, .left, p); e(.leftMouseUp, .left, p) }
+if a[1] == "right" { e(.rightMouseDown, .right, p); e(.rightMouseUp, .right, p) }
+if a[1] == "drag" { let q = CGPoint(x: Double(a[4])!, y: Double(a[5])!); e(.leftMouseDown, .left, p); for i in 1...10 { e(.leftMouseDragged, .left, CGPoint(x: p.x + (q.x - p.x) * Double(i) / 10, y: p.y + (q.y - p.y) * Double(i) / 10)) }; e(.leftMouseUp, .left, q) }
+`);
+  run("swiftc", ["-o", swift, swift + ".swift"]);
+}
+let k = 1;
+const pointer = (what, x, y, x2, y2) => {
+  if (mac) return run(swift, [what, x, y, x2 || 0, y2 || 0].map((v, i) => i ? String(v / k) : v));
+  const go = (x, y) => run("xdotool", ["mousemove", String(Math.round(x)), String(Math.round(y))]);
+  go(x - 1, y); go(x, y);
+  if (what === "click") run("xdotool", ["click", "1"]);
+  if (what === "right") run("xdotool", ["click", "3"]);
+  if (what === "drag") { run("xdotool", ["mousedown", "1"]); for (let i = 1; i <= 10; i++) go(x + (x2 - x) * i / 10, y + (y2 - y) * i / 10); run("xdotool", ["mouseup", "1"]); }
+};
+
+// ---- a pretend ClickUp ----
+const mid = new Date(); mid.setHours(0, 0, 0, 0);
+const T = (id, name, o = {}) => ({ id, name, url: "https://app.clickup.com/t/" + id, list: { name: "Acme Cooling" }, status: { status: "to do" }, time_estimate: 2 * H, due_date: String(mid.getTime() + 17 * H), start_date: null, text_content: 'Description: "done"\nFile: "https://example.com/x"', assignees: [{ id: 7 }], ...o });
+const tasks = { t1: T("t1", "Fix the redirect rule on the service pages"), t2: T("t2", "Write the maintenance plan page") };
+const S = { cur: { id: "t1", start: Date.now() - 27 * 60000 }, log: [] };
+const srv = http.createServer((q, r) => {
+  let b = ""; q.on("data", (c) => b += c); q.on("end", () => {
+    const u = new URL(q.url, "http://x"), p = u.pathname.replace("/api/v2", ""), body = b ? JSON.parse(b) : null, say = (j, c = 200) => { r.writeHead(c, { "Content-Type": "application/json" }); r.end(JSON.stringify(j)); };
+    if (q.headers.authorization !== TOK) return say({ err: "Token invalid" }, 401);
+    if (q.method !== "GET") S.log.push(q.method + " " + p);
+    let m;
+    if (p === "/user") return say({ user: { id: 7, username: "Ann Lee" } });
+    if (p === "/team") return say({ teams: [{ id: "9" }] });
+    if (p === "/team/9/time_entries/current") return say({ data: S.cur ? { id: "e", start: String(S.cur.start), duration: -1, task: { id: S.cur.id, name: tasks[S.cur.id].name } } : null });
+    if (p === "/team/9/time_entries/stop") { S.cur = null; return say({ data: {} }); }
+    if (p === "/team/9/time_entries/start") { S.cur = { id: body.tid, start: Date.now() }; return say({ data: {} }); }
+    if (p === "/team/9/time_entries") return say({ data: [] });
+    if (p === "/team/9/task") return say({ tasks: Object.values(tasks).filter((t) => t.status.status !== "complete") });
+    if ((m = /^\/task\/(\w+)\/comment$/.exec(p))) return say({ comments: [] });
+    if ((m = /^\/task\/(\w+)$/.exec(p)) && tasks[m[1]]) { const t = tasks[m[1]]; if (q.method === "PUT") { if (body.status) t.status = { status: body.status }; if ("due_date" in body) t.due_date = body.due_date && String(body.due_date); } return say(t); }
+    if ((m = /^\/list\//.exec(p))) return say({ statuses: [{ status: "to do", type: "open" }, { status: "in progress", type: "custom" }, { status: "complete", type: "closed" }] });
+    say({ err: "no such address" }, 404);
+  });
+});
+const post = (body, origin = "chrome-extension://" + ID) => new Promise((res) => { const q = http.request({ host: "127.0.0.1", port, method: "POST", path: "/pcm", headers: { Origin: origin, "Content-Type": "text/plain" } }, (r) => { let t = ""; r.on("data", (c) => t += c); r.on("end", () => { try { res(JSON.parse(t)); } catch (e) { res(r.statusCode); } }); }); q.on("error", () => res(null)); q.end(JSON.stringify({ ext: ID, ...body })); });
+const read = (n) => JSON.parse(fs.readFileSync(path.join(shots, n + ".json"), "utf8"));
+const size = (n) => { const b = fs.readFileSync(path.join(shots, n + ".png")); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+const words = (n) => read(n).words.join(" | ");
+const start = (dir, env) => { const p = cp.spawn(exe, [], { env: { ...process.env, PCM_PORT: String(port), PCM_USERDATA: dir, ...env } }); p.stderr.on("data", (d) => console.log("  app: " + String(d).trim().slice(0, 400))); return p; };
+const gone = (p) => until(() => p.exitCode !== null || p.signalCode !== null);
+const folder = (s) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "pcm-unix-")); fs.writeFileSync(path.join(d, "settings.json"), JSON.stringify({ imported: true, foldersImported: true, ...s })); return d; };
+const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", String(p.pid)]).trim().split(/\s+/); return Math.round(rss / 1024) + " MB, processor time " + time; };
+
+(async () => {
+  await new Promise((r) => srv.listen(api, "127.0.0.1", r));
+  // ---- 1. the strip, against the pretend ClickUp ----
+  const AT = { x: 200, y: 400 }, dir = folder({ floatAt: AT, dock: false, petUp: false });
+  let p = start(dir, { PCM_HIDDEN: "here", PCM_API: String(api), PCM_SHOTS: shots });
+  try {
+    let r = await until(() => post({}));
+    ok(r && r.app === "clickup-tracker" && r.light === true && r.signedIn === false, "answers the extension", r);
+    ok(await post({}, "https://example.com") === 404, "a website gets nothing");
+    await post({ token: "pk_wrong_one_123" }); await wait(500); ok((await post({})).signedIn === false, "a refused sign-in is not kept");
+    await post({ token: TOK, teamId: "9", style: "B", show: true });
+    r = await until(async () => { const x = await post({}); return x.timer && x; });
+    ok(r && r.signedIn && r.user === "Ann Lee" && r.timer.taskId === "t1", "signs in and says what runs", r);
+    ok((fs.statSync(path.join(dir, "settings.json")).mode & 0o77) === 0, "nobody else can read the sign-in");
+    await until(() => /27m/.test(words("strip"))); ok(/27m\/.*Today 27m\/7h/.test(words("strip")), "the times", words("strip"));
+    k = size("strip")[0] / 300; console.log("  pixels per point: " + k);
+    AT.x = 200; AT.y = 400;
+    await wait(500); photo("screen-strip");
+    pointer("move", AT.x + 110 * k, AT.y + 12 * k);
+    ok(await until(() => /Overall 27m \/ 2h/.test(words("card"))), "pointing at it opens the card"); await wait(300); photo("screen-card");
+    const spot = (n, re) => read(n).spots.find((s) => re.test(s.hit));
+    const press = async (n, re) => { const s = spot(n, re); if (!s) return false; const y = n === "card" ? AT.y - 4 * k - size("card")[1] : AT.y; pointer("click", AT.x + s.x, y + s.y); return true; };
+    await press("card", /^Cal\(false\)/); ok(await until(() => /Due date ·/.test(words("card"))), "our own calendar opens"); await wait(300); photo("screen-calendar");
+    const day = spot("card", /^CalPick/) && read("card").spots.filter((s) => /^CalPick/.test(s.hit))[14].hit.match(/\d+/)[0];
+    await press("card", new RegExp("^CalPick\\(" + day)); ok(await until(() => Number(tasks.t1.due_date) === new Date(+day).setHours(17, 0, 0, 0)), "a due date is saved at 5 PM", tasks.t1.due_date);
+    await until(async () => !/…$/.test(words("strip")));
+    await press("strip", /^Do\(Stop\)/); ok(await until(() => !S.cur), "■ stops the timer", S.log);
+    await until(() => spot("strip", /^Do\(Start/) || spot("strip", /^Do\(Resume/)); await press("strip", /^Do\((Start|Resume)/); ok(await until(() => S.cur), "▶ starts one", S.log);
+    await until(() => spot("strip", /DoneToday/)); const was = S.cur && S.cur.id; await press("strip", /DoneToday/); ok(await until(() => was && tasks[was].status.status === "complete" && !S.cur), "✓ completes it", S.log);
+    for (const s of ["L", "F", "H", "J"]) { await post({ style: s }); await wait(200); }
+    pointer("drag", AT.x + 100 * k, AT.y + 4 * k, AT.x + 200 * k, AT.y + 104 * k); await wait(400);
+    const f = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8")).floatAt; ok(Math.abs(f.x - AT.x - 100 * k) < 3 && Math.abs(f.y - AT.y - 100 * k) < 3, "it can be dragged, and stays there", f);
+    p.kill(); await gone(p); p = start(dir, { PCM_HIDDEN: "here", PCM_API: String(api), PCM_SHOTS: shots });
+    r = await until(async () => { const x = await post({}); return x && x.signedIn && x; }); ok(r, "signed in again after a restart, by itself");
+  } finally { p.kill(); await gone(p); }
+
+  // ---- 2. Ranky, as people see him ----
+  const home = folder({ petBounds: { x: 300, y: 300 }, petScale: 1.5 });
+  p = start(home, {});
+  try {
+    ok(await until(async () => (await post({})).rankyUp === true), "Ranky is on the screen"); await wait(800); photo("screen-ranky");
+    await post({ pet: { on: true, svg: "", color: "#22c55e", look: "plain", state: "idle", looks: [{ id: "plain", name: "Ranky" }, { id: "two", name: "Another look" }], act: "reminder", actAt: Date.now(), actRem: "rem-abc1", actText: "Reminder: send the weekly numbers before the meeting, and check the menu on phones & tablets." } });
+    await wait(700); photo("screen-reminder");
+    console.log("  still, with a reminder: " + cost(p)); await wait(5000); console.log("  5 s later: " + cost(p));
+    const set = () => JSON.parse(fs.readFileSync(path.join(home, "settings.json"), "utf8")), x = 300 + 60 * k, y = 300 + 90 * k;
+    pointer("drag", x, y, x + 150, y + 60); await wait(500); const b = set().petBounds; ok(Math.abs(b.x - 450) < 4 && Math.abs(b.y - 360) < 4, "he can be dragged", b);
+    pointer("right", x + 150, y + 60); await wait(900); photo("screen-menu");
+    if (!mac) { run("xdotool", ["key", "Escape"]); await wait(400); }
+    ok((await post({})).app === "clickup-tracker", "still answers after his menu"); photo("screen-end");
+  } finally { p.kill(); await gone(p); srv.close(); }
+  console.log(pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);
+})();

@@ -1,15 +1,21 @@
 //! The taskbar timer: one line on the taskbar (or floating), and a card above it while the pointer is there.
 //! Its window is also the one Windows tells about the icon by the clock.
-use crate::{auto, page, draw::{self, at, Mood, Panel, Side}, menu, pet, pill, rules::{self, Now}, win::{self, wide}, work::{self, Act, State}};
+#[cfg(not(windows))]
+use crate::w32::{self, *};
+#[cfg(windows)]
+use crate::win::wide;
+use crate::{auto, page, draw::{self, at, Mood, Panel, Side}, menu, pet, pill, rules::{self, Now}, win, work::{self, Act, State}};
 use serde_json::{json, Value};
-use std::{cell::RefCell, ptr::{null, null_mut}, sync::atomic::{AtomicIsize, Ordering}};
+use std::{cell::RefCell, ptr::null_mut, sync::atomic::{AtomicIsize, Ordering}};
+#[cfg(windows)]
 use windows_sys::{core::BOOL, Win32::{
-    Foundation::*, Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW,
+    Foundation::*, Graphics::Gdi::*,
     UI::{Accessibility::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 }};
 
 /// something changed: look again
 const WM_LOOK: u32 = WM_APP + 1;
+#[cfg(windows)]
 const WM_TRAY: u32 = WM_APP + 2;
 /// tests: choose the menu's n-th line
 const WM_PICK: u32 = WM_APP + 9;
@@ -51,6 +57,13 @@ pub fn toggle() { win::put("hiddenByExt", json!(!win::is("hiddenByExt", false)))
 
 // ---------- where ----------
 struct Screen { name: String, all: RECT, work: RECT, k: f32, main: bool }
+#[cfg(not(windows))]
+fn screen(s: w32::Screen) -> Screen { Screen { name: s.name, all: s.all, work: s.work, k: w32::scale(), main: s.main } }
+#[cfg(not(windows))]
+fn screens() -> Vec<Screen> { w32::screens().into_iter().map(screen).collect() }
+#[cfg(not(windows))]
+fn screen_at(p: POINT) -> Screen { screen(w32::screen_at(p)) }
+#[cfg(windows)]
 fn screen(m: HMONITOR) -> Screen {
     unsafe {
         let mut i: MONITORINFOEXW = std::mem::zeroed();
@@ -61,16 +74,19 @@ fn screen(m: HMONITOR) -> Screen {
         Screen { name: String::from_utf16_lossy(&i.szDevice).trim_end_matches('\0').into(), all: i.monitorInfo.rcMonitor, work: i.monitorInfo.rcWork, k: x as f32 / 96.0, main: i.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0 }
     }
 }
+#[cfg(windows)]
 fn screens() -> Vec<Screen> {
     unsafe extern "system" fn one(m: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> BOOL { (*(l as *mut Vec<Screen>)).push(screen(m)); 1 }
     let mut v: Vec<Screen> = Vec::new();
-    unsafe { EnumDisplayMonitors(null_mut(), null(), Some(one), &mut v as *mut _ as LPARAM); }
+    unsafe { EnumDisplayMonitors(null_mut(), std::ptr::null(), Some(one), &mut v as *mut _ as LPARAM); }
     v
 }
+#[cfg(windows)]
 fn screen_at(p: POINT) -> Screen { screen(unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) }) }
 impl Screen {
     /// The part outside the work area at the bottom or top. None: hidden by itself, or on a side.
     fn taskbar(&self) -> Option<RECT> {
+        if !cfg!(windows) { return None; } // the Dock and Linux' panels are full of their own things: it floats there
         let (a, w) = (self.all, self.work);
         if w.bottom < a.bottom { Some(RECT { top: w.bottom, ..a }) } else if w.top > a.top { Some(RECT { bottom: w.top, ..a }) } else { None }
     }
@@ -306,7 +322,7 @@ fn refresh(hwnd: HWND, moved: bool) {
         } else if s.top.take().is_some() { s.cal = None; s.hot.1 = None; ShowWindow(card, SW_HIDE); }
         // the icon's tooltip
         let tip = if !st.signed { "ClickUp Tracker - waiting for the extension".into() } else { format!("ClickUp Tracker{} · {}", st.run.as_ref().map_or(" - no timer running".into(), |r| { let name: String = r.name.chars().take(60).collect(); format!(" - {name} - {}", n.text()) }), today_text(&n)) };
-        if tip != s.tip { s.tip = tip; tray(hwnd, NIM_MODIFY, &s.tip); }
+        if tip != s.tip { s.tip = tip; tray(hwnd, false, &s.tip); }
     });
     pill::refresh();
 }
@@ -320,9 +336,21 @@ fn card_rect(s: &Strip, h: f32) -> RECT {
 }
 /// The taskbar is "always on top" too: whenever Windows puts it in front, the strip goes back above it.
 fn raise(hwnd: HWND) { if !win::hidden() { unsafe { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); } } }
+#[cfg(windows)]
 unsafe extern "system" fn front(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) { if S.with_borrow(|s| s.seen) { raise(host()); } }
 
-fn tray(hwnd: HWND, what: NOTIFY_ICON_MESSAGE, tip: &str) {
+#[cfg(not(windows))]
+fn tray(_: HWND, _: bool, tip: &str) {
+    if win::hidden() { return; }
+    let st = work::state();
+    // the Mac: the time next to the icon, as in the full tracker
+    let short = if st.run.is_some() { format!(" {}", rules::dur(numbers(&st).tracked)) } else { String::new() };
+    w32::tray(&w32::Tray { tip: tip.into(), short }, |right| if right { menu::open(host(), menu::Full::Tray) } else { toggle() }, menu::tray_lines, menu::tray_pick);
+}
+#[cfg(windows)]
+fn tray(hwnd: HWND, new: bool, tip: &str) { tray_icon(hwnd, if new { NIM_ADD } else { NIM_MODIFY }, tip); }
+#[cfg(windows)]
+fn tray_icon(hwnd: HWND, what: NOTIFY_ICON_MESSAGE, tip: &str) {
     if win::hidden() { return; }
     unsafe {
         let mut d: NOTIFYICONDATAW = std::mem::zeroed();
@@ -334,7 +362,8 @@ fn tray(hwnd: HWND, what: NOTIFY_ICON_MESSAGE, tip: &str) {
     }
 }
 pub fn quit() {
-    tray(host(), NIM_DELETE, "");
+    #[cfg(windows)]
+    tray_icon(host(), NIM_DELETE, "");
     page::stop();
     unsafe { PostQuitMessage(0); }
 }
@@ -367,10 +396,12 @@ fn click(hwnd: HWND, hit: Hit) {
 unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let main = host();
     let card = hwnd != main;
+    #[cfg(windows)]
     static RESTARTED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    #[cfg(windows)]
     if msg == *RESTARTED.get_or_init(|| RegisterWindowMessageW(wide("TaskbarCreated").as_ptr())) && !card && !main.is_null() { // Explorer started again: the icon is gone
         let tip = S.with_borrow(|s| s.tip.clone());
-        tray(hwnd, NIM_ADD, &tip);
+        tray(hwnd, true, &tip);
         look();
     }
     match msg {
@@ -437,8 +468,10 @@ unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         }
         WM_CAPTURECHANGED => { if S.with_borrow_mut(|s| s.drag.take().is_some_and(|d| d.2)) { dropped(); look(); } }
         WM_RBUTTONUP => menu::open(main, menu::Full::Strip),
+        #[cfg(windows)]
         WM_TRAY => match l as u32 { WM_LBUTTONUP => toggle(), WM_RBUTTONUP => menu::open(hwnd, menu::Full::Tray), _ => {} },
         WM_PICK if win::hidden() => menu::pick(hwnd, w),
+        #[cfg(windows)]
         WM_SETCURSOR => { SetCursor(LoadCursorW(null_mut(), IDC_HAND)); return 1; }
         WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => { PostMessageW(main, WM_LOOK, 1, 0); } // the taskbar, the scaling or light / dark
         WM_CLOSE => {}
@@ -468,15 +501,13 @@ pub fn heard(m: &Value) {
 /// Makes the two windows and the icon; the first message loop round fills them.
 pub fn start() {
     unsafe {
-        let (class, inst) = (wide("PcmStrip"), GetModuleHandleW(null()));
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(on), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: null_mut(), ..std::mem::zeroed() });
-        let make = |title: &str, owner: HWND| CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), wide(title).as_ptr(), WS_POPUP, 0, 0, 10, 10, owner, null_mut(), inst, null());
-        let hwnd = make("ClickUp Tracker", null_mut());
+        let hwnd = win::window("PcmStrip", "ClickUp Tracker", Some(on), null_mut());
         HOST.store(hwnd as isize, Ordering::Relaxed);
-        let card = make("ClickUp Tracker card", hwnd);
+        let card = win::window("PcmStrip", "ClickUp Tracker card", Some(on), hwnd);
         S.with_borrow_mut(|s| s.card = card as isize);
-        tray(hwnd, NIM_ADD, "ClickUp Tracker");
+        tray(hwnd, true, "ClickUp Tracker");
         SetTimer(hwnd, T_TICK, 15_000, None);
+        #[cfg(windows)]
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(front), 0, 0, WINEVENT_OUTOFCONTEXT);
     }
     work::start(|| { look(); page::changed(); });

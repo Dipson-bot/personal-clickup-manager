@@ -17,10 +17,12 @@ fn parse(f: &Path) -> Option<Value> { serde_json::from_slice(&fs::read(f).ok()?)
 
 /// Every folder a browser has on record for this extension.
 fn folders(ext: &str) -> Vec<PathBuf> {
-    let base = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default());
+    let base = if cfg!(windows) { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()) } else { crate::config() };
     let mut out: Vec<PathBuf> = Vec::new();
-    for b in ["Google/Chrome", "Google/Chrome Beta", "Google/Chrome SxS", "Microsoft/Edge", "BraveSoftware/Brave-Browser", "Chromium", "Vivaldi", "Perplexity/Comet"] {
-        for prof in fs::read_dir(base.join(b).join("User Data")).into_iter().flatten().flatten() {
+    let all: &[&str] = if cfg!(any(windows, target_os = "macos")) { &["Google/Chrome", "Google/Chrome Beta", "Google/Chrome SxS", "Microsoft/Edge", "BraveSoftware/Brave-Browser", "Chromium", "Vivaldi", "Perplexity/Comet"] } else { &["google-chrome", "google-chrome-beta", "google-chrome-unstable", "microsoft-edge", "BraveSoftware/Brave-Browser", "chromium", "vivaldi"] };
+    for b in all {
+        let b = base.join(b);
+        for prof in fs::read_dir(if cfg!(windows) { b.join("User Data") } else { b }).into_iter().flatten().flatten() {
             for f in ["Secure Preferences", "Preferences"] {
                 let Some(j) = parse(&prof.path().join(f)) else { continue };
                 let Some(p) = j["extensions"]["settings"][ext]["path"].as_str().map(PathBuf::from) else { continue };

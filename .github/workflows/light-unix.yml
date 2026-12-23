@@ -1,0 +1,42 @@
+# Builds the light (Rust) ClickUp Tracker for the Mac and Linux and tries it out there. Nothing is released from here:
+# the programs are only attached to the run.
+name: Light tracker on Mac and Linux
+on:
+  workflow_dispatch:
+  push:
+    branches: [rust-mac-linux]
+permissions:
+  contents: read
+concurrency:
+  group: light-unix-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-22.04 # the oldest one: what is built here also runs on newer systems
+    timeout-minutes: 25
+    defaults: { run: { working-directory: desktop-rust } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-3-dev libssl-dev libayatana-appindicator3-1 xvfb xdotool imagemagick picom x11-xserver-utils dbus-x11 fonts-ubuntu >/dev/null
+      - run: cargo build --release --locked
+      - run: xvfb-run -a cargo test --release --locked
+      - name: Try it out
+        run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -c 'xsetroot -solid "#4a7a9c"; picom --backend xrender & sleep 1; node test/unix.js target/release/clickup-tracker shots'
+      - run: mkdir -p out && cp target/release/clickup-tracker out/ClickUp-Tracker-Light-linux && ls -l out && ldd out/ClickUp-Tracker-Light-linux | head -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: linux, path: "desktop-rust/shots\ndesktop-rust/out" }
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: desktop-rust } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
+      - name: Try it out
+        run: node test/unix.js target/release/clickup-tracker shots
+      - run: mkdir -p out && cp target/release/clickup-tracker out/ClickUp-Tracker-Light-mac && ls -l out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mac, path: "desktop-rust/shots\ndesktop-rust/out" }
