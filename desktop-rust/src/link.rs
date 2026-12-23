@@ -1,5 +1,6 @@
 //! The extension's side door: 127.0.0.1:47615, this computer only. Same questions and answers as desktop-tracker/src/main.js.
-//! Only browser extensions are answered, and only the first one that connects (kept in trusted.txt).
+//! Only browser extensions are answered: the first one that connects, and any other one allowed in its question (kept in trusted.txt).
+use crate::{extup, files, relay, win};
 use serde_json::{json, Value};
 use std::{
     fs, hash::{DefaultHasher, Hash, Hasher}, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream},
@@ -40,12 +41,26 @@ pub fn start(port: u16, dir: PathBuf, on_pet: fn(Value), on_rest: fn(&Value), sa
 
 fn is_id(s: &str) -> bool { s.len() == 32 && s.bytes().all(|c| (b'a'..=b'p').contains(&c)) }
 
-// shortcut: any other extension is turned away without a question; ask once there is a tray menu to undo it in.
+/// Another one (a second Chrome profile, the WordPress helper) is asked about once; a no counts for a day.
 fn trusted(dir: &Path, id: &str) -> bool {
     let _one = FILES.lock().unwrap();
     let f = dir.join("trusted.txt");
     match fs::read_to_string(&f) {
-        Ok(t) if !t.trim().is_empty() => t.lines().any(|l| l.trim() == id),
+        Ok(t) if !t.trim().is_empty() => {
+            if t.lines().any(|l| l.trim() == id) { return true; }
+            static ASKING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+            let mut asking = ASKING.lock().unwrap();
+            if asking.iter().any(|a| a == id) || win::now() - win::get("refusedExt")[id].as_i64().unwrap_or(0) < 86_400_000 { return false; }
+            asking.push(id.into());
+            let id = id.to_string();
+            std::thread::spawn(move || {
+                let yes = win::ask(&format!("Another browser extension wants to connect to ClickUp Tracker.\n\nExtension ID: {id}\n\nAllow it only if it's Personal ClickUp Manager in another Chrome profile of yours (for example the WordPress helper). You can see an extension's ID in chrome://extensions with Developer mode on. If you're not sure, choose No.\n\nAllow it?"));
+                let _one = FILES.lock().unwrap();
+                if yes { let _ = fs::write(&f, format!("{}\n{id}\n", t.trim())); } else { let mut r = win::get("refusedExt"); if !r.is_object() { r = json!({}); } r[&id] = json!(win::now()); win::put("refusedExt", r); }
+                ASKING.lock().unwrap().retain(|a| *a != id);
+            });
+            false
+        }
         _ => { let _ = fs::create_dir_all(dir); fs::write(&f, id).is_ok() }
     }
 }
@@ -72,14 +87,20 @@ fn serve(s: TcpStream, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says:
     if ok && head.starts_with("OPTIONS ") {
         return write!(out, "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: Content-Type\r\nConnection: close\r\n\r\n");
     }
-    if !ok || !head.starts_with("POST /pcm ") || len > BODY_MAX {
+    let to = head.strip_prefix("POST ").and_then(|h| h.split(' ').next()).unwrap_or("");
+    let max = match to { "/pcm" => BODY_MAX, "/pcm/files" => 80 * 1048576, "/pcm/update" => 4000, _ => 0 };
+    if !ok || max == 0 || len > max {
         return write!(out, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     }
     let mut body = vec![0; len];
     r.read_exact(&mut body)?;
     let m = serde_json::from_slice(&body).unwrap_or(Value::Null);
     drop(body);
-    let a = answer(m, dir, on_pet, on_rest, says).to_string();
+    let a = match to {
+        "/pcm/files" => relay::op(&m).unwrap_or_else(|| files::op(&m)),
+        "/pcm/update" => extup::op(id, &m),
+        _ => answer(m, dir, on_pet, on_rest, says),
+    }.to_string();
     write!(out, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {origin}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{a}", a.len())
 }
 
@@ -110,7 +131,7 @@ fn answer(mut m: Value, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says
     drop(c);
     let mut a = json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "ears": false, "rankyUp": UP.load(Ordering::Relaxed),
         "petCmds": cmds, "turnHave": have, "big": false, "chat": chat, "asks": asks,
-        "platform": "win32", "folders": false, "folderFiles": false, "extUpdate": false });
+        "platform": "win32", "folders": true, "folderFiles": true, "extUpdate": true });
     if let Value::Object(s) = says(if main { &m } else { &Value::Null }) { a.as_object_mut().unwrap().extend(s); }
     a
 }

@@ -14,13 +14,22 @@ mod bubble;
 mod clickup;
 #[cfg(windows)]
 mod draw;
+#[cfg(windows)]
 mod link;
+#[cfg(windows)]
+mod extup;
+#[cfg(windows)]
+mod files;
 #[cfg(windows)]
 mod menu;
 #[cfg(windows)]
 mod page;
 #[cfg(windows)]
 mod pet;
+#[cfg(windows)]
+mod pill;
+#[cfg(windows)]
+mod relay;
 #[cfg(windows)]
 mod rules;
 #[cfg(windows)]

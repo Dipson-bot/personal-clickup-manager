@@ -254,7 +254,7 @@
   let sortBy = {}, tables = {}, summaryText = "", exportRows = [], copyMsg = "", warnMsg = "", repBusy = "", teamsNow = [], smSites = [], baseline = {};
   const traffic = { loading: false, loadingM: false, by: {}, mon: {}, mv: {} }; // mv: Key insights per site and dates
   let winsOn = false, mvUp = false; // ★ Show wins open; a win was clicked: Key insights opens on what went up
-  const VIEWS = [["wide", "Wide", "Bigger cards, two in a row"], ["side", "Side by side", "All teams next to each other, as many as fit"], ["compare", "Compare", "One row per team, the same numbers in columns"], ["people", "People", "Everyone from every team in one list"], ["projects", "Projects", "Every project from every team in one list"]];
+  const VIEWS = [["side", "Side by side", "All teams next to each other, as many as fit"], ["wide", "Wide", "Bigger cards, two in a row"], ["compare", "Compare", "One row per team, the same numbers in columns"], ["people", "People", "Everyone from every team in one list"], ["projects", "Projects", "Every project from every team in one list"]];
   let cardsView = (VIEWS.find((v) => v[0] === localStorage.getItem("teamsCards")) || VIEWS[0])[0];
   let backTo = null; // the all-clients view a client was opened from: { range, cmp, metric, y, name }
   let mvDir = {}; // Key insights: "down" | "up" picked by hand, per view

@@ -13,6 +13,23 @@ impl Drop for Handle { fn drop(&mut self) { if !self.0.is_null() { unsafe { WinH
 
 /// (status, body, seconds to wait when ClickUp is busy)
 fn http(method: &str, path: &str, token: &str, kind: &str, body: &[u8]) -> Option<(u32, String, u64)> {
+    // the sign-in goes to ClickUp's address and nowhere else: never sent on
+    let r = web(method, "api.clickup.com", &format!("/api/v2{path}"), &format!("Authorization: {token}\r\nContent-Type: {kind}\r\n"), body, false, 32 * 1024 * 1024)?;
+    Some((r.status, String::from_utf8_lossy(&r.body).into_owned(), r.wait))
+}
+/// A file by its https address: (status, content). With the sign-in, only the first address gets it.
+pub fn download(url: &str, token: Option<&str>, max: usize) -> Option<(u32, Vec<u8>)> {
+    let rest = url.get(..8).filter(|s| s.eq_ignore_ascii_case("https://")).map(|_| &url[8..])?.split('#').next()?;
+    let (host, path) = rest.split_once('/')?;
+    if host.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') { return None; }
+    let path: String = path.bytes().map(|b| if b.is_ascii_graphic() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let r = web("GET", host, &if win::hidden() { format!("/get/{host}/{path}") } else { format!("/{path}") }, &token.map(|t| format!("Authorization: {t}\r\n")).unwrap_or_default(), &[], token.is_none(), max)?;
+    if token.is_some() && (300..400).contains(&r.status) { return download(&r.to, None, max); }
+    Some((r.status, r.body))
+}
+struct Got { status: u32, body: Vec<u8>, wait: u64, to: String }
+fn web(method: &str, host: &str, path: &str, head: &str, body: &[u8], follow: bool, max: usize) -> Option<Got> {
+    let since = std::time::Instant::now();
     static SESSION: OnceLock<usize> = OnceLock::new();
     // tests only: a pretend ClickUp on this computer
     let local: Option<u16> = if win::hidden() { std::env::var("PCM_API").ok().and_then(|p| p.parse().ok()) } else { None };
@@ -22,25 +39,29 @@ fn http(method: &str, path: &str, token: &str, kind: &str, body: &[u8]) -> Optio
             if !s.is_null() { WinHttpSetTimeouts(s, 10_000, 10_000, 20_000, 30_000); }
             s as usize
         }) as *mut c_void;
-        let c = Handle(WinHttpConnect(s, wide(if local.is_some() { "127.0.0.1" } else { "api.clickup.com" }).as_ptr(), local.unwrap_or(443), 0));
+        let c = Handle(WinHttpConnect(s, wide(if local.is_some() { "127.0.0.1" } else { host }).as_ptr(), local.unwrap_or(443), 0));
         if c.0.is_null() { return None; }
-        let r = Handle(WinHttpOpenRequest(c.0, wide(method).as_ptr(), wide(&format!("/api/v2{path}")).as_ptr(), null(), null(), null(), if local.is_some() { 0 } else { WINHTTP_FLAG_SECURE }));
+        let r = Handle(WinHttpOpenRequest(c.0, wide(method).as_ptr(), wide(path).as_ptr(), null(), null(), null(), if local.is_some() { 0 } else { WINHTTP_FLAG_SECURE }));
         if r.0.is_null() { return None; }
-        let never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER; // the sign-in goes to ClickUp's address and nowhere else
-        WinHttpSetOption(r.0, WINHTTP_OPTION_REDIRECT_POLICY, &never as *const u32 as _, 4);
-        let h = wide(&format!("Authorization: {token}\r\nContent-Type: {kind}\r\n"));
-        if WinHttpSendRequest(r.0, h.as_ptr(), u32::MAX, body.as_ptr() as _, body.len() as u32, body.len() as u32, 0) == 0 || WinHttpReceiveResponse(r.0, null_mut()) == 0 { return None; }
+        if !follow { WinHttpSetOption(r.0, WINHTTP_OPTION_REDIRECT_POLICY, &WINHTTP_OPTION_REDIRECT_POLICY_NEVER as *const u32 as _, 4); }
+        let h = wide(head);
+        if WinHttpSendRequest(r.0, if head.is_empty() { null() } else { h.as_ptr() }, if head.is_empty() { 0 } else { u32::MAX }, body.as_ptr() as _, body.len() as u32, body.len() as u32, 0) == 0 || WinHttpReceiveResponse(r.0, null_mut()) == 0 { return None; }
         let number = |what: u32| { let (mut v, mut n) = (0u32, 4u32); if WinHttpQueryHeaders(r.0, what | WINHTTP_QUERY_FLAG_NUMBER, null(), &mut v as *mut u32 as _, &mut n, null_mut()) == 0 { 0 } else { v } };
         let (status, wait) = (number(WINHTTP_QUERY_STATUS_CODE), number(WINHTTP_QUERY_RETRY_AFTER));
+        let mut to = String::new();
+        if (300..400).contains(&status) {
+            let (mut w, mut n) = (vec![0u16; 4096], 8192u32);
+            if WinHttpQueryHeaders(r.0, WINHTTP_QUERY_LOCATION, null(), w.as_mut_ptr() as _, &mut n, null_mut()) != 0 { to = String::from_utf16_lossy(&w[..n as usize / 2]); }
+        }
         let (mut out, mut buf) = (Vec::new(), vec![0u8; 32 * 1024]);
         loop {
             let mut n = 0;
             if WinHttpReadData(r.0, buf.as_mut_ptr() as _, buf.len() as u32, &mut n) == 0 { return None; }
             if n == 0 { break; }
             out.extend_from_slice(&buf[..n as usize]);
-            if out.len() > 32 * 1024 * 1024 { return None; }
+            if out.len() > max || since.elapsed().as_secs() > 120 { return None; }
         }
-        Some((status, String::from_utf8_lossy(&out).into_owned(), wait as u64))
+        Some(Got { status, body: out, wait: wait as u64, to })
     }
 }
 

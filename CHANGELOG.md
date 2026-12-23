@@ -3,6 +3,7 @@
 ## v4.8.3
 
 - Desktop Ranky: right-click › Bounce turns the steady up and down (and the waves and jumps on its own) on or off. It starts unticked, so Ranky stands still unless you tick it; notices, moves and dragging work as before.
+- Teams opens with Side by side, and it is the first choice in the row. If you picked another view yourself, it stays on that one.
 
 ## v4.8.2
 

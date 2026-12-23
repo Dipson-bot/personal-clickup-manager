@@ -30,6 +30,12 @@ pub fn load_settings() {
         }
         s["imported"] = json!(true);
     }
+    // later: where the folders are (this version could do nothing with them at first)
+    if s["foldersImported"] != true && std::env::var_os("PCM_USERDATA").is_none() {
+        let old = read(std::path::Path::new(&std::env::var("APPDATA").unwrap_or_default()).join("ClickUp Tracker").join("settings.json"));
+        for k in ["clientsRoot", "clientLinks"] { if s[k].is_null() && !old[k].is_null() { s[k] = old[k].clone(); } }
+        s["foldersImported"] = json!(true);
+    }
     write("settings.json", &s.to_string());
     *SET.lock().unwrap() = s;
 }
@@ -111,6 +117,16 @@ pub fn open_task(url: &str) {
 pub fn open_web(url: &str) {
     if (url.starts_with("https://") || url.starts_with("http://")) && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"') && !hidden() { unsafe { ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL); } }
 }
+pub fn base64(b: &[u8]) -> String {
+    unsafe {
+        let (how, mut n) = (CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, 0);
+        if b.is_empty() || CryptBinaryToStringA(b.as_ptr(), b.len() as u32, how, null_mut(), &mut n) == 0 { return String::new(); }
+        let mut v = vec![0; n as usize];
+        if CryptBinaryToStringA(b.as_ptr(), b.len() as u32, how, v.as_mut_ptr(), &mut n) == 0 { return String::new(); }
+        v.truncate(n as usize);
+        String::from_utf8(v).unwrap_or_default()
+    }
+}
 pub fn unbase64(s: &str) -> Option<Vec<u8>> {
     unsafe {
         let mut n = 0;
@@ -139,6 +155,89 @@ pub fn set_at_login(on: bool) {
         let v = wide(&format!("\"{}\" --auto", exe.display()));
         RegSetKeyValueW(HKEY_CURRENT_USER, wide(RUN).as_ptr(), wide(RUN_NAME).as_ptr(), REG_SZ, v.as_ptr() as _, (v.len() * 2) as u32);
     }
+}
+
+// ---------- folders: picker, Explorer, Recycle Bin ----------
+use windows::{core::{Ref, HRESULT, PCWSTR, PWSTR}, Win32::{Foundation::E_ABORT, System::Com::*, UI::Shell::{self as sh, *}}};
+use std::path::{Path, PathBuf};
+
+fn com<T>(f: impl FnOnce() -> T) -> T {
+    unsafe {
+        let on = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+        let r = f();
+        if on { CoUninitialize(); }
+        r
+    }
+}
+unsafe fn taken(p: PWSTR) -> String { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s }
+fn wpath(p: &Path) -> Vec<u16> { use std::os::windows::ffi::OsStrExt; p.as_os_str().encode_wide().chain([0]).collect() }
+pub fn documents() -> PathBuf {
+    unsafe { SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None).map(|p| PathBuf::from(taken(p))) }.unwrap_or_else(|_| PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Documents"))
+}
+/// Windows' own folder window, in front of the browser. None: cancelled.
+pub fn pick_folder(title: &str, at: &Path) -> Option<String> {
+    if hidden() { return std::env::var("PCM_PICK").ok().filter(|p| !p.is_empty()); }
+    com(|| unsafe {
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        d.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR).ok()?;
+        let _ = d.SetTitle(PCWSTR(wide(title).as_ptr()));
+        // the folder itself may not be there yet: the nearest one that is
+        if let Some(a) = at.ancestors().find(|a| a.is_dir()) { if let Ok(i) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wpath(a).as_ptr()), None) { let _ = d.SetFolder(&i); } }
+        // an owner that is always on top puts the window in front
+        let owner = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, wide("STATIC").as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), null_mut(), null());
+        SetForegroundWindow(owner);
+        let picked = d.Show(Some(windows::Win32::Foundation::HWND(owner))).and_then(|_| d.GetResult()).and_then(|i| i.GetDisplayName(SIGDN_FILESYSPATH)).map(|p| taken(p));
+        DestroyWindow(owner);
+        picked.ok().filter(|p| !p.is_empty())
+    })
+}
+/// A file or folder, opened with its own program.
+pub fn open_path(p: &Path) -> Result<(), String> {
+    if hidden() { return Ok(()); }
+    let r = com(|| unsafe { ShellExecuteW(null_mut(), wide("open").as_ptr(), wpath(p).as_ptr(), null(), null(), SW_SHOWNORMAL) as isize });
+    if r > 32 { Ok(()) } else { Err(if r == 31 { "Windows has no program for this kind of file.".into() } else { format!("Windows couldn't open it ({r}).") }) }
+}
+/// Its folder in Explorer, with the file picked out.
+pub fn show_file(p: &Path) {
+    if hidden() { return; }
+    com(|| unsafe {
+        let i = ILCreateFromPathW(PCWSTR(wpath(p).as_ptr()));
+        if !i.is_null() { let _ = SHOpenFolderAndSelectItems(i, None, 0); ILFree(Some(i)); }
+    });
+}
+
+/// Says no to a file that would be deleted for good (a network drive, a bin that is turned off).
+#[windows_core::implement(IFileOperationProgressSink)]
+struct BinOnly;
+type Done = windows::core::Result<()>;
+impl IFileOperationProgressSink_Impl for BinOnly_Impl {
+    fn PreDeleteItem(&self, flags: u32, _: Ref<IShellItem>) -> Done { if flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 == 0 { Err(E_ABORT.into()) } else { Ok(()) } }
+    fn PostDeleteItem(&self, _: u32, _: Ref<IShellItem>, _: HRESULT, _: Ref<IShellItem>) -> Done { Ok(()) }
+    fn StartOperations(&self) -> Done { Ok(()) }
+    fn FinishOperations(&self, _: HRESULT) -> Done { Ok(()) }
+    fn PreRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> Done { Ok(()) }
+    fn PostRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> Done { Ok(()) }
+    fn PreMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> Done { Ok(()) }
+    fn PostMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> Done { Ok(()) }
+    fn PreCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> Done { Ok(()) }
+    fn PostCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> Done { Ok(()) }
+    fn PreNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> Done { Ok(()) }
+    fn PostNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR, _: &PCWSTR, _: u32, _: HRESULT, _: Ref<IShellItem>) -> Done { Ok(()) }
+    fn UpdateProgress(&self, _: u32, _: u32) -> Done { Ok(()) }
+    fn ResetTimer(&self) -> Done { Ok(()) }
+    fn PauseTimer(&self) -> Done { Ok(()) }
+    fn ResumeTimer(&self) -> Done { Ok(()) }
+}
+/// To the Recycle Bin, or not at all.
+pub fn to_bin(p: &Path) -> bool {
+    let done: Done = com(|| unsafe {
+        let op: IFileOperation = CoCreateInstance(&sh::FileOperation, None, CLSCTX_ALL)?;
+        op.SetOperationFlags(FOF_NO_UI | FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE)?;
+        let i: IShellItem = SHCreateItemFromParsingName(PCWSTR(wpath(p).as_ptr()), None)?;
+        op.DeleteItem(&i, &IFileOperationProgressSink::from(BinOnly))?;
+        op.PerformOperations()
+    });
+    done.is_ok() && !p.exists()
 }
 
 #[cfg(test)]

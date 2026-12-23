@@ -27,10 +27,11 @@ impl PartialEq for Panel { fn eq(&self, o: &Self) -> bool { self.w == o.w && sel
 impl Panel {
     pub fn new(w: f32, h: f32, round: f32, hot: Option<usize>) -> Self {
         let t = theme();
-        let mut p = Panel { w, h, svg: String::new(), words: Vec::new(), spots: Vec::new(), hot };
+        let mut p = Self::bare(w, h, hot);
         p.shape(at(0.5, 0.5, w - 1.0, h - 1.0), round, t.bg, Some(t.border));
         p
     }
+    pub fn bare(w: f32, h: f32, hot: Option<usize>) -> Self { Panel { w, h, svg: String::new(), words: Vec::new(), spots: Vec::new(), hot } }
     pub fn shape(&mut self, r: Box4, round: f32, fill: u32, line: Option<u32>) {
         let _ = write!(self.svg, r##"<rect x="{}" y="{}" width="{}" height="{}" rx="{round}" fill="#{fill:06x}""##, r.x, r.y, r.w.max(0.0), r.h);
         if let Some(l) = line { let _ = write!(self.svg, r##" stroke="#{l:06x}""##); }
@@ -110,15 +111,17 @@ fn font(px: f32, bold: bool) -> HFONT {
     unsafe { CreateFontW(-px.round() as i32, 0, 0, 0, if bold { 600 } else { 400 }, 0, 0, 0, DEFAULT_CHARSET as _, 0, 0, CLEARTYPE_QUALITY as _, 0, wide("Segoe UI").as_ptr()) }
 }
 /// How wide a word is, in 100 % pixels.
-pub fn width(s: &str, px: f32, bold: bool) -> f32 {
+pub fn width(s: &str, px: f32, bold: bool) -> f32 { width_at(s, px, bold, 4.0) }
+/// The same as drawn at this scaling: small letters come out wider than big ones shrunk.
+pub fn width_at(s: &str, px: f32, bold: bool, k: f32) -> f32 {
     unsafe {
         let dc = CreateCompatibleDC(null_mut());
-        let f = font(px * 4.0, bold);
+        let f = font(px * k, bold);
         let old = SelectObject(dc, f);
         let (w, mut z) = (wide(s), SIZE { cx: 0, cy: 0 });
         GetTextExtentPoint32W(dc, w.as_ptr(), w.len() as i32 - 1, &mut z);
         SelectObject(dc, old); DeleteObject(f); DeleteDC(dc);
-        z.cx as f32 / 4.0
+        z.cx as f32 / k
     }
 }
 

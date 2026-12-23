@@ -1,6 +1,6 @@
 //! The taskbar timer: one line on the taskbar (or floating), and a card above it while the pointer is there.
 //! Its window is also the one Windows tells about the icon by the clock.
-use crate::{auto, page, draw::{self, at, Mood, Panel, Side}, menu, pet, rules::{self, Now}, win::{self, wide}, work::{self, Act, State}};
+use crate::{auto, page, draw::{self, at, Mood, Panel, Side}, menu, pet, pill, rules::{self, Now}, win::{self, wide}, work::{self, Act, State}};
 use serde_json::{json, Value};
 use std::{cell::RefCell, ptr::{null, null_mut}, sync::atomic::{AtomicIsize, Ordering}};
 use windows_sys::{core::BOOL, Win32::{
@@ -308,6 +308,7 @@ fn refresh(hwnd: HWND, moved: bool) {
         let tip = if !st.signed { "ClickUp Tracker - waiting for the extension".into() } else { format!("ClickUp Tracker{} · {}", st.run.as_ref().map_or(" - no timer running".into(), |r| { let name: String = r.name.chars().take(60).collect(); format!(" - {name} - {}", n.text()) }), today_text(&n)) };
         if tip != s.tip { s.tip = tip; tray(hwnd, NIM_MODIFY, &s.tip); }
     });
+    pill::refresh();
 }
 /// Above the strip, or under it when there is no room.
 fn card_rect(s: &Strip, h: f32) -> RECT {

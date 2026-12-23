@@ -1,6 +1,6 @@
 //! Ranky's window: a see-through ("layered") Windows window. Windows keeps the picture itself and lets clicks through
 //! wherever it is empty; moving him only moves the window. No timer runs while he has nothing to do.
-use crate::{art::{self, Frame}, bubble, link, page, strip, win::{self, wide, write}, work, Look};
+use crate::{art::{self, Frame}, bubble, link, page, pill, strip, win::{self, wide, write}, work, Look};
 use serde_json::{json, Value};
 use std::{cell::{Cell, RefCell}, fs, ptr::{null, null_mut}, sync::{atomic::{AtomicIsize, Ordering}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use windows_sys::Win32::{
@@ -21,6 +21,7 @@ const M_BOUNCE: usize = 3;
 const M_RESET: usize = 4;
 const M_HIDE: usize = 5;
 const M_STRIP: usize = 6;
+const M_TIME: usize = 7;
 const M_SIZE: usize = 10;
 const M_LOOK: usize = 1000;
 
@@ -75,8 +76,10 @@ impl Pet {
         let (w, h) = self.px();
         let r = RECT { left: self.home.0, top: self.home.1, right: self.home.0 + w, bottom: self.home.1 + h };
         let a = work_area(&r);
-        self.home = (self.home.0.min(a.right - w).max(a.left), self.home.1.min(a.bottom - h).max(a.top));
+        self.home = (self.home.0.min(a.right - w).max(a.left), self.home.1.min(a.bottom - h - self.under()).max(a.top));
     }
+    /// The room the time takes under his feet.
+    fn under(&self) -> i32 { if pill::on() { (pill::ROOM * self.scale()) as i32 } else { 0 } }
     fn reset(&mut self) {
         let (w, h) = self.px();
         let a = work_area(&RECT { left: 0, top: 0, right: 1, bottom: 1 });
@@ -84,7 +87,9 @@ impl Pet {
     }
     /// Hands the current frame to Windows (only when the picture itself changes).
     fn show(&self, hwnd: HWND) {
+        self.place_time();
         let Ok(p) = art::draw(&self.look.svg, &self.look.color, self.frame, self.scale()) else { return };
+        if win::hidden() { if let Some(d) = std::env::var_os("PCM_SHOTS") { let _ = p.save_png(std::path::PathBuf::from(d).join("ranky.png")); } }
         let (w, h) = (p.width() as i32, p.height() as i32);
         self.head.set(p.data().chunks_exact(4).position(|c| c[3] > 200).map_or(0, |i| i as i32 / w));
         unsafe {
@@ -106,12 +111,17 @@ impl Pet {
             DeleteDC(dc);
         }
     }
-    fn place(&self, hwnd: HWND) { unsafe { SetWindowPos(hwnd, null_mut(), self.home.0, self.home.1 + self.lift, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } self.place_bubble(); }
+    fn place(&self, hwnd: HWND) { unsafe { SetWindowPos(hwnd, null_mut(), self.home.0, self.home.1 + self.lift, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } self.place_time(); self.place_bubble(); }
+    fn place_time(&self) {
+        let (w, h) = self.px();
+        let a = work_area(&RECT { left: self.home.0, top: self.home.1, right: self.home.0 + w, bottom: self.home.1 + h });
+        pill::follow(self.home.0 + w / 2, self.home.1 + h, a.bottom, self.scale());
+    }
     fn place_bubble(&self) {
         if !bubble::open() { return; }
         let (w, h) = self.px();
         let a = work_area(&RECT { left: self.home.0, top: self.home.1, right: self.home.0 + w, bottom: self.home.1 + h });
-        bubble::place(self.home.0 + w / 2, self.home.1 + self.head.get(), self.home.1 + h, &a);
+        bubble::place(self.home.0 + w / 2, self.home.1 + self.head.get(), self.home.1 + h + self.under(), &a);
     }
     /// One step of whatever is moving. Returns how long until the next one, 0 = nothing moves.
     fn step(&mut self, hwnd: HWND) -> u32 {
@@ -149,6 +159,7 @@ fn go(hwnd: HWND) {
     unsafe { if next > 0 && next != SMOOTH_STEP { SetTimer(hwnd, TICK, next, None); } else { KillTimer(hwnd, TICK); } }
 }
 
+pub fn open_menu() { menu(HWND_OF.load(Ordering::Relaxed) as HWND); }
 fn menu(hwnd: HWND) {
     let Some((poses, bounce, size, looks, worn)) = PET.with_borrow(|p| p.as_ref().map(|p| (art::has_poses(&p.look.svg), p.bounce(), p.size(), p.looks.clone(), p.worn.clone()))) else { return };
     unsafe {
@@ -162,6 +173,9 @@ fn menu(hwnd: HWND) {
         for (i, (id, name)) in looks.iter().enumerate() { AppendMenuW(lm, MF_STRING | if *id == worn { MF_CHECKED } else { 0 }, M_LOOK + i, wide(&name.replace('&', "&&")).as_ptr()); }
         AppendMenuW(m, MF_POPUP | if looks.is_empty() { MF_GRAYED } else { 0 }, lm as usize, wide("Look").as_ptr());
         AppendMenuW(m, MF_STRING | if win::is("hiddenByExt", false) { 0 } else { MF_CHECKED }, M_STRIP, wide("Show taskbar tracker").as_ptr());
+        // the taskbar tracker shows it already: nothing to add while that is there
+        let bar = !win::is("hiddenByExt", false);
+        AppendMenuW(m, MF_STRING | if win::is("petTime", true) { MF_CHECKED } else { 0 }, M_TIME, wide(if bar { "Show time under Ranky (when the taskbar tracker is hidden)" } else { "Show time under Ranky" }).as_ptr());
         AppendMenuW(m, MF_STRING, M_RESET, wide("Reset position").as_ptr());
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         AppendMenuW(m, MF_STRING, M_HIDE, wide("Hide Ranky").as_ptr());
@@ -172,6 +186,7 @@ fn menu(hwnd: HWND) {
         DestroyMenu(m);
         if pick == M_HIDE { set_shown(false); return; }
         if pick == M_STRIP { strip::toggle(); return; }
+        if pick == M_TIME { win::put("petTime", json!(!win::is("petTime", true))); pill::look(); return; }
         PET.with_borrow_mut(|p| {
             let Some(p) = p.as_mut() else { return };
             match pick {
@@ -301,6 +316,7 @@ fn hide(hwnd: HWND) {
     bubble::close();
     page::close_chat();
     unsafe { ShowWindow(hwnd, SW_HIDE); }
+    pill::look();
 }
 pub fn shown() -> bool { win::is("petUp", true) }
 /// Hidden or called back here; the extension follows.
@@ -310,7 +326,7 @@ pub fn set_shown(on: bool) {
     link::push(json!({ "type": "petDesktop", "on": on }));
     if on { win::put("petUp", json!(true)); up(hwnd); } else { hide(hwnd); }
 }
-fn up(hwnd: HWND) { if !win::hidden() { unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); } link::UP.store(true, Ordering::Relaxed); } }
+fn up(hwnd: HWND) { pill::look(); if !win::hidden() { unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); } link::UP.store(true, Ordering::Relaxed); } }
 /// His place on the screen (px), his head's height, that screen's free part, its scaling.
 pub fn spot() -> (RECT, i32, RECT, f32) {
     PET.with_borrow(|p| p.as_ref().map(|p| {
@@ -361,8 +377,11 @@ fn hear(hwnd: HWND, v: Value) {
         (changed, new, p.dpi)
     })) else { return };
     page::tell(page::Kind::Chat, "pet", voice());
+    // remembered, so he is himself at the next start, before the extension's first word
+    let turned = win::get("petTurn").is_object();
+    win::put("petTurn", if turning { json!({ "ms": v["turn"]["ms"], "keys": v["turn"]["keys"], "color": look.color }) } else { Value::Null });
     if turning { PET.with_borrow_mut(|p| if let Some(p) = p { p.look.color = look.color.clone(); }); }
-    else if !svg.is_empty() && wear(hwnd, look.clone()) { write("look.json", &json!({ "svg": look.svg, "color": look.color }).to_string()); }
+    else if !svg.is_empty() && (wear(hwnd, look.clone()) || (turned && PET.with_borrow(|p| p.as_ref().is_some_and(|p| p.look == look)))) { write("look.json", &json!({ "svg": look.svg, "color": look.color }).to_string()); }
     win::put("petUp", json!(true));
     up(hwnd);
     turn(hwnd, true);
@@ -404,18 +423,24 @@ pub fn run(look: Look) {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(on), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_HAND), ..std::mem::zeroed() });
         let hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() { return; }
-        let eyes = art::has_eyes(&look.svg);
         let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), jump: None, special: None, special_s: 4.0, head: Cell::new(0), calm: false, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), voice: false, act_at: 0, move_every: 0, drag: None };
+        let t = win::get("petTurn");
+        if let (Some(ms), Some(k)) = (t["ms"].as_u64(), t["keys"].as_array()) {
+            p.turn = (ms.clamp(1000, 3_600_000), k.iter().filter_map(|k| k.as_str().map(String::from)).take(500).collect());
+            p.look.color = t["color"].as_str().unwrap_or("").into();
+        }
         let spot = win::get("petBounds");
         match (spot["x"].as_i64(), spot["y"].as_i64()) { (Some(x), Some(y)) => { p.home = (x as i32, y as i32); p.clamp(); } _ => p.reset() }
         p.show(hwnd);
         PET.set(Some(p));
         HWND_OF.store(hwnd as isize, Ordering::Relaxed);
+        turn(hwnd, true);
         PostMessageW(hwnd, WM_NEWS, 0, 0); // what came in while the window was being made
         if shown() { up(hwnd); }
         page::start();
+        pill::start();
         strip::start();
-        if eyes { SetTimer(hwnd, EYES, 4400, None); }
+        if PET.with_borrow(|p| p.as_ref().is_some_and(|p| art::has_eyes(&p.look.svg))) { SetTimer(hwnd, EYES, 4400, None); }
         go(hwnd);
         let mut m: MSG = std::mem::zeroed();
         loop {

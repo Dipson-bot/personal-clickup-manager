@@ -191,6 +191,8 @@ pub fn tab(t: &str) {
 }
 /// From the strip or the icon by the clock.
 pub fn open_big(t: &'static str) { NEAR.set(Near::Strip); tab(t); }
+/// A click on the time under Ranky.
+pub fn ranky_task() { NEAR.set(Near::Ranky); if with(Kind::Big, |p| p.shown) { hide(Kind::Big) } else { tab("task") } }
 /// A click on Ranky.
 pub fn ranky_clicked() {
     if with(Kind::Big, |p| p.shown) && NEAR.get() == Near::Ranky { return hide(Kind::Big); }
