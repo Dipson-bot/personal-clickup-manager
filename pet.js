@@ -161,7 +161,7 @@
   }
   // ---- Things Ranky can do when asked in plain words (pure, so the rules are testable) ----
   const { durOf, clockOf, parseCmd } = globalThis.PcmRankyCmd; // ranky-cmd.js (shared with the background for the desktop chat and Hi Ranky)
-  const { svg, COSTUMES, costumeFor, tricks, TRICKS, ownSvg, ownIdx: ownIdxArt, ownChain: ownChainArt } = window.PcmRankyArt; // the drawing (ranky-art.js, shared with the background for the desktop Ranky)
+  const { svg, COSTUMES, costumeFor, tricks, TRICKS, ownSvg, ownIdx: ownIdxArt, ownChain: ownChainArt } = window.PcmRankyArt, PA = window.PcmRankyArt; // the drawing (ranky-art.js, shared with the background for the desktop Ranky)
   window.PcmPetRules = { nudgesFrom, moodFrom, doneCount, dayFacts, intentOf, quickAnswer, clientIn, kpiFacts, parseCmd, durOf, clockOf, costumes: Object.keys(COSTUMES) };
   if (!document.getElementById("sideNav")) return; // the main page only (it has the sidebar)
 
@@ -542,10 +542,22 @@
   const ownNowInner = () => { const o = ownSet(G), n = o.list.length, cur = ownIdx(G), tn = !o.byDay && o.turns > 0 && n > 1, marked = o.list.filter((x) => x.day).length, nm = cur >= 0 && o.list[cur] ? String(o.list[cur].name || "look " + (cur + 1)) : "", p = (o.turns || 1) * 60000, left = Math.max(1, Math.ceil((p - (Date.now() % p)) / 1000));
     return "Now: <b>" + esc(nm) + "</b> \u00b7 " + (tn ? "next switch in " + (left < 60 ? left + " sec" : Math.ceil(left / 60) + " min") : "changes as your tracked time grows") + " \u00b7 " + (marked ? marked + " looks marked" : "none marked, so all " + n + " take part"); };
   const ownKey = (x) => (x.set || "") + "|" + (x.name || "");
-  const ownSet = (g) => { const o = (g && g.petOwnLook) || {}, list = (Array.isArray(o.list) ? o.list : o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && OK_SRC.test(String(x.src))); return { list, byDay: !!o.byDay, turnsMove: !!o.turnsMove, lists: Array.isArray(o.lists) ? o.lists.slice(0, 30) : [], listOn: Number.isInteger(o.listOn) && o.listOn >= 0 && Array.isArray(o.lists) && o.listOn < Math.min(30, o.lists.length) ? o.listOn : -1, turns: Math.max(0, Math.min(240, Number(o.turns) || 0)), pick: Math.min(Math.max(0, Number(o.pick) || 0), Math.max(0, list.length - 1)) }; };
+  const ownSet = (g) => { const o = (g && g.petOwnLook) || {}, list = (Array.isArray(o.list) ? o.list : o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && PA.isPic(String(x.src))); return { list, byDay: !!o.byDay, turnsMove: !!o.turnsMove, lists: Array.isArray(o.lists) ? o.lists.slice(0, 30) : [], listOn: Number.isInteger(o.listOn) && o.listOn >= 0 && Array.isArray(o.lists) && o.listOn < Math.min(30, o.lists.length) ? o.listOn : -1, turns: Math.max(0, Math.min(240, Number(o.turns) || 0)), pick: Math.min(Math.max(0, Number(o.pick) || 0), Math.max(0, list.length - 1)) }; };
   const dayGoal = (g) => { const st = (g && g.clickupState) || {}; return Number(st.targetMs) || Number(st.estimateMs) || 0; };
   const ownIdx = (g) => ownIdxArt((g && g.petOwnLook) || {}, g && g.clickupState);
   const ownSrc = (g) => { const i = ownIdx(g); return i < 0 ? "" : String(ownSet(g).list[i].src); };
+  // Only the look Ranky wears (and the next one) has its pictures loaded; the small copies are for the Tracker only.
+  const worn = new Map(); let lastWorn = null;
+  const wear = (it, soon) => { if (!it) return null; const bare = Object.assign({}, it, { small: "", smallPoses: null, smallBody: "", smallAura: "", mini: "" }), refs = PA.refsIn(bare), k = refs.join();
+    if (refs.length && !(worn.get(k) || {}).ok) { if (!worn.has(k)) { worn.set(k, {}); PA.picsOf(refs).then((p) => { worn.set(k, { ok: true, p }); while (worn.size > 3) worn.delete(worn.keys().next().value); paint(); }).catch(() => { worn.delete(k); }); } return null; }
+    const f = refs.length ? PA.fillWith(bare, worn.get(k).p) : bare; if (refs.length) { const w = worn.get(k); worn.delete(k); worn.set(k, w); } if (!soon) lastWorn = f; return f; };
+  const wearNext = () => { const o = ownSet(G); if (!(o.turns > 0) || o.byDay) return; const ch = ownChainArt(o); wear(o.list[ch[(ch.indexOf(ownIdx(G)) + 1) % ch.length]], true); };
+  // Pictures in the card load when they scroll into view and are let go when it closes.
+  const thumbs = new Map();
+  const picAttr = (s) => (PA.isRef(s) ? 'data-pic="' + s + '"' + (thumbs.has(s) ? ' src="' + esc(thumbs.get(s)) + '"' : "") : 'src="' + esc(s) + '"');
+  let picQ = new Set(), picT = 0;
+  const picIO = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { picIO.unobserve(e.target); picQ.add(e.target); } if (picQ.size && !picT) picT = setTimeout(async () => { picT = 0; const l = [...picQ]; picQ = new Set(); const p = await PA.picsOf(l.map((i) => i.dataset.pic)).catch(() => ({})); if (card.hidden) return; for (const i of l) if (p[i.dataset.pic]) { thumbs.set(i.dataset.pic, p[i.dataset.pic]); i.src = p[i.dataset.pic]; } }, 30); });
+  const picsIn = () => { picIO.disconnect(); if (card.hidden) { thumbs.clear(); card.querySelectorAll("img[data-pic]").forEach((i) => i.removeAttribute("src")); } else card.querySelectorAll("img[data-pic]:not([src])").forEach((i) => picIO.observe(i)); };
   const ownCur = (g) => { const i = ownIdx(g); return i < 0 ? null : ownSet(g).list[i]; };
   // Eyes on your own picture: the largest dark patch (the visor) in the top part, and the two bright spots inside it.
   // Returned in % of a square (the picture is shown fitted in a square): {lid colour, s = how far they may look, e = [x,y,w,h,patch]}.
@@ -711,21 +723,22 @@
     const need = (x) => !("eyes" in x) || (x.eyes && !x.eyes.c) || x.bv !== 29 || (!x.eyes && !x.eyesTried); // bv 5: logo only on a bar-chart badge (inside its ring), tone, small copy for the desktop Ranky // bv 2: badge placed from the eyes (the first finder could land on the hair)
     if (eyesBusy) return; const o = ownSet(G); if (!o.list.some(need)) return;
     eyesBusy = true;
-    try { for (const x of o.list) if (need(x)) { if (!("eyes" in x) || (x.eyes && !x.eyes.c)) x.eyes = await findEyes(x.src); x.badge = await findBadge(x.src, x.eyes); if (x.aura && x.body && (x.bv || 0) < 22) x.aura = await fillAura(x.aura, x.body); x.tone = x.aura ? await toneOf(x.aura) : "#fac724"; if (x.tone === "#fac724") x.tone = await toneOf(x.src); x.mini = await smallOf(x.src, 128, 0.7); x.small = await smallOf(x.src, 256, 0.8); if (x.body && x.aura) { for (const [px, q] of [[320, 0.82], [256, 0.75], [200, 0.7]]) { x.smallBody = await smallOf(x.body, px, q); x.smallAura = await smallOf(x.aura, 200, 0.7); if (x.smallBody.length + x.smallAura.length + String((x.tail && x.tail.src) || "").length < 46000) break; } } x.bv = 29; }
+    try { for (const [i, x] of o.list.entries()) if (need(x)) o.list[i] = await PA.fillPics(x); // the finders read the pictures themselves
+      for (const x of o.list) if (need(x)) { if (!("eyes" in x) || (x.eyes && !x.eyes.c)) x.eyes = await findEyes(x.src); x.badge = await findBadge(x.src, x.eyes); if (x.aura && x.body && (x.bv || 0) < 22) x.aura = await fillAura(x.aura, x.body); x.tone = x.aura ? await toneOf(x.aura) : "#fac724"; if (x.tone === "#fac724") x.tone = await toneOf(x.src); x.mini = await smallOf(x.src, 128, 0.7); x.small = await smallOf(x.src, 256, 0.8); if (x.body && x.aura) { for (const [px, q] of [[320, 0.82], [256, 0.75], [200, 0.7]]) { x.smallBody = await smallOf(x.body, px, q); x.smallAura = await smallOf(x.aura, 200, 0.7); if (x.smallBody.length + x.smallAura.length + String((x.tail && x.tail.src) || "").length < 46000) break; } } x.bv = 29; }
       for (let i = 0; i < o.list.length; i++) { const x = o.list[i]; if (x.eyes || x.eyesTried) continue; x.eyesTried = 1;
         const near = o.list.map((y, j) => ({ y, d: Math.abs(j - i) })).filter((r) => r.y.eyes && !r.y.eyes.borrowed).sort((a, b) => a.d - b.d)[0];
-        if (near) { x.eyes = await eyesAt(x.src, near.y.eyes.e); if (x.eyes) x.badge = await findBadge(x.src, x.eyes); } }
+        if (near) { x.eyes = await eyesAt(x.src, (await PA.fillPics(near.y.eyes)).e); if (x.eyes) x.badge = await findBadge(x.src, x.eyes); } }
       const sheet = o.list.filter((x) => /^Sheet look /.test(String(x.name || "")));
       const got = sheet.filter((x) => x.badge && x.badge.logo && x.badge.d), med = (a) => a.sort((m, n) => m - n)[a.length >> 1];
       if (got.length >= 3) { const hint = { c: [med(got.map((x) => x.badge.logo[0])), med(got.map((x) => x.badge.logo[1]))], d: med(got.map((x) => x.badge.d)) };
-        for (const x of sheet) if (!(x.badge && x.badge.logo)) { const b2 = await findBadge(x.body || x.src, x.eyes, hint); if (b2) x.badge = b2; } }
+        for (const x of sheet) if (!(x.badge && x.badge.logo)) { const f = await PA.fillPics(x), b2 = await findBadge(f.body || f.src, f.eyes, hint); if (b2) x.badge = b2; } }
       if (sheet.filter((x) => x.badge && x.badge.logo).length > sheet.filter((x) => Array.isArray(x.badge)).length) sheet.forEach((x) => { if (Array.isArray(x.badge)) x.badge = null; });
-      const v = Object.assign({}, G.petOwnLook, { list: o.list }); await chrome.storage.local.set({ petOwnLook: v }); G.petOwnLook = v; }
+      const v = Object.assign({}, G.petOwnLook, { list: o.list }); G.petOwnLook = await PA.saveLooks(v); }
     finally { eyesBusy = false; } }
   const avOf = (g) => (g && g.settings && g.settings.petLook === "own" && ownSrc(g) ? "own" : costumeFor(g && g.settings)); // "ranky", a costume, or "own"
   // An own look is shown only as an <img>, so code inside a pasted SVG never runs.
   let shineKey = "";
-  const draw = (m, wx, av, hs) => { if (av !== "own") return svg(m, wx, av, hs); const it = ownCur(G), k = it ? ownIdx(G) + ":" + String(it.src).length : "", sh = !!k && k !== shineKey; shineKey = k; return ownSvg(it, m, { shine: sh }); }; // ranky-art.js; a shine sweeps over a newly worn look // ranky-art.js: the same picture as the desktop Ranky
+  const draw = (m, wx, av, hs) => { if (av !== "own") return svg(m, wx, av, hs); const it = wear(ownCur(G)) || lastWorn, k = it ? ownIdx(G) + ":" + String(it.src).length : "", sh = !!k && k !== shineKey; shineKey = k; return ownSvg(it, m, { shine: sh }) || svg(m, wx, "ranky", hs); }; // ranky-art.js; a shine sweeps over a newly worn look // ranky-art.js: the same picture as the desktop Ranky
   // Task weather (weather.js, when it is on): sunglasses in the sun, an umbrella in rain or storms, a beanie in snow, sweat by the volcano.
   function wxKind() {
     const W = window.PcmWeather;
@@ -823,14 +836,13 @@
     for (const k of sets) { const xs = o.list.filter((x) => (x.set || "") === k); for (const g of [...new Set(xs.map((x) => x.group || ""))]) out.push(...xs.filter((x) => (x.group || "") === g)); }
     o.list = out; if (pk) o.pick = Math.max(0, out.indexOf(pk)); };
   // a look from a sheet that is already in your looks (same name in the same set, or the same picture)
-  const ownHas = (c) => ownSet(G).list.some((x) => (c.poses && x.poses && x.name && x.name === c.name && (!x.set || x.set === c.set)) || x.src === c.src);
+  const ownHas = (c) => ownSet(G).list.some((x) => (c.poses && x.poses && x.name && x.name === c.name && (!x.set || x.set === c.set)) || PA.samePic(x.src, c.src));
   async function putOwn(o) {
     ownGroup(o);
     if (!o.list.length) { await chrome.storage.local.remove("petOwnLook"); G.petOwnLook = null; setLook("plain"); ownOpen = true; paintCard(); return; }
-    if (o.list.reduce((a, x) => a + x.src.length, 0) > OWN_MAX * 5) throw new Error("Your looks together are over about 4 MB. Use smaller pictures (WebP or PNG under 300 KB each).");
+    if (o.list.reduce((a, x) => a + PA.picLen(x.src), 0) > OWN_MAX * 5) throw new Error("Your looks together are over about 4 MB. Use smaller pictures (WebP or PNG under 300 KB each).");
     const v = { list: o.list, byDay: !!o.byDay, turns: Number(o.turns) || 0, turnsMove: !!o.turnsMove && Number(o.turns) > 0, lists: o.lists || [], listOn: Number.isInteger(o.listOn) ? o.listOn : -1, pick: o.pick, at: Date.now() };
-    await chrome.storage.local.set({ petOwnLook: v });
-    G.petOwnLook = v; setLook("own"); ownOpen = true; paintCard(); // the picker shows the new list
+    G.petOwnLook = await PA.saveLooks(v); setLook("own"); ownOpen = true; paintCard(); // the picker shows the new list
   }
   async function saveOwn(src, name) {
     if (!OK_SRC.test(src)) throw new Error("Use a PNG, GIF, WebP, JPEG or SVG picture.");
@@ -850,7 +862,7 @@
       return y; });
     return { d, L, clean };
   }
-  const sameLook = (x, y) => (y.poses && x.poses && x.name && x.name === y.name && (!x.set || x.set === y.set)) || x.src === y.src;
+  const sameLook = (x, y) => (y.poses && x.poses && x.name && x.name === y.name && (!x.set || x.set === y.set)) || PA.samePic(x.src, y.src);
   const packGet = (id, head) => fetch("https://drive.usercontent.google.com/download?id=" + encodeURIComponent(id) + "&export=download&confirm=t", { credentials: "omit", cache: "no-store", headers: head ? { Range: "bytes=0-15" } : {} });
   // Team looks arrive by themselves for anyone who has used Get team looks. A 16-byte request tells when the shared file last changed;
   // only then is it downloaded. teamLooksGot.keys = every look offered so far, so one you removed stays removed.
@@ -868,10 +880,9 @@
     const has = (y) => o.list.some((x) => sameLook(x, y)), used = was ? !was.no : clean.filter(has).length >= 3; // older versions kept no note: having 3 of the team's looks means it was used
     const keys = new Set(((was && was.keys) || []).concat(clean.map(ownKey))), old = new Set((was && was.keys) || []);
     const add = used ? clean.filter((y) => !old.has(ownKey(y)) && !has(y)) : [];
-    const room = OWN_MAX * 5 - o.list.reduce((n, x) => n + x.src.length, 0); while (add.length && add.reduce((n, x) => n + x.src.length, 0) > room) keys.delete(ownKey(add.pop())); // the same limit as adding by hand
+    const room = OWN_MAX * 5 - o.list.reduce((n, x) => n + PA.picLen(x.src), 0); while (add.length && add.reduce((n, x) => n + x.src.length, 0) > room) keys.delete(ownKey(add.pop())); // the same limit as adding by hand
     const put = { teamLooksGot: { id: p.id, mod, keys: [...keys], no: !used } };
-    if (add.length) put.petOwnLook = Object.assign({}, g2.petOwnLook, { list: o.list.concat(add), at: Date.now() });
-    await chrome.storage.local.set(put);
+    if (add.length) await PA.saveLooks(Object.assign({}, g2.petOwnLook, { list: o.list.concat(add), at: Date.now() }), put); else await chrome.storage.local.set(put);
     if (add.length) say(add.length + " new team look" + (add.length === 1 ? "" : "s") + " added: " + add.slice(0, 3).map((x) => x.name).join(", ") + (add.length > 3 ? "\u2026" : ""), 8000);
   }
   const teamLooksTick = () => { if (navigator.onLine !== false) navigator.locks.request("pcm-team-looks", { ifAvailable: true }, (l) => (l ? teamLooksAuto() : null)).catch(() => {}); }; // one tab at a time
@@ -1217,8 +1228,8 @@
   // pinned looks: one click wears it, Ctrl+click adds/removes it from the looks Ranky takes turns through
   const pinPicks = () => { const o = ownSet(G), cur = avOf(G) === "own" ? ownIdx(G) : -1, rot = o.byDay || o.turns > 0;
     const chain = rot ? ownChainArt(o).filter((i) => o.list[i]) : [], show = chain.concat(o.list.map((x, i) => i).filter((i) => o.list[i].pin && !chain.includes(i))); // every marked look (in switching order), then pinned ones
-    return show.map((i) => { const x = o.list[i]; return '<button type="button" data-pin="' + i + '" class="' + (rot && x.day ? "turn" : "") + '"' + (rot && x.day ? ' data-turn="' + (ownChainArt(o).indexOf(i) + 1) + '"' : "") + ' title="' + esc((x.name || "Pinned look") + " - click to wear, Ctrl+click to mark or unmark it for switching") + '" aria-pressed="' + (i === cur) + '"><img class="rk-ownpick" src="' + esc(x.mini || x.src) + '" alt="" /><small>' + esc(String(x.name || "Pinned").split(" ")[0].slice(0, 12)) + "</small></button>"; }).join(""); };
-  const ownPick = () => pinPicks() + (ownSrc(G) ? '<button type="button" data-look="own" title="Your own look' + (ownSet(G).byDay ? "s (they change with your day)" : "") + '" aria-pressed="' + (lookNow() === "own") + '"><img class="rk-ownpick" src="' + esc(ownSrc(G)) + '" alt="" /><small>Mine</small></button><button type="button" data-ownx title="Remove all your own looks (asks once more)"><b class="rk-ownplus">\u2715</b><small>Remove</small></button>' : "")
+    return show.map((i) => { const x = o.list[i]; return '<button type="button" data-pin="' + i + '" class="' + (rot && x.day ? "turn" : "") + '"' + (rot && x.day ? ' data-turn="' + (ownChainArt(o).indexOf(i) + 1) + '"' : "") + ' title="' + esc((x.name || "Pinned look") + " - click to wear, Ctrl+click to mark or unmark it for switching") + '" aria-pressed="' + (i === cur) + '"><img class="rk-ownpick" ' + picAttr(x.mini || x.src) + ' alt="" /><small>' + esc(String(x.name || "Pinned").split(" ")[0].slice(0, 12)) + "</small></button>"; }).join(""); };
+  const ownPick = () => pinPicks() + (ownSrc(G) ? '<button type="button" data-look="own" title="Your own look' + (ownSet(G).byDay ? "s (they change with your day)" : "") + '" aria-pressed="' + (lookNow() === "own") + '"><img class="rk-ownpick" ' + picAttr(ownSrc(G)) + ' alt="" /><small>Mine</small></button><button type="button" data-ownx title="Remove all your own looks (asks once more)"><b class="rk-ownplus">\u2715</b><small>Remove</small></button>' : "")
     + '<button type="button" data-ownadd title="Use your own pictures or SVG for Ranky (stays on this computer)"><b class="rk-ownplus">＋</b><small>My own</small></button>';
   // The list of your looks: Stay on one look / Change through my day, then the looks: click one to wear it, ◀ earlier, ✕ remove, In my day.
   const ownList = () => { const o = ownSet(G), n = o.list.length, goal = dayGoal(G), cur = ownIdx(G), ch = ownChainArt(o); if (!n) return "";
@@ -1244,7 +1255,7 @@
     const sets = [...new Set(o.list.map((x) => x.set || ""))];
     const tick = n > 1 ? row("Mark a group", '<select data-owntickset aria-label="Which looks"><option value="*">All sets</option>' + sets.map((s) => '<option value="' + esc(s) + '">' + esc(s || "My other looks") + "</option>").join("") + '</select><select data-owntickwho aria-label="Who"><option value="*">Everyone</option><option>Men</option><option>Women</option><option value="pin">Pinned \u2605</option></select><button type="button" class="pri" data-owntick>Mark these</button><button type="button" data-owntickno>Clear marks</button>') : "";
     const find = o.list.length > 6 ? '<input type="search" class="rk-ownq" data-ownq placeholder="Search your looks (name, set, men, women)" aria-label="Search your looks" value="' + esc(ownQ) + '" />' : "";
-    return mode + moves.replace("__TICK__", () => tick) + find + '<div class="rk-ownlist">' + o.list.map((x, i) => owngrp(o.list, i) + '<div class="rk-ownit' + (i === cur ? " on" : "") + (rot && x.day ? " turn" : "") + '"' + (rot && x.day ? ' data-turn="' + (ownChainArt(o).indexOf(i) + 1) + '"' : "") + ' data-find="' + esc([x.name, x.set, x.group, x.note].filter(Boolean).join(" ").toLowerCase()) + '"><button type="button" data-ownuse="' + i + '" title="' + esc((x.name || "My look") + (x.note ? ": " + x.note : "")) + '"><img src="' + esc(x.src) + '" alt="" draggable="false" /></button><small>' + (day && ch.length > 1 && ch.includes(i) ? (ch.indexOf(i) ? "from " + (goal ? hm(goal * ch.indexOf(i) / (ch.length - 1)) : Math.round(100 * ch.indexOf(i) / (ch.length - 1)) + "%") : "start") : esc(x.group ? String(x.name || i + 1) : String(i + 1))) + "</small><span>" + (i && (o.list[i - 1].set || "") === (x.set || "") ? '<button type="button" data-ownup="' + i + '" title="Move one place earlier (switching order)">\u25C0</button>' : "") + '<button type="button" data-ownpin="' + i + '" class="' + (x.pin ? "on" : "") + '" title="' + (x.pin ? "Unpin" : "Pin to the top of this card and the desktop Look menu") + '">' + (x.pin ? "\u2605" : "\u2606") + '</button><button type="button" data-owndel="' + i + '" title="Remove this look">\u2715</button></span>' + (x.poses ? '<select data-ownstay="' + i + '" title="' + esc(x.note || "Plays its poses") + '">' + [[0, "Poses: all 4"], [1, "Pose: 1 only"], [2, "Pose: 2 only"], [3, "Pose: 3 only"], [4, "Pose: 4 only"]].map(([v, t]) => '<option value="' + v + '"' + ((Number(x.stay) || 0) === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>" : '<select data-ownmove="' + i + '" title="What this look does for its special move">' + [["power", "Power up"], ["jump", "Jump"], ["ball", "Energy ball"], ["orbit", "Orbit"], ["sparks", "Sparks"]].map(([v, t]) => '<option value="' + v + '"' + ((x.move || "power") === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>") + (day || turns ? "<label class=\"rk-ownstep\" title=\"Use this look when Ranky changes looks\"><input type=\"checkbox\" data-ownstep=\"" + i + "\"" + (x.day ? " checked" : "") + " /> " + (day ? "In my day" : "In turns") + "</label>" : "") + "</div>").join("") + "</div>"; };
+    return mode + moves.replace("__TICK__", () => tick) + find + '<div class="rk-ownlist">' + o.list.map((x, i) => owngrp(o.list, i) + '<div class="rk-ownit' + (i === cur ? " on" : "") + (rot && x.day ? " turn" : "") + '"' + (rot && x.day ? ' data-turn="' + (ownChainArt(o).indexOf(i) + 1) + '"' : "") + ' data-find="' + esc([x.name, x.set, x.group, x.note].filter(Boolean).join(" ").toLowerCase()) + '"><button type="button" data-ownuse="' + i + '" title="' + esc((x.name || "My look") + (x.note ? ": " + x.note : "")) + '"><img ' + picAttr(x.src) + ' alt="" draggable="false" /></button><small>' + (day && ch.length > 1 && ch.includes(i) ? (ch.indexOf(i) ? "from " + (goal ? hm(goal * ch.indexOf(i) / (ch.length - 1)) : Math.round(100 * ch.indexOf(i) / (ch.length - 1)) + "%") : "start") : esc(x.group ? String(x.name || i + 1) : String(i + 1))) + "</small><span>" + (i && (o.list[i - 1].set || "") === (x.set || "") ? '<button type="button" data-ownup="' + i + '" title="Move one place earlier (switching order)">\u25C0</button>' : "") + '<button type="button" data-ownpin="' + i + '" class="' + (x.pin ? "on" : "") + '" title="' + (x.pin ? "Unpin" : "Pin to the top of this card and the desktop Look menu") + '">' + (x.pin ? "\u2605" : "\u2606") + '</button><button type="button" data-owndel="' + i + '" title="Remove this look">\u2715</button></span>' + (x.poses ? '<select data-ownstay="' + i + '" title="' + esc(x.note || "Plays its poses") + '">' + [[0, "Poses: all 4"], [1, "Pose: 1 only"], [2, "Pose: 2 only"], [3, "Pose: 3 only"], [4, "Pose: 4 only"]].map(([v, t]) => '<option value="' + v + '"' + ((Number(x.stay) || 0) === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>" : '<select data-ownmove="' + i + '" title="What this look does for its special move">' + [["power", "Power up"], ["jump", "Jump"], ["ball", "Energy ball"], ["orbit", "Orbit"], ["sparks", "Sparks"]].map(([v, t]) => '<option value="' + v + '"' + ((x.move || "power") === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>") + (day || turns ? "<label class=\"rk-ownstep\" title=\"Use this look when Ranky changes looks\"><input type=\"checkbox\" data-ownstep=\"" + i + "\"" + (x.day ? " checked" : "") + " /> " + (day ? "In my day" : "In turns") + "</label>" : "") + "</div>").join("") + "</div>"; };
   const ownForm = () => '<div class="rk-ownform"' + (ownOpen ? "" : " hidden") + '>' + ownList() + '<small>Your own looks for Ranky, as many as you like. With Drive Sync signed in they are saved to your Google Drive, so a new computer or a reinstall gets them back (removed ones stay removed). Not shared with the team hub. Use only pictures you made or have the right to use.</small>'
     + (Array.isArray(G.rankyPromptSheets) && G.rankyPromptSheets.length ? '<label class="rk-cutas">Cut as <select data-sheetas aria-label="Which prompt the picture was made from"><option value="-1">Plain sheet</option>' + G.rankyPromptSheets.map((p, i) => '<option value="' + i + '"' + (sheetAs === i ? " selected" : "") + ">" + esc(p.series + ": " + p.names.join(", ")) + "</option>").join("") + "</select></label>" : "")
     + '<label class="rk-ownfile">Split a sheet of looks <input type="file" data-ownsheet multiple accept="image/png,image/gif,image/webp,image/jpeg,.zip,application/zip" /></label>' + sheetBox()
@@ -1268,6 +1279,7 @@
     + '<textarea rows="3" spellcheck="false" placeholder="…or paste SVG code (&lt;svg …&gt; … &lt;/svg&gt;)"></textarea>'
     + '<div class="rk-ownbtns"><span class="rk-ownmsg" aria-live="polite">' + esc(ownMsgT) + "</span>" + (ownSrc(G) ? '<button type="button" data-ownrm>Remove all mine</button>' : "") + '<button type="button" data-ownsave>Add this look</button></div></div>';
   const costumePicks = () => Object.keys(COSTUMES).map((k) => '<button type="button" data-look="c:' + k + '" title="' + esc(COSTUMES[k].name) + '" aria-pressed="' + (lookNow() === "c:" + k) + '">' + svg("happy", "", k, 0) + "<small>" + esc(COSTUMES[k].name) + "</small></button>").join("");
+  let sizeKey = "";
   function paint() {
     const now = Date.now(), off = !!(G.settings && G.settings.petOff);
     row.hidden = off;
@@ -1281,22 +1293,23 @@
     const wx = wxKind(), av = avOf(G), hs = 0, look = m + "|" + wx + "|" + av + (av === "own" ? ownIdx(G) + ":" + !!((ownCur(G) || {}).eyes) : ""); // an own look redraws when the day moves it on
     row.classList.toggle("calm", !!(G.settings && G.settings.petCalm)); // Calm Ranky (General › Features), at once
     if (m0 !== sentMood || now - sentAt > 600000) { sentMood = m0; sentAt = now; chrome.storage.local.set({ rankyMood: { mood: m0, at: now } }).catch(() => {}); } // the desktop Ranky shows the same face
-    if (look !== mood) {
-      mood = look; me.innerHTML = draw(m, wx, av, hs) + conf;
+    if (look !== mood && (av !== "own" || wear(ownCur(G)))) { // its pictures are still loading: the look before stays until they are in
+      mood = look; me.innerHTML = draw(m, wx, av, hs) + conf; if (av === "own") wearNext();
       me.title = (av === "ranky" ? "" : "Look: " + (av === "own" ? "your own" : COSTUMES[av].name) + " - change it on my card\n") + "Drag me around, double-click for a trick"; for (const k of ["happy", "worried", "alert", "sleepy", "party", "anxious", "sad", "angry", "annoyed", "tired", "relax"]) row.classList.toggle(k, k === m); 
     }
-    sizeUp();
-    badge.hidden = !live.length; badge.textContent = String(live.length);
+    const put = (e, h) => { if (e._h !== h) { e._h = h; e.innerHTML = h; } }; // only real changes: every redraw wakes the page's watchers
+    badge.hidden = !live.length; put(badge, String(live.length));
     // The bubble: a fresh line (a click, a party), else the top nudge that isn't snoozed.
     const top = live[0];
-    if (lineUntil > now) { bub.hidden = false; bub.innerHTML = esc(line) + '<button type="button" class="x" aria-label="Close">×</button>'; bub.dataset.key = ""; }
-    else if (top) { bub.hidden = false; bub.innerHTML = esc(top.ico + " " + top.text) + '<button type="button" class="x" aria-label="Quiet for 2 hours" title="Quiet for 2 hours">×</button>'; bub.dataset.key = top.key; shownKey = top.key; }
+    if (lineUntil > now) { bub.hidden = false; put(bub, esc(line) + '<button type="button" class="x" aria-label="Close">×</button>'); bub.dataset.key = ""; }
+    else if (top) { bub.hidden = false; put(bub, esc(top.ico + " " + top.text) + '<button type="button" class="x" aria-label="Quiet for 2 hours" title="Quiet for 2 hours">×</button>'); bub.dataset.key = top.key; shownKey = top.key; }
     else { // nothing needs you: a line from Ranky and today's numbers
       if (!idleLine || idleMood !== m) { idleLine = pick(LINES[m] || LINES.happy); idleMood = m; }
       const st = G.clickupState || {}, sp = Number(st.spentMs) || 0, es = Number(st.estimateMs) || 0;
       bub.hidden = false; bub.dataset.key = "";
-      bub.innerHTML = esc(idleLine) + (sp || es ? '<span class="sub">Today: ' + esc(hm(sp)) + " tracked" + (es ? " of " + esc(hm(es)) + " planned" : "") + "</span>" : "");
+      put(bub, esc(idleLine) + (sp || es ? '<span class="sub">Today: ' + esc(hm(sp)) + " tracked" + (es ? " of " + esc(hm(es)) + " planned" : "") + "</span>" : ""));
     }
+    const sk = [nav.clientHeight, bub._h, badge.hidden, document.documentElement.className].join("|"); if (sk !== sizeKey) { sizeKey = sk; sizeUp(); } // the sidebar's own changes are watched separately
     if (!card.hidden) paintNudges();
   }
   function say(t, ms) { line = t; lineUntil = Date.now() + (ms || 5000); paint(); setTimeout(paint, (ms || 5000) + 50); }
@@ -1702,7 +1715,7 @@
   }
   let lookOpen = false; // the look picker stays folded until 🎨 is pressed
   // a repaint (another look picked, a pin) keeps the look list where it was scrolled
-  function paintCard() { const pk0 = card.querySelector(".pick"), keep = [card.scrollTop, pk0 ? pk0.scrollTop : 0]; paintCard0(); card.scrollTop = keep[0]; const pk1 = card.querySelector(".pick"); if (pk1) pk1.scrollTop = keep[1]; }
+  function paintCard() { const pk0 = card.querySelector(".pick"), keep = [card.scrollTop, pk0 ? pk0.scrollTop : 0]; paintCard0(); picsIn(); card.scrollTop = keep[0]; const pk1 = card.querySelector(".pick"); if (pk1) pk1.scrollTop = keep[1]; }
   function paintCard0() {
     card.innerHTML = '<button type="button" class="pet-grip" title="Drag to make the chat bigger (double-click: normal size)" aria-label="Resize the chat"></button>' + '<div class="pc-hd"><span class="pc-av" aria-hidden="true">' + svg("happy", "", avOf(G), 0) + '</span><div class="pc-tt"><h4>Ranky</h4><small>Your work helper</small></div><span class="pc-hb">' +
       '<button type="button" data-looks title="Change my look" aria-label="Change my look" aria-pressed="' + lookOpen + '">' + ICON.look + "</button>" +
@@ -1757,7 +1770,7 @@
     const msgAt = (f) => { const el = ownMsgAt && f ? f.querySelector(ownMsgAt) : null; return el ? el.closest(".rk-share,.rk-linkimp,.rk-pmout,.rk-pmform,.rk-row,.rk-ownbtns,label") || el : null; };
     const msgPut = () => { const f = card.querySelector(".rk-ownform"); if (!f) return; f.querySelectorAll(".rk-btnmsg").forEach((e) => e.remove()); const at = msgAt(f), bot = card.querySelector(".rk-ownform .rk-ownmsg"); if (bot) bot.textContent = at ? "" : ownMsgT; if (!at || !ownMsgT) return; const m = document.createElement("span"); m.className = "rk-btnmsg"; m.setAttribute("aria-live", "polite"); m.textContent = ownMsgT; at.appendChild(m); };
     const om = (t) => { ownMsgT = String(t || ""); msgPut(); clearTimeout(ownMsgTo); ownMsgTo = setTimeout(() => { ownMsgT = ""; msgPut(); }, 15000); };
-    if (of) { const mark = (e) => { const el = e.target.closest("button,select,input[type=file]"); if (!el) return; const a = [...el.attributes].find((x) => x.name.startsWith("data-")); ownMsgAt = a ? "[" + a.name + (a.value ? '="' + a.value.replace(/"/g, "") + '"' : "") + "]" : ""; };
+    if (of) { const mark = (e) => { const el = e.target.closest("button,select,input[type=file]"); if (!el) return; if (el.closest(".rk-ownit")) { ownMsgAt = ""; return; } /* no room in a look's small buttons: the bottom line shows it */ const a = [...el.attributes].find((x) => x.name.startsWith("data-")); ownMsgAt = a ? "[" + a.name + (a.value ? '="' + a.value.replace(/"/g, "") + '"' : "") + "]" : ""; };
       of.addEventListener("click", mark, true); of.addEventListener("change", mark, true); msgPut(); }
     card.querySelector("[data-ownadd]").onclick = () => { ownOpen = of.hidden; of.hidden = !of.hidden; };
     const ownDo = (fn) => async () => { try { const o = ownSet(G); fn(o); await putOwn(o); } catch (e) { om(String((e && e.message) || e)); } };
@@ -1806,7 +1819,7 @@
     sh.onchange = () => takeSheets(sh.files);
     const sas = of.querySelector("[data-sheetas]"); if (sas) sas.onchange = () => { sheetAs = Number(sas.value); };
     // Export my looks / Import looks: one file with every look and saved list; importing adds only what you don't have
-    const ex = of.querySelector("[data-ownexport]"); if (ex) ex.onclick = () => { const o = ownSet(G), S0 = G.settings || {}, data = { pcmLooks: 1, at: Date.now(), look: { list: o.list.map((x) => Object.assign({}, x, { day: false, pin: false })), lists: o.lists, turns: o.turns, turnsMove: o.turnsMove },
+    const ex = of.querySelector("[data-ownexport]"); if (ex) ex.onclick = async () => { const o = await PA.fillPics(ownSet(G)); if (PA.refsIn(o).length) return om("Some pictures could not be read. Reload the page and try again."); const S0 = G.settings || {}, data = { pcmLooks: 1, at: Date.now(), look: { list: o.list.map((x) => Object.assign({}, x, { day: false, pin: false })), lists: o.lists, turns: o.turns, turnsMove: o.turnsMove },
         prefs: { byDay: o.byDay, turns: o.turns, turnsMove: o.turnsMove, list: o.lists[o.listOn] ? o.lists[o.listOn].name : "", moveMs: S0.petMoveMs, moveEvery: S0.petMoveEvery, moveDone: S0.petMoveDone, moveOver: S0.petMoveOver } };
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" })); a.download = "ranky-looks.json"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); om("Saved ranky-looks.json (" + o.list.length + " looks). Share it: others use Import looks."); };
     const takeLooks = async (txt) => { const { d, L, clean } = readLooks(txt);
@@ -2073,6 +2086,9 @@
   const KEYS = ["rankyAct", "petOwnLook", "automationTab", "rankyPackFile", "teamLooksPack", "rankyPromptSheets", "rankyNvImgModel", "rankyFollow", "teamDocs", "settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "petSnooze", "meetMine", "rankyFeed", "rankySeen", "rankyFeel"];
   async function load() {
     G = await chrome.storage.local.get(KEYS).catch(() => ({}));
+    react();
+  }
+  function react() {
     const dc = doneCount(G.clickupState);
     if (lastDone != null && dc > lastDone) { partyUntil = Date.now() + 4000; say(pick(LINES.party), 4000); if ((G.settings || {}).petMoveDone !== false) setTimeout(() => trick("special"), 300); setTimeout(paint, 4100); }
     lastDone = dc;
@@ -2080,13 +2096,14 @@
     paint();
     fillEyes();
   }
-  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && KEYS.some((k) => ch[k])) load(); });
+  chrome.storage.onChanged.addListener((ch, area) => { const ks = area === "local" && G.settings ? KEYS.filter((k) => ch[k]) : []; if (ks.length) { G = Object.assign({}, G); for (const k of ks) G[k] = ch[k].newValue; react(); } else if (area === "local" && KEYS.some((k) => ch[k])) load(); }); // only what changed is taken over, not everything read again
+  new MutationObserver(picsIn).observe(card, { attributes: true, attributeFilter: ["hidden"] });
   setInterval(paint, 30000); // minutes to a meeting, work hours
   let turnIdx = -2; // Take turns (as short as 30 sec): repaint the moment the next look is due, not at the 30 s paint
   setInterval(() => { if (avOf(G) !== "own") return; const o = ownSet(G); if (!(Number(o.turns) > 0) || o.byDay) { turnIdx = -2; return; } const k = ownIdx(G); const nw = card.querySelector(".rk-ownnow"); if (nw) { const h = ownNowInner(); if (nw.innerHTML !== h) nw.innerHTML = h; }
     if (turnIdx !== -2 && k !== turnIdx) { card.querySelectorAll(".rk-ownit").forEach((it) => { const b = it.querySelector("[data-ownuse]"); it.classList.toggle("on", !!b && +b.dataset.ownuse === k); }); card.querySelectorAll("[data-pin]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.pin === k))); paint(); lastSwitchAt = Date.now(); if (!(G.settings || {}).petCalm) setTimeout(() => trick("special"), 50); } turnIdx = k; }, 100); // each switch plays the new look's Move
   let autoMoveAt = 0; // Moves › Play its moves every N minutes (0 = off)
-  setInterval(() => { const st = G.settings || {}, e = Number(st.petMoveEvery) || 0, m = e === -1 ? (moveMs() + 1000) / 60000 : e, slot = m > 0 ? Math.floor(Date.now() / (m * 60000)) : 0; const ow = ownSet(G); if (!m || st.petCalm || document.hidden || (avOf(G) === "own" && ow.turnsMove && ow.turns > 0 && !ow.byDay)) { autoMoveAt = slot; return; } if (slot !== autoMoveAt) { if (autoMoveAt) setTimeout(() => { if (Date.now() - lastSwitchAt > 1500) trick("special"); }, 300); autoMoveAt = slot; } }, 200); // a look switch on the same moment already plays the Move // switching each Move already plays it: a second start would restart it mid-Move
+  setInterval(() => { const st = G.settings || {}, e = Number(st.petMoveEvery) || 0, m = e === -1 ? (moveMs() + 1000) / 60000 : e, slot = m > 0 ? Math.floor(Date.now() / (m * 60000)) : 0; const ow = ownSet(G); if (!m || st.petCalm || document.hidden || (!document.hasFocus() && !me.querySelector(".rk-mv-poses")) || (avOf(G) === "own" && ow.turnsMove && ow.turns > 0 && !ow.byDay)) { autoMoveAt = slot; return; } if (slot !== autoMoveAt) { if (autoMoveAt) setTimeout(() => { if (Date.now() - lastSwitchAt > 1500) trick("special"); }, 300); autoMoveAt = slot; } }, 200); // a look switch on the same moment already plays the Move // switching each Move already plays it: a second start would restart it mid-Move
   document.body.appendChild(root);
   nav.appendChild(row);
   // Any search (Ctrl K, the search bar, Ranky's Ask): the big Ranky joins it, unless the pet is hidden.
@@ -2104,18 +2121,33 @@
   const calm = () => !!(G.settings && G.settings.petCalm);
   // Ranky is drawn 15 times a second (30 while he does something) instead of at the screen's full rate, which kept a whole
   // CPU core busy on fast screens. Each animation is paused and moved along by hand, so it lasts as long as before.
-  let drawnAt = performance.now();
+  // Every step makes Chrome redraw the page, so while nothing happens he moves for 2.5 s, then rests 7.5 s (never with his
+  // eyes shut), and rests all the time while you work in another window.
+  let drawnAt = performance.now(), movedAt = 0, restAt = 0;
+  const drawn = ["pet-row", "pet-big", "pet-fly", "pet-card"].map((c) => document.getElementsByClassName(c)); // live lists: no search through the whole page on every step
   (function draw15() {
     const now = performance.now(), d = Math.min(1000, now - drawnAt); drawnAt = now;
     let any = false;
-    if (!document.hidden) for (const box of document.querySelectorAll(".pet-row, .pet-big, .pet-fly, .pet-card")) for (const a of box.getAnimations({ subtree: true })) {
+    const busy = /\b(rk-(?!nologo)|bounce|land)/.test(me.className) || !!drawn[1].length || !!drawn[2].length || row.classList.contains("party");
+    const awake = busy || (document.hasFocus() && (row.matches(":hover") || now - restAt > 7500));
+    let shut = false;
+    if (!document.hidden) for (const l of drawn) for (const box of l) if (!box.hidden) for (const a of box.getAnimations({ subtree: true })) {
       if (!a.animationName) continue; // transitions
-      any = true;
+      const t = Number(a.currentTime) || 0, tm = a.effect.getComputedTiming();
+      if (t >= tm.endTime) continue; // over (it only holds its last picture)
       if (a.playState !== "paused") a.pause();
-      a.currentTime = (Number(a.currentTime) || 0) + d;
+      if (/^rkOP\d$/.test(a.animationName)) { // 4 pictures one after another: a step only when the picture changes
+        any = true; a._at = (a._at || 0) + d; const f = a._at / tm.duration, ph = f < .195 ? .1 : f < .455 ? .3 : f < .725 ? .6 : f < 1 ? .85 : 1;
+        if (a._ph !== ph) { a._ph = ph; a.currentTime = ph * tm.duration; }
+        continue;
+      }
+      if (/Blink$/.test(a.animationName) && tm.progress > .9) shut = true;
+      else if (!awake) continue;
+      any = true;
+      a.currentTime = t + d;
     }
-    const busy = /\b(rk-(?!nologo)|bounce|land)/.test(me.className) || !!document.querySelector(".pet-fly");
-    setTimeout(draw15, document.hidden ? 1000 : !any ? 200 : busy ? 33 : 66);
+    if (busy || !awake) movedAt = now; else if (now - movedAt > 2500 && !shut && !row.matches(":hover")) restAt = movedAt = now;
+    setTimeout(draw15, document.hidden ? 1000 : !any ? 200 : !busy ? 66 : me.querySelector(".rk-mv-poses") && !drawn[1].length && !drawn[2].length ? 120 : 33); // a look with poses only swaps pictures
   })();
   const HELLO = ["Hi, I'm Ranky! 👋", "Hey! Click me if you need anything 🙂", "Still here, keeping an eye on your day 👀", "Hi again! 👋", "Need a hand? Just ask 🙂"];
   let helloN = 0;

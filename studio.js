@@ -39,7 +39,8 @@
   function paintTitle() {
     const b = nav.querySelector("[data-tab].on"), t = main.querySelector(".st-title");
     const sub = document.querySelector('.panel[data-panel="bulk"].on, .panel[data-panel="hub"].on'); // pages inside General / Guide & Help
-    if (t) t.textContent = sub ? LABEL[sub.dataset.panel] : (b && (LABEL[b.dataset.tab] || b.textContent.trim())) || "Dashboard";
+    const tx = sub ? LABEL[sub.dataset.panel] : (b && (LABEL[b.dataset.tab] || b.textContent.trim())) || "Dashboard";
+    if (t && t.textContent !== tx) t.textContent = tx; // writing the same text again wakes every watcher on the page
   }
   function paintHealth() {
     const pill = main.querySelector(".st-health > button");
@@ -142,7 +143,7 @@
     window.addEventListener("resize", placeMarker);
     offFns.push(() => window.removeEventListener("resize", placeMarker));
     // ---- keep them current ----
-    const tabObs = new MutationObserver(() => { paintFold(); const wx = nav.querySelector(".pcm-wx-chip"); if (wx && !wx.style.order) order(wx, 89); placeMarker(); paintTitle(); });
+    const tabObs = new MutationObserver((recs) => { if (recs.every((r) => r.target.closest && r.target.closest(".pet-row"))) return; paintFold(); const wx = nav.querySelector(".pcm-wx-chip"); if (wx && !wx.style.order) order(wx, 89); placeMarker(); paintTitle(); });
     tabObs.observe(nav, { subtree: true, attributes: true, attributeFilter: ["class"], childList: true });
     obs.push(tabObs);
     const strip = document.getElementById("statusStrip");

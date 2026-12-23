@@ -2,6 +2,13 @@
 
 ## v4.8.3
 
+- Google Calendar is open to everyone now: press Connect Google Calendar once in Reminders, and it uses the Google account of your ClickUp email. Use another account or Change account picks a different one. If Google says it hasn't verified the app, click Advanced, then the "Go to…" link, then Continue.
+- Reminders › Meetings: every meeting for the next 60 days in one list, by day, your own and your team's, with Join or Open.
+- Meetings: choose how long before each one you are reminded (5 minutes to 1 hour), and get a notice when a meeting is added, moved or cancelled. Your calendar is read every 5 minutes.
+- If Google Calendar signs itself out, you are told, instead of meetings quietly not coming in.
+- The extension uses less memory and processor time, most of all with many Ranky looks: with 120 looks it settles at about 150 MB instead of 220 MB. Pictures are loaded only when shown, in the same quality.
+- The Dashboard rests while you work in another window: Ranky, the progress bars and the tracking dot no longer redraw all the time.
+- Ranky's looks: a message such as "Saved ranky-looks.json" no longer appears inside a look's small button.
 - Desktop Ranky: right-click › Bounce turns the steady up and down (and the waves and jumps on its own) on or off. It starts unticked, so Ranky stands still unless you tick it; notices, moves and dragging work as before.
 - Teams opens with Side by side, and it is the first choice in the row. Everyone starts on it once; a view you pick after that stays.
 - Desktop Ranky with Take turns: some looks could turn blurry after the extension was reloaded while ClickUp Tracker was closed. That no longer happens, and all looks are sent again once in full quality.

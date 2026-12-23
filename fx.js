@@ -11,7 +11,7 @@
   html.fx-liquid .cu-fill, html.fx-liquid .cu-fill2 { position: relative; overflow: hidden; transition: width .9s cubic-bezier(.22,1,.36,1); }
   html.fx-liquid .cu-fill::after, html.fx-liquid .cu-fill2::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 45%;
     background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.38), rgba(255,255,255,0));
-    transform: translateX(-100%); animation: pcm-flow 2.8s ease-in-out infinite; will-change: transform; }
+    transform: translateX(-100%); animation: pcm-flow 2.8s ease-in-out 2; } /* twice when a bar appears or is redrawn, then it rests: endless ones kept a third of a CPU core busy */
   html.fx-liquid .cu-fill.met::after, html.fx-liquid .cu-fill2.met::after { animation-duration: 1.8s; }
   /* Dark mode's bar colours are light, so the band needs to be brighter to show. */
   html.fx-liquid[data-theme="dark"] .cu-fill::after, html.fx-liquid[data-theme="dark"] .cu-fill2::after { width: 38%;

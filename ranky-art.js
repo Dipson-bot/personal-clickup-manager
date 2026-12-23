@@ -276,8 +276,39 @@
     "@keyframes rkOFlare{0%,100%{transform:none;filter:none}50%{transform:scale(1.35);filter:brightness(1.8)}}" +
     "@keyframes rkOBurst{0%{opacity:.95;transform:scale(.35)}100%{opacity:0;transform:scale(1.7)}}" +
     "";
+  // Pictures are kept one by one ("rkp:<ref>"); "petOwnLook" only holds a short reference to each ("@<hash>.<length>"), so
+  // reading or changing the list doesn't load 30 MB of pictures into every page. A picture written out in full still works anywhere.
+  const REF = /^@[0-9a-z]+\.\d+$/, isRef = (s) => typeof s === "string" && REF.test(s), isPic = (s) => OWN_OK.test(s) || REF.test(s);
+  const picLen = (s) => (isRef(s) ? Number(s.slice(s.indexOf(".") + 1)) : String(s || "").length);
+  const refOf = (s) => { if (typeof s !== "string" || !OWN_OK.test(s)) return s; let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return "@" + (4294967296 * (2097151 & b) + (a >>> 0)).toString(36) + "." + s.length; };
+  const samePic = (a, b) => a === b || (picLen(a) === picLen(b) && refOf(a) === refOf(b));
+  const each = (v, fn) => (typeof v === "string" ? fn(v) : Array.isArray(v) ? v.map((x) => each(x, fn)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, each(x, fn)])) : v);
+  const refsIn = (v) => { const r = new Set(); each(v, (s) => { if (isRef(s)) r.add(s); return s; }); return [...r]; };
+  const fillWith = (v, pics) => each(v, (s) => (isRef(s) && pics[s]) || s);
+  const picsOf = async (refs) => { const l = [...new Set(refs)].filter(isRef), got = l.length ? await g.chrome.storage.local.get(l.map((r) => "rkp:" + r)) : {}; return Object.fromEntries(l.filter((r) => got["rkp:" + r]).map((r) => [r, got["rkp:" + r]])); };
+  const fillPics = async (v) => fillWith(v, await picsOf(refsIn(v))); // a picture that is gone keeps its reference (never drawn)
+  const looksLock = (fn) => (g.navigator && g.navigator.locks ? g.navigator.locks.request("pcm-looks", fn) : fn());
+  // shortcut: before Chrome 130 the stored names can't be listed, so every picture is written again and removed ones stay on the disk
+  const picKeys = async () => (g.chrome.storage.local.getKeys ? new Set((await g.chrome.storage.local.getKeys()).filter((k) => k.startsWith("rkp:"))) : null);
+  async function putLooks(o, extra) {
+    const S = g.chrome.storage.local, have = await picKeys(), done = new Set(); let part = {}, size = 0;
+    const jobs = [], lite = each(o, (s) => { const r = refOf(s); if (r !== s && !done.has(r)) { done.add(r); if (!have || !have.has("rkp:" + r)) jobs.push([r, s]); } return r; });
+    for (const [r, s] of jobs) { part["rkp:" + r] = s; size += s.length; if (size > 4e6) { await S.set(part); part = {}; size = 0; } }
+    if (size) await S.set(part);
+    if (have && Array.isArray(lite.list)) lite.list = lite.list.filter((x) => !x || !isRef(x.src) || done.has(x.src) || have.has("rkp:" + x.src)); // removed in another tab meanwhile
+    await S.set(Object.assign({}, extra, { petOwnLook: lite })); // last: until here the old list is still in place
+    return lite;
+  }
+  // "rkPicsAt" is set once the background has moved to this format; before that (a page newer than the background) the list is written whole.
+  const saveLooks = async (o, extra) => { if ((await g.chrome.storage.local.get(["rkPicsAt"])).rkPicsAt) return looksLock(() => putLooks(o, extra)); await g.chrome.storage.local.set(Object.assign({}, extra, { petOwnLook: o })); return o; };
+  const moveLooks = () => looksLock(async () => { const q = await g.chrome.storage.local.get(["petOwnLook", "rkPicsAt"]), o = q.petOwnLook; let raw = false; if (o) each(o, (s) => { if (OWN_OK.test(s)) raw = true; return s; });
+    if (raw) await putLooks(o, { rkPicsAt: Date.now() }); else if (!q.rkPicsAt) await g.chrome.storage.local.set({ rkPicsAt: Date.now() }); return raw; });
+  const cleanLooks = () => looksLock(async () => { const have = await picKeys(); if (!have || !have.size) return 0; const o = (await g.chrome.storage.local.get(["petOwnLook"])).petOwnLook, use = new Set(refsIn(o || {}).map((r) => "rkp:" + r)), rm = [...have].filter((k) => !use.has(k)); if (rm.length) await g.chrome.storage.local.remove(rm); return rm.length; });
   // which of your looks Ranky wears: the picked one, or with Change with my day the first at 0h and the last at the day's target
-  const ownList = (o) => (o && Array.isArray(o.list) ? o.list : o && o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && OWN_OK.test(String(x.src)));
+  const ownList = (o) => (o && Array.isArray(o.list) ? o.list : o && o.src ? [{ src: o.src, name: o.name }] : []).filter((x) => x && isPic(String(x.src)));
   const ownIdx = (o, st) => { const list = ownList(o), n = list.length; if (!n) return -1; const pick = Math.min(Math.max(0, Number(o.pick) || 0), n - 1); const ch = ownChain(o);
     if (Number(o.turns) > 0 && ch.length > 1) return ch[Math.floor(Date.now() / (Number(o.turns) * 60000)) % ch.length];
     if (!o.byDay || ch.length < 2 || !ch.includes(pick)) return pick; // a look outside the day steps stays put
@@ -340,5 +371,5 @@
     if (mv === "sparks") s += [[24, 40, "s1"], [76, 36, "s2"], [20, 70, "s3"], [80, 66, "s1"], [50, 20, "s2"], [34, 88, "s3"]].map(([x, y, c]) => '<path class="rk-ospark ' + c + '" d="M' + x + " " + y + " l-2.6 6 h3 l-2.4 6.5 l6.5 -8.2 h-3.2 l2.6 -4.3 z" + '" fill="#fff" stroke="' + tone + '" stroke-width="1.1" stroke-linejoin="round" style="filter:drop-shadow(0 0 1.5px ' + tone + ')"/>').join("");
     return s + "</g></g></g></svg>";
   };
-  g.PcmRankyArt = { svg, COSTUMES, costumeFor, css: css + tricks, tricks, TRICKS, moveOf, ownSvg, ownList, ownIdx, ownChain, OWN_MOVES };
+  g.PcmRankyArt = { svg, COSTUMES, costumeFor, css: css + tricks, tricks, TRICKS, moveOf, ownSvg, ownList, ownIdx, ownChain, OWN_MOVES, isRef, isPic, picLen, refOf, samePic, refsIn, fillWith, picsOf, fillPics, saveLooks, moveLooks, cleanLooks };
 })(typeof globalThis !== "undefined" ? globalThis : this);

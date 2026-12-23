@@ -207,6 +207,21 @@
     .rm-new h3, .rm-page .rm-list h3 { margin: 0 0 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
     .rm-page .rm-form { gap: 9px; }
     .rm-page .rm-form input[type=text], .rm-page .rm-form input[type=datetime-local], .rm-page .rm-form select { min-height: 34px; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--card); }
+    /* Meetings: every meeting to come, by day */
+    .rm-meet { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--card); }
+    .rm-meet h3 { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--text); }
+    .rm-meet .mt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 2px; font-size: 12px; color: var(--muted); }
+    .rm-meet button, .rm-meet select { font: inherit; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg2); color: var(--text); cursor: pointer; }
+    .rm-meet button.go { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+    .rm-meet label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font: inherit; color: inherit; white-space: nowrap; } .rm-meet select { width: auto; margin: 0; }
+    .rm-meet button:disabled { opacity: .6; cursor: default; }
+    .rm-meet .err { color: var(--red, #dc2626); }
+    .rm-meet h4 { margin: 12px 0 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
+    .rm-meet .mt-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
+    .rm-meet .mt-row time { flex: 0 0 142px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .rm-meet .mt-row div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .rm-meet .mt-row small { display: block; color: var(--muted); font-size: 11.5px; }
+    .rm-meet .mt-row.now time { color: var(--green, #16a34a); font-weight: 700; }
+    @media (max-width: 520px) { .rm-meet .mt-row { flex-wrap: wrap; gap: 2px 10px; } .rm-meet .mt-row time { flex-basis: 100%; } }
     .rm-page .rm-note { margin: 0; } .rm-page .rm-note .md-area { min-height: 70px; }
     .rm-page .rm-chips { gap: 6px; } .rm-page .rm-chip { padding: 4px 11px; font-size: 12px; }
     .rm-page .rm-row2 { gap: 8px; }
@@ -770,7 +785,55 @@
   }
   // The month is the extension's own calendar (calendar.js: Nepali dates, holidays, leave, festivals, tasks due,
   // reminders and meetings); this adds a red ring on days whose times clash and the day list under it.
+  // Meetings: Google Calendar and the team's, every one from now to 60 days ahead (calendar.js keeps the list).
+  let meetAll = false, meetMail = null, meetErr = "";
+  function renderMeets() {
+    const host = document.getElementById("meetList"), C = window.PcmCalendar;
+    if (!host || !C || !C.meetings || host.querySelector("button:disabled") || (host.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
+    const { list, gcal, team } = C.meetings(), now = Date.now(), box = el("div", "rm-meet"), bar = el("div", "mt-bar");
+    const ask = (type, more) => new Promise((ok) => { try { chrome.runtime.sendMessage({ type, ...(more || {}) }, (r) => { void chrome.runtime.lastError; ok(r || null); }); } catch (e) { ok(null); } });
+    const btn = (t, busy, f, cls) => { const b = el("button", cls || "", t); b.type = "button"; b.onclick = async () => { b.disabled = true; b.textContent = busy; meetErr = ""; const r = await f(); if (r && !r.ok) meetErr = r.error || "Couldn't do that. Try again."; b.disabled = false; renderMeets(); }; return b; };
+    const connect = (pick) => async () => (await ask("GCAL_CONNECT", { pick })) || { ok: false, error: "Couldn't connect. Try again." };
+    if (meetMail == null) { meetMail = ""; ask("GCAL_EMAIL").then((r) => { if (r && r.email) { meetMail = r.email; renderMeets(); } }); }
+    box.append(el("h3", "", "📅 Meetings"), bar);
+    const out = gcal.on && /ran out/.test(gcal.err || "");
+    if (gcal.on) {
+      bar.append(el("span", "", "Google Calendar" + (gcal.email ? " · " + gcal.email : "") + (gcal.at && !gcal.err ? " · read " + new Date(gcal.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "")));
+      if (out) bar.append(btn("Connect again", "Connecting…", connect(false), "go")); else bar.append(btn("Refresh", "Reading…", () => ask("GCAL_REFRESH")));
+      bar.append(btn("Change account", "Connecting…", connect(true)), btn("Disconnect", "Disconnecting…", () => ask("GCAL_DISCONNECT")));
+      const lb = el("label", "", "Remind me "), sel = el("select");
+      for (const m of [5, 10, 15, 30, 60]) { const o = el("option", "", m === 60 ? "1 hour before" : m + " min before"); o.value = m; sel.append(o); }
+      chrome.storage.local.get("settings").then((g) => { sel.value = String(Number(g.settings && g.settings.gcalMin) || 10); }).catch(() => {});
+      sel.onchange = async () => { await ask("SET_SETTINGS", { patch: { gcalMin: Number(sel.value) } }); sel.blur(); };
+      lb.append(sel); bar.append(lb);
+      if (gcal.err) box.append(el("div", "mt-bar err", gcal.err));
+    } else {
+      bar.append(el("span", "", "Connect once to see your own meetings here and get a reminder before each one (read-only)."), btn("Connect Google Calendar" + (meetMail ? " (" + meetMail + ")" : ""), "Connecting…", connect(false), "go"));
+      if (meetMail) bar.append(btn("Use another account", "Connecting…", connect(true)));
+    }
+    if (!gcal.on || out) box.append(el("div", "mt-bar", "If Google says it hasn't verified this app: click Advanced, then the \"Go to…\" link under it, then Continue."));
+    if (meetErr) box.append(el("div", "mt-bar err", meetErr));
+    const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
+    const l = (list || []).filter((x) => x && Number(x.startTs) && (x.allDay ? Math.max(Number(x.endTs) || 0, x.startTs + 1) > now : (Number(x.endTs) || x.startTs) > now)).sort((a, b) => a.startTs - b.startTs || (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0));
+    const tm = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    let day = "";
+    for (const x of meetAll ? l : l.slice(0, 8)) {
+      const at = Math.max(x.startTs, day0.getTime()), n = Math.round((new Date(at).setHours(0, 0, 0, 0) - day0.getTime()) / 86400000);
+      const dl = (n === 0 ? "Today, " : n === 1 ? "Tomorrow, " : "") + new Date(at).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+      if (dl !== day) { day = dl; box.append(el("h4", "", dl)); }
+      const live = !x.allDay && x.startTs <= now, row = el("div", "mt-row" + (live ? " now" : "")), t = el("div", "", x.title);
+      if (x.note) t.append(el("small", "", x.note));
+      row.append(el("time", "", x.allDay ? "All day" : (live ? "Now, until " + tm(x.endTs) : tm(x.startTs) + (Number(x.endTs) > x.startTs ? " - " + tm(x.endTs) : ""))), t);
+      if (/^https:\/\//.test(x.url || "")) { const b = el("button", x.meet ? "go" : "", x.meet ? "Join" : "Open"); b.type = "button"; b.onclick = () => window.open(x.url, "_blank", "noopener"); row.append(b); }
+      box.append(row);
+    }
+    if (!l.length) box.append(el("div", "mt-bar", team && team.has ? "No meetings in the next 60 days." : "Loading your team's meetings…"));
+    if (l.length > 8) { const b = el("button", "", meetAll ? "Show fewer" : "Show all " + l.length + " meetings"); b.type = "button"; b.style.marginTop = "10px"; b.onclick = () => { meetAll = !meetAll; renderMeets(); }; box.append(b); }
+    host.replaceChildren(box);
+  }
+  setInterval(() => { if (!document.hidden) renderMeets(); }, 60000);
   function renderCal(list) {
+    renderMeets();
     const box = document.getElementById("remCal");
     if (!box) return;
     if (list) calList = list;
@@ -795,7 +858,7 @@
   // Meetings, holidays and leave load in calendar.js a moment later and change on their own.
   try {
     chrome.storage.onChanged.addListener((ch, area) => {
-      if (area === "local" && (ch.companyCalendar || ch.gcalEvents || ch.meetMine || ch.settings)) setTimeout(() => { if (document.getElementById("remCal")) renderCal(); }, 400);
+      if (area === "local" && (ch.companyCalendar || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.settings)) setTimeout(() => { if (document.getElementById("remCal")) renderCal(); }, 400);
     });
   } catch (e) {}
 

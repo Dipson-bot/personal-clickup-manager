@@ -122,8 +122,9 @@
     const k = kindOf(n);
     const html = "<b>⚠</b><span class=\"t\"> " + esc(k.label) + "</span>";
     if (pill.innerHTML !== html) pill.innerHTML = html;
-    pill.title = n.client + " - " + k.label + (when(n) ? " " + when(n) : "") + ":\n" + say(n).slice(0, 300) + "\n\nClick for the details (Dashboard › Client notices).";
-    pill.dataset.cnote = n.id;
+    const tt = n.client + " - " + k.label + (when(n) ? " " + when(n) : "") + ":\n" + say(n).slice(0, 300) + "\n\nClick for the details (Dashboard › Client notices).";
+    if (pill.title !== tt) pill.title = tt;
+    if (pill.dataset.cnote !== String(n.id)) pill.dataset.cnote = n.id;
   }
   let queued = false;
   function paint() {

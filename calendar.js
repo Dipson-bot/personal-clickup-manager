@@ -805,12 +805,12 @@
     if (inline) { if (inline.after) { try { inline.after(pop); } catch (x) {} } return; } // a page calendar: what the page adds, not the pop-up's extras
     // Google Calendar, for anyone who connected it before: its status, Refresh and Disconnect.
     if (!picker) {
-      const gw = el("div", "pcal-gcal"), ask = (type) => new Promise((ok) => { try { chrome.runtime.sendMessage({ type }, (r) => { void chrome.runtime.lastError; ok(r || null); }); } catch (x) { ok(null); } });
+      const gw = el("div", "pcal-gcal"), ask = (type, more) => new Promise((ok) => { try { chrome.runtime.sendMessage({ type, ...(more || {}) }, (r) => { void chrome.runtime.lastError; ok(r || null); }); } catch (x) { ok(null); } });
       const btn = (t, f) => { const b = el("button", "", t); b.type = "button"; b.onclick = async (ev2) => { ev2.stopPropagation(); b.disabled = true; await f(b); b.disabled = false; }; return b; };
       if (gcal.on) { // connected already: refresh / disconnect (no Connect button: it only crowded the calendar)
         gw.append(el("span", "", "\uD83D\uDCC5 Google Calendar" + (gcal.email ? " \u00b7 " + gcal.email : "") + (gcal.at ? " \u00b7 read " + new Date(gcal.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "")));
         if (gcal.err) gw.appendChild(el("span", "err", gcal.err));
-        gw.append(btn("Refresh", async () => { await ask("GCAL_REFRESH"); }), btn("Disconnect", async () => { await ask("GCAL_DISCONNECT"); }));
+        gw.append(btn("Refresh", async () => { await ask("GCAL_REFRESH"); }), btn("Change account", async () => { await ask("GCAL_CONNECT", { pick: true }); }), btn("Disconnect", async () => { await ask("GCAL_DISCONNECT"); }));
       }
       if (gcal.on) pop.appendChild(gw);
       const tw = el("div", "pcal-gcal");
@@ -825,7 +825,7 @@
           b.textContent = "Connecting\u2026"; const r = await ask("GCAL_CONNECT"); b.textContent = "Connect Google Calendar";
           if (!r || !r.ok) tw.appendChild(el("span", "err", (r && r.error) || "Couldn't connect. Try again."));
         });
-        gb.title = "Your team's meetings come by themselves. Connect only to see your own other meetings here too (read-only)"; tw.append(gb);
+        gb.title = "Shows your own meetings here (read-only) and reminds you before each one. Uses the Google account of your ClickUp email; Reminders \u203A Meetings has Use another account"; tw.append(gb);
       }
       if (team && team.has && names) {
         const lb = el("label", "pcal-lead"), cb = document.createElement("input");
@@ -1201,5 +1201,5 @@
     return ib;
   }
   function repaintInline() { for (const ib of inlines) if (ib.box.isConnected) ib.paint(); }
-  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount };
+  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount, meetings: () => ({ list: meetings, gcal, team }) };
 })();

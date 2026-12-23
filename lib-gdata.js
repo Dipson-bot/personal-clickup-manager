@@ -261,12 +261,20 @@ export async function gdataMoves(siteUrl, a, b) {
 // the calendar.readonly scope on its consent screen). Nothing is ever written to the calendar.
 // storage gcalAuth { email, token, expiresAt } · gcalEvents { at, email, items, err } · gcalSeen { [id|start]: ms }
 const GCAL_SCOPE = "https://www.googleapis.com/auth/calendar.readonly openid email";
-const GCAL_EVERY_MS = 15 * 60000;
-export async function gcalConnect() {
-  const r = await launchAuth({ interactive: true, scope: GCAL_SCOPE, clientId: GDATA_CLIENT_ID, prompt: "select_account consent" });
+const GCAL_EVERY_MS = 5 * 60000;
+// email: the account to use (the ClickUp login's) - no account list, and no question at all when it said yes before.
+// pick: choose another account. silent: only when Google needs to ask nothing.
+export async function gcalConnect({ email: want = "", pick = false, silent = false } = {}) {
+  const base = { scope: GCAL_SCOPE, clientId: GDATA_CLIENT_ID };
+  let r = want && !pick ? await launchAuth({ ...base, interactive: false, prompt: "none", loginHint: want }) : null;
+  if (!r && silent) return null;
+  if (!r) r = await launchAuth({ ...base, interactive: true, ...(want && !pick ? { loginHint: want } : { prompt: "select_account consent" }) });
   if (!r || !r.token) return null;
   let email = "";
   try { const u = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: "Bearer " + r.token } }); if (u.ok) email = String((await u.json()).email || ""); } catch (e) {}
+  const { gcalAuth: was } = await chrome.storage.local.get("gcalAuth");
+  if (was && was.email !== email) await chrome.storage.local.remove(["gcalEvents", "gcalSeen"]); // another account: its meetings only
+  await chrome.storage.local.remove("gcalOff");
   await chrome.storage.local.set({ gcalAuth: { email, token: r.token, expiresAt: Date.now() + (r.expiresIn - 60) * 1000 } });
   await gcalRefresh(true).catch(() => {});
   return email || "connected";
@@ -275,6 +283,7 @@ export async function gcalDisconnect() {
   const { gcalAuth } = await chrome.storage.local.get("gcalAuth");
   if (gcalAuth && gcalAuth.token) { try { await fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(gcalAuth.token), { method: "POST" }); } catch (e) {} }
   await chrome.storage.local.remove(["gcalAuth", "gcalEvents", "gcalSeen"]);
+  await chrome.storage.local.set({ gcalOff: Date.now() }); // my choice: never connected again by itself
 }
 async function gcalToken(a) {
   if (a.token && a.expiresAt > Date.now() + 60000) return a.token;
@@ -292,15 +301,32 @@ export function gcalItem(e) {
   const start = allDay ? day(s.date) : Date.parse(s.dateTime), end = allDay ? day(en.date) : Date.parse(en.dateTime);
   if (!start) return null;
   const video = ((e.conferenceData && e.conferenceData.entryPoints) || []).find((p) => p && p.entryPointType === "video");
-  return { id: String(e.id || ""), title: String(e.summary || "(no title)").slice(0, 120), start, end: end || start, allDay, ...(e.recurringEventId ? { rec: true } : {}),
+  return { id: String(e.id || ""), title: String(e.summary || "(no title)").slice(0, 120), start, end: end || start, allDay, ...(e.recurringEventId ? { rec: true } : {}), ...(e.organizer && e.organizer.self ? { own: true } : {}),
     link: String(e.htmlLink || ""), meet: String(e.hangoutLink || (video && video.uri) || ""), where: String(e.location || "").slice(0, 120) };
 }
-// Today and the next 60 days, every 15 minutes (force: now).
+// What changed between two reads: [{ kind: "new" | "moved" | "gone", x, was }]. Only meetings still to come, timed, not made
+// by me, and inside the days both reads cover. A repeating meeting counts once. no: the ones I declined (not cancelled).
+export function gcalNews(old, items, no, now) {
+  if (!old || !old.at || !Array.isArray(old.items)) return [];
+  const d0 = new Date(old.at); d0.setHours(0, 0, 0, 0);
+  const until = d0.getTime() + 60 * 86400000, key = (x) => (x.rec ? String(x.id).split("_")[0] : String(x.id)), out = [];
+  const by = (l) => { const m = new Map(); for (const x of l || []) if (x && !x.allDay && !x.own && x.start > now && x.start < until) m.set(key(x), (m.get(key(x)) || []).concat(x)); return m; };
+  const A = by(old.items), B = by(items), had = new Set(old.items.concat(old.no || []).map(key)), here = new Set((items || []).map(key)), declined = new Set((no || []).map((x) => String(x.id))), declinedKeys = new Set((no || []).map(key));
+  for (const [k, b] of B) {
+    const a = A.get(k);
+    if (!a) { if (!had.has(k)) out.push({ kind: "new", x: b[0] }); continue; }
+    const add = b.filter((x) => !a.some((y) => y.start === x.start)), lost = a.filter((y) => !b.some((x) => x.start === y.start) && !declined.has(String(y.id)));
+    if (lost.length) out.push(add.length ? { kind: "moved", x: add[0], was: lost[0].start } : { kind: "gone", x: lost[0] });
+  }
+  for (const [k, a] of A) if (!B.has(k) && !here.has(k) && !declinedKeys.has(k)) out.push({ kind: "gone", x: a[0] });
+  return out.sort((p, q) => p.x.start - q.x.start);
+}
+// Today and the next 60 days, every 5 minutes (force: now). news: what changed since the last read.
 export async function gcalRefresh(force) {
   const g = await chrome.storage.local.get(["gcalAuth", "gcalEvents"]), a = g.gcalAuth, old = g.gcalEvents || null;
   if (!a) return { ok: false, reason: "off" };
   if (!force && old && Date.now() - (old.at || 0) < GCAL_EVERY_MS) return { ok: true, skipped: true };
-  const keep = (err) => chrome.storage.local.set({ gcalEvents: { ...(old || { items: [] }), at: Date.now(), email: a.email, err } });
+  const keep = (err) => chrome.storage.local.set({ gcalEvents: { ...(old || { items: [] }), okAt: (old && (old.okAt || (!old.err && old.at))) || 0, errAt: (old && old.err && old.errAt) || Date.now(), at: Date.now(), email: a.email, err } });
   const token = await gcalToken(a).catch(() => null);
   if (!token) { await keep("Google sign-in ran out: connect Google Calendar again."); return { ok: false, error: "signed out" }; }
   const d0 = new Date(); d0.setHours(0, 0, 0, 0);
@@ -311,7 +337,7 @@ export async function gcalRefresh(force) {
     // Declined by me: not in my calendar, but a team meeting still happens for my team (background meetsShare).
     const no = (j.items || []).filter((e) => e && (e.attendees || []).some((x) => x && x.self && x.responseStatus === "declined")).map((e) => gcalItem({ ...e, attendees: [] })).filter(Boolean);
     await chrome.storage.local.set({ gcalEvents: { at: Date.now(), email: a.email, items, no, err: "" } });
-    return { ok: true, n: items.length };
+    return { ok: true, n: items.length, news: old && old.email === a.email ? gcalNews({ ...old, at: old.okAt || old.at }, items, no, Date.now()) : [] };
   } catch (e) {
     const msg = e && e.status === 403 ? "Google Calendar isn't allowed for this sign-in yet (ask the admin to turn on the Calendar API)." : String((e && e.message) || e);
     await keep(msg);

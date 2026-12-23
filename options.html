@@ -1004,7 +1004,7 @@
   /* "Tracking now" strip - only while a timer runs */
   .cu-now { display: flex; align-items: center; gap: 8px; margin: 6px 0 4px; padding: 7px 10px; border-radius: 9px; border: 1px solid rgba(22, 163, 74, 0.35); background: rgba(22, 163, 74, 0.09); font-size: 12.5px; }
   .cu-now[hidden] { display: none; }
-  .cu-now-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; animation: cu-now-pulse 1.6s ease-in-out infinite; }
+  .cu-now-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; animation: cu-now-pulse 1.6s ease-in-out 4; }
   @keyframes cu-now-pulse { 50% { opacity: .35; } }
   .cu-now-lab { color: var(--green); font-weight: 700; flex: none; }
   .cu-now-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; font-weight: 600; }
@@ -3175,7 +3175,7 @@
     </div></details>
     <div class="rm-page">
       <div class="rm-side"><div class="rm-new"><h3>New reminder</h3><div id="remForm"></div></div><div class="rm-cal" id="remCal"></div></div>
-      <div class="rm-lists"><div id="remList"></div><div id="nudgeList"></div></div>
+      <div class="rm-lists"><div id="meetList"></div><div id="remList"></div><div id="nudgeList"></div></div>
     </div>
   </div>
   </section>

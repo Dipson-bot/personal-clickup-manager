@@ -940,11 +940,13 @@ chrome.storage.onChanged.addListener((ch, area) => {
 let rlTimer = null, rlSyncing = null;
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area === "local" && ch.petOwnLook) deskLink(true).catch(() => {});
-  if (area !== "local" || !ch.petOwnLook || ch.rankyLooksChangedAt) return;
+  if (area === "local" && ch.petOwnLook && !ch.rkPicsAt) PcmRankyArt.moveLooks().catch(() => {}); // a list saved whole
+  if (area !== "local" || !ch.petOwnLook || ch.rankyLooksChangedAt || ch.rkPicsAt) return; // rkPicsAt: only moved to separate pictures, nothing new to back up
   chrome.storage.local.set({ rankyLooksChangedAt: Date.now() }).catch(() => {});
   clearTimeout(rlTimer);
-  rlTimer = setTimeout(() => { syncRankyLooks().catch(() => {}); }, 8000);
+  rlTimer = setTimeout(() => { syncRankyLooks().catch(() => {}); PcmRankyArt.cleanLooks().catch(() => {}); }, 8000);
 });
+PcmRankyArt.moveLooks().catch(() => {}); // looks saved whole (older versions) move to one stored picture each, once
 function syncRankyLooks() {
   if (rlSyncing) return rlSyncing;
   rlSyncing = (async () => {
@@ -958,7 +960,7 @@ function syncRankyLooks() {
       const look = remote && remote.look && Array.isArray(remote.look.list) ? remote.look : null;
       if (look && look.list.length) {
         const now = Date.now();
-        await chrome.storage.local.set({ petOwnLook: Object.assign({}, look, { at: now }), rankyLooksChangedAt: now, rankyLooksPushedAt: now });
+        await PcmRankyArt.saveLooks(Object.assign({}, look, { at: now }), { rankyLooksChangedAt: now, rankyLooksPushedAt: now });
         return { ok: true, restored: look.list.length };
       }
       return { ok: true, nothing: true };
@@ -966,10 +968,12 @@ function syncRankyLooks() {
     if ((rankyLooksPushedAt || !(petOwnLook && Array.isArray(petOwnLook.list) && petOwnLook.list.length)) && rankyLooksChangedAt <= rankyLooksPushedAt) return { ok: true, upToDate: true }; // looks that were never backed up go up once
     let own = petOwnLook || {};
     if (!rankyLooksPushedAt) { // the first backup to this account: looks already in it are kept (a failed read stops here)
-      const remote = await pullRankyLooks(tok), have = new Set(list.map((x) => x && x.src));
-      const more = ((remote && remote.look && Array.isArray(remote.look.list) && remote.look.list) || []).filter((x) => x && x.src && !have.has(x.src));
-      if (more.length) { own = Object.assign({}, own, { list: list.concat(more), at: Date.now() }); await chrome.storage.local.set({ petOwnLook: own }); }
+      const remote = await pullRankyLooks(tok), have = new Set(list.map((x) => x && PcmRankyArt.refOf(x.src)));
+      const more = ((remote && remote.look && Array.isArray(remote.look.list) && remote.look.list) || []).filter((x) => x && x.src && !have.has(PcmRankyArt.refOf(x.src)));
+      if (more.length) { own = Object.assign({}, own, { list: list.concat(more), at: Date.now() }); own = await PcmRankyArt.saveLooks(own); }
     }
+    own = await PcmRankyArt.fillPics(own); // the backup holds the pictures themselves
+    if (PcmRankyArt.refsIn(own).length) return { ok: false, reason: "pictures-missing" }; // never replace a good backup with an incomplete one
     const { list: l, byDay, turns, pick, turnsMove, lists, listOn } = own;
     const payload = { v: 1, at: Date.now(), look: { list: l || [], byDay: !!byDay, turns: Number(turns) || 0, turnsMove: !!turnsMove, lists: Array.isArray(lists) ? lists : [], listOn: Number.isInteger(listOn) ? listOn : -1, pick: Number(pick) || 0 } };
     const q = await driveQuota(tok).catch(() => null);
@@ -4409,10 +4413,10 @@ async function deskPet(s) {
   const g0 = await chrome.storage.local.get(["clickupState", "rankyAct", "rankyColor", "rankyMood", "rankyFeel", "petOwnLook", "deskApp"]);
   const st = g0.clickupState || {}, ra = g0.rankyAct || {};
   // your own look (＋ My own): the same picture, eyes and moods as the sidebar, from its small copy
-  const oi = s.petLook === "own" ? A.ownIdx(g0.petOwnLook || {}, st) : -1, oIt = oi >= 0 ? A.ownList(g0.petOwnLook)[oi] : null;
+  const oi = s.petLook === "own" ? A.ownIdx(g0.petOwnLook || {}, st) : -1, oIt = oi >= 0 ? await A.fillPics(A.ownList(g0.petOwnLook)[oi]) : null;
   { const tm = Number((g0.petOwnLook || {}).turns) || 0; if (oi >= 0 && tm >= 0.5 && !(g0.petOwnLook || {}).byDay && cmpVersion(String((g0.deskApp || {}).version || "0"), "0.6.2") < 0) { const p = tm * 60000; const wait = p - (Date.now() % p) + 1500; chrome.alarms.create("rankyTurn", { when: Date.now() + wait }); if (wait < 45000) { clearTimeout(deskTurnT); deskTurnT = setTimeout(() => deskLink(true).catch(() => {}), wait); } } } // Take turns: the desktop Ranky changes on the minute, not at its next update
   const hq = cmpVersion(String((g0.deskApp || {}).version || "0"), "0.6.2") >= 0; // Tracker 0.6.2+ takes pictures up to 1,500,000 characters
-  const ownOk = (x) => x && A.ownSvg(x, "alert").length < (hq ? 1400000 : 59000); // older Trackers cut pictures over 60,000 characters: show plain Ranky instead of a broken one
+  const ownOk = (x) => { const n = x ? A.ownSvg(x, "alert").length : 0; return n > 0 && n < (hq ? 1400000 : 59000); }; // older Trackers cut pictures over 60,000 characters: show plain Ranky instead of a broken one
   const own0 = hq && ownOk(oIt) ? oIt : oIt && /^data:image\//.test(String(oIt.small || "")) ? Object.assign({}, oIt, { src: oIt.small, body: oIt.smallBody || "", aura: oIt.smallAura || "", poses: oIt.smallPoses || null }) : null; // the tail is already small
   const own = ownOk(own0) ? own0 : null;
   const av = own ? "ranky" : A.costumeFor(s);
@@ -4430,24 +4434,25 @@ async function deskPet(s) {
   const mood = over && feel !== "party" ? "angry" : feel ? feel : rm.mood && Date.now() - Number(rm.at) < 15 * 60000 && /^(happy|worried|alert|sleepy|party|anxious|sad|angry|annoyed|tired|relax)$/.test(rm.mood) ? rm.mood : (hh >= 19 || hh < 8 || dd === 0 || dd === 6) ? "sleepy" : hh >= 17 ? "tired" : "happy";
   const nl = (x) => (s.petLogo === false ? x.replace(/<g class="rk-logo">[\s\S]*?<\/g>/, "").replace(/class="rk-ologo"/g, 'class="rk-ologo" style="display:inline"') : x); // General › Features: no RankMeTop logo
   looks.forEach((l) => { l.svg = nl(l.svg); });
-  const ownAll = A.ownList(g0.petOwnLook || {});
-  if (ownAll.length) { const it = ownAll[Math.max(0, A.ownIdx(g0.petOwnLook || {}, st))] || ownAll[0], full = own ? nl(A.ownSvg(own, "happy")) : "";
-    const mini = /^data:image\//.test(String(it.mini || "")) && it.mini.length < 19000 ? '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + it.mini + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>' : looks[0].svg;
+  const ownAll = A.ownList(g0.petOwnLook || {}), ownNow = ownAll[Math.max(0, A.ownIdx(g0.petOwnLook || {}, st))] || ownAll[0];
+  const minis = await A.picsOf(ownAll.filter((x) => x === ownNow || deskBig || x.pin).map((x) => x.mini)), miniOf = (x) => String(minis[x.mini] || x.mini || "");
+  if (ownAll.length) { const it = ownNow, itMini = miniOf(it), full = own ? nl(A.ownSvg(own, "happy")) : "";
+    const mini = /^data:image\//.test(itMini) && itMini.length < 19000 ? '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + itMini + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>' : looks[0].svg;
     looks.push({ id: "own", name: "Mine", svg: full && full.length < 20000 ? full : mini });
-    ownAll.forEach((x, i) => { if ((deskBig || (x.pin && looks.length < 12)) && /^data:image\//.test(String(x.mini || "")) && x.mini.length < 19000) looks.push({ id: "pin:" + i, name: String(x.name || "Pinned").slice(0, 40), set: String(x.set || "My looks").slice(0, 40), pin: !!x.pin, svg: '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + x.mini + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>' }); }); } // the full picture follows with the next update once Mine is chosen
+    ownAll.forEach((x, i) => { if ((deskBig || (x.pin && looks.length < 12)) && /^data:image\//.test(miniOf(x)) && miniOf(x).length < 19000) looks.push({ id: "pin:" + i, name: String(x.name || "Pinned").slice(0, 40), set: String(x.set || "My looks").slice(0, 40), pin: !!x.pin, svg: '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + miniOf(x) + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>' }); }); } // the full picture follows with the next update once Mine is chosen
   // Take turns: the Tracker gets the marked looks once (keyed) and switches them on its own clock, so both Rankys change together
   let turn = null; const turnSvgs = {};
   { const o = g0.petOwnLook || {}, tm = Number(o.turns) || 0, ch = A.ownChain(o);
     if (own && hq && tm > 0 && !o.byDay && ch.length > 1) {
       const keys = []; let room = deskBig ? 30000000 : 2500000;
-      for (const i of ch.slice(0, 500)) { const x = ownAll[i], k = [x.set || "", x.name || i, String(x.src).length, s.petLogo === false ? 0 : 1, Number(x.stay) || 0, 3].join("|"); keys.push(k);
-        if ((deskTurnKnown || deskResending) && !deskTurnHave.has(k) && !deskTurnFly.has(k) && room > 0 && Object.keys(turnSvgs).length < 20) { const again = deskTurnSent.has(k); let v = again ? "" : nl(A.ownSvg(x, "happy")); const pic = String(x.small || x.mini || "");
+      for (const i of ch.slice(0, 500)) { const x0 = ownAll[i], k = [x0.set || "", x0.name || i, A.picLen(x0.src), s.petLogo === false ? 0 : 1, Number(x0.stay) || 0, 3].join("|"); keys.push(k);
+        if ((deskTurnKnown || deskResending) && !deskTurnHave.has(k) && !deskTurnFly.has(k) && room > 0 && Object.keys(turnSvgs).length < 20) { deskTurnFly.add(k); const x = await A.fillPics(x0), again = deskTurnSent.has(k); let v = again ? "" : nl(A.ownSvg(x, "happy")); const pic = String(x.small || x.mini || "");
           if (again && /^data:image\//.test(String(x.small || ""))) v = nl(A.ownSvg(Object.assign({}, x, { src: x.small, body: x.smallBody || "", aura: x.smallAura || "", poses: x.smallPoses || null }), "happy"));
           if (again && (!v || v.length > 1400000) && /^data:image\//.test(String(x.mini || ""))) v = '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + x.mini + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>'; // refused before: the smaller copy
           if (!v) v = nl(A.ownSvg(x, "happy")); // no smaller copy: the full one again
           if (v.length > 1400000 && /^data:image\//.test(String(x.small || ""))) v = nl(A.ownSvg(Object.assign({}, x, { src: x.small, body: x.smallBody || "", aura: x.smallAura || "", poses: x.smallPoses || null }), "happy")); // the small copy, Moves included
           if (v.length > 1400000 && /^data:image\//.test(pic) && pic.length < 1400000) v = '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + pic + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>'; // too big for the Tracker: its still picture keeps the turn order (both Rankys switch together)
-          if (v && v.length <= room) { turnSvgs[k] = v; room -= v.length; deskTurnFly.add(k); deskTurnSize[k] = [String(x.name || "").slice(0, 30), v.length]; } else if (v) room = 0; } }
+          if (v && v.length <= room) { turnSvgs[k] = v; room -= v.length; deskTurnSize[k] = [String(x.name || "").slice(0, 30), v.length]; } else { deskTurnFly.delete(k); if (v) room = 0; } } }
       turn = { ms: Math.round(tm * 60000), keys };
     } }
   // rankyOnly: on unless switched off (Ranky is the tracker on every system)
@@ -9639,12 +9644,55 @@ async function meetsSync(now = Date.now(), force) {
   await chrome.storage.local.set({ meetHub: { at: now, teams: r.teams } });
   await meetTick(now).catch(() => {});
 }
+// The Google account to use for the calendar unless another is picked: the one I sign in to ClickUp with.
+async function gcalEmail() {
+  const cfg = await getClickupConfig().catch(() => null);
+  if (!cfg || !cfg.token) return "";
+  if (cfg.email) return String(cfg.email);
+  const u = await getUser(cfg.token).catch(() => null);
+  if (u && u.email) await setClickupConfig({ email: u.email }).catch(() => {});
+  return (u && u.email) || "";
+}
+// New, moved and cancelled meetings, said once (they come out of the read that found them).
+async function gcalSay(news) {
+  const say = (t) => new Date(t).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), l = news || [];
+  const page = chrome.runtime.getURL("options.html#reminders");
+  for (const n of l.slice(0, l.length > 4 ? 3 : 4)) {
+    await notify("gcal-" + n.kind + "-" + n.x.id, (n.kind === "new" ? "New meeting: " : n.kind === "moved" ? "Meeting moved: " : "Meeting cancelled: ") + n.x.title,
+      say(n.x.start) + (n.kind === "moved" ? " (was " + say(n.was) + ")" : "") + (n.x.where && n.kind !== "gone" ? " · " + n.x.where : ""), undefined, n.x.link || page);
+  }
+  if (l.length > 4) await notify("gcal-more", l.length - 3 + " more calendar changes", "See all your meetings in Reminders.", undefined, page);
+}
+// Not connected yet: connect by itself when Google needs to ask nothing (allowed before, on another computer say); else a
+// notice in work hours, on 3 days at most. storage gcalAsk { tryAt, days: [ymd], outDay } · gcalOff (Disconnect was pressed)
+async function gcalOffer(now) {
+  const { gcalOff, gcalAsk } = await chrome.storage.local.get(["gcalOff", "gcalAsk"]), st = gcalAsk || {}, d = new Date(now);
+  if (gcalOff || (await isHelperOnly()) || now - (st.tryAt || 0) < 3 * 3600000) return;
+  const email = await gcalEmail();
+  if (!email) return;
+  await chrome.storage.local.set({ gcalAsk: { ...st, tryAt: now } });
+  if (await gcalConnect({ email, silent: true }).catch(() => null)) return void (await meetTick(now, true).catch(() => {}));
+  const day = d.toDateString(), days = st.days || [];
+  if (days.length >= 3 || days.includes(day) || d.getDay() % 6 === 0 || d.getHours() < 8 || d.getHours() >= 17) return;
+  await chrome.storage.local.set({ gcalAsk: { ...st, tryAt: now, days: [...days, day] } });
+  await notify("gcal-connect", "Connect your Google Calendar", "See your meetings here and get a reminder before each one. Click, then press Connect.", undefined, chrome.runtime.getURL("options.html#reminders"));
+}
 async function gcalTick(now = Date.now()) {
   const { gcalAuth } = await chrome.storage.local.get("gcalAuth");
-  if (!gcalAuth) return;
-  await gcalRefresh(false).catch(() => {});
+  if (!gcalAuth) return gcalOffer(now);
+  const read = await gcalRefresh(false).catch(() => null);
+  if (read && read.news) await gcalSay(read.news).catch(() => {});
+  const lead = Number((await getSettings().catch(() => ({}))).gcalMin) || 10;
   const { gcalEvents, gcalSeen } = await chrome.storage.local.get(["gcalEvents", "gcalSeen"]);
-  const seen = { ...(gcalSeen || {}) }, due = gcalDue(gcalEvents && gcalEvents.items, seen, now, 10);
+  const seen = { ...(gcalSeen || {}) }, due = gcalDue(gcalEvents && gcalEvents.items, seen, now, lead);
+  // Signed out for half an hour: no reminders would come, so say it (once a day)
+  if (gcalEvents && /ran out/.test(gcalEvents.err || "") && now - (gcalEvents.errAt || now) > 30 * 60000) {
+    const { gcalAsk } = await chrome.storage.local.get("gcalAsk"), day = new Date(now).toDateString();
+    if (!gcalAsk || gcalAsk.outDay !== day) {
+      await chrome.storage.local.set({ gcalAsk: { ...(gcalAsk || {}), outDay: day } });
+      await notify("gcal-out", "Google Calendar signed out", "New meetings don't come in until you connect it again. Click, then press Connect again.", undefined, chrome.runtime.getURL("options.html#reminders"));
+    }
+  }
   for (const x of due) {
     seen[x.id + "|" + x.start] = now;
     const mins = Math.max(0, Math.round((x.start - now) / 60000)), at = new Date(x.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -14751,7 +14799,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await fireDueReminders();
     await runScheduledAssigns().catch(() => {}); // people scheduled onto tasks ("+ Add someone" > ⏰)
     await runScheduledComments().catch(() => {}); // comments scheduled for a time (▸ details > ⏰ Send at…)
-    await gcalTick().catch(() => {}); // Google Calendar: re-read every 15 min, a reminder 10 min before each meeting
+    await gcalTick().catch(() => {}); // Google Calendar: re-read every 5 min, a reminder before each meeting
     meetsSync().catch(() => {}); // team meetings shared through the team hub
     await slackPoll(false).catch(() => {}); // Slack channels matched to clients: new documents, every 20 min
     await slackQuickCheck().catch(() => {}); // messages that tag you / DMs, every slackNotify.min minutes (default 2)
@@ -17403,7 +17451,8 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         break;
       }
       // ---- Site monitor › Google data (Search Console + GA4), lib-gdata.js ----
-      case "GCAL_CONNECT": { const e = await gcalConnect().catch(() => null); if (e) { await meetTick(Date.now(), true).catch(() => {}); meetsSync(Date.now(), true).catch(() => {}); } const ge = e && (await chrome.storage.local.get("gcalEvents")).gcalEvents; sendResponse(e && ge && ge.err ? { ok: false, error: ge.err } : e ? { ok: true, email: e } : { ok: false, error: "Google sign-in was cancelled or refused." }); break; }
+      case "GCAL_CONNECT": { const e = await gcalConnect({ email: await gcalEmail(), pick: !!msg.pick }).catch(() => null); if (e) { await meetTick(Date.now(), true).catch(() => {}); meetsSync(Date.now(), true).catch(() => {}); } const ge = e && (await chrome.storage.local.get("gcalEvents")).gcalEvents; sendResponse(e && ge && ge.err ? { ok: false, error: ge.err } : e ? { ok: true, email: e } : { ok: false, error: "Google sign-in was cancelled or refused." }); break; }
+      case "GCAL_EMAIL": { sendResponse({ ok: true, email: await gcalEmail() }); break; }
       case "GCAL_DISCONNECT": { await gcalDisconnect().catch(() => {}); await meetTick(Date.now(), true).catch(() => {}); sendResponse({ ok: true }); break; }
       case "MEET_EDIT": {
         // Admin › Team meetings: the schedule text in use (to edit), or save a new one for everyone.
@@ -17427,7 +17476,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
       }
       case "MEET_REFRESH": { await meetTick(Date.now(), true).catch(() => {}); sendResponse({ ok: true });
         const { meetHubTry } = await chrome.storage.local.get("meetHubTry"); if (Date.now() - (Number(meetHubTry) || 0) > 5 * 60000) meetsSync(Date.now(), true).catch(() => {}); break; } // the team's shared meetings now, not at the next 30-minute check
-      case "GCAL_REFRESH": { const r = await gcalRefresh(true).catch((e) => ({ ok: false, error: String(e && e.message || e) })); await meetTick(Date.now(), true).catch(() => {}); meetsSync(Date.now(), true).catch(() => {}); sendResponse(r); break; }
+      case "GCAL_REFRESH": { const r = await gcalRefresh(true).catch((e) => ({ ok: false, error: String(e && e.message || e) })); if (r.news) gcalSay(r.news).catch(() => {}); await meetTick(Date.now(), true).catch(() => {}); meetsSync(Date.now(), true).catch(() => {}); sendResponse(r); break; }
       case "GDATA_CONNECT": {
         const t = await gdataConnect().catch(() => null); // another Google account (or the same one again)
         if (!t) { sendResponse({ ok: false, error: "Google sign-in was cancelled or refused. If Google said the app isn't verified or the API is off, see the setup steps here." }); break; }

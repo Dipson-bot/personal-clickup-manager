@@ -595,12 +595,13 @@
     // runs from a MutationObserver - rewriting the same text re-woke it forever.
     if (pb.textContent !== "📌") pb.textContent = "📌";
     pb.classList.toggle("on", pinOn);
-    pb.title = pinOn ? "Pinned - it stays at the top. Click to unpin." : "Pin this task to the top of the list (only in this extension)";
-    pb.setAttribute("aria-pressed", String(pinOn));
+    const set = (e, k, v) => { if (e.getAttribute(k) !== v) e.setAttribute(k, v); }; // the same value again still costs a restyle of every row
+    set(pb, "title", pinOn ? "Pinned - it stays at the top. Click to unpin." : "Pin this task to the top of the list (only in this extension)");
+    set(pb, "aria-pressed", String(pinOn));
     const nt = n ? "📝 " + n : "📝";
     if (nb.textContent !== nt) nb.textContent = nt;
     nb.classList.toggle("on", n > 0);
-    nb.title = n ? n + " personal note" + (n === 1 ? "" : "s") + " - click to read or add (only in this extension, not in ClickUp)" : "Add a personal note (only in this extension, not in ClickUp)";
+    set(nb, "title", n ? n + " personal note" + (n === 1 ? "" : "s") + " - click to read or add (only in this extension, not in ClickUp)" : "Add a personal note (only in this extension, not in ClickUp)");
     row.classList.toggle("tn-pinned", pinOn);
     {
       // 🎨 your colour (Done early included): no chip on the row - a bar between the
