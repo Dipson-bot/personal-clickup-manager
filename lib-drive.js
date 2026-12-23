@@ -44,7 +44,7 @@ function buildAuthUrl({ prompt = "", scope = SCOPE, loginHint = "", clientId = G
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }
 
-export async function launchAuth({ interactive = false, prompt = "", scope = SCOPE, loginHint = "", clientId = GOOGLE_CLIENT_ID } = {}) {
+export async function launchAuth({ interactive = false, prompt = "", scope = SCOPE, loginHint = "", clientId = GOOGLE_CLIENT_ID, why = null } = {}) { // why: an object that gets .reason when it fails
   try {
     const opts = { url: buildAuthUrl({ prompt, scope, loginHint, clientId }), interactive };
     // A silent sign-in that Google doesn't finish at once (needs consent, picks an
@@ -61,8 +61,10 @@ export async function launchAuth({ interactive = false, prompt = "", scope = SCO
     const params = new URLSearchParams(hash);
     const token = params.get("access_token");
     const expiresIn = parseInt(params.get("expires_in") || "3600", 10);
-    return token ? { token, expiresIn } : null;
+    if (!token && why) why.reason = params.get("error") || new URL(redirectedTo).searchParams.get("error") || "no answer";
+    return token ? { token, expiresIn, scope: params.get("scope") || "" } : null;
   } catch (e) {
+    if (why) why.reason = String((e && e.message) || e);
     return null;
   }
 }

@@ -214,7 +214,7 @@ function sentLine(sent) {
   m.textContent = "";
   if (!sent || sent.day !== todayKey()) return;
   if (sent.skipped) { m.textContent = "Not sent today: " + sent.skipped + "."; return; }
-  m.append("\u2713 Sent to #" + (sent.channel || "daily-task-update") + " at " + fmtTime(sent.at) + (sent.how === "auto" ? " (by itself)" : "") + " \u00b7 ");
+  m.append("\u2713 Sent to #" + (sent.channel || "daily-task-update") + " at " + fmtTime(sent.at) + (sent.how === "auto" || sent.how === "slack" ? " (by itself)" : "") + " \u00b7 ");
   const a = document.createElement("a");
   a.href = sent.link; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Open in Slack";
   m.appendChild(a);
@@ -246,11 +246,25 @@ async function initSend() {
   on.checked = !!s.on;
   at.value = s.time || "17:30";
   at.disabled = !on.checked;
+  // What Slack holds for today (background dailyAhead), said as it is: only "scheduled" when Slack has really taken it.
+  const holdLine = (a) => {
+    if (!on.checked) { msg.textContent = ""; return; }
+    if (!g.slackSession) { msg.textContent = "Connect Slack first (Options \u203A Clients)."; return; }
+    const t = a && a.day === todayKey() ? a : null;
+    msg.textContent = t && t.removed && !t.missed ? "You took today's message out of Slack, so nothing is sent today by itself."
+      : t && t.id ? "Scheduled in Slack \u2713 Slack posts it at " + fmtTime(t.postAt) + ", even if this computer is off by then. It has today's tasks as of " + fmtTime(t.textAt || t.at) + " and is renewed while Chrome is open."
+      : t && t.none ? "Nothing to send yet: it's scheduled in Slack once a task is done or in progress today."
+      : t && t.err ? "Slack didn't take the scheduled message (" + t.err + "). It's sent from this computer at " + fmtTime(t.postAt) + ", so keep Chrome open then."
+      : "On \u2713 Each weekday it's scheduled in Slack while Chrome is open, and Slack posts it at " + (at.value || "17:30") + ", even if this computer is off by then.";
+  };
+  const showHold = async () => { try { holdLine((await chrome.storage.local.get("dailyAhead")).dailyAhead); } catch (e) {} };
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.dailyAhead) holdLine(ch.dailyAhead.newValue); });
+  showHold();
   const save = async () => {
     at.disabled = !on.checked;
     try {
       await chrome.storage.local.set({ dailyUpdateAuto: { on: on.checked, time: at.value || "17:30" } });
-      msg.textContent = on.checked ? "On \u2713 (this computer) - sent once a day after " + (at.value || "17:30") + (g.slackSession ? "" : " (connect Slack first)") + ". If you edit the text here today, your edited text is sent." : "Off";
+      if (on.checked) { msg.textContent = g.slackSession ? "Scheduling it in Slack\u2026" : ""; setTimeout(showHold, g.slackSession ? 9000 : 0); } else msg.textContent = "Off";
     } catch (e) { msg.textContent = "Couldn't save"; }
   };
   on.onchange = save;

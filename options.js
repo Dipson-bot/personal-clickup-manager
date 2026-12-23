@@ -8598,7 +8598,13 @@ try {
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.settings) insSlackChannelOn = !(ch.settings.newValue && ch.settings.newValue.slackTagChannel === false); });
 } catch (e) {}
 try {
-  try { chrome.runtime.sendMessage({ type: "SLACK_QUICK_NOW" }, function () { void chrome.runtime.lastError; }); } catch (e) {} // the page opened: look for new messages now
+  // New Slack messages: when the page opens, then every 10 seconds while the Slack tab is on screen (one small question to Slack each time)
+  var slackLookNow = function () { try { chrome.runtime.sendMessage({ type: "SLACK_QUICK_NOW" }, function () { void chrome.runtime.lastError; }); } catch (e) {} };
+  var slackOnScreen = function () { var b = document.getElementById("slackWait"); return !document.hidden && !!b && b.offsetParent !== null; };
+  slackLookNow();
+  setInterval(function () { if (slackOnScreen()) slackLookNow(); }, 10000);
+  document.addEventListener("visibilitychange", function () { if (slackOnScreen()) slackLookNow(); });
+  window.addEventListener("hashchange", function () { setTimeout(function () { if (slackOnScreen()) slackLookNow(); }, 300); });
   chrome.storage.local.get("slackMentions").then(function (g) { insSlackTags = (g && g.slackMentions && g.slackMentions.items) || []; try { renderSlackTab(); } catch (e) {} }).catch(function () {});
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.slackMentions) setTimeout(function () { try { renderSlackTab(); } catch (e) {} }, 0); });
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.slackMentions) insSlackTags = (ch.slackMentions.newValue && ch.slackMentions.newValue.items) || []; });

@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.8.4
+
+- Wrap up the day › Send it to #daily-task-update by itself: the update is now scheduled in Slack itself, so Slack posts it at your time even if your computer is off, asleep or closed by then. The line under the tick says when Slack has it. While Chrome is open the text is renewed every few minutes, and an edit of yours replaces it. Chrome has to have been open that day.
+- New Slack messages show within seconds. They used to wait while all channels were being read, which could take most of a minute. Channels with nothing new are now skipped, and while the Slack tab is open it looks every 10 seconds.
+- Connect Google Calendar: when it doesn't work, the page now says why and what to press, instead of "cancelled or refused" for everything.
+- ClickUp Tracker 0.6.7 for Windows updates itself: a new version is downloaded, checked and installed while you are away from the computer, and it opens again by itself. Install 0.6.7 once by hand; after that it is automatic. "Update by itself" in its tray menu turns this off.
+- Desktop Ranky: right-click › Bounce turns the steady up and down (and the waves and jumps on its own) on or off. It starts unticked, so Ranky stands still unless you tick it; notices, moves and dragging work as before.
+- Ranky's PC commands: "open example.com" typed with its dot now works, and so does a command that ends with a full stop.
+
 ## v4.8.3
 
 - Google Calendar is open to everyone now: press Connect Google Calendar once in Reminders, and it uses the Google account of your ClickUp email. Use another account or Change account picks a different one. If Google says it hasn't verified the app, click Advanced, then the "Go to…" link, then Continue.

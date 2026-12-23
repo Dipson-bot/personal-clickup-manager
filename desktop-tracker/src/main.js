@@ -452,6 +452,7 @@ function automationItems(run, t) {
   const set = (next) => {
     autoWant.set(id, next); autoWantAt.set(id, Date.now());
     extCmds.push({ type: "autoComplete", taskId: id, name: String(run.taskName || "").slice(0, 200), on: !!next, ...(next || {}) });
+    petHoldWake(); // the extension comes for it now
     if (state) { state.autoMode = autoSummary(next); send("state", state); }
     buildTray(); // the menu-bar / tray menu shows the new choice now (on a Mac it's the main way in)
   };
@@ -570,7 +571,8 @@ function buildTray() {
     { label: "See-through (when not pointed at)", submenu: [1, 0.9, 0.8, 0.7, 0.6, 0.5].map(op) },
     { label: "Daily target: " + (settings.targetHours || 7) + "h", submenu: [4, 5, 6, 7, 8, 9].map((hrs) => ({ label: hrs + " hours", type: "radio", checked: Number(settings.targetHours) === hrs, click: () => { settings.targetHours = hrs; saveSettings(); refresh(); buildTray(); } })) },
     { label: "Start with " + (process.platform === "darwin" ? "macOS" : process.platform === "win32" ? "Windows" : "the computer"), type: "checkbox", checked: !!login.openAtLogin, click: (m) => { try { loginSet(m.checked); } catch (e) {} } },
-    ...(updateInfo ? [{ type: "separator" }, { label: "Update available: v" + updateInfo.version + " (download)", click: () => shell.openExternal(updateInfo.url) }] : []),
+    ...(process.platform === "win32" ? [{ label: "Update by itself", type: "checkbox", checked: settings.autoUpdate !== false, toolTip: "New versions are installed while you're away from the computer; ClickUp Tracker opens again by itself", click: (m) => { settings.autoUpdate = m.checked; saveSettings(); if (m.checked) checkUpdate(); else updReady = null; buildTray(); } }] : []),
+    ...(updReady ? [{ type: "separator" }, { label: "Update to v" + updReady.version + " now (takes a few seconds)", click: () => selfUpdateRun() }] : updateInfo ? [{ type: "separator" }, { label: "Update available: v" + updateInfo.version + " (download)", click: () => shell.openExternal(updateInfo.url) }] : []),
     { type: "separator" },
     { label: "Change ClickUp token…", click: () => { setToken(null); cu = null; state = null; recreate(); } },
     { label: "Quit", click: () => { app.isQuitting = true; app.quit(); } },
@@ -764,10 +766,11 @@ function startLink() {
       if (mainExt && Array.isArray(m.chatAnswers)) for (const a of m.chatAnswers.slice(0, 5)) if (a && a.id) { if ("heard" in a || "listenErr" in a) petHeard(Number(a.id), a.heard, a.listenErr); else petAnswer(Number(a.id), a.text); }
       // Ranky's chat: the extension's waiting request is held (up to 20 s) until a question comes or the chat closes
       if (mainExt && m.chatPoll && petChatOpen && !petAsks.length) await new Promise((ok) => { const t = setTimeout(() => { if (petChatWait === wake) petChatWait = null; ok(); }, 20000); const wake = () => { clearTimeout(t); ok(); }; petChatWake(); petChatWait = wake; });
-      if (mainExt && m.petWait && !petCmds.length && !petChatOpen && !petAsks.length) await new Promise((ok) => { petHoldWake(); const t = setTimeout(() => { if (petHold === wake) petHold = null; ok(); }, 20000); const wake = () => { clearTimeout(t); ok(); }; petHold = wake; });
+      if (mainExt && m.petWait && !petCmds.length && !extCmds.length && !petChatOpen && !petAsks.length) await new Promise((ok) => { petHoldWake(); const t = setTimeout(() => { if (petHold === wake) petHold = null; ok(); }, 20000); const wake = () => { clearTimeout(t); ok(); }; petHold = wake; });
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ app: "clickup-tracker", version: app.getVersion(), signedIn: !!cu, ears: !!earsWin, rankyUp: rankyUp() && !petHidden && !(petWant && !petWant.on), // can Ranky show a notice right now
         // The timer this app sees running (so the extension shows it at once, even when it was started here or in ClickUp).
+        knock: !m.auto && extCmds.length > 0, // a change waits here for its next full knock
         cmds: m.auto ? extCmds.splice(0, 20) : [], // only to the main extension (it reports what is marked)
         petCmds: /^[a-p]{32}$/.test(String(m.ext || "")) ? petCmds.splice(0, 10) : [], turnHave: [...turnCache.keys()], big: true,
         chat: petChatOpen || petAsks.length > 0, asks: mainExt && m.chatPoll ? petAsks.splice(0, 3).map((a) => { if (petOpenAsks.has(a.id)) petOpenAsks.set(a.id, "taken"); return a; }) : [], // Ranky's chat questions, answered by the extension // Ranky's look / show-hide picked here
@@ -1740,6 +1743,7 @@ async function fromExtension(m) {
   if (m.auto && Array.isArray(m.auto.ids)) {
     extAuto = { ids: m.auto.ids.map(String).slice(0, 200), lead: m.auto.lead || null, setup: m.auto.setup && typeof m.auto.setup === "object" ? m.auto.setup : {}, v: Number(m.auto.v) || 0, tab: m.auto.tab === true }; // v 2+: the extension understands "Stop timer at"
     for (const [id, want] of [...autoWant]) if (setupKey(extSetup(id)) === setupKey(want) || Date.now() - (autoWantAt.get(id) || 0) > 180000) { autoWant.delete(id); autoWantAt.delete(id); } // the extension has it now (or didn't take it)
+    if (state && state.running && state.running.taskId && autoOn() && !(state.task && state.task.isExtra)) { const t = autoSummary(autoSetup(state.running.taskId)); if (t !== (state.autoMode || "")) { state.autoMode = t; send("state", state); buildTray(); } } // changed in the extension: shown now
   }
   // The strip style picked in the extension (General › Floating tracker › Strip style).
   if (STYLES.includes(m.style) && m.style !== settings.stripStyle) { settings.stripStyle = m.style; saveSettings(); send("settings", publicSettings()); }
@@ -1769,14 +1773,43 @@ async function fromExtension(m) {
 let updateInfo = null;
 async function checkUpdate() {
   try {
-    const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=20", { headers: { Accept: "application/vnd.github+json" } });
+    const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=60", { headers: { Accept: "application/vnd.github+json" } });
     if (!res.ok) return;
-    const rel = (await res.json()).filter((r) => /^desktop-v/.test(r.tag_name || "") && !r.draft)[0];
+    const list = await res.json();
+    selfUpdateGet(list).catch((e) => { console.log("[update] " + ((e && e.message) || e)); });
+    const rel = list.filter((r) => /^desktop-v/.test(r.tag_name || "") && !r.draft && !r.prerelease)[0];
     if (!rel) return;
     const v = rel.tag_name.replace(/^desktop-v/, "");
     const cmp = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
     if (cmp(v, app.getVersion()) > 0) { updateInfo = { version: v, url: rel.html_url }; buildTray(); send("update", updateInfo); }
   } catch (e) {}
+}
+
+// ---------- updating itself (Windows, selfupdate.js) ----------
+// Downloaded as soon as it's out; installed when nobody has touched the computer for 2 minutes and nothing is open in
+// Ranky's chat, or at once from the tray menu. settings.autoUpdate (default on), settings.updTry { v, n }.
+const selfupdate = require("./selfupdate");
+let updReady = null, updBusy = false; // { version, file, u }
+const selfUpdateOk = () => process.platform === "win32" && app.isPackaged && settings.autoUpdate !== false;
+async function selfUpdateGet(releases) {
+  if (!selfUpdateOk() || updBusy) return;
+  const u = selfupdate.pick(releases, app.getVersion(), REPO);
+  if (!u || (updReady && updReady.version === u.version)) return;
+  if (settings.updTry && settings.updTry.v === u.version && settings.updTry.n >= selfupdate.TRIES) return; // it didn't take: the menu offers the download
+  updBusy = true;
+  try { updReady = { version: u.version, u, file: await selfupdate.fetchFile(u, path.join(app.getPath("userData"), "update")) }; buildTray(); }
+  finally { updBusy = false; }
+}
+async function selfUpdateRun() {
+  if (!updReady || updBusy) return;
+  updBusy = true;
+  const { version: v, file, u } = updReady, t = settings.updTry && settings.updTry.v === v ? settings.updTry : { v, n: 0 };
+  settings.updTry = { v, n: t.n + 1 }; try { writeSettings(); } catch (e) {} // counted before: a failing one can't restart the app for ever
+  try { await selfupdate.run(file, u); app.isQuitting = true; app.quit(); }
+  catch (e) { console.log("[update] " + ((e && e.message) || e)); updReady = null; updBusy = false; buildTray(); }
+}
+function selfUpdateIdle(idleSecs) {
+  if (updReady && selfUpdateOk() && idleSecs >= 120 && !petChatOpen && !pcCount && !expanded) selfUpdateRun();
 }
 
 // ---------- IPC ----------
@@ -2060,7 +2093,7 @@ app.whenReady().then(async () => {
   const awayTell = (w) => { if (w && !w.isDestroyed()) w.webContents.send("away", away); };
   const awaySet = (v) => { if (v !== away) { away = v; [win, petWin, chatWin].forEach(awayTell); } };
   const { powerMonitor } = require("electron");
-  setInterval(() => { try { awaySet(powerMonitor.getSystemIdleTime() >= 120); } catch (e) {} }, 5000);
+  setInterval(() => { try { const idle = powerMonitor.getSystemIdleTime(); awaySet(idle >= 120); selfUpdateIdle(idle); } catch (e) {} }, 5000);
   powerMonitor.on("lock-screen", () => awaySet(true)); powerMonitor.on("unlock-screen", () => awaySet(false));
   setInterval(syncSecsTimer, 2000);                  // seconds on: a 1 s repaint only while a timer runs
   screen.on("display-metrics-changed", () => { if (win && docked() && !expanded && !peekBase) placeStrip(dockBounds()); });

@@ -2648,6 +2648,128 @@ async function dailyUpdateChannel(s) {
   }
   return null;
 }
+// ---- Held by Slack, so it is posted with this computer off ----
+// While it's switched on, today's update is kept as ONE scheduled message in Slack (chat.scheduleMessage) for the set time
+// and its text is renewed as the day goes on. Slack posts it, whatever this computer does then. Once Slack has posted it,
+// that is looked up in the channel (never guessed from the clock). Slack refusing to schedule: it's sent from here as before.
+// storage dailyAhead { day, postAt, id, text, at (last look), textAt, err, none, removed, missed }
+const DAILY_AHEAD_LEAD = 2 * 60000; // no more changes in the last 2 minutes: Slack may be posting it already
+function dailyDue(au, now) {
+  if (!au || !au.on) return 0;
+  const d = new Date(now);
+  if (d.getDay() === 0 || d.getDay() === 6) return 0;
+  try { if (isDayOff(now)) return 0; } catch (e) {} // a company holiday or my leave
+  const [h, m] = String(au.time || "17:30").split(":").map(Number);
+  d.setHours(Number.isFinite(h) ? h : 17, Number.isFinite(m) ? m : 30, 0, 0);
+  return d.getTime();
+}
+const dailyBuild = (d) => ([...(d.tasks || []), ...(d.inProgress || [])].some((t) => !PcmDailyUpdate.isExtra(t)) ? PcmDailyUpdate.build(d.tasks || [], { inProgress: d.inProgress || [] }) : "");
+let dailyQueue = Promise.resolve(); // one at a time: a send and a renewal at once could post it twice
+const dailyAlone = (fn) => { const p = dailyQueue.then(fn, fn); dailyQueue = p.catch(() => {}); return p; };
+const dailyAheadSync = (force) => dailyAlone(() => dailyAheadOnce(!!force));
+let dailySoonT = 0;
+const dailyAheadSoon = () => { clearTimeout(dailySoonT); dailySoonT = setTimeout(() => { dailyAheadSync(true).catch((e) => diagLog("daily update", String((e && e.message) || e))); }, 2500); };
+// Is this Slack message the update? By its first line, also when you wrote your own.
+const dailyLine = (t) => String(t || "").trim().split("\n")[0].replace(/&(amp|lt|gt);/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+const dailyIs = (m, a) => { const l = dailyLine(m && m.text); return l.startsWith("daily tasks update") || (!!l && !!a && l === dailyLine(PcmDailyUpdate.forSlack(a.text || ""))); };
+// Takes every scheduled update for that moment out of Slack (also one this computer lost track of, or another computer made).
+async function dailyAheadClear(s, cid, postAt, a) {
+  const l = await slackApi("chat.scheduledMessages.list", { channel: cid, limit: "100" }, s).catch(() => null);
+  if (!l || !l.ok) return { ok: false, error: String((l && l.error) || "no answer") };
+  let n = 0;
+  for (const m of l.scheduled_messages || []) {
+    if (Number(m.post_at) !== Math.floor(postAt / 1000) || !((a && a.id === m.id) || dailyIs(m, a))) continue;
+    const r = await slackApi("chat.deleteScheduledMessage", { channel: cid, scheduled_message_id: m.id }, s).catch(() => null);
+    if (!r || (!r.ok && r.error !== "invalid_scheduled_message_id")) return { ok: false, error: String((r && r.error) || "no answer") };
+    n++;
+  }
+  return { ok: true, n };
+}
+// The set time has passed: did Slack post it?
+async function dailyAheadPosted(a, s, now) {
+  const save = (o) => chrome.storage.local.set({ dailyAhead: { ...a, ...o } });
+  if (now - a.postAt < 15000) return "wait";
+  const ch = await dailyUpdateChannel(s).catch(() => null);
+  const h = ch && (await slackApi("conversations.history", { channel: ch.id, oldest: String(Math.floor(a.postAt / 1000) - 60), latest: String(Math.floor(a.postAt / 1000) + 600), limit: "100" }, s).catch(() => null));
+  if (!h || !h.ok) return "wait"; // can't look: never sent a second time on a guess
+  const hit = (h.messages || []).find((m) => m && m.user === s.userId && dailyIs(m, a));
+  if (hit) {
+    const at = Math.round(Number(hit.ts) * 1000), link = slackTagLink(s, ch.id, hit.ts);
+    await chrome.storage.local.set({ dailyUpdateSent: { day: a.day, at, channel: ch.name, link, how: "slack" }, dailyAhead: null });
+    await notify("daily-update", "Daily update sent \u2713", "Slack posted it in #" + ch.name + (a.day === ymdLocal(now) ? "" : " on " + new Date(at).toLocaleDateString([], { weekday: "long" })) + " at " + new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ".", undefined, link).catch(() => {});
+    return "sent";
+  }
+  if (now - a.postAt < 3 * 60000) return "wait"; // Slack can be a little late
+  const late = now - a.postAt > 20 * 60000;
+  if (late) await dailyAheadClear(s, ch.id, a.postAt, a).catch(() => {});
+  await save({ id: "", missed: true, removed: late });
+  if (late) await notify("daily-update", "Daily update not sent", "Slack didn't post the update for " + (a.day === ymdLocal(now) ? "today" : new Date(a.postAt).toLocaleDateString([], { weekday: "long" })) + ". Open Wrap up the day to send it.", undefined, chrome.runtime.getURL("wrapup.html")).catch(() => {});
+  return "missed"; // just now: sent from here instead
+}
+async function dailyAheadOnce(force) {
+  const g = await chrome.storage.local.get(["dailyUpdateAuto", "dailyAhead", "dailyUpdateSent", "dailyUpdateDraft", "slackSession"]);
+  const now = Date.now(), day = ymdLocal(now), s = g.slackSession;
+  let a = g.dailyAhead || null;
+  if (!s || !s.token) return { ok: false };
+  if (a && a.id && a.postAt <= now) return { ok: true, state: await dailyAheadPosted(a, s, now) };
+  if (a && a.day !== day && !(a.id && a.postAt > now)) a = null;
+  const due = dailyDue(g.dailyUpdateAuto, now), sent = !!(g.dailyUpdateSent && g.dailyUpdateSent.day === day);
+  const want = due && !sent && due - now > DAILY_AHEAD_LEAD;
+  const save = (o) => chrome.storage.local.set({ dailyAhead: o });
+  // Switched off, sent by hand, another time: the one in Slack goes first.
+  if (a && a.id && (!want || a.postAt !== due)) {
+    if (a.postAt - now < 60000) return { ok: true, state: "posting" };
+    const ch = await dailyUpdateChannel(s).catch(() => null), r = ch ? await dailyAheadClear(s, ch.id, a.postAt, a) : { ok: false, error: "no channel" };
+    if (!r.ok) { await save({ ...a, err: "Couldn't take the scheduled message out of Slack (" + r.error + ")" }); return { ok: false }; }
+    a = null; await save(null);
+  }
+  if (!want) return { ok: true, state: "off" };
+  if (a && a.removed && a.postAt === due) return { ok: true, state: "removed" };
+  if (!force && a && a.postAt === due && now - (Number(a.at) || 0) < (due - now < 3 * 3600000 ? 5 : 15) * 60000) return { ok: true, state: "kept" };
+  let text = dailyDraftText(g.dailyUpdateDraft, day);
+  if (!text) {
+    const d = await getDoneToday(false, 2 * 60000).catch(() => null);
+    if (!d || !d.ok) return { ok: false }; // ClickUp didn't answer: the text Slack has stays
+    text = dailyBuild(d);
+  }
+  let ch = null;
+  try { ch = await dailyUpdateChannel(s); } catch (e) {}
+  if (!ch) { await save({ ...(a || {}), day, postAt: due, at: now, err: "couldn't find the channel" }); return { ok: false }; }
+  if (a && a.id) {
+    const l = await slackApi("chat.scheduledMessages.list", { channel: ch.id, limit: "100" }, s).catch(() => null);
+    if (!l || !l.ok) { await save({ ...a, at: now }); return { ok: false }; }
+    const mine = (l.scheduled_messages || []).filter((m) => Number(m.post_at) === Math.floor(due / 1000) && (m.id === a.id || dailyIs(m, a)));
+    if (!mine.length) { await save({ day, postAt: due, id: "", at: now, removed: true }); return { ok: true, state: "removed" }; } // deleted in Slack by hand: that's respected
+    if (a.text === text && mine.length === 1) { await save({ ...a, id: mine[0].id, at: now, err: "" }); return { ok: true, state: "kept" }; }
+  }
+  const c = await dailyAheadClear(s, ch.id, due, a); // also one left by a stop half way, or by another computer
+  if (!c.ok) { await save({ ...(a || {}), day, postAt: due, at: now, err: c.error }); return { ok: false }; }
+  if (!text) { await save({ day, postAt: due, id: "", at: now, none: true }); return { ok: true, state: "none" }; }
+  const r = await slackApi("chat.scheduleMessage", { channel: ch.id, text: PcmDailyUpdate.forSlack(text), post_at: String(Math.floor(due / 1000)), unfurl_links: "false", unfurl_media: "false" }, s).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+  if (!r || !r.ok || !r.scheduled_message_id) { await save({ day, postAt: due, id: "", at: now, err: String((r && r.error) || "no answer") }); return { ok: false }; }
+  await save({ day, postAt: due, id: r.scheduled_message_id, text, at: now, textAt: now, err: "" });
+  return { ok: true, state: "held" };
+}
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.dailyUpdateAuto || ch.dailyUpdateDraft)) dailyAheadSoon(); });
+// Send pressed: the one Slack holds for later goes first, so it isn't posted twice.
+async function dailySendNow(text) {
+  return dailyAlone(async () => {
+    const { dailyAhead: a, slackSession: s } = await chrome.storage.local.get(["dailyAhead", "slackSession"]), now = Date.now();
+    if (a && a.id && s) {
+      const at = new Date(a.postAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      if (a.postAt <= now) { const st = await dailyAheadPosted(a, s, now); if (st === "sent") return { ok: false, error: "Slack already posted it at " + at + "." }; if (st === "wait") return { ok: false, error: "Slack is posting it now (" + at + "). Look in the channel in a few minutes." }; }
+      else {
+        if (a.postAt - now < 60000) return { ok: false, error: "Slack is about to post it (" + at + ")." };
+        const ch = await dailyUpdateChannel(s).catch(() => null), r = ch ? await dailyAheadClear(s, ch.id, a.postAt, a) : null;
+        if (!r || !r.ok) return { ok: false, error: "Slack still holds the one for " + at + " and it couldn't be taken out, so nothing was sent twice. Try again." };
+        await chrome.storage.local.set({ dailyAhead: null });
+      }
+    }
+    const r = await sendDailyUpdate(text, "button");
+    if (!r.ok) dailyAheadSoon(); // not sent: hold one in Slack again
+    return r;
+  });
+}
 async function sendDailyUpdate(text, how) {
   const { slackSession: s } = await chrome.storage.local.get("slackSession");
   if (!s) return { ok: false, error: "Connect Slack first (Clients \u203A Slack channels \u203A Connect)." };
@@ -2677,6 +2799,9 @@ function dailyDraftText(d, day) {
 // completed: not sent (said once). A failure is tried again 15 minutes later, at
 // most 3 times a day, and said once.
 async function maybeAutoDailyUpdate() {
+  await dailyAheadSync(false).catch((e) => diagLog("daily update", String((e && e.message) || e)));
+  const { dailyAhead: held } = await chrome.storage.local.get("dailyAhead");
+  if (held && held.day === ymdLocal(Date.now()) && (held.id || held.removed)) return; // Slack has it (or it was taken out there by hand)
   // Per computer (storage dailyUpdateAuto { on, time }), not in the synced settings:
   // the same person on two computers mustn't post it twice.
   const { dailyUpdateAuto: au } = await chrome.storage.local.get("dailyUpdateAuto");
@@ -2699,14 +2824,14 @@ async function maybeAutoDailyUpdate() {
   if (!text) {
     const d = await getDoneToday(true).catch(() => null);
     if (!d || !d.ok) { if (next.n >= 3) await notify("daily-update", "Daily update not sent", "Couldn't read today's completed tasks from ClickUp. Open Wrap up the day and press Send.", undefined, chrome.runtime.getURL("wrapup.html")).catch(() => {}); return; }
-    if (![...(d.tasks || []), ...(d.inProgress || [])].some((t) => !PcmDailyUpdate.isExtra(t))) {
+    text = dailyBuild(d);
+    if (!text) {
       await chrome.storage.local.set({ dailyUpdateSent: { day, at: Date.now(), skipped: "nothing completed or in progress", how: "auto" } });
       await notify("daily-update", "Daily update not sent", "No tasks were completed or left in progress today, so nothing was posted in #" + DAILY_UPDATE_CHANNEL + ".", undefined, chrome.runtime.getURL("wrapup.html")).catch(() => {});
       return;
     }
-    text = PcmDailyUpdate.build(d.tasks || [], { inProgress: d.inProgress || [] });
   }
-  const r = await sendDailyUpdate(text, "auto");
+  const r = await dailyAlone(() => sendDailyUpdate(text, "auto"));
   if (r.ok) await notify("daily-update", "Daily update sent \u2713", "Posted in #" + r.channel + " at " + new Date(r.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ".", undefined, r.link).catch(() => {});
   else if (next.n >= 3 || !g.slackSession) await notify("daily-update", "Daily update not sent", r.error + " Open Wrap up the day to send it.", undefined, chrome.runtime.getURL("wrapup.html")).catch(() => {});
 }
@@ -2858,10 +2983,12 @@ async function slackAheadSync(force) {
     let ch = null;
     try { ch = await slackChannelIdByName(s, cfg.channel || SLACK_OUT_CHANNEL); } catch (e) {}
     // What Slack still holds: one deleted there is marked cancelled (not re-made).
-    if (ch && Object.values(have).some((x) => x && x.id && !x.cancelled && x.postAt > now)) {
+    let inSlack = [];
+    if (ch && (on || Object.values(have).some((x) => x && x.id && !x.cancelled && x.postAt > now))) {
       const r = await slackApi("chat.scheduledMessages.list", { channel: ch.id, limit: "100" }, s).catch(() => null);
       if (r && r.ok) {
-        const ids = new Set((r.scheduled_messages || []).map((m) => m.id));
+        inSlack = r.scheduled_messages || [];
+        const ids = new Set(inSlack.map((m) => m.id));
         for (const x of Object.values(have)) if (x && x.id && !x.cancelled && x.postAt > now + 60000 && !ids.has(x.id)) { x.cancelled = true; x.how = "slack"; }
       }
     }
@@ -2889,6 +3016,8 @@ async function slackAheadSync(force) {
     if (on && ch) {
       for (const [key, w] of Object.entries(want)) {
         if (have[key]) continue; // (also one whose delete failed above: not made twice)
+        const same = inSlack.find((m) => Number(m.post_at) === Math.floor(w.postAt / 1000) && (m.text === w.text || m.text === esc(w.text))); // my other computer scheduled it already
+        if (same) { have[key] = { id: same.id, channel: ch.name, ...w }; continue; }
         const r = await slackApi("chat.scheduleMessage", { channel: ch.id, text: esc(w.text), post_at: String(Math.floor(w.postAt / 1000)) }, s).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
         if (r && r.ok) have[key] = { id: r.scheduled_message_id, channel: ch.name, ...w };
         else { err = String((r && r.error) || "no answer"); if (SLACK_AUTH_ERR.test(err)) break; }
@@ -2904,6 +3033,7 @@ async function slackAheadSync(force) {
 }
 // Cancel one (✕ on the card): deleted from Slack, marked so it isn't made again.
 async function slackAheadCancel(key) {
+  for (let i = 0; i < 100 && slackAheadBusy; i++) await new Promise((ok) => setTimeout(ok, 200)); // the running sync writes the whole list at its end
   const g = await chrome.storage.local.get(["slackAhead", "slackSession", "slackOut"]);
   const have = { ...(g.slackAhead || {}) };
   const x = have[key];
@@ -4760,13 +4890,18 @@ async function deskPetPoll() {
       const t0 = Date.now();
       let r = null; try { r = await deskPost({ ext: chrome.runtime.id, petPoll: true, petWait: true }, 25000); } catch (e) {}
       if (!r) break;
-      if (await deskPetCmds(r)) await deskLink().catch(() => {}); // send the new picture back at once
+      const knock = !!r.knock && !(await isHelperOnly()); // the Tracker has a change for the main extension
+      if ((await deskPetCmds(r)) || knock) await deskLink().catch(() => {}); // send the new picture back at once
       if (r.chat) { deskChatLoop(); break; } // the chat's own waiting check takes over (and starts this one again after)
-      if (Date.now() - t0 < 1500 && !(r.petCmds || []).length) break; // it didn't wait (an older Tracker)
+      if (Date.now() - t0 < 1500 && !(r.petCmds || []).length && !knock) break; // it didn't wait (an older Tracker)
     }
   } finally { deskPetPolling = false; }
 }
 let deskTurnT = 0; // Take turns under a minute: alarms can fire up to 30 s late, so a timer too
+// A change to what a task does by itself reaches the Tracker in a second, not with the next once-a-minute knock.
+let deskAutoT = 0;
+function deskAutoSoon() { clearTimeout(deskAutoT); deskAutoT = setTimeout(() => { deskLink().catch(() => {}); }, 600); }
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.autoCompleteTasks || ch.autoStopTasks || ch.autoCompleteLead || ch.automationTab)) deskAutoSoon(); });
 async function deskLink(force) {
   const s = await getSettings();
   const place = s.timerPlace || "float";
@@ -4801,6 +4936,7 @@ async function deskLink(force) {
   const big = !!(pet && pet.turnSvgs && Object.keys(pet.turnSvgs).length); // looks attached: a few MB, more than the usual 2.5 s
   const sentKeys = big ? Object.keys(pet.turnSvgs) : [], t0 = Date.now(); let postErr = "";
   try { r = await deskPost({ show, style, anim, warnEmpty, auto, notices, pet, ext: chrome.runtime.id }, big ? 20000 : 0); } catch (e) { r = null; postErr = String((e && e.name) || e).slice(0, 40); }
+  const autoCmds = r && Array.isArray(r.cmds) ? r.cmds : []; // kept now: r is replaced by later answers below, and the Tracker hands each change over only once
   deskTurnDone(pet, r);
   if (big) deskTurnLog = deskTurnLog.concat([{ n: sentKeys.length, kb: Math.round(JSON.stringify(pet).length / 1024), ms: Date.now() - t0, err: postErr || (r ? "" : "no reply"), kept: r && Array.isArray(r.turnHave) ? sentKeys.filter((k) => r.turnHave.includes(k)).length : -1 }]).slice(-4);
   deskTurnState = { at: Date.now(), ok: !!r, total: pet && pet.turn ? pet.turn.keys.length : 0, have: pet && pet.turn && r && Array.isArray(r.turnHave) ? pet.turn.keys.filter((k) => r.turnHave.includes(k)).length : 0, turn: !!(pet && pet.turn),
@@ -4827,11 +4963,11 @@ async function deskLink(force) {
     if (cfg && cfg.token) { try { r = (await deskPost({ show, style, anim, warnEmpty, ext: chrome.runtime.id, token: cfg.token, teamId: cfg.teamId || "" })) || r; } catch (e) {} }
   }
   // Changes made in the tracker's Automation item.
-  if (Array.isArray(r.cmds) && r.cmds.length) {
+  if (autoCmds.length) {
     const { autoCompleteTasks: ac, autoStopTasks: as } = await chrome.storage.local.get(["autoCompleteTasks", "autoStopTasks"]).catch(() => ({}));
     const marks = { ...(ac || {}) }, stops = { ...(as || {}) };
     const day = (v) => (v === "keep" || v === "today" ? v : Number(v) > 0 ? Number(v) : "keep");
-    for (const c of r.cmds.slice(0, 20)) {
+    for (const c of autoCmds.slice(0, 20)) {
       if (!c || c.type !== "autoComplete" || !c.taskId) continue;
       const id = String(c.taskId), name = String(c.name || (marks[id] && marks[id].name) || "").slice(0, 200);
       const prevMark = marks[id], prevStop = stops[id];
@@ -4852,6 +4988,8 @@ async function deskLink(force) {
       else { if (prevMark) marks[id] = prevMark; if (prevStop) stops[id] = prevStop; } // a stop needs a time: nothing changes
     }
     await chrome.storage.local.set({ autoCompleteTasks: marks, autoStopTasks: stops }).catch(() => {});
+    deskAutoSoon(); // the Tracker sees it was taken, at once
+    getClickupConfig().then((c) => maybeNotifyRunningTask(c)).catch(() => {}); // worked out now, with its alarm
   }
   const out = { ...da, running: true, seenAt: Date.now(), checkedAt: Date.now(), version: String(r.version || ""), signedIn: !!r.signedIn, user: String(r.user || ""), shown: r.shown !== false, folders: !!r.folders, ears: !!r.ears };
   if (r.timer && r.timer.taskId) {
@@ -5477,6 +5615,7 @@ async function rulesFireNow(type, items, opts) {
       matched.push(ctx);
     }
     if (!matched.length) continue;
+    await chrome.storage.local.set({ autoRuleSeen: seen }); // before it runs: stopped half way, it isn't run a second time
     const r = runs[rule.id] && runs[rule.id].day === day ? runs[rule.id] : { day, n: 0 };
     const changes = rule.actions.some((a) => RULES.ACTIONS[a.type].changes);
     // Never another person's task; a shared one, or many at once, waits for your OK.
@@ -8116,7 +8255,7 @@ async function advanceAutoRun(cfg, doneId) {
     const next = rest[0], k = q.total - rest.length + 1;
     const { autoCompleteTasks: ac } = await chrome.storage.local.get("autoCompleteTasks");
     const marks = { ...(ac || {}) };
-    if (!marks[next]) marks[next] = { name: (q.names && q.names[next]) || "", at: Date.now() };
+    if (!marks[next]) marks[next] = { name: (q.names && q.names[next]) || "", at: Date.now(), q: true };
     await chrome.storage.local.set({ autoRunQueue: { ...q, ids: rest, current: next }, autoCompleteTasks: marks });
     try {
       await startQueuedTask(cfg, next);
@@ -8181,8 +8320,9 @@ async function maybeAutoStop(cfg, entry, progress, key, today) {
   if (!rule || !progress || !(clock ? Number(rule.atMs) > 0 : Number(rule.ms) > 0) || (rule.daily && rule.firedDay === today)) { await chrome.alarms.clear(STOPAT_ALARM).catch(() => {}); return false; }
   const now = Date.now();
   // A stop-at-a-time that passed while this task wasn't running is over: it must not
-  // stop the task the next time it's started.
-  if (clock && now > Number(rule.atMs) + 120000) {
+  // stop the task the next time it's started. (A timer that ran through it, the computer
+  // asleep say, is stopped now.)
+  if (clock && now > Number(rule.atMs) + 120000 && (Number(entry.startMs) || now) > Number(rule.atMs)) {
     const next = { ...rules }; delete next[key];
     await chrome.storage.local.set({ autoStopTasks: next }).catch(() => {});
     await chrome.alarms.clear(STOPAT_ALARM).catch(() => {});
@@ -8209,7 +8349,7 @@ async function maybeAutoStop(cfg, entry, progress, key, today) {
     }
     else if (!rule.keep) cuStoppedToDo(cfg, key, 0);
     const doneLike = !refused && (rule.action === "complete" || /^(closed|done)$/.test(String(rule.statusType || "")));
-    const next = { ...rules };
+    const next = { ...(((await chrome.storage.local.get("autoStopTasks")).autoStopTasks) || {}) }; // read again: another task's rule may have changed meanwhile
     if (rule.daily) next[key] = { ...rule, firedDay: today }; else delete next[key];
     await chrome.storage.local.set({ autoStopTasks: next, runningProgress: null });
     await chrome.alarms.clear(STOPAT_ALARM).catch(() => {});
@@ -8446,7 +8586,7 @@ async function maybeNotifyRunningTask(cfg) {
         await setTaskStatus(cfg.token, key, "complete", autoDue(acMarked && acMarked[key]));
         const st = (await getClickupState().catch(() => null)) || {};
         if (String(st.activeTaskId || "") === key) await setClickupState({ ...st, activeTaskId: null });
-        const left = { ...acMarked }; delete left[key]; // done: no longer marked
+        const left = { ...(((await chrome.storage.local.get("autoCompleteTasks")).autoCompleteTasks) || {}) }; delete left[key]; // done: no longer marked (read again: other marks may have changed meanwhile)
         await chrome.storage.local.set({ runningProgress: null, autoCompleteTasks: left, clickupNotified: { ...seen, runningMet: { ...runningMet, [key]: stamp } } });
         await scheduleEstimateAlarms(null);
         await advanceAutoRun(cfg, key);
@@ -13024,14 +13164,17 @@ async function cnoteFromHub(rows) {
   await cnoteAnnounce(await cnoteMerge(items));
 }
 // The 20-minute Slack check, messages half: new messages in each matched channel.
-async function cnotePollChannels(ids, map, s) {
+async function cnotePollChannels(ids, map, s, cc) {
   const { cnoteSince } = await chrome.storage.local.get("cnoteSince");
   const since = { ...(cnoteSince || {}) };
   const found = [], byChannel = {};
   let authErr = false;
+  // Slack's counts say which channels have anything newer: the others aren't read at all
+  const last = new Map(((cc && cc.ok && cc.channels) || []).filter((c) => c && c.id && Number(c.latest)).map((c) => [c.id, Number(c.latest)]));
   for (const cid of ids.slice(0, 60)) {
+    if (since[cid] && last.has(cid) && last.get(cid) <= Number(since[cid])) continue;
     const oldest = since[cid] || String(Math.floor((Date.now() - CNOTE_FIRST_MS) / 1000));
-    if (found.length || cid !== ids[0]) await new Promise((x) => setTimeout(x, 300));
+    if (Object.keys(byChannel).length) await new Promise((x) => setTimeout(x, 300));
     const r = await slackApi("conversations.history", { channel: cid, oldest, limit: "100" }, s).catch(() => null);
     if (!r || !r.ok) { if (r && SLACK_AUTH_ERR.test(r.error || "")) { authErr = true; break; } continue; }
     let msgs = r.messages || [];
@@ -13048,7 +13191,7 @@ async function cnotePollChannels(ids, map, s) {
     }
     since[cid] = newest;
   }
-  if (!authErr) await slackMentionsUpdate(byChannel, ids, map, s).catch((e) => diagLog("slack tagged", String(e && e.message ? e.message : e)));
+  if (!authErr) await slackMentionsUpdate(byChannel, ids, map, s, cc).catch((e) => diagLog("slack tagged", String(e && e.message ? e.message : e)));
   if (found.length) {
     const ids = [...new Set(found.flatMap((n) => (String(n.raw).match(/<@([UW][A-Z0-9]+)/g) || []).map((x) => x.slice(2))))];
     const names = ids.length ? await cnoteNames(ids, s).catch(() => ({})) : {};
@@ -13084,15 +13227,23 @@ function slackTagLink(s, cid, ts) { return "https://" + (s.domain || "slack.com"
 // the Slack web app uses); without them, the 15 most recently opened DMs are read.
 // NOTE: a DM's "updated" in conversations.list is when the DM was opened, not its last
 // message - skipping on it hid every new message in an older DM (the "DMs 0" bug).
-async function slackDmFetch(s, me) {
+let slackDmInfo = { at: 0, team: "", map: new Map() }; // who each DM is with; read again after 10 minutes or for a new DM
+async function slackDmFetch(s, me, counts) {
   const { slackDmSince } = await chrome.storage.local.get("slackDmSince");
   const since = { ...(slackDmSince || {}) }, out = {};
   const floor = String(Math.floor((Date.now() - 3 * 86400000) / 1000));
-  const r = await slackApi("conversations.list", { types: "im,mpim", exclude_archived: "true", limit: "500" }, s).catch(() => null);
-  const info = new Map(r && r.ok ? (r.channels || []).filter((c) => c && c.id).map((c) => [c.id, c]) : []);
-  const cc = await slackApi("client.counts", { thread_counts_by_channel: "false" }, s).catch(() => null);
-  let cands = cc && cc.ok && (Array.isArray(cc.ims) || Array.isArray(cc.mpims))
-    ? [...(cc.ims || []), ...(cc.mpims || [])].filter((x) => x && x.id).map((x) => ({ id: x.id, latest: String(x.latest || "") }))
+  const cc = counts && counts.ok ? counts : await slackApi("client.counts", { thread_counts_by_channel: "false" }, s).catch(() => null);
+  const known = cc && cc.ok && (Array.isArray(cc.ims) || Array.isArray(cc.mpims))
+    ? [...(cc.ims || []), ...(cc.mpims || [])].filter((x) => x && x.id).map((x) => ({ id: x.id, latest: String(x.latest || "") })).filter((x) => !x.latest || Number(x.latest) > Number(since[x.id] || floor)) : null;
+  if (known && !known.length) return { dms: out, since }; // no DM has anything new: nothing more to ask
+  let info = slackDmInfo.map;
+  if (!known || slackDmInfo.team !== s.team || Date.now() - slackDmInfo.at > 600000 || known.some((x) => !info.has(x.id))) {
+    const r = await slackApi("conversations.list", { types: "im,mpim", exclude_archived: "true", limit: "500" }, s).catch(() => null);
+    info = new Map(r && r.ok ? (r.channels || []).filter((c) => c && c.id).map((c) => [c.id, c]) : []);
+    if (info.size) slackDmInfo = { at: Date.now(), team: s.team, map: info };
+  }
+  let cands = known
+    ? known
     : [...info.values()].sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0)).slice(0, 15).map((c) => ({ id: c.id, latest: "" }));
   cands = cands.filter((x) => { const c = info.get(x.id); return !c || (c.user !== me && c.user !== "USLACKBOT" && !c.is_user_deleted); })
     .filter((x) => !x.latest || Number(x.latest) > Number(since[x.id] || floor))
@@ -13111,13 +13262,13 @@ async function slackDmFetch(s, me) {
   }
   return { dms: out, since };
 }
-async function slackMentionsUpdate(byChannel, ids, map, s) {
+async function slackMentionsUpdate(byChannel, ids, map, s, counts) {
   const me = String((s && s.userId) || "");
   if (!me) return;
   const dmIds = new Set();
   let dmSince = null; // saved with the messages themselves: a stop half way reads them again
   try {
-    const { dms, since } = await slackDmFetch(s, me);
+    const { dms, since } = await slackDmFetch(s, me, counts);
     dmSince = since;
     for (const [cid, d] of Object.entries(dms)) { dmIds.add(cid); byChannel[cid] = d.msgs; map = { ...map, [cid]: { name: d.name || "DM", client: "" } }; }
   } catch (e) {}
@@ -13157,14 +13308,6 @@ async function slackMentionsUpdate(byChannel, ids, map, s) {
     const mine = (msgs || []).filter((m) => m && m.user === me && !m.subtype).map((m) => Number(m.ts));
     if (mine.length) for (const it of items.values()) if (it.cid === cid && !it.answeredAt && mine.some((ts) => ts > Number(it.ts))) it.answeredAt = now;
   }
-  // A reply of yours in the thread: a few open ones checked each time, newest first.
-  const open = [...items.values()].filter((it) => !it.answeredAt && !it.doneAt && now - (Number(it.checkedAt) || 0) > SLACK_TAG_RECHECK_MS).sort((a, b) => b.at - a.at).slice(0, SLACK_TAG_THREADS);
-  for (const it of open) {
-    const r = await slackApi("conversations.replies", { channel: it.cid, ts: it.ts, limit: "200" }, s).catch(() => null);
-    it.checkedAt = now;
-    if (r && r.ok && (r.messages || []).slice(1).some((x) => x && x.user === me)) it.answeredAt = now;
-    await new Promise((x) => setTimeout(x, 300));
-  }
   // Names for the people and the text (Slack's <@U…> ids).
   const need = [...new Set([...items.values()].filter((it) => !it.text || !it.names).flatMap((it) => [it.who].concat((it.raw.match(/<@([UW][A-Z0-9]+)/g) || []).map((x) => x.slice(2)))).filter(Boolean))];
   const names = need.length ? await cnoteNames(need, s).catch(() => ({})) : {};
@@ -13185,6 +13328,19 @@ async function slackMentionsUpdate(byChannel, ids, map, s) {
     for (const f of ["doneAt", "repliedText", "reacted", "snoozeUntil", "slaAt", "addressedAt", "pinnedAt"]) if (x[f] === undefined) delete it[f]; else it[f] = x[f];
   }
   await chrome.storage.local.set({ slackMentions: { at: now, items: list }, slackMentionsBack: back, ...(dmSince ? { slackDmSince: dmSince } : {}) });
+  // New messages are on screen now; the slower rest comes after them.
+  // A reply of yours in the thread: a few open ones checked each time, newest first.
+  const open = list.filter((it) => !it.answeredAt && !it.doneAt && now - (Number(it.checkedAt) || 0) > SLACK_TAG_RECHECK_MS).slice(0, SLACK_TAG_THREADS), done = new Set();
+  for (const it of open) {
+    const r = await slackApi("conversations.replies", { channel: it.cid, ts: it.ts, limit: "200" }, s).catch(() => null);
+    if (r && r.ok && (r.messages || []).slice(1).some((x) => x && x.user === me)) done.add(it.k);
+    await new Promise((x) => setTimeout(x, 300));
+  }
+  if (open.length) {
+    const seen = new Set(open.map((it) => it.k)), cur = (await chrome.storage.local.get("slackMentions")).slackMentions || { items: [] };
+    for (const it of cur.items || []) if (it && seen.has(it.k)) { it.checkedAt = now; if (done.has(it.k) && !it.answeredAt) it.answeredAt = now; }
+    await chrome.storage.local.set({ slackMentions: cur });
+  }
   await rankyFeedAdd(byChannel, map, dmIds, firstLook, s, me).catch((e) => diagLog("ranky slack", String(e && e.message ? e.message : e)));
   await rankyFollowCheck(s, me).catch((e) => diagLog("ranky follow", String(e && e.message ? e.message : e)));
   for (const k of fresh.slice(0, 3)) {
@@ -13584,19 +13740,23 @@ const SLACK_INDEX_MAX = 400; // per channel, newest first
 let slackPolling = false;
 async function slackPoll(force) {
   if (await isHelperOnly()) return { ok: false, error: "helper only" };
-  if (slackPolling || slackQuickRunning) return { ok: false, error: "already checking" };
+  if (slackPolling) return { ok: false, error: "already checking" };
   const g = await chrome.storage.local.get(["slackSession", "slackChannels", "slackPoll", "slackIndex"]);
   const s = g.slackSession, map = g.slackChannels || {}, poll = g.slackPoll || {};
   const ids = Object.keys(map).filter((k) => map[k] && map[k].client);
   if (!s || !ids.length) return { ok: false, error: !s ? "Connect Slack first." : "Match at least one channel to a client." };
   if (!force && (poll.authErr || Date.now() - (Number(poll.at) || 0) < SLACK_POLL_MS)) return { ok: true, skipped: true };
   slackPolling = true;
+  const cc = await slackApi("client.counts", { thread_counts_by_channel: "false" }, s).catch(() => null);
+  const last = new Map(((cc && cc.ok && cc.channels) || []).filter((c) => c && c.id && Number(c.latest)).map((c) => [c.id, String(c.latest)]));
   const index = { ...(g.slackIndex || {}) };
   for (const k of Object.keys(index)) if (!map[k]) delete index[k]; // channels no longer matched
   let err = "", authErr = false;
   try {
     for (const cid of ids.slice(0, 60)) {
       const cur = index[cid] || { files: [] };
+      // Nothing posted there since the last look: no new files either (still looked at once an hour: a file in a thread doesn't show in the counts)
+      if (!force && cur.latest && cur.latest === last.get(cid) && Date.now() - (Number(cur.at) || 0) < 3600000) continue;
       const from = Number(cur.since) || 0; // 0: the first look - all of it
       const known = new Map((cur.files || []).map((f) => [f.id, f]));
       let newest = from, page = 1, pages = 1, ok = true;
@@ -13616,10 +13776,14 @@ async function slackPoll(force) {
         page++;
       } while (page <= pages);
       if (authErr) break;
-      index[cid] = { at: Date.now(), since: ok ? newest : from, files: [...known.values()].sort((a, b) => b.created - a.created).slice(0, SLACK_INDEX_MAX) };
+      index[cid] = { at: ok ? Date.now() : 0, since: ok ? newest : from, latest: ok ? last.get(cid) || "" : "", files: [...known.values()].sort((a, b) => b.created - a.created).slice(0, SLACK_INDEX_MAX) };
     }
     // The messages half: client instructions (Client notices).
-    if (!authErr) { const cr = await cnotePollChannels(ids, map, s).catch(() => null); if (cr && cr.authErr) authErr = true; }
+    if (!authErr) {
+      for (let i = 0; i < 120 && slackQuickRunning; i++) await new Promise((x) => setTimeout(x, 500)); // the quick check writes the same lists
+      slackQuickRunning = true;
+      try { const cr = await cnotePollChannels(ids, map, s, await slackApi("client.counts", { thread_counts_by_channel: "false" }, s).catch(() => null)).catch(() => null); if (cr && cr.authErr) authErr = true; } finally { slackQuickRunning = false; }
+    }
   } finally { slackPolling = false; }
   const count = Object.values(index).reduce((n, c) => n + ((c && c.files) || []).length, 0);
   await chrome.storage.local.set({ slackIndex: index, slackPoll: { at: Date.now(), err: authErr ? "Slack signed out - open Slack in Chrome and press Reconnect" : err, authErr, listed: count } });
@@ -14010,10 +14174,10 @@ async function slackQuickCheck(force) {
   if (await isHelperOnly()) return { skipped: "helper" };
   const g = await chrome.storage.local.get(["slackSession", "slackChannels", "slackNotify", "slackPoll", "slackQuickAt", "slackQuickSince"]);
   const s = g.slackSession, cfg = slackNotifyCfg(g.slackNotify);
-  if (!s || !s.userId || !cfg.on || (g.slackPoll && g.slackPoll.authErr)) return { skipped: "off" };
+  if (!s || !s.userId || (!cfg.on && !force) || (g.slackPoll && g.slackPoll.authErr)) return { skipped: "off" };
   if (!cfg.since) { await chrome.storage.local.set({ slackNotify: { ...cfg, since: Date.now() } }); } // from now on: never a burst of old ones
   if (!force && Date.now() - (Number(g.slackQuickAt) || 0) < cfg.min * 60000 - 10000) return { skipped: "soon" };
-  if (slackQuickRunning || slackPolling) return { skipped: "busy" };
+  if (slackQuickRunning) return { skipped: "busy" }; // (the file list being read doesn't hold up new messages)
   slackQuickRunning = true;
   try {
     await chrome.storage.local.set({ slackQuickAt: Date.now() });
@@ -14034,8 +14198,8 @@ async function slackQuickCheck(force) {
     }
     await chrome.storage.local.set({ slackQuickSince: since });
     // cnotePollChannels files client notices and tags from those channels, and reads new DMs itself
-    if (changed.length) { await cnotePollChannels(changed, map, s).catch(() => null); if (chans.length) await slackMentionsUpdate(byChannel, [], map, s); }
-    else await slackMentionsUpdate(byChannel, [], map, s); // also reads new DMs; notifies what's new
+    if (changed.length) { await cnotePollChannels(changed, map, s, cc).catch(() => null); if (chans.length) await slackMentionsUpdate(byChannel, [], map, s, cc); }
+    else await slackMentionsUpdate(byChannel, [], map, s, cc); // also reads new DMs; notifies what's new
     await teamDocsWatch(byChannel).catch(() => {}); // byChannel now holds the new DMs too
     return { ok: true, read: chans.length + changed.length };
   } finally { slackQuickRunning = false; }
@@ -17125,7 +17289,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         if (r && r.ok) { chrome.storage.local.set({ slackQuickAt: 0 }).then(() => slackQuickCheck()).catch(() => {}).then(() => slackPoll(true)).catch(() => {}); }
         break;
       }
-      case "SLACK_DISCONNECT": { await chrome.storage.local.remove(["slackSession", "slackMeets"]); await chrome.storage.local.set({ slackPoll: { ...((await chrome.storage.local.get("slackPoll")).slackPoll || {}), authErr: false, err: "" } }); sendResponse({ ok: true }); break; }
+      case "SLACK_DISCONNECT": { await dailyAlone(async () => { const g = await chrome.storage.local.get(["dailyAhead", "slackSession"]), a = g.dailyAhead; if (!a || !a.id || !g.slackSession || a.postAt < Date.now()) return; const ch = await dailyUpdateChannel(g.slackSession); if (ch) await dailyAheadClear(g.slackSession, ch.id, a.postAt, a); await chrome.storage.local.set({ dailyAhead: null }); }).catch(() => {}); await chrome.storage.local.remove(["slackSession", "slackMeets"]); await chrome.storage.local.set({ slackPoll: { ...((await chrome.storage.local.get("slackPoll")).slackPoll || {}), authErr: false, err: "" } }); sendResponse({ ok: true }); break; }
       case "SLACK_CHANNELS": { sendResponse(await slackChannelList().catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; }
       case "SLACK_MAP_SET": {
         // { [channelId]: { name, client } } - only the matched ones are kept.
@@ -17451,7 +17615,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         break;
       }
       // ---- Site monitor › Google data (Search Console + GA4), lib-gdata.js ----
-      case "GCAL_CONNECT": { const e = await gcalConnect({ email: await gcalEmail(), pick: !!msg.pick }).catch(() => null); if (e) { await meetTick(Date.now(), true).catch(() => {}); meetsSync(Date.now(), true).catch(() => {}); } const ge = e && (await chrome.storage.local.get("gcalEvents")).gcalEvents; sendResponse(e && ge && ge.err ? { ok: false, error: ge.err } : e ? { ok: true, email: e } : { ok: false, error: "Google sign-in was cancelled or refused." }); break; }
+      case "GCAL_CONNECT": { const why = {}, e = await gcalConnect({ email: await gcalEmail(), pick: !!msg.pick, why }).catch((x) => { why.error = String((x && x.message) || x); return null; }); if (e) { await meetTick(Date.now(), true).catch(() => {}); meetsSync(Date.now(), true).catch(() => {}); } const ge = e && (await chrome.storage.local.get("gcalEvents")).gcalEvents; sendResponse(e && ge && ge.err ? { ok: false, error: ge.err } : e ? { ok: true, email: e } : { ok: false, error: why.error || "Google sign-in didn't finish. Press Connect again." }); break; }
       case "GCAL_EMAIL": { sendResponse({ ok: true, email: await gcalEmail() }); break; }
       case "GCAL_DISCONNECT": { await gcalDisconnect().catch(() => {}); await meetTick(Date.now(), true).catch(() => {}); sendResponse({ ok: true }); break; }
       case "MEET_EDIT": {
@@ -18514,7 +18678,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
           const names = msg.names && typeof msg.names === "object" ? msg.names : {};
           const { autoCompleteTasks: ac } = await chrome.storage.local.get("autoCompleteTasks");
           const marks = { ...(ac || {}) };
-          for (const id of ids) if (!marks[id]) marks[id] = { name: names[id] || "", at: Date.now() };
+          for (const id of ids) if (!marks[id]) marks[id] = { name: names[id] || "", at: Date.now(), q: true }; // q: marked by the queue, not by you
           await chrome.storage.local.set({ autoRunQueue: { ids, names, total: ids.length, current: ids[0], at: Date.now() }, autoCompleteTasks: marks });
           try {
             await startQueuedTask(cfg, ids[0]);
@@ -18538,7 +18702,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
           if (!add.length) { sendResponse({ ok: false, error: room ? "Those tasks are already in the queue." : "The queue is full (30 tasks)." }); break; }
           const { autoCompleteTasks: ac } = await chrome.storage.local.get("autoCompleteTasks");
           const marks = { ...(ac || {}) };
-          for (const id of add) if (!marks[id]) marks[id] = { name: names[id] || "", at: Date.now() };
+          for (const id of add) if (!marks[id]) marks[id] = { name: names[id] || "", at: Date.now(), q: true };
           const next = { ...q, ids: q.ids.concat(add), names: { ...(q.names || {}), ...names }, total: (Number(q.total) || q.ids.length) + add.length };
           await chrome.storage.local.set({ autoRunQueue: next, autoCompleteTasks: marks });
           sendResponse({ ok: true, added: add.length, total: next.total, done: next.total - next.ids.length });
@@ -18558,13 +18722,18 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
           const { autoCompleteTasks: ac } = await chrome.storage.local.get("autoCompleteTasks");
           const marks = { ...(ac || {}) };
           for (const id of gone) delete marks[id];
-          for (const id of waiting) if (!marks[id]) marks[id] = { name: names[id] || (q.names || {})[id] || "", at: Date.now() };
+          for (const id of waiting) if (!marks[id]) marks[id] = { name: names[id] || (q.names || {})[id] || "", at: Date.now(), q: true };
           const next = { ...q, ids: [run].concat(waiting), names: { ...(q.names || {}), ...names }, total: done + 1 + waiting.length };
           await chrome.storage.local.set({ autoRunQueue: next, autoCompleteTasks: marks });
           sendResponse({ ok: true, total: next.total, done });
           break;
         }
         if (cmd === "autorun-stop") {
+          // The tasks still waiting lose the marks the queue gave them, or they'd complete themselves whenever they run next.
+          const { autoRunQueue: q, autoCompleteTasks: ac } = await chrome.storage.local.get(["autoRunQueue", "autoCompleteTasks"]);
+          const marks = { ...(ac || {}) };
+          for (const id of (q && Array.isArray(q.ids) ? q.ids : []).map(String)) if (id !== String(q.current || "") && marks[id] && marks[id].q) delete marks[id];
+          await chrome.storage.local.set({ autoCompleteTasks: marks });
           await chrome.storage.local.remove("autoRunQueue");
           sendResponse({ ok: true });
           break;
@@ -18698,7 +18867,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         // Sent now: today's scheduled one (if Slack hasn't posted it yet) is cancelled, so it isn't posted twice.
         { const key = ymdLocal(Date.now()) + ":" + (msg.kind === "in" ? "in" : "out"); const sa = ((await chrome.storage.local.get("slackAhead")).slackAhead || {})[key]; if (sa && !sa.cancelled && sa.postAt > Date.now()) await slackAheadCancel(key).catch(() => {}); }
         const g = await chrome.storage.local.get("slackOut"); sendResponse(await slackOutPost({ ...(g.slackOut || {}), ...(msg.cfg || {}) }, "button", msg.kind === "in" ? "in" : "out").catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
-      case "DAILY_UPDATE_SEND": { sendResponse(await sendDailyUpdate(msg.text, "button").catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "DAILY_UPDATE_SEND": { sendResponse(await dailySendNow(msg.text).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "CLICKUP_DONE_TODAY": {
         // Wrap-up page's Daily Tasks Update: every task you closed today, in every
         // project, with its client and the links in its description. Asked when the

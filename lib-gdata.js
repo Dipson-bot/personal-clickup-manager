@@ -264,12 +264,21 @@ const GCAL_SCOPE = "https://www.googleapis.com/auth/calendar.readonly openid ema
 const GCAL_EVERY_MS = 5 * 60000;
 // email: the account to use (the ClickUp login's) - no account list, and no question at all when it said yes before.
 // pick: choose another account. silent: only when Google needs to ask nothing.
-export async function gcalConnect({ email: want = "", pick = false, silent = false } = {}) {
+// why: an object that gets .error, what to tell the user when it didn't work.
+export function gcalWhy(reason) {
+  const t = String(reason || "");
+  if (/access_denied/i.test(t)) return "Google didn't get your permission. Press Connect again, then Continue and Allow.";
+  if (/did not approve|closed|cancel/i.test(t)) return "The Google window was closed before it finished. If it said it hasn't verified this app: press Connect again, click Advanced, then \"Go to…\", then Continue. If it said Access blocked, take a screenshot of it: that has to be fixed in the Google app's settings, not on your computer.";
+  if (/could not be loaded|network|timed? ?out/i.test(t)) return "Google's sign-in page couldn't be opened. Check the internet connection, or a VPN or blocker, then press Connect again.";
+  return "Google sign-in didn't work" + (t ? " (" + t.slice(0, 120) + ")" : "") + ". Press Connect again.";
+}
+export async function gcalConnect({ email: want = "", pick = false, silent = false, why = {} } = {}) {
   const base = { scope: GCAL_SCOPE, clientId: GDATA_CLIENT_ID };
   let r = want && !pick ? await launchAuth({ ...base, interactive: false, prompt: "none", loginHint: want }) : null;
   if (!r && silent) return null;
-  if (!r) r = await launchAuth({ ...base, interactive: true, ...(want && !pick ? { loginHint: want } : { prompt: "select_account consent" }) });
-  if (!r || !r.token) return null;
+  if (!r) r = await launchAuth({ ...base, why, interactive: true, ...(want && !pick ? { loginHint: want } : { prompt: "select_account consent" }) });
+  if (!r || !r.token) { why.error = gcalWhy(why.reason); return null; }
+  if (r.scope && !/calendar/.test(r.scope)) { why.error = "Google signed you in, but the calendar wasn't allowed. Press Connect again and tick the box about seeing your calendars before Continue."; return null; }
   let email = "";
   try { const u = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: "Bearer " + r.token } }); if (u.ok) email = String((await u.json()).email || ""); } catch (e) {}
   const { gcalAuth: was } = await chrome.storage.local.get("gcalAuth");

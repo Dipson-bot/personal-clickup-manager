@@ -130,8 +130,14 @@
     const d = dates && typeof dates === "object" ? dates : { start: "keep", due: "today" };
     if (on) next[String(t.id)] = { name: t.name || "", at: Date.now(), start: d.start || "keep", due: d.due || "keep" }; else delete next[String(t.id)];
     marked = next;
-    await chrome.storage.local.set({ autoCompleteTasks: next });
+    await chrome.storage.local.set({ autoCompleteTasks: next, ...(on ? await noStops([t.id]) : {}) });
     paintRows();
+  }
+  // One automatic action per task: marking it to complete takes its stop / complete-at rule away.
+  async function noStops(ids) {
+    const g = await chrome.storage.local.get("autoStopTasks").catch(() => ({})), rules = { ...((g && g.autoStopTasks) || {}) };
+    for (const id of ids) delete rules[String(id)];
+    return { autoStopTasks: rules };
   }
   // ---------- "Tracking now": auto-complete the task that's running ----------
   // For whoever has the Automation tab on: a switch next to Float / Stop, so the
@@ -563,7 +569,7 @@
     const next = { ...((g && g.autoCompleteTasks) || {}) };
     for (const t of ok) next[String(t.id)] = { name: t.name || "", at: Date.now() };
     marked = next;
-    await chrome.storage.local.set({ autoCompleteTasks: next });
+    await chrome.storage.local.set({ autoCompleteTasks: next, ...(await noStops(ok.map((t) => t.id))) });
     setNote("\u23F1 " + (ok.length === 1 ? "\u201C" + String(ok[0].name || "").slice(0, 50) + "\u201D completes" : ok.length + " tasks complete") + " " + (ok.length === 1 ? acWhen() : acWhen().replace("its", "their")) + (skip ? " (" + skip + " skipped: no estimate)" : ""));
   }
   async function dropRun(tasks) {
@@ -954,7 +960,7 @@
     }
     if (arg === "stop") {
       await send({ type: "DEV_CMD", cmd: "autorun-stop" }, 8000);
-      line("queue stopped - the running timer keeps going; queued tasks stay marked for auto-complete (/autocomplete clear unmarks them)", "ok");
+      line("queue stopped - the running timer keeps going; the waiting tasks no longer complete themselves", "ok");
       return;
     }
     if (arg === "checkboxes" || arg === "checkboxes on") arg = "boxes";
