@@ -25,6 +25,8 @@ pub fn ask(q: Value) { mail(|m| m.asks.push(q)); }
 /// true: it was still waiting here, nobody had fetched it.
 pub fn unask(id: i64) -> bool { let mut was = false; mail(|m| { let n = m.asks.len(); m.asks.retain(|a| a["id"] != id); was = m.asks.len() < n; }); was }
 pub fn chat(open: bool) { mail(|m| m.chat = open); }
+/// The extension that connected first: the one with the dashboard.
+pub fn main_ext(dir: &Path) -> String { fs::read_to_string(dir.join("trusted.txt")).ok().and_then(|t| t.lines().map(str::trim).find(|l| is_id(l)).map(String::from)).unwrap_or_default() }
 /// The extension has been here since the start.
 pub fn met() -> bool { MET.load(Ordering::Relaxed) }
 
@@ -137,7 +139,7 @@ fn answer(mut m: Value, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says
     let asks: Vec<Value> = c.asks.drain(..n).collect();
     drop(c);
     let mut a = json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "light": true, "ears": false, "rankyUp": UP.load(Ordering::Relaxed),
-        "petCmds": cmds, "turnHave": have, "big": false, "chat": chat, "asks": asks,
+        "petCmds": cmds, "petPicks": crate::win::get("petSaid"), "turnHave": have, "big": false, "chat": chat, "asks": asks,
         "platform": if cfg!(windows) { "win32" } else if cfg!(target_os = "macos") { "darwin" } else { "linux" }, "folders": true, "folderFiles": true, "extUpdate": true });
     if let Value::Object(s) = says(if main { &m } else { &Value::Null }) { a.as_object_mut().unwrap().extend(s); }
     a

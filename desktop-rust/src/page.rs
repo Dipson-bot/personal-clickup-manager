@@ -132,7 +132,7 @@ fn asked(kind: Kind, to: Reply, ch: &str, a: &Value) {
         (Kind::Chat, "run") => run_card(),
         (Kind::Chat, "open") => { win::open_task(&s(0)); Value::Null }
         (Kind::Chat, "listen") => ask::listen().map_or(json!({ "ok": false }), |id| json!({ "ok": true, "id": id })),
-        (Kind::Chat, "voice") => { link::push(json!({ "type": "petVoice", "on": a[0] == true })); Value::Null }
+        (Kind::Chat, "voice") => { pet::switch("voice", a[0] == true); Value::Null }
         (Kind::Chat, "picking") => { PICKING.set(true); Value::Null }
         (Kind::Chat, "do") => {
             let mut a = a[0].clone();

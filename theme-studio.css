@@ -212,6 +212,7 @@ html[data-ui="studio"] body.tabbed .panel > .card > p.hint:not(:empty) {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; cursor: help;
   -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent); mask-image: linear-gradient(180deg, #000 55%, transparent);
 }
+html[data-ui="studio"] body.tabbed .panel > .card > p.hint.pcm-fit,
 html[data-ui="studio"] body.tabbed .panel > .card > p.hint:hover { -webkit-line-clamp: unset; -webkit-mask-image: none; mask-image: none; color: var(--text); }
 html[data-ui="studio"] .sub { display: none; }
 

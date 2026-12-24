@@ -4503,8 +4503,25 @@ async function deskPost(body, waitMs) {
   const t = setTimeout(() => ctl.abort(), waitMs || (body && body.pet && body.pet.turnSvgs && Object.keys(body.pet.turnSvgs).length ? 20000 : 2500)); // looks attached: a few MB to send and read
   try {
     const res = await fetch(DESK_URL, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body), signal: ctl.signal, cache: "no-store" });
-    return res.ok ? await res.json() : null;
+    const j = res.ok ? await res.json() : null;
+    if (j && j.petPicks) await deskPicks(j.petPicks).catch(() => {});
+    return j;
   } finally { clearTimeout(t); }
+}
+// Ranky's voice switched in the desktop menu: petCmds reach only the Chrome profile that asks first, and each profile
+// talks by its own setting. The Tracker repeats the last switch in every answer; each profile takes it once.
+async function deskPicks(p) {
+  const at = { ...((await chrome.storage.local.get("deskPickAt")).deskPickAt || {}) }, patch = {};
+  for (const [k, name] of [["voice", "rankyVoice"], ["voiceNotify", "rankyVoiceNotify"]]) {
+    const x = p[k], when = x && typeof x.on === "boolean" ? Number(x.at) || 0 : 0;
+    if (when <= (Number(at[k]) || 0)) continue;
+    at[k] = when;
+    if (!x.on || Date.now() - when < 86400000) patch[name] = x.on; // an old "on" doesn't start a new profile talking
+  }
+  if (!Object.keys(patch).length) return;
+  await setSettings(patch);
+  await chrome.storage.local.set({ deskPickAt: at });
+  if (patch.rankyVoice === false) try { chrome.tts.stop(); } catch (e) {}
 }
 // The desktop Ranky (General › Show Ranky on the desktop, ClickUp Tracker 0.5.5+): the same drawing as the
 // sidebar, sent with each minute's link post, so its hair keeps up with the day even when no page is open.
@@ -4595,7 +4612,8 @@ async function deskPet(s) {
   if (ownAll.length) { const it = ownNow, itMini = miniOf(it), full = own ? nl(A.ownSvg(own, "happy")) : "";
     const mini = /^data:image\//.test(itMini) && itMini.length < 19000 ? '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + itMini + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>' : looks[0].svg;
     looks.push({ id: "own", name: "Mine", svg: full && full.length < 20000 ? full : mini });
-    ownAll.forEach((x, i) => { if ((deskBig || (x.pin && looks.length < 12)) && /^data:image\//.test(miniOf(x)) && miniOf(x).length < 19000) looks.push({ id: "pin:" + i, name: String(x.name || "Pinned").slice(0, 40), set: String(x.set || "My looks").slice(0, 40), pin: !!x.pin, svg: '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + miniOf(x) + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>' }); }); } // the full picture follows with the next update once Mine is chosen
+    ownAll.forEach((x, i) => { if (deskLight) looks.push({ id: "pin:" + i, name: String(x.name || "Pinned").slice(0, 40), set: String(x.set || "My looks").slice(0, 40), pin: !!x.pin, svg: "" }); // its menu shows names only
+      else if ((deskBig || (x.pin && looks.length < 12)) && /^data:image\//.test(miniOf(x)) && miniOf(x).length < 19000) looks.push({ id: "pin:" + i, name: String(x.name || "Pinned").slice(0, 40), set: String(x.set || "My looks").slice(0, 40), pin: !!x.pin, svg: '<svg viewBox="0 0 100 100" aria-hidden="true"><image href="' + miniOf(x) + '" width="100" height="100" preserveAspectRatio="xMidYMid meet"/></svg>' }); }); } // the full picture follows with the next update once Mine is chosen
   // Take turns: the Tracker gets the marked looks once (keyed) and switches them on its own clock, so both Rankys change together
   let turn = null; const turnSvgs = {};
   { const o = g0.petOwnLook || {}, tm = Number(o.turns) || 0, ch = A.ownChain(o);
@@ -4652,7 +4670,7 @@ let deskResending = false, deskTurnFly = new Set(); // looks on their way to the
 const deskTurnDone = (pet, r) => { for (const k of Object.keys((pet && pet.turnSvgs) || {})) { deskTurnFly.delete(k); if (r && Array.isArray(r.turnHave) ? !r.turnHave.includes(String(k)) : (deskTurnLost[k] = (deskTurnLost[k] || 0) + 1) > 1) deskTurnSent.add(k); } deskTurnKnown = !!(r && Array.isArray(r.turnHave)); };
 // Known: the Tracker has said which looks it holds; until then none are sent (it may hold them all). Lost: no answer at all, e.g. the Tracker was just closed: only the second time counts as "too big", so a good look is never replaced by its small copy
 let deskTurnKnown = false, deskTurnLost = {};
-let deskBig = false, deskTurnHave = new Set(), deskTurnMiss = Infinity, deskTurnState = null, deskTurnSent = new Set(), deskTurnSize = {}, deskTurnSame = 0, deskTurnLog = []; // Sent: looks already posted once (a second time they go small) // Take-turns looks the Tracker already holds (its reply says)
+let deskBig = false, deskLight = false, deskTurnHave = new Set(), deskTurnMiss = Infinity, deskTurnState = null, deskTurnSent = new Set(), deskTurnSize = {}, deskTurnSame = 0, deskTurnLog = []; // Sent: looks already posted once (a second time they go small) // Take-turns looks the Tracker already holds (its reply says)
 async function deskPetCmds(r) {
   const cs = r && Array.isArray(r.petCmds) ? r.petCmds : [];
   const patch = {}; let pinPick = -1;
@@ -4976,6 +4994,7 @@ async function deskLink(force) {
     missing: pet && pet.turn && r && Array.isArray(r.turnHave) ? pet.turn.keys.filter((k) => !r.turnHave.includes(k)) : [] };
   if (r && Array.isArray(r.turnHave)) {
     deskTurnHave = new Set(r.turnHave.map(String)); for (const k of deskTurnHave) delete deskTurnLost[k];
+    deskLight = !!r.light;
     if (r.big) deskBig = true; // a Tracker that takes big posts gets many looks at a time
     if (!r.turnHave.length) for (const k of [...deskTurnSent]) if (!(deskTurnLost[k] > 1)) deskTurnSent.delete(k); // the Tracker restarted: full pictures again (not the ones it never took)
     // Take turns: keep sending the looks the Tracker still lacks while each post gets more there; one post without gain is retried (refused looks then go small)
@@ -12439,6 +12458,8 @@ function fileLinkMissingIn(desc) {
   if (!v.present.includes("File")) return false;
   return !F.linksIn(v.values.file || "").length;
 }
+// Teams: 0 = no File line, 1 = it has a link, 2 = it has none.
+function fileState(desc) { return !globalThis.PcmDescFmt.check(String(desc || "")).present.includes("File") ? 0 : fileLinkMissingIn(desc) ? 2 : 1; }
 async function fileLinkMissing(cfg, taskId, token) {
   try {
     const d = await getTaskDetail(token || cfg.token, taskId);
@@ -14836,6 +14857,12 @@ async function slimDefaultOnce() {
 }
 // Ranky only (no taskbar strip) became the default; a "rankyOnly: false" saved before then was the old default, not a choice.
 // Once per install it goes back to Ranky only; after that right-click Ranky › Show taskbar tracker sticks.
+// v4.9.0: Ranky's voice is off for everyone, also those who had it on; turned on again it stays. The mark is kept with
+// the settings, so a second computer that syncs them doesn't switch it off again.
+async function voiceOffOnce() {
+  if ((await getSettings()).rankyVoiceReset) return;
+  await setSettings({ rankyVoice: false, rankyVoiceReset: 1 }, true); // not a user's change: sync must not take it for newer settings
+}
 async function rankyOnlyOnce() {
   const { rankyOnlyDefault } = await chrome.storage.local.get("rankyOnlyDefault");
   if (rankyOnlyDefault) return;
@@ -14845,7 +14872,7 @@ async function rankyOnlyOnce() {
 }
 chrome.runtime.onInstalled.addListener((details) => {
   slimDefaultOnce().catch(() => {});
-  rankyOnlyOnce().catch(() => {});
+  rankyOnlyOnce().catch(() => {}).then(voiceOffOnce).catch(() => {});
   // A reload / update closes every floating window (its page went away) - and
   // the page doesn't always get to say so. Clear the flag, then float the
   // running timer again shortly (a reload is not "you closed it").
@@ -15659,7 +15686,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         if (msg.peek) {
           sendResponse(hit ? { ok: true, ...hit, stale: true } : { ok: false, reason: "none" }); break;
         }
-        if (!msg.force && hit && Date.now() - hit.at < 10 * 60000) { sendResponse({ ok: true, ...hit }); break; }
+        if (!msg.force && hit && hit.pics && Date.now() - hit.at < Math.min(3600000, Math.max(60000, Number(msg.maxAge) || 600000))) { sendResponse({ ok: true, ...hit }); break; }
         try {
           // The workspace's lists (kept a day) -> each project's list ids, by name.
           const g = await chrome.storage.local.get("teamLists");
@@ -15667,8 +15694,8 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
           if (projects.length && !lists) { lists = await listAllLists(admin || tok, cfg.teamId); await chrome.storage.local.set({ teamLists: { at: Date.now(), lists } }); }
           const projLists = {}, listNames = {};
           for (const p of projects) { const tg = projectListName(p), ls = lists || [], own = ls.filter((l) => projectMatchesName(tg, l.name, true)), got = own.length ? own : ls.filter((l) => teamProjectHas(tg, [l.name])); projLists[p] = got.map((l) => l.id); for (const l of got) listNames[l.id] = l.name; }
-          const r = await fetchTeamProgress(tok, admin, cfg.teamId, ids, from, to, cfg.userId, Object.values(projLists).flat());
-          const out = { key, at: Date.now(), tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, admin: !!admin, me: String(cfg.userId) };
+          const r = await fetchTeamProgress(tok, admin, cfg.teamId, ids, from, to, cfg.userId, Object.values(projLists).flat(), fileState);
+          const out = { key, at: Date.now(), tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, pics: r.pics, admin: !!admin, me: String(cfg.userId) };
           await teamProgressSave(out);
           sendResponse({ ok: true, ...out });
         } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); }

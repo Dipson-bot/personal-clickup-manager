@@ -19,6 +19,9 @@
     c.querySelectorAll(".hint, select, option, button, input, textarea, svg").forEach((x) => x.remove());
     return c.textContent.replace(/\s+/g, " ").replace(/[:\-–]\s*$/, "").trim();
   }
+  const FINDABLE = "h2, h3, label, .set-line > span.grow, .bar-label > span, summary, .card .cu-subhead, button[id]";
+  // A button's own words (textOf leaves buttons inside a label out).
+  const nameOf = (el) => textOf(el).replace(/^[^\p{L}\p{N}]+/u, "") || textOf(el);
   function buildSettings(doc, live) {
     const out = [];
     for (const panel of doc.querySelectorAll(".panel[data-panel]")) {
@@ -31,17 +34,33 @@
       const seen = new Set();
       // The section itself ("Agent Router", "Bulk edit") - ranked above its settings.
       out.push({ type: "setting", section: true, text: TAB_NAMES[tab] || tab, tab, where: "Section", el: null });
-      for (const el of panel.querySelectorAll("h2, label, .set-line > span.grow, summary")) {
-        const t = textOf(el);
-        if (!t || t.length < 3 || t.length > 110 || seen.has(t.toLowerCase())) continue;
+      for (const el of panel.querySelectorAll(FINDABLE)) {
+        const t = el.tagName === "BUTTON" ? nameOf(el) : textOf(el);
+        if (!t || t.length < 3 || t.length > 160 || (el.tagName === "BUTTON" && (t.length < 5 || el.hidden)) || seen.has(t.toLowerCase())) continue;
         seen.add(t.toLowerCase());
         const card = el.closest(".card");
         const cardTitle = card && card.querySelector("h2") ? textOf(card.querySelector("h2")) : "";
-        out.push({ type: "setting", text: t, tab, where: TAB_NAMES[tab] + (cardTitle && cardTitle !== t ? " › " + cardTitle : ""), el: live ? el : null });
+        out.push({ type: "setting", text: t, tab, where: TAB_NAMES[tab] + (cardTitle && cardTitle !== t ? " › " + cardTitle : ""), hint: hintOf(el), el: live ? el : null });
       }
     }
     return out;
   }
+  // The explanation that belongs to a setting: people search for what it does, not only its name.
+  function hintOf(el) {
+    const own = [...el.querySelectorAll(".hint")], line = el.closest(".set-line, .checkbox"), next = el.nextElementSibling;
+    if (!own.length && line) own.push(...line.querySelectorAll(".hint"));
+    if (!own.length && next && next.matches(".hint")) own.push(next);
+    return own.map((x) => x.textContent).join(" ").replace(/\s+/g, " ").trim().slice(0, 400);
+  }
+  // Every page and sub-page by its name; one you can't see (Admin, Agent Router...) isn't offered.
+  const pagesNow = () => {
+    const l = [["dashboard", "Dashboard", "home today tasks"], ["whatsnext", "What's Next", "whats next sheet"], ["builtin", "Built-in tracking", "offline time"], ["slack", "Slack", "messages channels"], ["files/files", "Clients", "files notes folders"], ["files/reports", "Clients › Reports", "monthly reports report links"], ["reminders", "Reminders", "calendar meetings"],
+      ["insights/health", "Insights", "overdue health problems"], ["insights/plan", "Insights › Plan", "plan my week workload"], ["insights/performance", "Insights › Performance", "rating my numbers"], ["insights/descriptions", "Insights › Description check", "missing descriptions"], ["teams", "Teams", "team progress people late overdue"], ["sites", "Site monitor", "websites uptime down speed"],
+      ["clickup", "ClickUp setup", "api token connect account log out logout"], ["general", "General", "settings options preferences"], ["bulk", "Bulk edit", "many tasks"], ["guide", "Guide & Help", "videos learn start"], ["hub", "Help & issues", "support bug"], ["admin", "Admin", ""], ["agent", "Agent Router", ""]];
+    const off = (tab) => { const b = isOptions && document.querySelector('#sideNav [data-tab="' + tab.split("/")[0] + '"]'); return b && b.style.display !== undefined && !b.hidden && getComputedStyle(b).display === "none"; };
+    return l.filter(([tab]) => (isOptions ? !off(tab) : !/^(admin|agent)$/.test(tab))).map(([tab, text, keys]) => ({ type: "setting", page: true, tab, text, keys, where: "Page" }));
+  };
+  let PAGES = pagesNow();
   let settingsIdx = null;
   async function settings() {
     if (settingsIdx) return settingsIdx;
@@ -329,7 +348,7 @@
       keys: "in-house inhouse own company internal only separate not counted rankmetop own site staff section",
       a: "Teams › ✎ Edit teams › 📋 Paste a list: add a line In-house A: the person (take them off the Team A line), and Projects In-house A: the company's own sites (keep them on Projects A too). Team A's card then shows an In-house section below Not on this team: the tasks only the In-house people have, left out of Team A's % done, on time and hours. Everyone else's tasks in those sites still count for Team A." },
     { id: "teams", title: "See how each team is doing (Team A, B, C progress)", tab: "insights/teams",
-      keys: "ranking rank leaderboard top performer score team teams group groups project projects clients paste import progress distribution compare performance people members a b c how well doing leaderboard workload spread contribution share percentage per person individual who contributed most",
+      keys: "who is late behind overdue team ranking rank leaderboard top performer score team teams group groups project projects clients paste import progress distribution compare performance people members a b c how well doing leaderboard workload spread contribution share percentage per person individual who contributed most",
       a: "Insights › Teams. Press ✎ Edit teams (or + Create teams), name each team, pick a colour and type names to add people from ClickUp, then Save teams. Pick a view at the top: Side by side (all teams next to each other, the one it opens with), Wide (two cards in a row), Compare (one row per team), People (everyone in one list) or Projects (every project in one list); in the lists click a heading to sort (numbers highest first, click again to turn it around), ⧉ Copy for a sheet. People and Compare are numbered: Rank by picks Overall, Most tasks, Tasks done, % done, On time, Tracked or Work done, and in People, Group by team ranks the teams and the people inside each. Overall is a score out of 100 from each person's own tasks: tasks done 35, on time 25, finished estimated hours against the daily target 20, tracked time against the daily target 20; hover a score for its parts. Each team shows done of due, on time, late and still open, tracked vs target, and the bar on top shows how the work is spread. To set up many at once, press 📋 Paste a list and paste lines like Team A: Ann Lee, Bo Park and Projects A: Acme, Zed. Each team's Projects show done/due per client on its card (all tasks in that client's ClickUp list). Weeks run Monday to Friday; ▲▼ compares with the period before. Click Late, still open, a project or a late chip to see the tasks. A hub admin's Save teams shares them with everyone. People rows and tracked hours show for hub admins and Admin API token holders. In People, each person shows their own tasks: done/due, the % of their own tasks done (the bar shows the same) and tracked hours, with a red tag only when something is late. The % never depends on how many tasks the others have; hover it for the estimated hours done and their share of the team's finished tasks." },
     { id: "teamclient", title: "See one client's people and tasks on Teams (done, late, still open, on time)", tab: "insights/teams", to: "#insTeamView",
       keys: "client project per client cpi people members involved who works tasks done remaining late open on time view table click client chip by project",
@@ -469,7 +488,7 @@
     { id: "wn-unsent", title: "What’s Next tasks that aren’t in ClickUp yet", tab: "dashboard",
       keys: "whats next not sent missing task not in clickup sheet row unsent warning missed",
       a: "When a task is in your What’s Next tab but was never sent to ClickUp, it can’t show in any list here. The Dashboard shows an amber warning above the tasks for those rows: assigned to you, this week or the last four, not done. Each line names the client, the task, the week and the row, with Open the tab ↗. Send it from the tab (Send?) or ask whoever plans the week. ↻ on the warning checks again (it checks by itself every 30 minutes)." },
-    { id: "wn-compare", title: "See exactly what differs between a task and its What’s Next row", tab: "clickup",
+    { id: "wn-compare", title: "See exactly what differs between a task and its What’s Next row", tab: "dashboard",
       keys: "differs from whats next what is different compare sheet row mismatch highlight side by side update",
       a: "Open the task (▸ on its row). The What’s Next line says “⚠ Differs from What’s Next” when the row in the sheet doesn’t match. Click it: ClickUp and the sheet’s row show side by side for each part that differs, and the words that differ are highlighted, green = only in ClickUp, red = only in the sheet. Fix the wrong side: edit the task in ClickUp, or 📤 Update What’s Next to copy ClickUp’s version into the row. Spacing and how links are written (a link vs its bare address) never count as a difference." },
     { id: "slackpcm", title: "Ask from Slack: message yourself pcm tasks or pcm set reminder", tab: "slack",
@@ -560,8 +579,8 @@
       keys: "ranky desktop notifications popups pop-ups instead bubble speak say out loud estimate wrap up angry",
       a: "General › Features › Desktop Ranky brings my notifications (also in the desktop Ranky's right-click menu). While Ranky is on the desktop and the ClickUp Tracker is running, notifications show in Ranky's bubble instead of Chrome pop-ups; click the bubble to open the task. Reminders come in Ranky's bubble too and stay there with Snooze 10 min and Done. Each one comes once: from Ranky or as a pop-up, never both (when the Tracker is closed or Ranky is hidden, pop-ups take over). Untick this to get only pop-ups; turning notifications off (the bell) turns Ranky's off too. With Ranky talks and '… and says the notifications' on, it says them out loud. Pop-ups with other buttons stay pop-ups. With more than one screen, Ranky comes to the screen your mouse is on for a notice and goes back to its place once you've seen it; that is off unless you tick 'Come to my screen for notices' in Ranky's right-click menu. While a task runs past its estimate the desktop Ranky gets crosser (glow, then steam) and its reminders to wrap up get firmer." },
     { id: "rankycalm", title: "Light Ranky: plain and easy on slow computers (no animations)", tab: "general",
-      keys: "ranky light lite calm quiet still idle stop waving greeting hello tricks moving animation distracting slow computer cpu ram memory low end performance plain simple",
-      a: "General › Features › Light Ranky. One click: the Ranky in the extension stays still, with no animations, hello, waving or tricks on its own, so it uses less CPU. The desktop Ranky keeps moving; the Electron one has its own Light Ranky tick in its right-click menu, and in the Rust one untick Bounce. Chat, tasks, commands, reminders and notices work the same, and you can still play with it." },
+      keys: "slow lag laggy hang heavy ram memory cpu low end computer ranky light lite calm quiet still idle stop waving greeting hello tricks moving animation distracting slow computer cpu ram memory low end performance plain simple",
+      a: "General › Features › Light Ranky. One click: the Ranky in the extension stays still, with no animations, hello, waving or tricks on its own, so it uses less CPU. The desktop Ranky keeps moving; it has its own Light Ranky tick in its right-click menu. Chat, tasks, commands, reminders and notices work the same, and you can still play with it." },
     { id: "rankybounce", title: "Stop the desktop Ranky bouncing (or let it bounce)", tab: "general",
       keys: "ranky bounce bouncing hop jump up down moving still desktop bot stop untick right click",
       a: "Right-click the desktop Ranky › Bounce (ClickUp Tracker 0.6.7 and newer). It starts unticked: Ranky stands still, but still reacts to notices, plays its Moves and can be dragged. Light Ranky stops every animation." },
@@ -601,6 +620,9 @@
     { id: "rankychatdel", title: "Delete Ranky's chat history", tab: "general",
       keys: "ranky pet bot chat history delete clear remove erase wipe conversation saved chats",
       a: "Click Ranky. 🗑 at the top of the chat deletes the chat you're in (and its saved copy, if it was saved). To delete saved chats: 🗂 Saved chats › × next to a chat, or Delete all." },
+    { id: "teamsevery", title: "Choose how often the Teams numbers update", tab: "insights/teams",
+      keys: "teams refresh update every minutes automatic auto interval 2 min 10 min 1 hour often rate limit clickup requests stale old numbers",
+      a: "Teams › Update every, next to \"Updated … ago\": Auto, 2 min, 10 min or 1 hour. It works while the Teams tab is open on your screen. Auto is the default: every 10 minutes, and less often (up to an hour) when reading takes long, so ClickUp's request limit is left for your own work. ↻ Refresh reads at once whatever you picked." },
     { id: "teamsgroups", title: "Why a team counts more people than its list (ClickUp groups)", tab: "insights",
       keys: "team count missing tasks clickup group user group notice period helper not counted branding marketing fewer tasks",
       a: "Insights › Teams adds the people in the ClickUp user group with the team's name (Team C; Global = Global pool) to that team, so you don't have to add them by hand. Tasks done only by people in a ClickUp group that is no team (for example a branding group) are left out as Not counted; every other task in a team's client lists counts for that team, whoever has it (guests and people on notice too), even when ClickUp doesn't share its groups. To change who is in a team, change the group in ClickUp (Settings › Teams) or the team list here." },
@@ -624,7 +646,7 @@
       a: "Click Ranky, the palette icon (Change my look). Under a look with 4 poses (the small menu under its picture), change Poses: all 4 to Pose: 1, 2, 3 or 4 only: Ranky then wears just that picture, in the extension and on the desktop." },
     { id: "deskinstall", title: "Install the ClickUp Tracker (Windows protected your PC)", tab: "general",
       keys: "install taskbar timer clickup tracker setup exe windows protected your pc smartscreen more info run anyway unknown publisher unsigned mac open anyway download",
-      a: "General \u203A Floating tracker. Pick one of two versions: Rust (recommended; the least memory and processor, no voice) or Electron (voice, dances and glow, but much heavier). Open the downloaded file. To switch later, install the other one (on Mac and Linux quit the first one before). If Windows says Windows protected your PC, click More info, then Run anyway: the app is safe, it just isn\u2019t signed with a paid certificate. How to install it, under that button, shows both steps with pictures. On a Mac, move the app into Applications and allow it once in System Settings \u203A Privacy & Security \u203A Open Anyway." },
+      a: "General \u203A Floating tracker. Pick one of two versions: Rust (recommended; the least memory and processor, no \"Hi Ranky\" listening) or Electron (\"Hi Ranky\", dances and glow, but much heavier). Open the downloaded file. To switch later, install the other one (on Mac and Linux quit the first one before). If Windows says Windows protected your PC, click More info, then Run anyway: the app is safe, it just isn\u2019t signed with a paid certificate. How to install it, under that button, shows both steps with pictures. On a Mac, move the app into Applications and allow it once in System Settings \u203A Privacy & Security \u203A Open Anyway." },
     { id: "deskturns", title: "Desktop Ranky not switching looks with the extension", tab: "general",
       keys: "ranky desktop tracker taskbar sync looks switch turns out of sync different look same time",
       a: "Click Ranky, the palette icon (Change my look), and with Take turns on press Sync desktop Ranky now next to Switch looks every. It sends every marked look to the desktop Ranky again (up to a minute for many looks) and then says how many it has; when it has them all, both switch together." },
@@ -637,7 +659,7 @@
     { id: "meetedit", title: "Change the team meeting times for everyone (admins)", tab: "admin", to: "#admMeetCard",
       keys: "meeting meetings team meeting schedule time times edit change strategy weekly delivery kpi check team feedback calendar reminder admin slack",
       a: "Admin › Team meetings shows the schedule everyone's calendar uses (or press Edit on the Team meetings line in the calendar). Change the times in the same format as the Slack message - a heading like 'Weekly delivery (every Thursday from 17 Dec, 30 min)' and a line '• Team A 11:00, Team B 11:30' - and press Save for everyone. A newer schedule posted in Slack replaces it; 'Use Slack's schedule' drops yours." },
-    { id: "viewfiles", title: "Read a Google Doc, Sheet or Slides link, or look at a screenshot or image, inside the extension", tab: "general",
+    { id: "viewfiles", title: "Read a Google Doc, Sheet or Slides link, or look at a screenshot or image, inside the extension", tab: "dashboard",
       keys: "view open read google doc docs sheet sheets slides drive file pdf image picture screenshot lightshot prnt.sc greenshot imgur gyazo attachment png jpg inside extension new tab preview viewer link slow big",
       a: "Opened from a task (its row, or the task pane under it), the reader jumps to that task and lights it up: in What’s Next the row with its ClickUp Task ID (or its name), in a Doc or report the first paragraph or row naming it; the top bar says “task highlighted”, or that the task isn’t in there. Click any Google Docs, Sheets, Slides or Drive link in the extension (a task, the dashboard, Site monitor, Clients, the side panel) and it opens in a reader inside the extension. A big Doc that takes long to load switches to Google's own preview after a few seconds (the Clean view button shows the plain copy once it's ready). A sheet with several tabs has a tab picker at the top. Images and screenshot links (Lightshot / prnt.sc, Imgur where Greenshot uploads, Gyazo, ImgBB, attached .png / .jpg files) open as a picture: click it for real size, and ‹ › moves between the images next to it. 'Open … ↗' (or Ctrl / middle click on the link) opens it in a new tab as before. Esc closes the reader." },
     { id: "esckey", title: "Close pop-ups and go back with the Esc key", tab: "general", card: "Keyboard shortcuts",
@@ -693,7 +715,7 @@
       a: "ClickUp Tracker: drag the strip onto another monitor's taskbar and it stays there. Gone after Move off the taskbar? Click the ClickUp Tracker icon in the Windows tray (the ^ by the clock) - it shows or hides it; A black box above the strip: right-click the tray icon and untick See-through hover card. right-click it for On the taskbar (puts it back on the taskbar) or Bring it back to the main screen's corner." },
     { id: "filegate", title: "Why a task won't complete: File needs a link", tab: "dashboard",
       keys: "cannot complete task won't complete file empty file link attach file proof complete blocked file field",
-      a: "A task whose description has a File: line can't be completed until File holds a link - attach the file in ClickUp (its link counts) or paste a link into File: \"\". Text alone isn't enough. This applies everywhere: Complete, auto-complete at the estimate, Automation, Bulk edit and the taskbar app. The Extra Task and tasks without a File: line aren't checked." },
+      a: "A task whose description has a File: line can't be completed until File holds a link - attach the file in ClickUp (its link counts) or paste a link into File: \"\". Text alone isn't enough. This applies everywhere: Complete, auto-complete at the estimate, Bulk edit and the taskbar app. The Extra Task and tasks without a File: line aren't checked." },
     { id: "descfill", title: "Fill an empty task's description fields with AI", tab: "insights/descriptions", card: "Description check",
       keys: "not formatted no fields empty description fill with ai pre description pre file description file add fields",
       a: "Insights › Description check: open a task with no fields yet (▸). After fix adds the empty fields; under Fill with AI tick the ones you want filled (Pre Description / Description written by the AI, Pre File from links in the description and its attached files, File from its comments' links) and press Fill ticked. Check After fix, then Apply." },
@@ -870,7 +892,16 @@
       a: "Right-click the desktop Ranky (ClickUp Tracker) › Allow PC commands. Then say (\"Hi Ranky, …\") or type in Ranky's chat: lock my computer, put the computer to sleep, mute, volume up / down, open Chrome, open YouTube, close all my apps, restart, shut down my PC. Closing apps, restarting, signing out and shutting down always ask you to say or type yes first; restart, sign out and shut down then wait 15 seconds, so say stop or no, or right-click Ranky › Cancel. Apps are asked to close normally, so they can still ask to save your work." },
     { id: "rankyvoicepick", title: "Change the desktop Ranky's voice", tab: "general", card: "Ranky",
       keys: "ranky voice change sound google us english bright tiny robot friendly calm style pitch speed desktop right click",
-      a: "Right-click the desktop Ranky › Voice and pick a voice (for example Google US English) and a style: Bright, Tiny robot, Friendly or Calm. Ranky says a sample in the new voice. It's the same setting as General › Ranky talks." },
+      a: "Right-click the desktop Ranky › Choose voice (Voice in the Electron version) and pick a voice (for example Google US English) and a style: Bright, Tiny robot, Friendly or Calm. Ranky says a sample in the new voice. It's the same setting as General › Ranky talks." },
+    { id: "teamsglance", title: "A team's week at a glance: per day, by status, missing File links", tab: "insights/teams",
+      keys: "team dashboard daily flow chart status pipeline missing file link finished without file compliance per person workload day bars",
+      a: "Teams › click a team › Overview › Period at a glance. Work per day shows what is due each day: done, still to do, and late. By status counts the tasks in each ClickUp status. Finished without a File link lists done tasks whose File line has no link, per person. Click a day, a status or a person to list those tasks; click again to close." },
+    { id: "teamspeople", title: "Find who needs help on a team, or what one person or client has left", tab: "insights/teams",
+      keys: "people person tab clients tasks search filter needs a look late behind picture photo helping out team member workload who is late still to do",
+      a: "Teams › click a team. People shows everyone with their picture, done, still to do, late, on time, missing File links and time tracked; the buttons above the table (Needs a look, Has open tasks...) narrow it, and a click on a person opens their clients and tasks under the row. Clients works the same way per client, with the people on it. Tasks has a search box and lists for one client or one person. Click a column heading to sort." },
+    { id: "rankyquiet", title: "Turn Ranky's voice off (meeting, quiet office)", tab: "general",
+      keys: "mute ranky silent quiet stop talking voice off speaking loud meeting turn off sound shut up bot speaks notifications aloud desktop tracker rust",
+      a: "Right-click the desktop Ranky › untick Voice (in the Electron version: Talk). A tick means on, no tick means off. The voice starts off. Turned off, he is silent at once and only writes, in every Chrome profile that has the extension (another profile can take up to a minute to follow). Only the notices bother you? Untick Say notifications out loud. Stop talking now ends what he is saying and changes nothing else. In the extension: General › Features › Ranky talks. The Rust tracker has these ticks since 0.7.3." },
     { id: "notifykinds", title: "Turn off one kind of notification (Agent Router, Slack, meetings, sites…)", tab: "general", card: "Notifications and sound", here: true,
       keys: "turn off stop disable specific one kind type notification agent router login failed slack meeting site monitor down comments mentions team ranky voice annoying repeat",
       a: "Click the 🔔 bell at the top and switch off the kind you don't want: Not tracking, Away time, Daily target, Estimate almost up, Wrap-up, Needs tidying, Agent Router (daily login results, batch times, notices), Slack, Meetings and company events, Site monitor, Team and comments, or Ranky's notes. It stops both the pop-up and the desktop Ranky saying it; the others keep coming." },
@@ -912,7 +943,7 @@
       a: "It opens by itself as soon as a timer starts - in the dashboard or side panel right in your click, and from the toolbar popup, ClickUp or the keyboard shortcut through its small pinned Tracker tab, which the extension clicks for you in the background (Chrome shows a \"started debugging this browser\" bar for a moment then). If you close it, it stays closed until the next timer. Dragged partly behind the taskbar (or off the screen), it puts itself back in the visible corner of the screen. By default it is a Slim strip - one line (bar + time) that opens just above the taskbar; General › Floating tracker › Size switches it to Normal or Compact. General › Floating tracker › Strip style picks how the slim strip (and the taskbar timer) shows the task's time and today's total: batteries (default), Task | Today halves, two thin bars, two rings or edge lines; the colours go from light blue to green as you reach the estimate and to red past it, and the face moves with its mood; untick Animate the bars to keep them still. Switch either off in General › Floating tracker. You can also press Float in Tracking now. Small, it shows the task's bar, how it is going, and today's total (\"Today 26m/7h\") without pointing at it; point at it for the task name, a comment box and Stop. Its settings are in General › Floating tracker - including Show today's total and the compact size." },
     { id: "taskbar", title: "Put the timer in my Windows taskbar (or Mac menu bar, or Linux)", tab: "general", card: "Floating tracker",
       keys: "taskbar task bar strip style battery rings bars animation animate moving bubbles extra task hover windows mac linux fedora mint ubuntu appimage deb rpm menu bar desktop app install download tracker app clickup tracker pin always visible strip start with computer both floating window turn off disable hide where the timer shows",
-      a: "Press \"Get the taskbar timer\" (Dashboard card, or General › Floating tracker) and run the download once. There are two versions: Rust (recommended, light on memory and processor, no voice; on Mac and Linux also no chat, Task or New task window yet) and Electron (voice, dances and glow, heavier); the card gives you Rust, General › Floating tracker has both. Windows: open the downloaded file - if Windows says it protected your PC, click More info › Run anyway. Mac: open the .zip (Rust) or .dmg (Electron), move the app into Applications and open it (the first time: System Settings › Privacy & Security › Open Anyway). Linux (Fedora, Mint, Ubuntu...): Rust is a .tar.gz - extract it, move clickup-tracker-light to a folder where it can stay and double-click it. Electron is ClickUp-Tracker-linux.AppImage - allow it to run as a program (Properties › Permissions, or chmod +x) and double-click it; it shows as a small floating strip. The release page also has a .deb (Mint, Ubuntu) and an .rpm (Fedora). It sits in the taskbar (Mac: the menu bar) as a slim strip with the task's time and today's total (look picked in General › Floating tracker › Strip style), Stop and Done; point at it for the task name and ⇄ Extra Task, starts with your computer and signs in by itself through the extension. General › Floating tracker › \"Where the timer shows\" picks Floating window, Taskbar, Both or Neither and is remembered; the app's own tray menu can hide it or stop it starting with the computer." },
+      a: "Press \"Get the taskbar timer\" (Dashboard card, or General › Floating tracker) and run the download once. There are two versions: Rust (recommended, light on memory and processor, no \"Hi Ranky\" listening; on Mac and Linux also no chat, Task or New task window yet) and Electron (\"Hi Ranky\", dances and glow, heavier); the card gives you Rust, General › Floating tracker has both. Windows: open the downloaded file - if Windows says it protected your PC, click More info › Run anyway. Mac: open the .zip (Rust) or .dmg (Electron), move the app into Applications and open it (the first time: System Settings › Privacy & Security › Open Anyway). Linux (Fedora, Mint, Ubuntu...): Rust is a .tar.gz - extract it, move clickup-tracker-light to a folder where it can stay and double-click it. Electron is ClickUp-Tracker-linux.AppImage - allow it to run as a program (Properties › Permissions, or chmod +x) and double-click it; it shows as a small floating strip. The release page also has a .deb (Mint, Ubuntu) and an .rpm (Fedora). It sits in the taskbar (Mac: the menu bar) as a slim strip with the task's time and today's total (look picked in General › Floating tracker › Strip style), Stop and Done; point at it for the task name and ⇄ Extra Task, starts with your computer and signs in by itself through the extension. General › Floating tracker › \"Where the timer shows\" picks Floating window, Taskbar, Both or Neither and is remembered; the app's own tray menu can hide it or stop it starting with the computer." },
     { id: "togglefloat", title: "Show or hide the floating timer with a shortcut", tab: "general", card: "Keyboard shortcuts",
       keys: "shortcut hide show toggle floating timer window alt shift 4 keyboard open close float",
       a: "Press Alt+Shift+4 (Mac: Control+Shift+4) - it opens the floating timer whether or not a task is running, and closes it if it's open. It reopens where you last had it. Change the keys in General › Keyboard shortcuts › Change shortcuts." },
@@ -977,11 +1008,14 @@
       keys: "team department people others colleagues members",
       a: "ClickUp setup › Department Creator: make a department, then pick it in the task filter." },
     { id: "connect", title: "Connect ClickUp or change the workspace", tab: "clickup", card: "ClickUp connection",
-      keys: "connect clickup token workspace sign login",
+      keys: "logout log out sign out switch account connect clickup token workspace sign login",
       a: "ClickUp setup › ClickUp connection." },
     { id: "phonetimer", title: "Start or stop the timer from my phone", tab: "clickup", card: "Start or stop the timer from your phone",
       keys: "phone mobile shortcut home screen iphone ios android shortcuts macrodroid http shortcuts timer start stop extra task token api key clickup direct home screen icon widget",
       a: "ClickUp setup › Start or stop the timer from your phone. The card shows your workspace id and the Extra Task id and gives you two ready-to-paste sets of steps: \"Copy iPhone steps\" builds a start and a stop shortcut in Apple's Shortcuts app, \"Copy Android steps\" builds the same two in the free HTTP Shortcuts app. The phone sends the request to ClickUp itself, so nothing has to be open on your computer, and the extension picks the change up on its next sync (or as soon as you open the popup). \"Copy my token\" puts your ClickUp token on the clipboard for the Authorization header, and \"Test the connection\" checks the token and workspace against ClickUp before you build anything. The phone shortcuts only start and stop the timer, so the task's ClickUp status is not changed: the keyboard shortcut Alt+Shift+1 does that too." },
+    { id: "guidevideos", title: "Watch the guide videos (one for each part of the extension)", tab: "guide", card: "Guide videos",
+      keys: "video videos watch tutorial learn walkthrough animation show me how play training new user confusing",
+      a: "Guide & Help › Guide videos: 15 short animated walkthroughs - your day, new tasks, search, moving tasks, the daily update, Built-in tracking, Slack, What's Next, Clients, Reminders, Insights, Teams, Site monitor, settings and Ranky. Press ▶ at the top of any page for the one about that page. ← and → go step by step, Space pauses, Esc closes. A how-to found with Ctrl+K has ▶ Watch when there is a video for it." },
     { id: "guidetab", title: "New here? How to start using the extension", tab: "guide", here: false,
       keys: "guide getting started start new user first time how to use tutorial onboarding connect clickup api token pk_ setup walkthrough demo help",
       a: "Open Guide & Help in the sidebar: how to connect ClickUp (avatar › Settings › Apps › API Token › Generate › Copy, then ClickUp setup › paste › Save & connect - shown in a short animation), the one-time steps (Drive sync, notifications, pinning, the taskbar timer) and a tour of each tab." },
@@ -1168,7 +1202,7 @@
     return Math.round((sum / (qts.length * 3)) * 60 + (hits / qts.length) * 40 + (title ? (titleHit / title) * 5 : 0));
   }
   const guideMap = (g) => g._m || (g._m = tokMap([[g.title, 3], [g.keys, 2], [g.a, 1]]));
-  const itemMap = (x) => x._m || (x._m = tokMap([[x.text, 3], [x.where || "", 1], [x.keys || "", 2]]));
+  const itemMap = (x) => x._m || (x._m = tokMap([[x.text, 3], [x.where || "", 1], [x.keys || "", 2], [x.hint || "", 2]]));
 
   function go(tab, cardId) {
     if (!isOptions) { chrome.tabs.create({ url: optUrl("", tab) }); window.close(); return; }
@@ -1179,6 +1213,7 @@
   // Exact spot for a How-to entry (options page). Entries not listed here find
   // the best-matching control in their tab by their own words (locate()).
   const D = '.panel[data-panel="dashboard"] ', DR = D + "#dashTasks .cu-task ";
+  const TEAM = [".td-panes", "#insTeamView .tm-more", "#insTeamView"], WN = [".wn-rev", ".wn-go", ".wn-page"];
   const GUIDE_TO = {
     overest: "#cuRunningNotify", idle: "#cuIdleNotify", target: "#cuTarget",
     extraclose: "#cuExtraAutoClose", extraeven: "#cuExtraEven", tidyreminder: "#cuTidyNotify", update: "#autoUpdate", multiday: "#optWeekMode",
@@ -1204,23 +1239,49 @@
     "site-monitor-off": ["[data-sm-row]", "#siteMonitorStatus"], sitesnooze: ["[data-sm-row]", "#siteMonitorStatus"],
     blankpage: ["#smBlankLine", "#siteMonitorStatus"], sitestale: "#siteMonitorStatus", sitedownme: "#siteMonitorStatus",
     "day-off-due": "#cuTidyNotify", asktasks: "#dashTasksCard", insights: "#insSubNav",
+    plaintimer: "#optPlainTimerBtn", dailyupdate: "#optWrapBtn", wrapup: "#optWrapBtn", uitheme: "#sideNav", navfold: "#sideNav", navcounts: "#sideNav", undo: "#dashTasksCard", totop: "#dashTasksCard",
+    teammeetings: "#pcmCalChip", calrange: "#pcmCalChip", teamdocs: "[data-tab=whatsnext]", "wn-unsent": "#dashTasksCard", "wn-compare": DR + ".pcm-chev", filegate: DR + ".cu-iconbtn.done",
+    "est-guess": DR + ".est", "over-estimate": DR + ".est", inall: DR + ".estpairs", "others-time": DR + ".estpairs", drafttime: "#dashTasksCard .lt-new-h", reorder: "#dashTasks .cu-task", taskwarn: DR + ".nm",
+    clientplan: "#optCuPlanBtn", planpick: "#optCuPlanBtn", "only-me": "#optCuFilterBtn", "extra-name": "#cuTimerBtn", reportcolor: DR + ".tn-color", handover: DR + ".cu-who",
+    cnotekind: "#cnoteCard", cnotepause: "#cnoteCard", trktoday: "#cuTodayWrap", todaychips: "#cuTodayWrap", breakdown: "#cuTodayWrap",
+    onepose: ".pet-me", viewfiles: DR + ".pcm-chev", teamlooks: ".pet-me", remindercalendar: ".pcal-day.today",
+    "complete-due": ".panel[data-panel=clickup] #cuSave", "complete-empty": "#cuWarnEmpty", ownai: "#aiProv", syncall: "#syncEverything", navmoved: ".panel[data-panel=general] [data-goto=bulk]",
+    addclient: "#tfAddClient", clientpin: ".tf-pin", hideclient: ".tf-hide", clientfiles: ".tf-tog", replaceaudit: ".tf-tog", "client-folders": ["#tfFolders", "#tfDrive", ".tf-tog"], slackfiles: ["#tfSlackOn", "#tfSlack", ".tf-tog"], slacktrash: ["#tfSlack", ".tf-tog"],
+    slackfollow: [".sk-a[data-do=follow]", ".sk-view"], slackpcm: ".sk-view", slacktab: ".sk-view",
+    sitefilter: "select[data-sm-show]", smmine: "[data-sm-mine]", smcache: "[data-sm-hostprof]", sitebuiltwith: ["[data-sm-row]", "#siteMonitorStatus"], sitelive: "#siteMonitorLive", bulkreports: "#siteMonitorBulk", schemawide: "[data-sm-schemawide]",
+    psisettings: "[data-sm-psikey]", php2shell: "[data-sm-phppaste]", teamfilter: ['[data-sm-f^="team:"]', "#siteMonitorStatus"], wpversion: "[data-sm-wpread]", sitetags: "#siteMonitorStatus", sitespeed: "#siteMonitorStatus", sitenetwork: "#siteMonitorStatus",
+    keyinsights: TEAM, teamwins: TEAM, teamtraffic: TEAM, myreports: "#repMainUrl", teamspeople: ["[data-pane=people]"].concat(TEAM), teamsglance: ["#td-glance", ".td-glance"].concat(TEAM), teamsgroups: TEAM, teamdetail: TEAM, teamperson: TEAM, teamprojtasks: TEAM, teamsdrag: ["#insTeamView .tm-pn", ".td-panes"], teamsinhouse: ["[data-ihopen]", ".td-panes"],
+    teamproject: "#insTeamView [data-edit]", teams: "#insTeamView", teamclient: "#insTeamView", teamsevery: "select[data-every]", teamexport: TEAM, "wn-chips": WN, wncdtick: WN, wndept: WN, wnstrattab: WN,
+    desccheck: '[data-sub="descriptions"]', descfill: '[data-sub="descriptions"]', reviewperiod: "[data-ring-sel]", ratingwhy: "[data-ring-sel]", holidaydue: "#insSubNav", readmention: '[data-drill="unread"]',
+    guidetab: ".panel[data-panel=guide] .gd-connect", hubapprove: "#hubAdminCard", teamactive: "#hubAdminCard", teamday: "#hubAdminCard", hubupdate: "#hubAdmScript", drivespare: "#spareAdd",
   };
+  // No exact spot listed: the answer's own words say where it starts.
+  const GUIDE_START = [
+    [/^(Click|Open|Ask|Drag|Move|Tell) Ranky|^Ranky's face|^Open Ranky's chat/, ".pet-me"],
+    [/^(Open|In|On|Click|Next to) (the |a |any )?task's (▸ |▶ )?(details|status|tracked time)|^Open (the|a|any) task \(|^In the task's/, DR + ".pcm-chev"],
+    [/^(Press|Click) (the )?[+\uFF0B] New task/, "#dashTasksCard .lt-new-h"],
+    [/^Site monitor(:| ›) *(click|open) (a|the) (site|client)/, ["[data-sm-row]", "#siteMonitorStatus"]],
+    [/^Site monitor › Current status/, "#siteMonitorStatus"],
+    [/^What.s Next ›/, ".wn-page"],
+  ];
   // Insights lists live on its Health sub-tab: switch there before looking.
   const GUIDE_SUB = { slacktagged: "health", readnoreply: "health", holidaydue: "health", latefinished: "health", unreadcomments: "health", archived: "health", dupetasks: "health", blockedwhy: "health", insdue: "health" };
   const GSTOP = new Set("task tasks with when your that this from what into them their each have about change make show turn more then also only just like does need want".split(" "));
   const wordsOf = (t) => (String(t || "").toLowerCase().match(/[a-z0-9]{4,}/g) || []).filter((w) => !GSTOP.has(w));
   // The control in the tab that best matches a How-to entry's title (and keys).
-  function locate(g) {
+  const spotsOf = (g) => { const l = [].concat(g.to || [], GUIDE_TO[g.id] || []); return l.length ? l : [].concat((GUIDE_START.find((x) => x[0].test(g.a)) || [])[1] || []); };
+  // early: the page may still be loading, so only the first choice counts; later any of them.
+  function locate(g, early) {
     if (!isOptions) return null;
-    const sel = g.to || GUIDE_TO[g.id];
-    if (GUIDE_SUB[g.id] && typeof window.insSetSub === "function" && !(document.querySelector([].concat(sel)[0]) || {}).offsetParent) { try { window.insSetSub(GUIDE_SUB[g.id]); } catch (e) {} }
+    const sel = spotsOf(g);
+    if (GUIDE_SUB[g.id] && typeof window.insSetSub === "function" && !(sel[0] && document.querySelector(sel[0]) || {}).offsetParent) { try { window.insSetSub(GUIDE_SUB[g.id]); } catch (e) {} }
     const tabPanel = document.querySelector('.panel[data-panel="' + String(g.tab).split("/")[0] + '"]');
-    for (const one of sel ? [].concat(sel) : []) {
-      // only in the guide's own section (two entries can share an id)
-      const all = [...document.querySelectorAll(one)].filter((x) => !tabPanel || tabPanel.contains(x) || !x.closest(".panel[data-panel]"));
-      const el = all.find((x) => x.offsetParent) || all[0];
-      if (el) return el;
-    }
+    // only in the guide's own section (two entries can share an id)
+    const found = sel.map((one) => [...document.querySelectorAll(one)].filter((x) => !tabPanel || tabPanel.contains(x) || !x.closest(".panel[data-panel]")));
+    const onScreen = found.slice(0, early ? 1 : undefined).map((l) => l.find((x) => x.offsetParent)).find(Boolean);
+    if (onScreen) return onScreen;
+    if (found.some((l) => l.length)) return found.find((l) => l.length)[0];
+    if (sel.length && early) return null;
     // "insights/plan" -> the Insights section (its sub-tab is drawn inside it).
     const panel = document.querySelector('.panel[data-panel="' + String(g.tab).split("/")[0] + '"]');
     if (!panel) return null;
@@ -1245,19 +1306,33 @@
   function goGuide(g) {
     if (!isOptions) { chrome.tabs.create({ url: chrome.runtime.getURL("options.html") + "?guide=" + encodeURIComponent(g.id) + "#" + (g.tab === "insights" ? "insights/health" : g.tab) }); window.close(); return; }
     // plain "insights" = its Health sub-tab: otherwise it opens whichever sub-tab was used last
-    const tab = g.tab === "insights" ? "insights/health" : g.tab;
+    const tab = g.tab === "insights" ? (/^Insights › Teams/.test(g.a) ? "insights/teams" : /descriptions/.test(spotsOf(g)[0]) ? "insights/descriptions" : "insights/health") : g.tab === "files" ? (/^Clients › Reports/.test(g.a) ? "files/reports" : "files/files") : g.tab;
+    howCard(g);
     if (location.hash !== "#" + tab) location.hash = "#" + tab;
     let n = 0;
     const tryIt = () => {
-      const el = locate(g);
-      if (el && (el.offsetParent || el.closest("details:not([open])") || ++n > 12)) { flash(el, g.title); return; }
+      const el = locate(g, n < 10);
+      if (el && (el.offsetParent || el.closest("details:not([open])") || ++n > 12)) { flash(el, g.title, () => locate(g)); return; }
       if (++n <= 20) setTimeout(tryIt, 150);
       else { // never the page top: the section itself, highlighted
         const p = document.querySelector('.panel[data-panel="' + String(g.tab).split("/")[0] + '"] .card');
-        if (p) flash(p, g.title); else window.scrollTo({ top: 0 });
+        if (p) flash(p, g.title, null, true); else window.scrollTo({ top: 0 });
       }
     };
     setTimeout(tryIt, 60);
+  }
+  // The steps stay on screen while you do them (they used to disappear with the search box).
+  let how = null;
+  function howCard(g) {
+    if (how) how.remove();
+    how = document.createElement("div");
+    how.className = "pcs-how"; how.setAttribute("role", "region"); how.setAttribute("aria-label", "How to");
+    const vid = window.PcmVideos && window.PcmVideos.forGuide(g);
+    how.innerHTML = '<div class="h"><b>' + esc(g.title) + '</b><button type="button" data-x aria-label="Close" title="Close">✕</button></div><div class="a">' + esc(g.a) + '</div><div class="f"><button type="button" class="pcs-b pri" data-show>Show me where</button>' + (vid ? '<button type="button" class="pcs-b" data-vid>▶ Watch</button>' : "") + "</div>";
+    document.body.appendChild(how);
+    how.querySelector("[data-x]").onclick = () => { how.remove(); how = null; };
+    how.querySelector("[data-show]").onclick = () => goGuide(g);
+    const v = how.querySelector("[data-vid]"); if (v) v.onclick = () => window.PcmVideos.play(vid);
   }
   function goCard(tab, title) {
     if (!isOptions) { chrome.tabs.create({ url: optUrl(title || "", tab) }); window.close(); return; }
@@ -1276,14 +1351,14 @@
   function findSetting(tab, text) {
     const panel = document.querySelector('.panel[data-panel="' + tab + '"]');
     if (!panel) return null;
-    const want = normT(text);
-    let loose = null;
-    for (const el of panel.querySelectorAll("h2, h3, label, .set-line > span.grow, summary, .card .cu-subhead")) {
-      const t = normT(textOf(el));
-      if (t === want) return el;
-      if (!loose && want.length > 6 && (t.startsWith(want) || want.startsWith(t) && t.length > 6)) loose = el;
+    const want = normT(text), seen = (x) => (x.offsetParent ? 1 : 0);
+    const hits = [], loose = [];
+    for (const el of panel.querySelectorAll(FINDABLE)) {
+      const t = normT(el.tagName === "BUTTON" ? nameOf(el) : textOf(el));
+      if (t === want) hits.push(el);
+      else if (want.length > 6 && (t.startsWith(want) || want.startsWith(t) && t.length > 6)) loose.push(el);
     }
-    return loose;
+    return [hits, loose].map((l) => l.sort((a, b) => seen(b) - seen(a))[0]).find(Boolean) || null;
   }
   // Open the tab, then wait (up to ~3 s) for the spot to be drawn, then show it.
   function goSetting(tab, text, el0) {
@@ -1291,11 +1366,18 @@
     let n = 0;
     const tryIt = () => {
       const el = (el0 && el0.isConnected && el0.offsetParent) ? el0 : findSetting(tab, text);
-      if (el && (el.offsetParent || el.closest("details") || n > 8)) { flash(el, text); return; }
+      if (el && (el.offsetParent || el.closest("details") || n > 8)) { flash(el, text, () => findSetting(tab, text)); return; }
       if (++n <= 16) setTimeout(tryIt, 180);
-      else { const p = document.querySelector('.panel[data-panel="' + tab + '"] .card'); if (p) flash(p, text); else window.scrollTo({ top: 0 }); }
+      else { const p = document.querySelector('.panel[data-panel="' + tab + '"] .card'); if (p) flash(p, text, null, true); else window.scrollTo({ top: 0 }); }
     };
     setTimeout(tryIt, 60);
+  }
+  // A whole section ("Site monitor"): opened, with its first card marked.
+  function goSection(tab, text) {
+    const id = tab === "teams" ? "insights" : tab.split("/")[0];
+    if (location.hash !== "#" + tab) location.hash = "#" + tab;
+    window.scrollTo({ top: 0 });
+    setTimeout(() => { const box = document.querySelector('.panel[data-panel="' + id + '"]'); flash((box && [...box.querySelectorAll("h2, .card")].find((x) => x.offsetParent)) || box, text); }, 300);
   }
   // A task: its row on this page (the dashboard's lists, the popup's list),
   // scrolled to and highlighted - ClickUp only when it isn't listed here.
@@ -1311,7 +1393,7 @@
     if (inPanel && location.hash !== "#" + inPanel.dataset.panel) location.hash = "#" + inPanel.dataset.panel;
     setTimeout(() => {
       const r = row.isConnected ? row : taskRow(it.id);
-      if (r && r.offsetParent) flash(r, it.text + " - open it with \u25B8, or the name to open it in ClickUp");
+      if (r && r.offsetParent) flash(r, it.text + " - open it with \u25B8, or the name to open it in ClickUp", () => taskRow(it.id));
       else chrome.tabs.create({ url: it.url }).catch(() => {});
     }, 120);
   }
@@ -1323,6 +1405,9 @@
         const b = document.querySelector('[data-optcolltarget="' + p.id + '"]');
         if (b) b.click();
         if (p.classList.contains("collapsed")) p.classList.remove("collapsed");
+      } else if (p.hidden && p.dataset.clsubOf) { // Clients › Files & notes / Reports
+        const b = document.querySelector('#clSubNav [data-clsub="' + p.dataset.clsubOf + '"]');
+        if (b) b.click();
       } else if (p.hidden && p.id && /Menu$/.test(p.id)) {
         const b = document.getElementById(p.id.replace(/Menu$/, "Btn"));
         if (b) b.click();
@@ -1330,30 +1415,46 @@
       }
     }
   }
-  function flash(el, label) {
+  // The spot is marked by a frame drawn above the page: it follows the spot while the page scrolls or loads,
+  // finds it again (refind) when its list is redrawn, and no scrolling box cuts it off.
+  let unmark = null;
+  function flash(el, label, refind, approx) {
     if (!el) return;
-    // A closed "More" / Advanced section: open it first.
-    for (let d = el.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
-    reveal(el);
-    const target = el.closest(".set-line, .checkbox, .tf-addc, .wk-mode") || (el.matches("input, select, textarea, button") ? el.parentElement || el : el);
-    target.scrollIntoView({ block: "center", behavior: "smooth" });
-    target.classList.add("pcm-flash", "pcs-here");
-    setTimeout(() => target.classList.remove("pcm-flash", "pcs-here"), 3600);
-    if (label) {
-      const tip = document.createElement("div");
-      tip.className = "pcs-tip";
-      tip.textContent = "Here: " + label;
-      document.body.appendChild(tip);
-      const place = () => {
-        const r = target.getBoundingClientRect();
-        tip.style.top = Math.max(8, r.top - tip.offsetHeight - 8) + "px";
-        tip.style.left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, r.left)) + "px";
-      };
-      place();
-      const iv = setInterval(place, 60); // follows the smooth scroll
-      setTimeout(() => { clearInterval(iv); tip.remove(); }, 3600);
-    }
-    const input = el.matches("input:not([type=hidden]), select, textarea") ? el : target.querySelector("input:not([type=hidden]), select, textarea");
+    if (unmark) unmark();
+    const spot = (x) => {
+      // A closed "More" / Advanced section: open it first.
+      for (let d = x.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+      reveal(x);
+      let t = x.closest(".set-line, .checkbox, .tf-addc, .wk-mode") || (x.matches("input, select, textarea") ? x.parentElement || x : x);
+      while (t.parentElement && t.parentElement !== document.body && !t.getClientRects().length) t = t.parentElement; // still hidden: what holds it
+      return t;
+    };
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const bring = (t, now) => { const tall = t.getBoundingClientRect().height > innerHeight * 0.6; if (tall) t.style.scrollMarginTop = "110px"; t.scrollIntoView({ block: tall ? "start" : "center", behavior: calm || now ? "auto" : "smooth" }); };
+    let target = spot(el);
+    bring(target);
+    const ring = document.createElement("div"), tip = document.createElement("div");
+    ring.className = "pcs-ring"; tip.className = "pcs-tip"; tip.setAttribute("role", "status");
+    tip.textContent = (approx ? "In this section: " : "Here: ") + (label || "");
+    ring.spot = () => target; document.body.append(ring, tip);
+    const t0 = Date.now(), panel = target.closest(".panel"); let fixes = 0;
+    const place = () => {
+      if (panel && Date.now() - t0 > 700 && !panel.getClientRects().length) return unmark(); // you went to another page
+      if (!target.isConnected || !target.getClientRects().length) { const x = refind && refind(); if (x) target = spot(x); }
+      const b = target.getBoundingClientRect(), age = Date.now() - t0;
+      // something above it loaded late and pushed it away: bring it back (twice at most)
+      if (age > 1100 * (fixes + 1) && fixes < 2) { fixes++; if (b.bottom < 60 || b.top > innerHeight - 40) bring(target, true); }
+      const l = Math.max(3, b.left - 6), t = Math.max(3, b.top - 6), w = Math.min(innerWidth - 3, b.right + 6) - l, h = Math.min(innerHeight - 3, b.bottom + 6) - t;
+      ring.style.cssText = "left:" + l + "px;top:" + t + "px;width:" + Math.max(0, w) + "px;height:" + Math.max(0, h) + "px;opacity:" + (b.width && w > 0 && h > 0 ? 1 : 0);
+      tip.hidden = !label;
+      const above = t - tip.offsetHeight - 6;
+      tip.style.top = (above > 6 ? above : Math.min(innerHeight - tip.offsetHeight - 8, t + 10)) + "px";
+      tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, l)) + "px";
+    };
+    place();
+    const iv = setInterval(place, 40), end = setTimeout(() => unmark && unmark(), 6000);
+    unmark = () => { clearInterval(iv); clearTimeout(end); ring.remove(); tip.remove(); unmark = null; };
+    const input = approx ? null : el.matches("input:not([type=hidden]), select, textarea") ? el : target.matches(".set-line, .checkbox, .tf-addc, .wk-mode") ? target.querySelector("input:not([type=hidden]), select, textarea") : null;
     if (input) setTimeout(() => { try { input.focus({ preventScroll: true }); } catch (e) {} }, 500);
   }
 
@@ -1393,8 +1494,10 @@
     if (!q) return 0;
     const h = norm(hay);
     if (h.startsWith(q)) return 100;
-    const i = h.indexOf(q);
-    if (i >= 0) return 85 - Math.min(35, i);
+    const i = (" " + h.replace(/[^a-z0-9]+/g, " ") + " ").indexOf(" " + q.replace(/[^a-z0-9]+/g, " ").trim());
+    if (i >= 0 && /[a-z0-9]/.test(q)) return 85 - Math.min(35, i); // at the start of a word
+    if (q.length <= 4 && h.includes(q)) return 20; // "ram" in "frame": only when nothing better is there
+    if (h.includes(q)) return 50;
     const cq = compact(q), ch = compact(hay);
     if (!cq) return 0;
     const ci = ch.indexOf(cq);
@@ -1760,8 +1863,12 @@
   // ---------- UI ----------
   const css = document.createElement("style");
   css.textContent = `
-    .pcs-here { position: relative; outline: 3px solid var(--indigo, #6366f1) !important; outline-offset: 4px; border-radius: 8px; animation: pcs-pulse 1.1s ease-in-out 3; }
-    @keyframes pcs-pulse { 0%, 100% { outline-color: var(--indigo, #6366f1); } 50% { outline-color: rgba(99,102,241,.25); } }
+    .pcs-how { position: fixed; right: 84px; bottom: 18px; z-index: 3098; width: min(380px, calc(100vw - 102px)); box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--border); border-left: 4px solid var(--indigo, #6366f1); border-radius: 12px; background: var(--card); color: var(--text); box-shadow: 0 14px 36px rgba(0,0,0,.24); font-size: 13px; line-height: 1.5; }
+    .pcs-how .h { display: flex; gap: 8px; align-items: flex-start; } .pcs-how .h b { flex: 1; font-size: 13.5px; } .pcs-how .h button { all: unset; cursor: pointer; padding: 0 6px; color: var(--muted); } .pcs-how .h button:focus-visible { outline: 2px solid var(--indigo, #6366f1); border-radius: 4px; }
+    .pcs-how .a { max-height: 32vh; overflow: auto; margin: 6px 0 10px; color: var(--muted); } .pcs-how .f { display: flex; gap: 8px; }
+    .pcs-ring { position: fixed; z-index: 3099; pointer-events: none; border: 3px solid var(--indigo, #6366f1); border-radius: 12px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--indigo, #6366f1) 28%, transparent), 0 0 0 100vmax rgba(15, 18, 30, .16); animation: pcs-ring 1s ease-in-out 3; }
+    @keyframes pcs-ring { 50% { box-shadow: 0 0 0 11px color-mix(in srgb, var(--indigo, #6366f1) 14%, transparent), 0 0 0 100vmax rgba(15, 18, 30, .16); } }
+    @media (prefers-reduced-motion: reduce) { .pcs-ring { animation: none; } }
     .pcs-tip { position: fixed; z-index: 3100; max-width: min(420px, calc(100vw - 16px)); padding: 6px 10px; border-radius: 8px; background: var(--indigo, #6366f1); color: #fff; font-size: 12px; font-weight: 600; box-shadow: 0 8px 20px rgba(0,0,0,.25); pointer-events: none; }
     .pcs-back { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.35); display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; }
     .pcs-box { width: min(600px, calc(100vw - 24px)); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 18px 40px rgba(0,0,0,.3); overflow: hidden; }
@@ -1804,7 +1911,7 @@
   let back = null, input = null, resBox = null, items = [], sel = 0;
   async function open() {
     if (back) { input.focus(); return; }
-    if (isOptions) settingsIdx = null; // fresh: Insights' lists, Site monitor rows... change
+    if (isOptions) { settingsIdx = null; PAGES = pagesNow(); } // fresh: Insights' lists, Site monitor rows... change
     back = document.createElement("div");
     back.className = "pcs-back";
     back.innerHTML = '<div class="pcs-box" role="dialog" aria-label="Search"><div class="pcs-in"><span aria-hidden="true">🔍</span>' +
@@ -1842,18 +1949,26 @@
     // A sentence ("I want to change the due dates of many tasks") is matched by its
     // meaningful words; a word or two by the forgiving matcher below.
     const qts = toks(q);
-    const sentence = qts.length >= 2;
+    const sentence = qts.length >= 2 || (qts.length === 1 && q.split(" ").length > 1); // "who is late": one word that means something
+    const looseOf = new Map();
     const rank = (arr, key, max, mapOf, nlMin, minS = 1) => arr.map((x) => {
       let s = q ? Math.max(score(key(x), q), x.keys ? score(x.keys, q) - 10 : 0) : 0;
+      const phrase = (t) => q.length > 2 && (" " + norm(t).replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + q.replace(/[^a-z0-9]+/g, " ").trim() + " ");
+      if (q && phrase(x.title || x.text)) s = Math.max(s, 118); // the exact words beat words that mean the same
+      else if (q && x.keys && phrase(x.keys)) s = Math.max(s, 108);
+      if (q.length > 3 && s < 40 && x.hint && norm(x.hint).includes(q)) s = 40; // named in its explanation
       if (sentence && mapOf) { const n = nlScore(qts, mapOf(x)); if (n >= nlMin) s = Math.max(s, n); }
-      if (s > 0 && x.section) s += 15; // "Agent Router" the section before its settings
+      looseOf.set(x, s);
       return { x, s };
     })
       .filter((r) => !q || r.s >= minS).sort((a, b) => b.s - a.s).slice(0, max).map((r) => r.x);
     const guides = q ? rank(GUIDES, (x) => x.title, 3, guideMap, 35, 40) : []; // min 40: no loose letter matches on long titles
+    const pages = q ? rank(PAGES, (x) => x.text, 3, null, 0, 45) : [];
     const groups = q
-      ? [["How to", guides], ["Settings", rank(sets, (x) => x.text + " " + x.where, 8, itemMap, 45)], ["Tasks", taskHits(rank(tasks, (x) => x.text + " " + x.client, 40))], ["Actions", rank(ACTIONS, (x) => x.text, 4, itemMap, 45)]]
+      ? [["Pages", pages], ["How to", guides], ["Settings", rank(sets.filter((x) => !x.section), (x) => x.text + " " + x.where, 8, itemMap, 45)], ["Tasks", taskHits(rank(tasks, (x) => x.text + " " + x.client, 40))], ["Actions", rank(ACTIONS, (x) => x.text, 4, itemMap, 45)]]
       : [["Actions", ACTIONS]];
+    // Loose matches (letters in order, the middle of a word) only when nothing fits better.
+    if (q) { const good = (x) => looseOf.get(x) >= 40; if (groups.some((g) => g[0] !== "Tasks" && g[1].some(good))) for (const g of groups) if (g[0] !== "Tasks") g[1] = g[1].filter(good); }
     // Your other tasks (any status, any dates) live in the task index: offer to
     // read it once when it isn't there yet, and say how far it has got.
     if (q && !(ixMeta && ixMeta.state === "ready")) {
@@ -1875,7 +1990,7 @@
       html += '<div class="pcs-grp">' + name + "</div>";
       for (const it of list) {
         const idx = items.push(it) - 1;
-        const where = it.type === "setting" ? it.where
+        const where = it.type === "setting" ? it.where || ""
           : it.type === "task" ? [it.client, it.due ? new Date(it.due).toLocaleDateString([], { month: "short", day: "numeric", year: new Date(it.due).getFullYear() === new Date().getFullYear() ? undefined : "numeric" }) : "no date", it.status].filter(Boolean).join(" · ")
           : "";
         if (it.type === "guide") html += '<div class="pcs-it g" data-i="' + idx + '"><span class="t">' + esc(it.title) + '</span><div class="pcs-a">' + esc(it.a) + "</div></div>";
@@ -1910,8 +2025,8 @@
     close();
     if (it.type === "action") { it.run(); return; }
     if (it.type === "task") { goTask(it); return; }
-    if (!isOptions) { chrome.tabs.create({ url: optUrl(it.section ? "" : it.text, it.tab) }); window.close(); return; }
-    if (it.section) { location.hash = "#" + it.tab; window.scrollTo({ top: 0 }); return; }
+    if (!isOptions) { chrome.tabs.create({ url: it.page ? optUrl("", it.tab) : optUrl(it.text, it.tab) }); window.close(); return; }
+    if (it.page) { goSection(it.tab, it.text); return; }
     goSetting(it.tab, it.text, it.el);
   }
 
@@ -1926,7 +2041,7 @@
     const find = new URLSearchParams(location.search).get("find");
     if (find) setTimeout(async () => {
       const hit = (await settings()).find((s) => s.text === find);
-      if (hit) goSetting(hit.tab, hit.text, hit.el);
+      if (hit && hit.section) goSection(hit.tab, hit.text); else goSetting(hit ? hit.tab : location.hash.slice(1).split("/")[0] || "dashboard", find, hit && hit.el);
       history.replaceState(null, "", location.pathname + location.hash);
     }, 600);
   }
@@ -2046,6 +2161,6 @@
     // Enter on a question: straight to the best match after a moment to read it.
     if (autoGo) setTimeout(() => { if (back && picked[0]) pick(picked[0]); }, 900);
   }
-  window.PcmSearch = { open, flash, _parse: parseSmart, _label: smartLabel, _guides: GUIDES, _locate: locate,
+  window.PcmSearch = { open, flash, _settings: settings, _goSetting: goSetting, _parse: parseSmart, _label: smartLabel, _guides: GUIDES, _locate: locate,
     rankGuides, goGuide: (id) => { const g = GUIDES.find((x) => x.id === id); if (g) goGuide(g); return !!g; } };
 })();

@@ -291,6 +291,14 @@ fn chrome_profiles() -> Vec<Value> {
         json!({ "dir": d, "name": if n.is_empty() { d.clone() } else { n }, "email": txt(&p["user_name"]) })
     }).collect()
 }
+fn chrome() -> Option<PathBuf> {
+    if cfg!(windows) { ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"].iter().filter_map(|k| std::env::var(k).ok()).map(|b| PathBuf::from(b).join("Google/Chrome/Application/chrome.exe")).find(|f| f.exists()) } else { ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/opt/google/chrome/chrome", "/usr/bin/google-chrome"].iter().map(PathBuf::from).find(|f| f.exists()) }
+}
+/// The extension's own page: only Chrome itself can open it.
+pub fn dashboard(ext: &str) {
+    if ext.is_empty() || win::hidden() { return; }
+    match chrome().map(|c| std::process::Command::new(c).arg(format!("chrome-extension://{ext}/options.html#dashboard")).spawn()) { Some(Ok(_)) => {} _ => win::tell("Chrome wasn't found, so the dashboard couldn't be opened from here.") }
+}
 fn open_in_profile(m: &Value) -> Value {
     let url = txt(&m["url"]);
     if !url.to_lowercase().starts_with("https://") || url.len() < 9 || url.chars().any(|c| c.is_whitespace() || c.is_control()) { return json!({ "ok": false, "error": "only https links" }); }
@@ -298,8 +306,7 @@ fn open_in_profile(m: &Value) -> Value {
     let Some(dir) = chrome_profiles().into_iter().find(|p| (!want.is_empty() && txt(&p["email"]).to_lowercase() == want) || p["dir"] == m["dir"]).map(|p| txt(&p["dir"])) else {
         return json!({ "ok": false, "why": "noprofile", "error": format!("No Chrome profile signed in as {want} on this computer") });
     };
-    let exe = if cfg!(windows) { ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"].iter().filter_map(|k| std::env::var(k).ok()).map(|b| PathBuf::from(b).join("Google/Chrome/Application/chrome.exe")).find(|f| f.exists()) } else { ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/opt/google/chrome/chrome", "/usr/bin/google-chrome"].iter().map(PathBuf::from).find(|f| f.exists()) };
-    let Some(exe) = exe else {
+    let Some(exe) = chrome() else {
         return json!({ "ok": false, "why": "nochrome", "error": "Chrome wasn't found" });
     };
     if !win::hidden() { if let Err(e) = std::process::Command::new(exe).arg(format!("--profile-directory={dir}")).arg(url).spawn() { return json!({ "ok": false, "error": io(e) }); } }

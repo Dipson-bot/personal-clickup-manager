@@ -2,7 +2,7 @@
 //! wherever it is empty; moving him only moves the window. No timer runs while he has nothing to do.
 #[cfg(not(windows))]
 use crate::w32::{self, *};
-use crate::{art::{self, Frame}, bubble, link, page, pc, pill, selfup, strip, win::{self, wide, write}, work, Look};
+use crate::{art::{self, Frame}, bubble, files, link, page, pc, pill, selfup, strip, win::{self, wide, write}, work, Look};
 use serde_json::{json, Value};
 use std::{cell::{Cell, RefCell}, fs, ptr::{null, null_mut}, sync::{atomic::{AtomicIsize, Ordering}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 #[cfg(windows)]
@@ -18,22 +18,17 @@ const TURN: usize = 3;
 const WM_NEWS: u32 = WM_APP + 1;
 const WM_SCREEN: u32 = WM_APP + 2;
 const SIZES: [(&str, f32); 4] = [("Small", 0.8), ("Normal", 1.0), ("Large", 1.5), ("Extra large", 2.0)];
-const M_SPECIAL: usize = 1;
-const M_BOUNCE: usize = 3;
-const M_RESET: usize = 4;
-const M_HIDE: usize = 5;
-const M_STRIP: usize = 6;
-const M_TIME: usize = 7;
-const M_PC: usize = 8;
-const M_PC_STOP: usize = 9;
-const M_SIZE: usize = 10;
-const M_UPDATE: usize = 2;
-const M_AUTO: usize = 20;
-const M_LOOK: usize = 1000;
+const VISIT: usize = 4;
+/// tests: a line of his menu
+const WM_PICK: u32 = WM_APP + 9;
 
 static NEWS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 static HWND_OF: AtomicIsize = AtomicIsize::new(0);
 
+struct Row { id: String, name: String, set: String, pin: bool }
+/// How he talks and brings notices: the extension's settings (it does the talking).
+#[derive(Default)]
+struct Talk { known: bool, on: bool, news: bool, notices: bool, voices: Vec<String>, voice: String, pitch: f64, rate: f64 }
 struct Pet {
     look: Look,
     frame: Frame,
@@ -51,11 +46,13 @@ struct Pet {
     beat: f32,
     /// Take turns: how long each look stays (ms) and the looks
     turn: (u64, Vec<String>),
-    looks: Vec<(String, String)>,
+    looks: Vec<Row>,
     worn: String,
     look_key: String,
-    /// he reads his answers aloud (the extension does the talking)
-    voice: bool,
+    talk: Talk,
+    kept: String,
+    /// on a visit to the screen in use: where he lives
+    from: Option<(i32, i32)>,
     act_at: u64,
     move_every: u64,
     drag: Option<(POINT, (i32, i32), bool)>,
@@ -63,6 +60,8 @@ struct Pet {
 thread_local! {
     static PET: RefCell<Option<Pet>> = const { RefCell::new(None) };
     static CLICKED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// switched here, the extension doesn't have it yet: what, how, when
+    static HOLD: RefCell<Vec<(&'static str, bool, u64)>> = const { RefCell::new(Vec::new()) };
     /// shown / hidden here, when
     static WANT: RefCell<Option<(bool, u64)>> = const { RefCell::new(None) };
 }
@@ -168,65 +167,217 @@ fn go(hwnd: HWND) {
 }
 
 pub fn open_menu() { menu(HWND_OF.load(Ordering::Relaxed) as HWND); }
+/// What a line of his menu does.
+#[derive(Clone)]
+enum Pick { None, Dashboard, Look(String), Voice, News, Hush, Sound(String, f64, f64), Calm, Bounce, Notices, Visit, Special, Size(f32), Strip, Time, #[cfg(windows)] Pc, PcStop, Reset, Hide, Update, Auto }
+/// The four styles of General › Ranky talks.
+const STYLES: [(&str, f64, f64); 4] = [("Bright", 1.3, 1.05), ("Tiny robot", 1.6, 1.12), ("Friendly", 1.1, 1.0), ("Calm", 0.95, 0.9)];
+struct Lines { picks: Vec<Pick>, names: Vec<String> }
+impl Lines {
+    fn add(&mut self, m: HMENU, name: &str, on: Option<bool>, live: bool, pick: Pick) {
+        self.picks.push(pick);
+        self.names.push(format!("{}{name}", if on == Some(true) { "[x] " } else { "" }));
+        let how = MF_STRING | if live { 0 } else { MF_GRAYED } | if on == Some(true) { MF_CHECKED } else { 0 };
+        unsafe { AppendMenuW(m, how, self.picks.len(), wide(&name.replace('&', "&&")).as_ptr()); }
+    }
+    fn sub(&self, m: HMENU, name: &str, live: bool) -> HMENU { unsafe { let s = CreatePopupMenu(); AppendMenuW(m, MF_POPUP | if live { 0 } else { MF_GRAYED }, s as usize, wide(&name.replace('&', "&&")).as_ptr()); s } }
+    fn line(&self, m: HMENU) { unsafe { AppendMenuW(m, MF_SEPARATOR, 0, null()); } }
+}
+fn nice(voice: &str) -> String {
+    let v = voice.strip_prefix("Microsoft ").unwrap_or(voice);
+    v.split(" - English").next().unwrap_or(v).replace(" Online (Natural)", " (natural)")
+}
+fn build(m: HMENU, p: &Pet) -> Lines {
+    let mut l = Lines { picks: Vec::new(), names: Vec::new() };
+    l.add(m, "Open dashboard", None, !link::main_ext(&crate::dir()).is_empty(), Pick::Dashboard);
+    if art::has_poses(&p.look.svg) { l.add(m, "Special move", None, !p.calm, Pick::Special); }
+    looks(&mut l, m, p);
+    let s = l.sub(m, "Size", true);
+    for (name, v) in SIZES { l.add(s, name, Some(v == p.size()), true, Pick::Size(v)); }
+    l.line(m);
+    // the extension does the talking: nothing to switch before it has said how things stand
+    let t = &p.talk;
+    if !t.known { l.add(m, "Waiting for the extension (up to a minute, keep Chrome open)…", None, false, Pick::None); }
+    l.add(m, "Voice", Some(t.on), t.known, Pick::Voice);
+    l.add(m, "Say notifications out loud", Some(t.on && t.news), t.on, Pick::News);
+    if t.on { l.add(m, "Stop talking now", None, true, Pick::Hush); }
+    let s = l.sub(m, "Choose voice", t.known);
+    for v in &t.voices { l.add(s, &nice(v), Some(t.on && *v == t.voice), true, Pick::Sound(v.clone(), t.pitch, t.rate)); }
+    if !t.voices.is_empty() { l.line(s); }
+    for (name, pitch, rate) in STYLES { l.add(s, name, Some(t.on && (t.pitch - pitch).abs() < 0.01 && (t.rate - rate).abs() < 0.01), true, Pick::Sound(t.voice.clone(), pitch, rate)); }
+    l.line(m);
+    l.add(m, "Bring my notifications (instead of pop-ups)", Some(t.notices), t.known, Pick::Notices);
+    l.add(m, "Come to my screen for notices", Some(win::is("petVisit", true)), true, Pick::Visit);
+    l.add(m, "Light Ranky (still, no animations)", Some(p.calm), t.known, Pick::Calm);
+    l.add(m, "Bounce", Some(p.bounce()), !p.calm, Pick::Bounce);
+    l.line(m);
+    let bar = !win::is("hiddenByExt", false);
+    l.add(m, "Show taskbar tracker", Some(bar), true, Pick::Strip);
+    // the taskbar tracker shows it already: nothing to add while that is there
+    l.add(m, if bar { "Show time under Ranky (when the taskbar tracker is hidden)" } else { "Show time under Ranky" }, Some(win::is("petTime", true)), true, Pick::Time);
+    #[cfg(windows)] // the others: with the chat, where they are asked for
+    l.add(m, "Allow PC commands (lock, volume, open apps, shut down…)", Some(win::is("pcCmds", false)), true, Pick::Pc);
+    if let Some((what, s)) = pc::counting(win::now()) { l.add(m, &format!("Cancel: {what} ({s} s)"), None, true, Pick::PcStop); }
+    l.add(m, "Reset position", None, true, Pick::Reset);
+    l.line(m);
+    l.add(m, "Hide Ranky", None, true, Pick::Hide);
+    l.line(m);
+    l.add(m, selfup::NAME, None, false, Pick::None);
+    l.add(m, &selfup::line(), None, true, Pick::Update);
+    l.add(m, "Update by itself", Some(selfup::on()), true, Pick::Auto);
+    l
+}
+/// Ranky and his costumes, the pinned looks, then the own ones, a menu per set when there are several.
+fn looks(l: &mut Lines, m: HMENU, p: &Pet) {
+    let lm = l.sub(m, "Look", !p.looks.is_empty());
+    let own = |x: &&Row| x.id.starts_with("pin:");
+    let add = |l: &mut Lines, m: HMENU, x: &Row, star: &str| l.add(m, &format!("{star}{}", x.name), Some(x.id == p.worn), true, Pick::Look(x.id.clone()));
+    for x in p.looks.iter().filter(|x| !own(x)) { add(l, lm, x, ""); }
+    if p.looks.iter().any(|x| x.pin) { l.line(lm); for x in p.looks.iter().filter(|x| x.pin) { add(l, lm, x, "★ "); } }
+    let mut sets: Vec<&str> = Vec::new();
+    for x in p.looks.iter().filter(own) { if !sets.contains(&x.set.as_str()) { sets.push(&x.set); } }
+    if !sets.is_empty() { l.line(lm); }
+    if sets.len() > 1 {
+        for s in sets { let sm = l.sub(lm, s, true); for x in p.looks.iter().filter(own).filter(|x| x.set == s) { add(l, sm, x, ""); } }
+    } else { for x in p.looks.iter().filter(own).filter(|x| !x.pin) { add(l, lm, x, ""); } }
+}
 fn menu(hwnd: HWND) {
-    let Some((poses, bounce, size, looks, worn)) = PET.with_borrow(|p| p.as_ref().map(|p| (art::has_poses(&p.look.svg), p.bounce(), p.size(), p.looks.clone(), p.worn.clone()))) else { return };
     unsafe {
-        let (m, sub) = (CreatePopupMenu(), CreatePopupMenu());
-        for (i, (name, v)) in SIZES.iter().enumerate() { AppendMenuW(sub, MF_STRING | if *v == size { MF_CHECKED } else { 0 }, M_SIZE + i, wide(name).as_ptr()); }
-        if poses { AppendMenuW(m, MF_STRING, M_SPECIAL, wide("Special move").as_ptr()); }
-        AppendMenuW(m, MF_STRING | if bounce { MF_CHECKED } else { 0 }, M_BOUNCE, wide("Bounce").as_ptr());
-        AppendMenuW(m, MF_POPUP, sub as usize, wide("Size").as_ptr());
-        let lm = CreatePopupMenu();
-        for (i, (id, name)) in looks.iter().enumerate() { AppendMenuW(lm, MF_STRING | if *id == worn { MF_CHECKED } else { 0 }, M_LOOK + i, wide(&name.replace('&', "&&")).as_ptr()); }
-        AppendMenuW(m, MF_POPUP | if looks.is_empty() { MF_GRAYED } else { 0 }, lm as usize, wide("Look").as_ptr());
-        AppendMenuW(m, MF_STRING | if win::is("hiddenByExt", false) { 0 } else { MF_CHECKED }, M_STRIP, wide("Show taskbar tracker").as_ptr());
-        // the taskbar tracker shows it already: nothing to add while that is there
-        let bar = !win::is("hiddenByExt", false);
-        AppendMenuW(m, MF_STRING | if win::is("petTime", true) { MF_CHECKED } else { 0 }, M_TIME, wide(if bar { "Show time under Ranky (when the taskbar tracker is hidden)" } else { "Show time under Ranky" }).as_ptr());
-        #[cfg(windows)] // the others: with the chat, where they are asked for
-        AppendMenuW(m, MF_STRING | if win::is("pcCmds", false) { MF_CHECKED } else { 0 }, M_PC, wide("Allow PC commands (lock, volume, open apps, shut down…)").as_ptr());
-        if let Some((what, s)) = pc::counting(win::now()) { AppendMenuW(m, MF_STRING, M_PC_STOP, wide(&format!("Cancel: {what} ({s} s)")).as_ptr()); }
-        AppendMenuW(m, MF_STRING, M_RESET, wide("Reset position").as_ptr());
-        AppendMenuW(m, MF_SEPARATOR, 0, null());
-        AppendMenuW(m, MF_STRING, M_HIDE, wide("Hide Ranky").as_ptr());
-        AppendMenuW(m, MF_SEPARATOR, 0, null());
-        AppendMenuW(m, MF_STRING | MF_GRAYED, 0, wide(selfup::NAME).as_ptr());
-        AppendMenuW(m, MF_STRING, M_UPDATE, wide(&selfup::line()).as_ptr());
-        AppendMenuW(m, MF_STRING | if selfup::on() { MF_CHECKED } else { 0 }, M_AUTO, wide("Update by itself").as_ptr());
+        let m = CreatePopupMenu();
+        let Some(l) = PET.with_borrow(|p| p.as_ref().map(|p| build(m, p))) else { DestroyMenu(m); return };
         let mut at = POINT { x: 0, y: 0 };
         GetCursorPos(&mut at);
+        if win::hidden() { DestroyMenu(m); return; }
         SetForegroundWindow(hwnd); // else the menu stays open after a click elsewhere
-        let pick = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd, null()) as usize;
+        let n = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd, null()) as usize;
         DestroyMenu(m);
-        if pick == M_HIDE { set_shown(false); return; }
-        if pick == M_UPDATE { selfup::check(); return; }
-        if pick == M_AUTO { win::put("autoUpdate", json!(!selfup::on())); return; }
-        if pick == M_STRIP { strip::toggle(); return; }
-        if pick == M_PC { win::put("pcCmds", json!(!win::is("pcCmds", false))); pc::cancel(); return; }
-        if pick == M_PC_STOP { pc::cancel(); say("Okay, cancelled."); return; }
-        if pick == M_TIME { win::put("petTime", json!(!win::is("petTime", true))); pill::look(); return; }
-        PET.with_borrow_mut(|p| {
+        picked(hwnd, l.picks.get(n.wrapping_sub(1)).cloned().unwrap_or(Pick::None));
+    }
+}
+/// Tests: writes the lines down, then does the n-th (0 = none).
+fn test_pick(hwnd: HWND, n: usize) {
+    unsafe {
+        let m = CreatePopupMenu();
+        let l = PET.with_borrow(|p| p.as_ref().map(|p| build(m, p)));
+        DestroyMenu(m);
+        let Some(l) = l else { return };
+        if let Some(d) = std::env::var_os("PCM_SHOTS") { let _ = fs::write(std::path::PathBuf::from(d).join("petmenu.json"), json!(l.names).to_string()); }
+        picked(hwnd, l.picks.get(n.wrapping_sub(1)).cloned().unwrap_or(Pick::None));
+    }
+}
+fn picked(hwnd: HWND, pick: Pick) {
+    let is = |f: fn(&Pet) -> bool| PET.with_borrow(|p| p.as_ref().is_some_and(f));
+    if matches!(pick, Pick::Sound(..)) && !is(|p| p.talk.on) { switch("voice", true); } // a voice picked while he is off: he talks again
+    match pick {
+        Pick::None => return,
+        Pick::Dashboard => { files::dashboard(&link::main_ext(&crate::dir())); return; }
+        Pick::Voice => { switch("voice", !is(|p| p.talk.on)); return; }
+        Pick::News => { switch("voiceNotify", !is(|p| p.talk.news)); return; }
+        Pick::Notices => { switch("notify", !is(|p| p.talk.notices)); return; }
+        Pick::Calm => switch("calm", !is(|p| p.calm)),
+        Pick::Hush => { link::push(json!({ "type": "rankyHush" })); return; }
+        Pick::Visit => { win::put("petVisit", json!(!win::is("petVisit", true))); if !win::is("petVisit", true) { home(hwnd); } return; }
+        Pick::Hide => { set_shown(false); return; }
+        Pick::Update => { selfup::check(); return; }
+        Pick::Auto => { win::put("autoUpdate", json!(!selfup::on())); return; }
+        Pick::Strip => { strip::toggle(); return; }
+        #[cfg(windows)]
+        Pick::Pc => { win::put("pcCmds", json!(!win::is("pcCmds", false))); pc::cancel(); return; }
+        Pick::PcStop => { pc::cancel(); say("Okay, cancelled."); return; }
+        Pick::Time => { win::put("petTime", json!(!win::is("petTime", true))); pill::look(); return; }
+        _ => PET.with_borrow_mut(|p| {
             let Some(p) = p.as_mut() else { return };
             match pick {
-                n if n >= M_LOOK && n < M_LOOK + looks.len() => { p.worn = looks[n - M_LOOK].0.clone(); link::push(json!({ "type": "petLook", "look": p.worn })); } // the extension answers with its picture
-                M_SPECIAL => p.special = Some(Instant::now()),
-                M_BOUNCE => { win::put("petBounce", json!(!bounce)); p.since = Instant::now(); }
-                M_RESET => { p.reset(); win::put("petBounds", Value::Null); p.place(hwnd); }
-                n if n >= M_SIZE && n < M_SIZE + SIZES.len() => {
+                Pick::Look(id) => { link::push(json!({ "type": "petLook", "look": id })); p.worn = id; } // the extension answers with its picture
+                Pick::Sound(name, pitch, rate) => { link::push(json!({ "type": "rankyVoice", "name": name, "pitch": pitch, "rate": rate })); (p.talk.voice, p.talk.pitch, p.talk.rate) = (name, pitch, rate); } // and says a word in it
+                Pick::Special => p.special = Some(Instant::now()),
+                Pick::Bounce => { win::put("petBounce", json!(!p.bounce())); p.since = Instant::now(); }
+                Pick::Reset => { p.from = None; p.reset(); win::put("petBounds", Value::Null); p.place(hwnd); }
+                Pick::Size(v) => {
                     let (w, h) = p.px();
-                    win::put("petScale", json!(SIZES[n - M_SIZE].1));
+                    win::put("petScale", json!(v));
                     let (w2, h2) = p.px(); // his feet stay where they were
                     p.home = (p.home.0 + (w - w2) / 2, p.home.1 + h - h2);
                     p.clamp(); p.remember(); p.show(hwnd);
                 }
                 _ => {}
             }
-        });
-        go(hwnd);
+        }),
     }
+    go(hwnd);
+}
+/// A switch the extension keeps too: changed here at once, and what it says about it is ignored until it has it (two minutes at most).
+pub fn switch(key: &'static str, on: bool) {
+    HOLD.with_borrow_mut(|h| { h.retain(|x| x.0 != key); h.push((key, on, now())); });
+    PET.with_borrow_mut(|p| if let Some(p) = p { match key { "voice" => p.talk.on = on, "voiceNotify" => p.talk.news = on, "notify" => p.talk.notices = on, _ => p.calm = on } });
+    // every Chrome profile has its own copy of these two: said in each answer, not only to the one that asks first
+    if key.starts_with("voice") {
+        let mut all = win::get("petSaid");
+        if !all.is_object() { all = json!({}); }
+        all[key] = json!({ "on": on, "at": now() });
+        win::put("petSaid", all);
+    }
+    link::push(match key {
+        "voice" => json!({ "type": "petVoice", "on": on }),
+        "voiceNotify" => json!({ "type": "petVoiceNotify", "on": on }),
+        "notify" => json!({ "type": "petNotify", "on": on }),
+        _ => json!({ "type": "petCalm", "calm": on }),
+    });
+    if key == "voice" { if !on { link::push(json!({ "type": "rankyHush" })); } page::tell(page::Kind::Chat, "pet", voice()); } // silent now, not after this sentence
+}
+fn held(key: &str, said: bool) -> bool {
+    HOLD.with_borrow_mut(|h| { h.retain(|x| x.0 != key || (x.1 != said && now() < x.2 + 120_000)); h.iter().find(|x| x.0 == key).map_or(said, |x| x.1) })
+}
+
+// ---------- a notice: he comes to the screen in use, and goes back once it is dealt with ----------
+/// Where he stands there; None = he is on that screen already.
+fn beside(there: &RECT, here: &RECT, (w, h): (i32, i32), gap: i32) -> Option<(i32, i32)> {
+    let same = (there.left, there.top, there.right, there.bottom) == (here.left, here.top, here.right, here.bottom);
+    (!same).then_some((there.right - w - gap, there.bottom - h - gap))
+}
+fn visit(hwnd: HWND) {
+    if !win::is("petVisit", true) || page::chat_open() { return; }
+    let mut at = POINT { x: 0, y: 0 };
+    unsafe { GetCursorPos(&mut at); }
+    PET.with_borrow_mut(|p| {
+        let Some(p) = p.as_mut().filter(|p| p.drag.is_none()) else { return };
+        let (w, h) = p.px();
+        let there = work_area(&RECT { left: at.x, top: at.y, right: at.x + 1, bottom: at.y + 1 });
+        let here = work_area(&RECT { left: p.home.0, top: p.home.1, right: p.home.0 + w, bottom: p.home.1 + h });
+        let Some(to) = beside(&there, &here, (w, h + p.under()), (24.0 * p.dpi) as i32) else { return };
+        p.from.get_or_insert(p.home);
+        p.home = to;
+        p.place(hwnd);
+        unsafe { SetTimer(hwnd, VISIT, 1500, None); }
+    });
+}
+fn home(hwnd: HWND) {
+    unsafe { KillTimer(hwnd, VISIT); }
+    PET.with_borrow_mut(|p| if let Some(p) = p { if let Some(at) = p.from.take() { p.home = at; p.clamp(); p.place(hwnd); } });
+}
+/// What his menu shows of the extension's settings, kept for the next start: a switch works before the extension's first word.
+fn told_text(v: &Value) -> String {
+    let mut o = serde_json::Map::new();
+    for k in ["voice", "voiceNotify", "notify", "calm", "voices", "voiceName", "voicePitch", "voiceRate", "look"] { o.insert(k.into(), v[k].clone()); }
+    o.insert("looks".into(), v["looks"].as_array().into_iter().flatten().take(500).map(|l| json!({ "id": l["id"], "name": l["name"], "set": l["set"], "pin": l["pin"] })).collect());
+    Value::Object(o).to_string()
 }
 impl Pet {
-    fn remember(&mut self) { win::put("petBounds", json!({ "x": self.home.0, "y": self.home.1 })); }
+    fn told(&mut self, v: &Value) {
+        let text = |v: &Value, n: usize| v.as_str().unwrap_or("").chars().take(n).collect::<String>();
+        self.calm = held("calm", v["calm"] == true);
+        self.talk = Talk {
+            known: true, on: held("voice", v["voice"] == true), news: held("voiceNotify", v["voiceNotify"] == true), notices: held("notify", v["notify"] == true),
+            voices: v["voices"].as_array().into_iter().flatten().map(|x| text(x, 120)).filter(|x| !x.is_empty()).take(25).collect(),
+            voice: text(&v["voiceName"], 120), pitch: v["voicePitch"].as_f64().unwrap_or(1.3), rate: v["voiceRate"].as_f64().unwrap_or(1.05),
+        };
+        self.looks = v["looks"].as_array().into_iter().flatten().filter_map(|l| {
+            let set = l["set"].as_str().filter(|s| !s.is_empty()).unwrap_or("My looks").chars().take(40).collect();
+            Some(Row { id: l["id"].as_str()?.to_string(), name: text(&Value::from(l["name"].as_str()?), 40), set, pin: l["pin"] == true })
+        }).take(500).collect();
+        self.worn = text(&v["look"], 30);
+    }
+    fn remember(&mut self) { self.from = None; win::put("petBounds", json!({ "x": self.home.0, "y": self.home.1 })); }
 }
 
 unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -243,12 +394,15 @@ unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             });
             SetTimer(hwnd, EYES, if shut { 120 } else { 4400 }, None);
         }
+        WM_TIMER if w == VISIT => if !bubble::open() && !page::chat_open() { home(hwnd); },
+        WM_PICK if win::hidden() => test_pick(hwnd, w),
         WM_TIMER if w == TURN => { turn(hwnd, false); }
         WM_NEWS => { let news = std::mem::take(&mut *NEWS.lock().unwrap()); for n in news { hear(hwnd, n); } }
         WM_SCREEN => PET.with_borrow_mut(|p| if let Some(p) = p {
             p.dpi = GetDpiForWindow(hwnd) as f32 / 96.0;
             if p.drag.is_none() { p.clamp(); }
             p.show(hwnd);
+            p.place_bubble();
         }),
         WM_LBUTTONDOWN => {
             let mut at = POINT { x: 0, y: 0 };
@@ -350,7 +504,7 @@ pub fn spot() -> (RECT, i32, RECT, f32) {
         (r, p.home.1 + p.head.get(), work_area(&r), p.dpi)
     })).unwrap_or_else(strip::spot)
 }
-pub fn voice() -> Value { json!({ "voice": PET.with_borrow(|p| p.as_ref().is_some_and(|p| p.voice)) }) }
+pub fn voice() -> Value { json!({ "voice": PET.with_borrow(|p| p.as_ref().is_some_and(|p| p.talk.on)) }) }
 /// From any thread: an answer that came after the chat was closed.
 pub fn say(text: &str) {
     let text = text.to_string();
@@ -379,15 +533,14 @@ fn hear(hwnd: HWND, v: Value) {
         let key = text("lookKey", 90);
         let changed = !p.look_key.is_empty() && !key.is_empty() && key != p.look_key;
         p.look_key = key;
-        p.calm = v["calm"] == true;
+        p.told(&v);
+        let now_told = told_text(&v);
+        if now_told != p.kept { write("menu.json", &now_told); p.kept = now_told; }
         let beat = if v["state"] == "over" { 0.8 } else { 1.1 }; // quicker over the estimate, as always
         if beat != p.beat { p.beat = beat; p.since = Instant::now(); }
-        p.voice = v["voice"] == true;
         p.move_every = v["moveEvery"].as_u64().unwrap_or(0).min(240);
         p.special_s = v["moveMs"].as_f64().filter(|m| (500.0..=10000.0).contains(m)).unwrap_or(4000.0) as f32 / 1000.0;
         p.turn = if turning { (v["turn"]["ms"].as_u64().unwrap_or(0).clamp(1000, 3_600_000), v["turn"]["keys"].as_array().unwrap().iter().filter_map(|k| k.as_str().map(String::from)).take(500).collect()) } else { (0, Vec::new()) };
-        p.looks = v["looks"].as_array().into_iter().flatten().filter_map(|l| Some((l["id"].as_str()?.to_string(), l["name"].as_str()?.chars().take(40).collect()))).take(60).collect();
-        p.worn = text("look", 30);
         let at = v["actAt"].as_u64().unwrap_or(0);
         let new = at > p.act_at && now().saturating_sub(at) < 90_000;
         p.act_at = p.act_at.max(at);
@@ -413,6 +566,7 @@ fn hear(hwnd: HWND, v: Value) {
         _ => return,
     }
     if say.is_empty() || bubble::waiting() { return; }
+    visit(hwnd);
     let id = |r: &str| r.starts_with("rem-") && r.len() <= 84 && r.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_');
     let rem = if kind == "reminder" { text("actRem", 90) } else { String::new() };
     let rem = if id(&rem) { rem } else { String::new() };
@@ -442,7 +596,8 @@ pub fn run(look: Look) {
         }
         let hwnd = win::window("PcmRanky", "Ranky", Some(on), null_mut());
         if hwnd.is_null() { return; }
-        let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), special: None, special_s: 4.0, head: Cell::new(0), calm: false, beat: 1.1, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), voice: false, act_at: 0, move_every: 0, drag: None };
+        let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), special: None, special_s: 4.0, head: Cell::new(0), calm: false, beat: 1.1, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), talk: Talk::default(), kept: String::new(), from: None, act_at: 0, move_every: 0, drag: None };
+        if let Some(v) = fs::read_to_string(crate::dir().join("menu.json")).ok().and_then(|t| { p.kept = t; serde_json::from_str::<Value>(&p.kept).ok() }) { p.told(&v); }
         let t = win::get("petTurn");
         if let (Some(ms), Some(k)) = (t["ms"].as_u64(), t["keys"].as_array()) {
             p.turn = (ms.clamp(1000, 3_600_000), k.iter().filter_map(|k| k.as_str().map(String::from)).take(500).collect());
@@ -464,4 +619,24 @@ pub fn run(look: Look) {
         go(hwnd);
         win::run();
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn comes_only_from_another_screen() {
+        let (one, two) = (RECT { left: 0, top: 0, right: 1920, bottom: 1040 }, RECT { left: 1920, top: -200, right: 3840, bottom: 840 });
+        assert_eq!(beside(&one, &one, (180, 200), 24), None);
+        assert_eq!(beside(&two, &one, (180, 200), 24), Some((3636, 616)));
+    }
+    #[test]
+    fn a_switch_holds_until_the_extension_has_it() {
+        HOLD.set(vec![("voice", false, now())]);
+        assert!(!held("voice", true) && !held("voice", false) && held("voice", true)); // caught up, then changed there
+        HOLD.set(vec![("voice", false, now() - 121_000)]);
+        assert!(held("voice", true));
+    }
+    #[test]
+    fn short_voice_names() { assert_eq!(nice("Microsoft Ava Online (Natural) - English (United States)"), "Ava (natural)"); assert_eq!(nice("Google US English"), "Google US English"); }
 }

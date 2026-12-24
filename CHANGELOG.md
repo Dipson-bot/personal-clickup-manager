@@ -3,7 +3,16 @@
 ## v4.9.0
 
 - The light ClickUp Tracker (Rust version) is now for Mac and Linux too: the timer strip, Ranky with your looks and notices, client folders, and it updates itself. General › Floating tracker shows both versions on every computer, and the Guide has the steps. On Mac and Linux it has no chat, Task or New task window yet; the Electron version still has them
-- Light Ranky (General › Features) now only stills the Ranky inside the extension. The desktop Ranky keeps moving; the Electron version has its own Light Ranky tick in its right-click menu
+- Rust tracker: Ranky's right-click menu can now switch his voice off (untick Voice, or only Say notifications out loud; Stop talking now ends what he is saying) and change it (Choose voice). Also new there: Open dashboard, Bring my notifications, Come to my screen for notices, Light Ranky, and every look, grouped by set with the pinned ones first
+- Ranky's voice is now off for everyone, also if you had it on. To hear him, tick Ranky talks in General › Features, or Voice in the desktop Ranky's right-click menu
+- Teams, a team's page is split into tabs: Overview, Tasks, Clients, People and Search & traffic. Clicking a number opens the right tab
+- Teams, a team's page: "Period at a glance" shows the work per day (done, still to do, late), the tasks by status, and finished tasks with no link in File, per person. Click a day, a status or a person to list the tasks
+- Teams, a team's page: People shows everyone's ClickUp picture with done, still to do, late, on time, missing File links and time tracked, and quick filters such as Needs a look. Clicking a person or a client opens their tasks right under the row. The Tasks tab has a search box and lists for one client or one person
+- Guide videos: 15 short animated walkthroughs, one for each part of the extension, in Guide & Help. The ▶ at the top of every page plays the one for that page; you can pause, go back or jump to a step
+- Search (Ctrl+K) finds more and shows it clearly: pages are listed too, everyday words such as logout, slow or who is late work, and the best match comes first. Opening a result draws a frame around the exact spot, and for a how-to the steps stay on screen while you follow them
+- Turning Ranky's voice off in the desktop menu now silences every Chrome profile with the extension. Before, only one of them heard of it and the other could go on talking
+- Teams has "Update every": Auto, 2 min, 10 min or 1 hour. While the tab is open its numbers refresh by themselves; Auto (the default) reads every 10 minutes and less often when ClickUp is busy, so your own work keeps its share of ClickUp's request limit
+- Light Ranky (General › Features) now only stills the Ranky inside the extension. The desktop Ranky keeps moving; it has its own Light Ranky tick in its right-click menu
 
 ## v4.8.9
 

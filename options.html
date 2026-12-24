@@ -2307,6 +2307,7 @@
     <span class="hdr-tools">
       <button id="optPanelBtn" class="hdr-pill" type="button" title="Open in Chrome's side panel (stays open while you browse)" aria-label="Open in the side panel"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/><path d="M18 8.5h.01M18 11.5h.01"/></svg></button>
       <button id="optWrapBtn" class="hdr-pill" type="button" title="Wrap up the day: move leftovers to tomorrow, copy your standup">📋</button>
+      <button id="optVideoBtn" class="hdr-pill" type="button" title="Watch a short video about this page">▶</button>
       <button id="optPlainTimerBtn" class="hdr-pill" type="button" title="Timer: stopwatch and countdown">⏱</button>
       <button id="themeToggle" class="ghost themeBtn" title="Toggle dark mode">🌙 Dark</button>
     </span>
@@ -2995,6 +2996,12 @@
       <p class="hint" style="margin:0;line-height:1.6;">Your ClickUp day in one place: today's estimate against your target, one-click timers, reminders, a health check of everything assigned to you, your clients' sites and Slack. Start with the four steps below; everything else works by itself.</p>
     </div>
 
+    <div class="card" id="guideVideosCard">
+      <h2>Guide videos</h2>
+      <p class="hint">Short animated walkthroughs, one for each part. Pause, go back a step or jump ahead whenever you like. The ▶ at the top of every page plays the one for that page.</p>
+      <div class="gv-grid" id="guideVideos"></div>
+    </div>
+
     <div class="card">
       <h2>1. Connect ClickUp</h2>
       <div class="gd-connect">
@@ -3090,7 +3097,7 @@
       </div>
       <div class="gd-ospane" data-gd-pane="win">
         <ol class="gd-steps">
-          <li>Download the <a data-desk-asset="ClickUp-Tracker-Light-Setup.exe" href="#" target="_blank" rel="noopener"><b>Rust version</b></a> and open it. It uses the least memory and processor, so it suits every computer. Want voice (“Hi Ranky”), dances and glow, on a fast computer? Take the <a data-desk-asset="ClickUp-Tracker-Setup.exe" href="#" target="_blank" rel="noopener"><b>Electron version</b></a> instead. You can switch later: install the other one.</li>
+          <li>Download the <a data-desk-asset="ClickUp-Tracker-Light-Setup.exe" href="#" target="_blank" rel="noopener"><b>Rust version</b></a> and open it. It uses the least memory and processor, so it suits every computer. Want to talk to Ranky (“Hi Ranky”), dances and glow, on a fast computer? Take the <a data-desk-asset="ClickUp-Tracker-Setup.exe" href="#" target="_blank" rel="noopener"><b>Electron version</b></a> instead. You can switch later: install the other one.</li>
           <li>Windows shows <b>“Windows protected your PC”</b>. Click <b>More info</b>, then <b>Run anyway</b>.</li>
           <li>If Chrome or Edge says the download “isn't commonly downloaded”, open the downloads list (Ctrl+J), click <b>⋯ › Keep › Keep anyway</b> first.</li>
           <li>It installs by itself and starts. The timer shows in the taskbar; it starts with Windows from now on.</li>
@@ -4417,13 +4424,13 @@
       <div class="desk-opt first" id="deskOptRust">
         <div class="desk-opt-h"><b>Rust version</b><span class="desk-tag">Recommended</span><span class="desk-tag on" id="deskOnRust" hidden>You have this one</span></div>
         <p>For every computer, slow ones too: uses the least memory and processor. A small download (1 to 4 MB).</p>
-        <ul><li id="deskRustWhere">Timer in the taskbar with Stop and Done</li><li id="deskRustRanky">Ranky with your looks, notices and chat</li><li id="deskRustTasks">Task, New task and client folders</li><li>Updates itself</li><li class="no" id="deskRustNo">No voice, dances or glow</li></ul>
+        <ul><li id="deskRustWhere">Timer in the taskbar with Stop and Done</li><li id="deskRustRanky">Ranky with your looks, notices, voice and chat</li><li id="deskRustTasks">Task, New task and client folders</li><li>Updates itself</li><li class="no" id="deskRustNo">No “Hi Ranky”, dances or glow</li></ul>
         <button type="button" class="primary" id="deskGetRust">Get the Rust version</button>
       </div>
       <div class="desk-opt" id="deskOptFull">
         <div class="desk-opt-h"><b>Electron version</b><span class="desk-tag on" id="deskOnFull" hidden>You have this one</span></div>
         <p id="deskFullTxt">For a fast computer, if you want every extra. Uses much more memory and processor. A download of about 90 MB.</p>
-        <ul><li id="deskFullAll">Everything in the Rust version</li><li>Voice: say “Hi Ranky”, and Ranky talks</li><li>Dances, waves and glow</li><li>Ranky's full right-click menu</li><li id="deskFullUpd">Updates itself</li></ul>
+        <ul><li id="deskFullAll">Everything in the Rust version</li><li>Say “Hi Ranky” and ask out loud</li><li>Dances, waves and glow</li><li id="deskFullUpd">Updates itself</li></ul>
         <button type="button" id="deskGet">Get the Electron version</button>
       </div>
     </div>
@@ -4558,6 +4565,7 @@
 <script src="header-ui.js"></script>
 <script src="studio.js"></script>
 <script src="guide-demo.js"></script>
+<script src="guide-videos.js"></script>
 <script src="slack-ui.js"></script>
 </body>
 </html>

@@ -2726,7 +2726,7 @@ export async function fetchTimeEntriesByDayTask(token, teamId, fromTs, toTs, ass
 // tracked is null when ClickUp refused to scope the time entries (unknown, not 0).
 // Three months of every team's tasks can pass 2,000 (20 pages): up to 6,000 per read here.
 const TEAM_MAX_PAGES = 60;
-export async function fetchTeamProgress(token, adminToken, teamId, userIds, fromTs, toTs, selfId, listIds) {
+export async function fetchTeamProgress(token, adminToken, teamId, userIds, fromTs, toTs, selfId, listIds, fileState) {
   const ids = [...new Set((userIds || []).map(String))].filter(Boolean);
   const lists = [...new Set((listIds || []).map(String))].filter(Boolean);
   const others = ids.some((id) => id !== String(selfId)) || lists.length > 0;
@@ -2740,12 +2740,14 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
     where: [t.list && t.list.name, t.folder && t.folder.name].filter(Boolean),
     list: t.list && t.list.id != null ? String(t.list.id) : "", parent: t.parent ? String(t.parent) : "",
     status: (t.status && t.status.status) || "", start: Number(t.start_date) || 0,
+    file: fileState && isTaskDone(t) ? fileState(t.markdown_description || t.description || "") : 0,
     // the team's 5-line format leaves empty fields (Pre File: “”): only the filled ones are kept
     desc: String(t.text_content || "").replace(/[ \t]+/g, " ").split("\n").filter((l) => !/^\s*[A-Za-z ]{2,30}:\s*["“”]{0,2}\s*["“”]?\s*$/.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 500),
   });
   const counts = (t) => !EXTRA_TASK_NAME_RE.test(t.name || "") && !isPausedTask(t);
   // Tasks due in the window AND tasks finished in it (no due date, due earlier, or done early): work
   // finished in the period counts in it whatever its due date says. One list, each task once.
+  const pics = {}; // each assignee's ClickUp picture: it comes with the tasks
   const read = async (scope) => {
     const out = [], seen = new Set();
     // The shared admin key only sees lists its account is in; the viewer's own key adds the lists they're in.
@@ -2756,11 +2758,12 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
         const params = scope.concat([
           [win[0], String(fromTs - 1)], [win[1], String(toTs + 1)],
           ["subtasks", "true"], ["include_closed", "true"], ["page", String(page)],
+          ...(fileState ? [["include_markdown_description", "true"]] : []),
         ]);
         const j = await cuFetch(key, "/team/" + teamId + "/task", params);
         const batch = Array.isArray(j && j.tasks) ? j.tasks : [];
         let fresh = 0;
-        for (const t of batch) { if (!got.has(String(t.id))) { got.add(String(t.id)); fresh++; } if (counts(t) && !seen.has(String(t.id))) { seen.add(String(t.id)); out.push(slim(t)); } }
+        for (const t of batch) { for (const a of t.assignees || []) if (/^https:\/\//.test(a.profilePicture || "")) pics[a.id] = a.profilePicture; if (!got.has(String(t.id))) { got.add(String(t.id)); fresh++; } if (counts(t) && !seen.has(String(t.id))) { seen.add(String(t.id)); out.push(slim(t)); } }
         // Read on until a page comes back empty (or repeats): ClickUp's last_page said "last" after the first 100
         // with hundreds more to come, so a team saw only its newest 100 tasks.
         if (!batch.length || !fresh) break;
@@ -2786,7 +2789,7 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
       }
     }
   }
-  return { tasks, projTasks, tracked };
+  return { tasks, projTasks, tracked, pics };
 }
 
 // Insights > Performance: tracked time per day per task AND the task names,
