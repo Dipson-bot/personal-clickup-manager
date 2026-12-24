@@ -1,10 +1,16 @@
 //! PC commands (Ranky's right-click menu, off until ticked): lock, sleep, sound, open an app or website, close all apps,
 //! restart, shut down, sign out. The same words as desktop-tracker/src/pc.js: matched to a fixed list, never a command line.
 //! Apps are asked to close (they can still offer to save). Closing, restarting, shutting down and signing out need a "yes".
-use crate::win::{self, wide};
+use crate::win;
+#[cfg(windows)]
+use crate::win::wide;
 use regex_lite::Regex;
-use std::{os::windows::process::CommandExt, process::Command, ptr::null, sync::{LazyLock, Mutex}};
+use std::sync::{LazyLock, Mutex};
+#[cfg(windows)]
+use std::{os::windows::process::CommandExt, process::Command, ptr::null};
+#[cfg(windows)]
 use windows::Win32::{Media::Audio::{eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator}, System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED}};
+#[cfg(windows)]
 use windows_sys::{core::BOOL, Win32::{Foundation::*, Graphics::Dwm::*, System::{Shutdown::LockWorkStation, Threading::{OpenProcess, QueryFullProcessImageNameW, CREATE_NO_WINDOW, PROCESS_QUERY_LIMITED_INFORMATION}}, UI::{Shell::*, WindowsAndMessaging::*}}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -115,6 +121,10 @@ pub fn exec(c: &Cmd) -> (bool, String) {
         if let Some(d) = std::env::var_os("PCM_SHOTS") { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::path::PathBuf::from(d).join("pc.log")) { let _ = writeln!(f, "{:?} {}", c.act, c.arg); } }
         return (true, format!("Test: {:?}", c.act));
     }
+    #[cfg(not(windows))]
+    return (false, "I can't do that on this computer yet.".into());
+    #[cfg(windows)]
+    {
     let said = |ok: bool, yes: &str, no: &str| (ok, if ok { yes } else { no }.to_string());
     match c.act {
         Lock => said(unsafe { LockWorkStation() } != 0, "Locked.", "I couldn't lock the screen on this computer."),
@@ -127,14 +137,18 @@ pub fn exec(c: &Cmd) -> (bool, String) {
         Restart => said(ran("shutdown.exe", &["/r", "/t", "0"]), "Restarting. See you soon!", "I couldn't restart the computer."),
         SignOut => said(ran("shutdown.exe", &["/l"]), "Signing you out.", "I couldn't sign you out."),
     }
+    }
 }
+#[cfg(windows)]
 /// Windows' own program from its own folder, without a console window.
 fn tool(name: &str, args: &[&str]) -> Command {
     let mut c = Command::new(std::path::Path::new(&std::env::var("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32").join(name));
     c.args(args).creation_flags(CREATE_NO_WINDOW);
     c
 }
+#[cfg(windows)]
 fn ran(name: &str, args: &[&str]) -> bool { tool(name, args).status().is_ok_and(|s| s.success()) }
+#[cfg(windows)]
 fn sound(a: Act) -> windows::core::Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -146,6 +160,7 @@ fn sound(a: Act) -> windows::core::Result<()> {
         }
     }
 }
+#[cfg(windows)]
 fn open(name: &str) -> (bool, String) {
     let app = known(&APPS, name);
     let opening = || (true, format!("Opening {name}."));
@@ -154,6 +169,7 @@ fn open(name: &str) -> (bool, String) {
     if NEVER.contains(&plain.trim_end_matches(".exe")) || (app.is_none() && !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b" .+-".contains(&b))) { return (false, "I don't know how to open that.".into()); }
     if start(app.unwrap_or(&plain)) { opening() } else { (false, format!("I couldn't find {name} on this computer.")) }
 }
+#[cfg(windows)]
 /// Like Windows' Run box, without its "cannot find" message.
 fn start(what: &str) -> bool {
     unsafe {
@@ -163,6 +179,7 @@ fn start(what: &str) -> bool {
         ShellExecuteExW(&mut i) != 0
     }
 }
+#[cfg(windows)]
 fn program_of(pid: u32) -> String {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -174,10 +191,12 @@ fn program_of(pid: u32) -> String {
         String::from_utf16_lossy(&b[..n as usize]).rsplit('\\').next().unwrap_or("").to_lowercase().trim_end_matches(".exe").to_string()
     }
 }
+#[cfg(windows)]
 /// Never asked to close: Ranky (either version), the desktop itself, Windows' own frames.
 fn stays(program: &str) -> bool {
     program.replace([' ', '-'], "").starts_with("clickuptracker") || ["", "explorer", "textinputhost", "shellexperiencehost", "searchhost", "startmenuexperiencehost", "applicationframehost", "systemsettings", "lockapp"].contains(&program)
 }
+#[cfg(windows)]
 /// Every app window, like clicking its X.
 unsafe extern "system" fn ask_to_close(h: HWND, n: LPARAM) -> BOOL {
     let mut hiding = 0u32;
@@ -223,12 +242,14 @@ mod tests {
         take("close all my apps", 0); assert_eq!(take("yes", 9), Some(Take::Run(Cmd { act: CloseAll, arg: String::new() })));
         take("shut down my pc", 0); take("what is next", 5); assert_eq!(take("yes", 6), None, "another question in between");
     }
+    #[cfg(windows)]
     #[test]
     fn nothing_slips_past_the_question() {
         for x in ["logoff", "shutdown", "shutdown.exe", "log off.exe", "a&b", "..\\x"] { assert!(!open(x).0, "{x}"); }
         assert!(!start("pcm-no-such-program-here"));
         assert!(stays("clickup tracker") && stays("clickup-tracker-light-3") && stays("explorer") && !stays("notepad"));
     }
+    #[cfg(windows)]
     #[test]
     fn reaches_the_sound() { // changes nothing: the volume is set to what it is
         unsafe {

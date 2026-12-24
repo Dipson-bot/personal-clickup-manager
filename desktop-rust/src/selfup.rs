@@ -3,11 +3,12 @@
 //! only a newer version, exactly the size and SHA-256 GitHub lists - and here the new one must also run on this computer.
 use crate::{bubble, clickup, link, page, pc, strip, win, work};
 use serde_json::{json, Value};
-use std::{fs, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, ptr::null, sync::{atomic::{AtomicBool, Ordering}, mpsc::{channel, Sender}, Mutex, OnceLock}, time::{Duration, Instant}};
-use windows_sys::Win32::{Security::Cryptography::*, System::SystemInformation::GetTickCount, UI::Input::KeyboardAndMouse::*};
+use std::{fs, path::{Path, PathBuf}, process::Command, sync::{atomic::{AtomicBool, Ordering}, mpsc::{channel, Sender}, Mutex, OnceLock}, time::{Duration, Instant}};
 
 const REPO: &str = "Dipson-bot/personal-clickup-manager";
-const FILE: &str = "ClickUp-Tracker-Light.exe";
+/// The program itself, as this system's file in the release.
+const FILE: &str = if cfg!(windows) { "ClickUp-Tracker-Light.exe" } else if cfg!(target_os = "macos") { "ClickUp-Tracker-Light-mac" } else { "ClickUp-Tracker-Light-linux" };
+const END: &str = if cfg!(windows) { ".exe" } else { "" };
 /// an update that doesn't take is not tried for ever by itself; the menu still does it
 const TRIES: i64 = 3;
 const MAX: usize = 40 * 1048576;
@@ -26,7 +27,7 @@ fn parts(v: &str) -> Option<[u32; 3]> {
     let r = [n.next()??, n.next()??, n.next()??];
     n.next().is_none().then_some(r)
 }
-/// GitHub's list of releases -> the newest published one with a file for Windows, if it is newer than this one.
+/// GitHub's list of releases -> the newest published one with a file for this system, if it is newer than this one.
 fn pick(list: &Value, current: &str) -> Option<Up> {
     let mut best = (parts(current)?, None);
     for r in list.as_array()? {
@@ -41,9 +42,7 @@ fn pick(list: &Value, current: &str) -> Option<Up> {
     best.1
 }
 fn sha256(b: &[u8]) -> Option<String> {
-    let mut h = [0u8; 32];
-    let ok = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, null(), 0, b.as_ptr(), b.len() as u32, h.as_mut_ptr(), 32) } == 0;
-    ok.then(|| h.iter().map(|b| format!("{b:02x}")).collect())
+    win::sha256(b).map(|h| h.iter().map(|b| format!("{b:02x}")).collect())
 }
 fn same(b: &[u8], u: &Up) -> bool { b.len() == u.size && sha256(b).as_deref() == Some(&u.sha) }
 fn good(f: &Path, u: &Up) -> bool { fs::read(f).is_ok_and(|b| same(&b, u)) }
@@ -71,7 +70,7 @@ pub fn ready() -> Option<String> { READY.lock().unwrap().as_ref().map(|r| r.0.ve
 
 /// The checked new program's path. One already here is used again; older ones go.
 fn fetch(u: &Up) -> Option<PathBuf> {
-    let (dir, name) = (crate::dir().join("update"), format!("ClickUp-Tracker-Light-{}.exe", u.version));
+    let (dir, name) = (crate::dir().join("update"), format!("ClickUp-Tracker-Light-{}{END}", u.version));
     fs::create_dir_all(&dir).ok()?;
     for f in fs::read_dir(&dir).ok()?.flatten() {
         let n = f.file_name().to_string_lossy().into_owned();
@@ -82,11 +81,15 @@ fn fetch(u: &Up) -> Option<PathBuf> {
         let (_, b) = clickup::download(&u.url, None, u.size).filter(|(s, _)| *s == 200)?;
         if !same(&b, u) { return None; }
         fs::write(&f, b).ok()?;
+        runs(&f).ok()?;
     }
     // blocked by the computer or broken: found out now, not after this one is gone
     let shot = dir.join("check.png");
     let _ = fs::remove_file(&shot);
-    let mut p = Command::new(&f).arg("--shot").arg(&shot).creation_flags(0x0800_0000).spawn().ok()?;
+    let mut c = Command::new(&f);
+    #[cfg(windows)]
+    { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
+    let mut p = c.arg("--shot").arg(&shot).spawn().ok()?;
     for _ in 0..200 {
         match p.try_wait() { Ok(Some(s)) => { let ok = s.success() && shot.exists(); let _ = fs::remove_file(&shot); return ok.then_some(f); } Ok(None) => std::thread::sleep(Duration::from_millis(100)), Err(_) => break }
     }
@@ -114,21 +117,24 @@ fn quiet() -> bool { !page::any_open() && !bubble::waiting() && pc::counting(win
 fn working() -> bool { link::working() || !work::state().busy.is_empty() }
 fn idle_secs() -> u32 {
     if let Some(s) = test() { return s; }
-    unsafe {
-        let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-        if GetLastInputInfo(&mut i) == 0 { 0 } else { GetTickCount().wrapping_sub(i.dwTime) / 1000 }
-    }
+    win::idle_secs()
 }
 /// Tests: PCM_UPDATE = for how many seconds nobody has been at the computer.
 fn test() -> Option<u32> { if win::hidden() { std::env::var("PCM_UPDATE").ok()?.parse().ok() } else { None } }
 
+/// Marked as a program (Windows goes by the name).
+fn runs(_f: &Path) -> std::io::Result<()> {
+    #[cfg(not(windows))]
+    { use std::os::unix::fs::PermissionsExt; fs::set_permissions(_f, fs::Permissions::from_mode(0o755))?; }
+    Ok(())
+}
 fn beside(exe: &Path, end: &str) -> PathBuf { let mut s = exe.as_os_str().to_owned(); s.push(end); s.into() }
 /// This program's file becomes the new one, under the same name, so "Start with Windows" and shortcuts keep working.
 fn swap(exe: &Path, f: &Path, u: &Up) -> Result<(), String> {
     let (new, old) = (beside(exe, ".new"), beside(exe, ".old"));
     let _ = fs::remove_file(&old);
     let made = fs::copy(f, &new).map_err(|e| e.to_string()).and_then(|_| if good(&new, u) { Ok(()) } else { Err("the new file changed on disk".into()) })
-        .and_then(|_| fs::rename(exe, &old).map_err(|e| e.to_string()));
+        .and_then(|_| runs(&new).and_then(|_| fs::rename(exe, &old)).map_err(|e| e.to_string()));
     if made.is_err() { let _ = fs::remove_file(&new); return made; }
     let run = fs::rename(&new, exe).and_then(|_| Command::new(exe).arg("--updated").spawn());
     run.map(|_| ()).map_err(|e| { let _ = fs::remove_file(exe); let _ = fs::rename(&old, exe); let _ = fs::remove_file(&new); e.to_string() })

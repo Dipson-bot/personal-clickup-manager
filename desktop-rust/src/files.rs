@@ -4,6 +4,7 @@ use crate::{clickup, win};
 use regex_lite::Regex;
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, fs, path::{Path, PathBuf}, sync::{LazyLock, Mutex}, time::{Duration, SystemTime, UNIX_EPOCH}};
+#[cfg(windows)]
 use windows_sys::Win32::Globalization::{NormalizationC, NormalizationKD, NormalizeString};
 
 type Res<T> = Result<T, String>;
@@ -24,6 +25,16 @@ pub fn txt(v: &Value) -> String { v.as_str().map(String::from).unwrap_or_else(||
 // ---------- names ----------
 fn space(c: char) -> bool { (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}' }
 fn tidy(s: &str) -> String { s.split(space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ") }
+/// The two ways to write accents, under Windows' names.
+#[cfg(not(windows))]
+#[allow(non_upper_case_globals)]
+const NormalizationC: i32 = 1;
+#[cfg(not(windows))]
+#[allow(non_upper_case_globals)]
+const NormalizationKD: i32 = 6;
+#[cfg(not(windows))]
+fn normal(s: &str, form: i32) -> String { use unicode_normalization::UnicodeNormalization; if form == NormalizationC { s.nfc().collect() } else { s.nfkd().collect() } }
+#[cfg(windows)]
 fn normal(s: &str, form: i32) -> String {
     if s.is_ascii() { return s.into(); }
     let w: Vec<u16> = s.encode_utf16().collect();
@@ -273,7 +284,7 @@ fn sync_write(k: &str, b64: &Value, at: &Value) -> Res<Value> {
 
 // ---------- Chrome's profiles (a hosting link opens where its login is saved) ----------
 fn chrome_profiles() -> Vec<Value> {
-    let f = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("Google/Chrome/User Data/Local State");
+    let f = if cfg!(windows) { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("Google/Chrome/User Data/Local State") } else { crate::config().join(if cfg!(target_os = "macos") { "Google/Chrome/Local State" } else { "google-chrome/Local State" }) };
     let v: Value = fs::read_to_string(f).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
     v["profile"]["info_cache"].as_object().into_iter().flatten().map(|(d, p)| {
         let n = txt(&p["name"]);
@@ -287,7 +298,8 @@ fn open_in_profile(m: &Value) -> Value {
     let Some(dir) = chrome_profiles().into_iter().find(|p| (!want.is_empty() && txt(&p["email"]).to_lowercase() == want) || p["dir"] == m["dir"]).map(|p| txt(&p["dir"])) else {
         return json!({ "ok": false, "why": "noprofile", "error": format!("No Chrome profile signed in as {want} on this computer") });
     };
-    let Some(exe) = ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"].iter().filter_map(|k| std::env::var(k).ok()).map(|b| PathBuf::from(b).join("Google/Chrome/Application/chrome.exe")).find(|f| f.exists()) else {
+    let exe = if cfg!(windows) { ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"].iter().filter_map(|k| std::env::var(k).ok()).map(|b| PathBuf::from(b).join("Google/Chrome/Application/chrome.exe")).find(|f| f.exists()) } else { ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/opt/google/chrome/chrome", "/usr/bin/google-chrome"].iter().map(PathBuf::from).find(|f| f.exists()) };
+    let Some(exe) = exe else {
         return json!({ "ok": false, "why": "nochrome", "error": "Chrome wasn't found" });
     };
     if !win::hidden() { if let Err(e) = std::process::Command::new(exe).arg(format!("--profile-directory={dir}")).arg(url).spawn() { return json!({ "ok": false, "error": io(e) }); } }

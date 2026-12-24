@@ -1,7 +1,14 @@
 //! Small panels (the strip, its hover card): shapes as SVG, words by Windows, then handed over as one picture.
-use crate::{rules, strip::Hit, win::{self, wide}};
+#[cfg(not(windows))]
+use crate::w32::{self, HWND};
+#[cfg(windows)]
+use crate::win::wide;
+use crate::{rules, strip::Hit, win};
 use resvg::{tiny_skia::{Pixmap, Transform}, usvg};
-use std::{fmt::Write, ptr::null_mut};
+use std::fmt::Write;
+#[cfg(windows)]
+use std::ptr::null_mut;
+#[cfg(windows)]
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
 pub struct Theme { pub bg: u32, pub text: u32, pub muted: u32, pub border: u32, pub track: u32, pub field: u32, pub blue: u32, pub green: u32, pub red: u32, pub amber: u32 }
@@ -18,7 +25,7 @@ impl Box4 { pub fn has(&self, x: f32, y: f32) -> bool { x >= self.x && x < self.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Side { Left, Mid, Right }
 #[derive(PartialEq)]
-struct Word { r: Box4, s: String, px: f32, bold: bool, c: u32, side: Side }
+struct Word { r: Box4, s: String, px: f32, bold: bool, c: u32, side: Side, #[cfg(not(windows))] wrap: bool }
 pub struct Spot { pub r: Box4, pub hit: Hit, pub hint: String }
 
 /// Everything in 100 % pixels; the screen's scaling comes in when it is drawn.
@@ -38,7 +45,7 @@ impl Panel {
         self.svg += "/>";
     }
     pub fn raw(&mut self, svg: &str) { self.svg += svg; }
-    pub fn text(&mut self, r: Box4, s: &str, px: f32, bold: bool, c: u32, side: Side) { self.words.push(Word { r, s: s.into(), px, bold, c, side }); }
+    pub fn text(&mut self, r: Box4, s: &str, px: f32, bold: bool, c: u32, side: Side) { self.words.push(Word { r, s: s.into(), px, bold, c, side, #[cfg(not(windows))] wrap: false }); }
     pub fn spot(&mut self, r: Box4, hit: Hit, hint: &str) { self.spots.push(Spot { r, hit, hint: hint.into() }); }
     pub fn button(&mut self, r: Box4, label: &str, px: f32, c: u32, hit: Hit, hint: &str) {
         let t = theme();
@@ -54,7 +61,26 @@ impl Panel {
     }
     pub fn hit(&self, x: f32, y: f32) -> Option<usize> { self.spots.iter().position(|s| s.r.has(x, y)) }
 
+    fn shot(&self, p: &Pixmap, d: std::path::PathBuf, k: f32, name: &str) {
+        let _ = p.save_png(d.join(format!("{name}.png")));
+        let spots: Vec<_> = self.spots.iter().map(|s| serde_json::json!({ "hit": format!("{:?}", s.hit), "x": ((s.r.x + s.r.w / 2.0) * k) as i32, "y": ((s.r.y + s.r.h / 2.0) * k) as i32 })).collect();
+        let _ = std::fs::write(d.join(format!("{name}.json")), serde_json::json!({ "spots": spots, "words": self.words.iter().map(|w| w.s.clone()).collect::<Vec<_>>() }).to_string());
+    }
     /// Draws it at (x, y) on the screen; `see` = 0 to 255.
+    #[cfg(not(windows))]
+    pub fn show(&self, hwnd: HWND, x: i32, y: i32, k: f32, see: u8, name: &str) {
+        let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{}</svg>"#, self.w, self.h, self.svg);
+        let Some(mut p) = picture(&svg, (self.w * k).round() as u32, (self.h * k).round() as u32, k) else { return };
+        let words: Vec<_> = self.words.iter().map(|t| w32::Text { x: t.r.x * k, y: t.r.y * k, w: t.r.w * k, h: t.r.h * k, s: &t.s, px: t.px * k, bold: t.bold, c: t.c, side: match t.side { Side::Left => w32::Line::Left, Side::Mid => w32::Line::Mid, Side::Right => w32::Line::Right }, wrap: t.wrap }).collect();
+        w32::words(&mut p, &words);
+        if let Some(d) = std::env::var_os("PCM_SHOTS").filter(|_| win::hidden()) { self.shot(&p, d.into(), k, name); }
+        w32::picture(hwnd, &p, x, y, see);
+    }
+    /// Words over several lines, from the top of the box.
+    #[cfg(not(windows))]
+    pub fn para(&mut self, r: Box4, s: &str, px: f32, c: u32) { self.words.push(Word { r, s: s.into(), px, bold: false, c, side: Side::Left, wrap: true }); }
+    /// Draws it at (x, y) on the screen; `see` = 0 to 255.
+    #[cfg(windows)]
     pub fn show(&self, hwnd: HWND, x: i32, y: i32, k: f32, see: u8, name: &str) {
         let (w, h) = ((self.w * k).round() as i32, (self.h * k).round() as i32);
         let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{}</svg>"#, self.w, self.h, self.svg);
@@ -85,10 +111,7 @@ impl Panel {
                 for (o, i) in out.chunks_exact_mut(4).zip(p.data().chunks_exact(4)) { o[3] = i[3]; }
                 if let Some(d) = std::env::var_os("PCM_SHOTS").filter(|_| win::hidden()) { // tests: what it looks like and where its buttons are
                     for (i, o) in p.data_mut().chunks_exact_mut(4).zip(out.chunks_exact(4)) { i.copy_from_slice(&[o[2], o[1], o[0], o[3]]); }
-                    let d = std::path::PathBuf::from(d);
-                    let _ = p.save_png(d.join(format!("{name}.png")));
-                    let spots: Vec<_> = self.spots.iter().map(|s| serde_json::json!({ "hit": format!("{:?}", s.hit), "x": ((s.r.x + s.r.w / 2.0) * k) as i32, "y": ((s.r.y + s.r.h / 2.0) * k) as i32 })).collect();
-                    let _ = std::fs::write(d.join(format!("{name}.json")), serde_json::json!({ "spots": spots, "words": self.words.iter().map(|w| w.s.clone()).collect::<Vec<_>>() }).to_string());
+                    self.shot(&p, d.into(), k, name);
                 }
                 let (pos, size, zero) = (POINT { x, y }, SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
                 let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: see, AlphaFormat: AC_SRC_ALPHA as u8 };
@@ -107,12 +130,16 @@ fn picture(svg: &str, w: u32, h: u32, k: f32) -> Option<Pixmap> {
     resvg::render(&tree, Transform::from_scale(k, k), &mut p.as_mut());
     Some(p)
 }
+#[cfg(windows)]
 fn font(px: f32, bold: bool) -> HFONT {
     unsafe { CreateFontW(-px.round() as i32, 0, 0, 0, if bold { 600 } else { 400 }, 0, 0, 0, DEFAULT_CHARSET as _, 0, 0, CLEARTYPE_QUALITY as _, 0, wide("Segoe UI").as_ptr()) }
 }
 /// How wide a word is, in 100 % pixels.
 pub fn width(s: &str, px: f32, bold: bool) -> f32 { width_at(s, px, bold, 4.0) }
 /// The same as drawn at this scaling: small letters come out wider than big ones shrunk.
+#[cfg(not(windows))]
+pub fn width_at(s: &str, px: f32, bold: bool, k: f32) -> f32 { w32::measure(s, px * k, bold, None).0 / k }
+#[cfg(windows)]
 pub fn width_at(s: &str, px: f32, bold: bool, k: f32) -> f32 {
     unsafe {
         let dc = CreateCompatibleDC(null_mut());
@@ -145,6 +172,7 @@ pub fn face(x: f32, y: f32, size: f32, color: &str, mood: Mood) -> String {
 }
 
 /// The icon by the clock, drawn from the app's own picture at the size Windows wants.
+#[cfg(windows)]
 pub fn icon() -> HICON {
     unsafe {
         let n = GetSystemMetrics(SM_CXSMICON).max(16);
@@ -165,6 +193,7 @@ pub fn icon() -> HICON {
         i
     }
 }
+#[cfg(windows)]
 fn soft() -> resvg::tiny_skia::PixmapPaint { resvg::tiny_skia::PixmapPaint { quality: resvg::tiny_skia::FilterQuality::Bilinear, ..Default::default() } }
 
 /// The strip's five looks (the extension's General > Strip style): `task` and `day` = (filled part, colour, words).
@@ -211,7 +240,7 @@ pub fn mood(n: &rules::Now) -> &'static str {
     match n.tracked as f32 / n.est as f32 { p if p < 0.25 => "Just started", p if p < 0.5 => "Warming up", p if p < 0.8 => "Halfway there", p if p < 0.93 => "Almost there", p if p <= 1.07 => "Right on estimate", p if p < 1.25 => "A little over", p if p < 1.45 => "Over estimate", _ => "Way over!" }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     #[test]

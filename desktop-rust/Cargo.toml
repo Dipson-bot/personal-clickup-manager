@@ -18,6 +18,26 @@ webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 windows-core = "0.62"
 
+# the Mac and Linux: the system's own secure connections, windows and words
+[target.'cfg(unix)'.dependencies]
+base64 = "0.23"
+libc = "0.2"
+sha2 = "0.11"
+unicode-normalization = "0.1"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+gtk = "0.19"
+libloading = "0.9"
+pangocairo = "0.22"
+
 [profile.release]
 opt-level = 3
 lto = true

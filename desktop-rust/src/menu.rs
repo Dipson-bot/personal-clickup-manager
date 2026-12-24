@@ -1,7 +1,10 @@
 //! The menu of the icon by the clock, and of the strip's arrow: the same lines as the full tracker's.
+#[cfg(not(windows))]
+use crate::w32::{self, *};
 use crate::{auto, page, pet, rules, selfup, strip, win::{self, wide}, work::{self, Act, Job, State}};
 use serde_json::{json, Value};
 use std::ptr::null;
+#[cfg(windows)]
 use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
 /// Which menu: the strip's arrow, the icon by the clock, or the arrow in the chat and the bigger view.
@@ -21,6 +24,7 @@ impl Lines {
     fn line(&self, m: HMENU) { unsafe { AppendMenuW(m, MF_SEPARATOR, 0, null()); } }
     fn sub(&self, m: HMENU, name: &str) -> HMENU { unsafe { let s = CreatePopupMenu(); AppendMenuW(m, MF_POPUP, s as usize, wide(&name.replace('&', "&&")).as_ptr()); s } }
 }
+const START: &str = if cfg!(windows) { "Start with Windows" } else if cfg!(target_os = "macos") { "Start with the Mac" } else { "Start with the computer" };
 fn short(s: &str) -> String { if s.chars().count() > 60 { s.chars().take(58).collect::<String>() + "…" } else { s.into() } }
 
 fn build(m: HMENU, full: Full) -> Lines {
@@ -53,7 +57,7 @@ fn build(m: HMENU, full: Full) -> Lines {
     let h = strip::target() / 3_600_000;
     let s = l.sub(m, &format!("Daily target: {}", rules::dur(strip::target())));
     for v in 4..=9 { l.add(s, &format!("{v} hours"), Some(h == v), Cmd::Put("targetHours", json!(v))); }
-    l.add(m, "Start with Windows", Some(win::at_login()), Cmd::Login);
+    l.add(m, START, Some(win::at_login()), Cmd::Login);
     l.add(m, "Update by itself", Some(selfup::on()), Cmd::Put("autoUpdate", json!(!selfup::on())));
     l.add(m, &selfup::line(), None, Cmd::Update);
     l.line(m);
@@ -135,6 +139,22 @@ pub fn open(hwnd: HWND, full: Full) {
         run(l.cmds.get(n.wrapping_sub(1)).cloned().unwrap_or(Cmd::None));
     }
 }
+/// Linux: the icon's own menu, kept ready.
+#[cfg(not(windows))]
+pub fn tray_lines() -> Vec<w32::Item> {
+    unsafe {
+        let m = CreatePopupMenu();
+        let l = build(m, Full::Tray);
+        let v = w32::lines(m);
+        DestroyMenu(m);
+        TRAY.set(l.cmds);
+        v
+    }
+}
+#[cfg(not(windows))]
+thread_local! { static TRAY: std::cell::RefCell<Vec<Cmd>> = const { std::cell::RefCell::new(Vec::new()) }; }
+#[cfg(not(windows))]
+pub fn tray_pick(n: usize) { let c = TRAY.with_borrow(|t| t.get(n.wrapping_sub(1)).cloned()); run(c.unwrap_or(Cmd::None)); }
 /// Tests: writes the lines down, then does the n-th (0 = none).
 pub fn pick(_: HWND, n: usize) {
     unsafe {

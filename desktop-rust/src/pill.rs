@@ -1,7 +1,10 @@
 //! The time under Ranky while the taskbar timer is hidden. A window of its own, so he isn't drawn again every second.
-use crate::{draw::{at, width_at, Panel, Side}, page, pet, rules, strip::{self, Hit}, win::{self, wide}, work::{self, Act}};
-use std::{cell::RefCell, ptr::{null, null_mut}, sync::atomic::{AtomicIsize, Ordering}};
-use windows_sys::Win32::{Foundation::*, System::LibraryLoader::GetModuleHandleW, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
+#[cfg(not(windows))]
+use crate::w32::*;
+use crate::{draw::{at, width_at, Panel, Side}, page, pet, rules, strip::{self, Hit}, win, work::{self, Act}};
+use std::{cell::RefCell, ptr::null_mut, sync::atomic::{AtomicIsize, Ordering}};
+#[cfg(windows)]
+use windows_sys::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
 const WM_LOOK: u32 = WM_APP + 1;
 const T_SECOND: usize = 1;
@@ -99,7 +102,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         WM_LOOK | WM_TIMER => refresh(),
         WM_MOUSEMOVE => {
             let hot = hit();
+            #[cfg_attr(not(windows), allow(unused_variables))]
             let (enter, changed) = P.with_borrow_mut(|p| { let e = !p.hover; let c = e || p.hot != hot; p.hover = true; p.hot = hot; (e, c) });
+            #[cfg(windows)] // the others always tell when it leaves
             if enter && !win::hidden() { let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 }; TrackMouseEvent(&mut t); }
             if changed { P.with_borrow_mut(|p| p.drawn = None); refresh(); }
         }
@@ -115,11 +120,6 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
     0
 }
 pub fn start() {
-    unsafe {
-        let (class, inst) = (wide("PcmRankyTime"), GetModuleHandleW(null()));
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_HAND), ..std::mem::zeroed() });
-        let h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), wide("Ranky time").as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), inst, null());
-        HOST.store(h as isize, Ordering::Relaxed);
-    }
+    HOST.store(win::window("PcmRankyTime", "Ranky time", Some(proc), null_mut()) as isize, Ordering::Relaxed);
     look();
 }

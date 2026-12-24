@@ -1,14 +1,21 @@
-//! ClickUp's API through Windows' own web functions (its certificates and proxy settings, nothing bundled).
-use crate::{rules::{self, Task}, win::{self, wide}};
+//! ClickUp's API through the system's own web functions (its certificates, nothing bundled).
+#[cfg(windows)]
+use crate::win::wide;
+use crate::{rules::{self, Task}, win};
 use serde_json::{json, Value};
-use std::{collections::{HashMap, HashSet}, ffi::c_void, ptr::{null, null_mut}, sync::{Mutex, OnceLock}, time::Duration};
+#[cfg(windows)]
+use std::{ffi::c_void, ptr::{null, null_mut}};
+use std::{collections::{HashMap, HashSet}, sync::{Mutex, OnceLock}, time::Duration};
+#[cfg(windows)]
 use windows_sys::Win32::Networking::WinHttp::*;
 
 pub struct Fail { pub status: u32, pub text: String }
 type Res<T> = Result<T, Fail>;
 fn fail<T>(status: u32, text: &str) -> Res<T> { Err(Fail { status, text: text.into() }) }
 
+#[cfg(windows)]
 struct Handle(*mut c_void);
+#[cfg(windows)]
 impl Drop for Handle { fn drop(&mut self) { if !self.0.is_null() { unsafe { WinHttpCloseHandle(self.0); } } } }
 
 /// (status, body, seconds to wait when ClickUp is busy)
@@ -28,6 +35,28 @@ pub fn download(url: &str, token: Option<&str>, max: usize) -> Option<(u32, Vec<
     Some((r.status, r.body))
 }
 struct Got { status: u32, body: Vec<u8>, wait: u64, to: String }
+#[cfg(not(windows))]
+fn web(method: &str, host: &str, path: &str, head: &str, body: &[u8], follow: bool, max: usize) -> Option<Got> {
+    use std::io::Read;
+    use ureq::{http, tls::{RootCerts, TlsConfig, TlsProvider}, Agent};
+    static AGENT: OnceLock<Agent> = OnceLock::new();
+    // tests only: a pretend ClickUp on this computer
+    let local: Option<u16> = if win::hidden() { std::env::var("PCM_API").ok().and_then(|p| p.parse().ok()) } else { None };
+    let agent = AGENT.get_or_init(|| Agent::config_builder().http_status_as_error(false).max_redirects_will_error(false).https_only(local.is_none())
+        .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
+        .user_agent("ClickUpTracker").timeout_connect(Some(Duration::from_secs(10))).timeout_recv_response(Some(Duration::from_secs(30))).timeout_global(Some(Duration::from_secs(120))).build().into());
+    let mut q = http::Request::builder().method(method).uri(match local { Some(p) => format!("http://127.0.0.1:{p}{path}"), None => format!("https://{host}{path}") });
+    for (k, v) in head.lines().filter_map(|l| l.split_once(':')) { q = q.header(k.trim(), v.trim()); }
+    let q = agent.configure_request(q.body(body).ok()?).max_redirects(if follow { 10 } else { 0 }).build();
+    let mut r = agent.run(q).ok()?;
+    let text = |r: &http::Response<ureq::Body>, k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let (status, wait, to) = (r.status().as_u16() as u32, text(&r, "retry-after").parse().unwrap_or(0), text(&r, "location"));
+    let mut out = Vec::new();
+    r.body_mut().as_reader().take(max as u64 + 1).read_to_end(&mut out).ok()?;
+    if out.len() > max { return None; }
+    Some(Got { status, body: out, wait, to: if (300..400).contains(&status) { to } else { String::new() } })
+}
+#[cfg(windows)]
 fn web(method: &str, host: &str, path: &str, head: &str, body: &[u8], follow: bool, max: usize) -> Option<Got> {
     let since = std::time::Instant::now();
     static SESSION: OnceLock<usize> = OnceLock::new();

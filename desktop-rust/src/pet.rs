@@ -1,10 +1,13 @@
-//! Ranky's window: a see-through ("layered") Windows window. Windows keeps the picture itself and lets clicks through
+//! Ranky's window: a see-through one ("layered" on Windows). The system keeps the picture itself and lets clicks through
 //! wherever it is empty; moving him only moves the window. No timer runs while he has nothing to do.
+#[cfg(not(windows))]
+use crate::w32::{self, *};
 use crate::{art::{self, Frame}, bubble, link, page, pc, pill, selfup, strip, win::{self, wide, write}, work, Look};
 use serde_json::{json, Value};
 use std::{cell::{Cell, RefCell}, fs, ptr::{null, null_mut}, sync::{atomic::{AtomicIsize, Ordering}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+#[cfg(windows)]
 use windows_sys::Win32::{
-    Foundation::*, Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW,
+    Foundation::*, Graphics::Gdi::*,
     UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
@@ -90,10 +93,14 @@ impl Pet {
         self.place_time();
         let Ok(p) = art::draw(&self.look.svg, &self.look.color, self.frame, self.scale()) else { return };
         if win::hidden() { if let Some(d) = std::env::var_os("PCM_SHOTS") { let _ = p.save_png(std::path::PathBuf::from(d).join("ranky.png")); } }
-        let (w, h) = (p.width() as i32, p.height() as i32);
+        let w = p.width() as i32;
         self.head.set(p.data().chunks_exact(4).position(|c| c[3] > 200).map_or(0, |i| i as i32 / w));
+        #[cfg(not(windows))]
+        w32::picture(hwnd, &p, self.home.0, self.home.1 + self.lift, 255);
+        #[cfg(windows)]
         unsafe {
             let mut bi: BITMAPINFO = std::mem::zeroed();
+            let h = p.height() as i32;
             bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
             let mut bits = null_mut();
             let dc = CreateCompatibleDC(null_mut());
@@ -144,6 +151,9 @@ impl Pet {
     }
 }
 
+#[cfg(not(windows))]
+fn work_area(r: &RECT) -> RECT { w32::screen_at(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }).work }
+#[cfg(windows)]
 fn work_area(r: &RECT) -> RECT {
     unsafe {
         let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() };
@@ -173,6 +183,7 @@ fn menu(hwnd: HWND) {
         // the taskbar tracker shows it already: nothing to add while that is there
         let bar = !win::is("hiddenByExt", false);
         AppendMenuW(m, MF_STRING | if win::is("petTime", true) { MF_CHECKED } else { 0 }, M_TIME, wide(if bar { "Show time under Ranky (when the taskbar tracker is hidden)" } else { "Show time under Ranky" }).as_ptr());
+        #[cfg(windows)] // the others: with the chat, where they are asked for
         AppendMenuW(m, MF_STRING | if win::is("pcCmds", false) { MF_CHECKED } else { 0 }, M_PC, wide("Allow PC commands (lock, volume, open apps, shut down…)").as_ptr());
         if let Some((what, s)) = pc::counting(win::now()) { AppendMenuW(m, MF_STRING, M_PC_STOP, wide(&format!("Cancel: {what} ({s} s)")).as_ptr()); }
         AppendMenuW(m, MF_STRING, M_RESET, wide("Reset position").as_ptr());
@@ -413,6 +424,7 @@ fn hear(hwnd: HWND, v: Value) {
 
 pub fn run(look: Look) {
     unsafe {
+        #[cfg(windows)]
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         win::load_settings();
         let port = std::env::var("PCM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(47615);
@@ -425,12 +437,10 @@ pub fn run(look: Look) {
         // just updated: the version before is still closing
         if std::env::args().any(|a| a == "--updated") { for _ in 0..40 { if linked { break; } std::thread::sleep(Duration::from_millis(250)); linked = link(); } }
         if !linked {
-            if std::env::var("PCM_HIDDEN").is_err() { MessageBoxW(null_mut(), wide("The ClickUp Tracker is already running, and only one can talk to the extension.\n\nQuit it first (right-click its icon by the clock, then Quit), and start this one again.").as_ptr(), wide("Ranky (light version)").as_ptr(), MB_OK | MB_ICONINFORMATION); }
+            win::tell("The ClickUp Tracker is already running, and only one can talk to the extension.\n\nQuit it first (right-click its icon by the clock, then Quit), and start this one again.");
             return;
         }
-        let (class, title, inst) = (wide("PcmRanky"), wide("Ranky"), GetModuleHandleW(null()));
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(on), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_HAND), ..std::mem::zeroed() });
-        let hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), inst, null());
+        let hwnd = win::window("PcmRanky", "Ranky", Some(on), null_mut());
         if hwnd.is_null() { return; }
         let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), special: None, special_s: 4.0, head: Cell::new(0), calm: false, beat: 1.1, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), voice: false, act_at: 0, move_every: 0, drag: None };
         let t = win::get("petTurn");
@@ -452,7 +462,6 @@ pub fn run(look: Look) {
         crate::selfup::start();
         if PET.with_borrow(|p| p.as_ref().is_some_and(|p| art::has_eyes(&p.look.svg))) { SetTimer(hwnd, EYES, 4400, None); }
         go(hwnd);
-        let mut m: MSG = std::mem::zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 { TranslateMessage(&m); DispatchMessageW(&m); }
+        win::run();
     }
 }
