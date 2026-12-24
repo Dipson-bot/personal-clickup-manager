@@ -8,7 +8,7 @@ use objc2_foundation::*;
 use resvg::tiny_skia::Pixmap;
 use std::{cell::{Cell, OnceCell, RefCell}, path::Path, ptr::{null_mut, NonNull}, sync::OnceLock};
 
-fn mtm() -> MainThreadMarker { MainThreadMarker::new().expect("windows live on the first thread") }
+pub fn mtm() -> MainThreadMarker { MainThreadMarker::new().expect("windows live on the first thread") }
 pub fn is_main() -> bool { MainThreadMarker::new().is_some() }
 
 /// Pixels per point: the sharpest screen's. The system shrinks the pictures on the others.
@@ -20,11 +20,15 @@ pub fn scale() -> f32 {
 fn top() -> f64 { NSScreen::screens(mtm()).iter().next().map_or(0.0, |s| s.frame().size.height) }
 fn px(v: f64) -> i32 { (v * scale() as f64).round() as i32 }
 fn pt(v: i32) -> f64 { v as f64 / scale() as f64 }
+/// A place in Ranky's pixels as the Mac counts it, and back.
+pub fn frame(r: &RECT) -> NSRect { NSRect::new(NSPoint::new(pt(r.left), top() - pt(r.bottom)), NSSize::new(pt(r.right - r.left), pt(r.bottom - r.top))) }
+pub fn place_of(r: NSRect) -> RECT { let t = top(); RECT { left: px(r.origin.x), top: px(t - r.origin.y - r.size.height), right: px(r.origin.x + r.size.width), bottom: px(t - r.origin.y) } }
+/// Comes to the front. The newer activate() isn't there before macOS 14, and calling it would end the program.
+#[allow(deprecated)]
+pub fn activate() { NSApplication::sharedApplication(mtm()).activateIgnoringOtherApps(true); }
 pub fn pointer() -> (i32, i32) { let p = NSEvent::mouseLocation(); (px(p.x), px(top() - p.y)) }
 pub fn screens() -> Vec<Screen> {
-    let t = top();
-    let rect = |r: NSRect| RECT { left: px(r.origin.x), top: px(t - r.origin.y - r.size.height), right: px(r.origin.x + r.size.width), bottom: px(t - r.origin.y) };
-    NSScreen::screens(mtm()).iter().enumerate().map(|(i, s)| Screen { name: s.localizedName().to_string(), all: rect(s.frame()), work: rect(s.visibleFrame()), main: i == 0 }).collect()
+    NSScreen::screens(mtm()).iter().enumerate().map(|(i, s)| Screen { name: s.localizedName().to_string(), all: place_of(s.frame()), work: place_of(s.visibleFrame()), main: i == 0 }).collect()
 }
 
 // ---------- the thread of the windows ----------
@@ -245,7 +249,7 @@ pub fn tray(t: &Tray, _: fn() -> Vec<Item>, _: fn(usize)) {
 pub fn boxed(text: &str, question: bool) -> bool {
     let text = text.to_string();
     super::on_main(move || {
-        NSApplication::sharedApplication(mtm()).activate();
+        activate();
         let a = NSAlert::new(mtm());
         a.setMessageText(ns_string!("ClickUp Tracker"));
         a.setInformativeText(&NSString::from_str(&text));
@@ -259,7 +263,7 @@ pub fn boxed(text: &str, question: bool) -> bool {
 pub fn pick_folder(title: &str, at: &Path) -> Option<String> {
     let (title, at) = (title.to_string(), at.ancestors().find(|a| a.is_dir()).map(|a| a.to_string_lossy().into_owned()));
     super::on_main(move || {
-        NSApplication::sharedApplication(mtm()).activate();
+        activate();
         let p = NSOpenPanel::openPanel(mtm());
         p.setCanChooseDirectories(true);
         p.setCanChooseFiles(false);

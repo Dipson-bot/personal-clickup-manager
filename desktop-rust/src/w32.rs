@@ -13,6 +13,9 @@ mod sys;
 mod sys;
 pub use sys::{boxed, dark, idle_secs, pick_folder, post, run, scale, screens, to_bin};
 
+#[cfg(target_os = "macos")]
+pub use sys::{activate, frame, mtm, place_of};
+
 pub type HWND = *mut c_void;
 pub type HMENU = *mut c_void;
 pub type WPARAM = usize;

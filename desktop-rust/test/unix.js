@@ -17,7 +17,15 @@ const swift = path.join(os.tmpdir(), "pcm-pointer");
 if (mac) {
   fs.writeFileSync(swift + ".swift", `import CoreGraphics
 import Foundation
-let a = CommandLine.arguments, p = CGPoint(x: Double(a[2])!, y: Double(a[3])!)
+let a = CommandLine.arguments
+func key(_ c: CGKeyCode, _ s: String, _ f: CGEventFlags) { for d in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: c, keyDown: d)!; if !s.isEmpty { let u = Array(s.utf16); e.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u) }; e.flags = f; e.post(tap: .cghidEventTap); usleep(25000) } }
+if a[1] == "type" { for c in a[2] { key(49, String(c), []) }; exit(0) }
+if a[1] == "key" { key(CGKeyCode(Int(a[2])!), "", a[3] == "cmd" ? .maskCommand : []); exit(0) }
+if a[1] == "windows" { // the places of one program's windows on the screen
+  for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]] where (w[kCGWindowOwnerPID as String] as! Int) == Int(a[2])! { let b = w[kCGWindowBounds as String] as! [String: Double]; print(b["X"]!, b["Y"]!, b["Width"]!, b["Height"]!) }
+  exit(0)
+}
+let p = CGPoint(x: Double(a[2])!, y: Double(a[3])!)
 func e(_ t: CGEventType, _ b: CGMouseButton, _ p: CGPoint) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: b)?.post(tap: .cghidEventTap); usleep(60000) }
 e(.mouseMoved, .left, CGPoint(x: p.x - 1, y: p.y)); e(.mouseMoved, .left, p)
 if a[1] == "click" { e(.leftMouseDown, .left, p); e(.leftMouseUp, .left, p) }
@@ -118,6 +126,40 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
     pointer("right", x + 150, y + 60); await wait(900); photo("screen-menu");
     if (!mac) { run("xdotool", ["key", "Escape"]); await wait(400); }
     ok((await post({})).app === "clickup-tracker", "still answers after his menu"); photo("screen-end");
-  } finally { p.kill(); await gone(p); srv.close(); }
+  } finally { p.kill(); await gone(p); }
+
+  // ---- 3. the chat, Task and New task ----
+  if (mac) {
+    const [W, Hi] = size("screen-end").map((v) => v / k), px = Math.round(W / 2), py = Math.round(Hi - 400), sx = 40, sy = 60;
+    tasks.t1.status = { status: "in progress" }; S.cur = { id: "t1", start: Date.now() - 27 * 60000 };
+    p = start(folder({ floatAt: { x: sx * k, y: sy * k }, dock: false, petUp: true, petBounds: { x: px * k, y: py * k }, petScale: 1 }), { PCM_HIDDEN: "here", PCM_API: String(api), PCM_SHOTS: shots, PCM_KEPT: "1500" });
+    const wins = () => run(swift, ["windows", String(p.pid)]).trim().split("\n").map((l) => l.split(" ").map(Number));
+    const at = (w, h) => until(() => wins().find((b) => b[2] === w && b[3] === h)), none = (w, h) => until(() => !wins().some((b) => b[2] === w && b[3] === h));
+    const click = (x, y) => run(swift, ["click", String(x), String(y)]), type = (t) => run(swift, ["type", t]), key = (n, m) => run(swift, ["key", String(n), m || ""]);
+    const ranky = async () => { await wait(700); click(px + 90, py + 165); }; // not a double click
+    try {
+      await until(() => post({})); await post({ token: TOK, teamId: "9", style: "B", show: true, pet: { on: true, svg: "", color: "#22c55e", look: "plain", state: "idle", looks: [{ id: "plain", name: "Ranky" }] } });
+      ok(await until(async () => (await post({})).timer), "connected"); await wait(500); console.log("  closed: " + cost(p));
+      await ranky(); ok(await until(async () => (await post({})).chat === true), "a click on Ranky opens the chat");
+      let c = await at(340, 540); ok(c, "its window is there", wins()); await wait(2500); photo("chat");
+      const ask = async (type) => { const poll = post({ chatPoll: true }); await wait(200); await type(); key(36); const r = await Promise.race([poll, wait(8000)]); return r && r.asks && r.asks[0]; };
+      let q = await ask(() => type("What is next?")); ok(q && q.q === "What is next?", "typed words reach the extension", q);
+      if (q) await post({ chatAnswers: [{ id: q.id, text: "The maintenance plan page is next." }] }); await wait(600); photo("chat-answer");
+      cp.execFileSync("pbcopy", { input: "pasted question" }); q = await ask(() => key(9, "cmd")); ok(q && q.q === "pasted question", "a copied question can be pasted", q);
+      if (q) await post({ chatAnswers: [{ id: q.id, text: "Got it." }] });
+      console.log("  chat open: " + cost(p));
+      await ranky(); ok(await none(340, 540) && (await post({})).chat === false, "a second click closes it");
+      await wait(2500); await ranky(); ok(await at(340, 540), "it opens again after its page was dropped"); await wait(1500); photo("chat-again");
+      click(W - 30, Hi / 2); ok(await none(340, 540), "using another program closes it");
+      await ranky(); c = await at(340, 540); await wait(1500); if (c) click(c[0] + 105, c[1] + 20);
+      let b = await at(460, 640); ok(b && await none(340, 540), "the Task tab: the bigger view in place of the chat", wins()); await wait(2500); photo("task");
+      if (b) { run(swift, ["drag", String(b[0] + 330), String(b[1] + 18), String(b[0] + 290), String(b[1] + 38)]); await wait(600); const m = wins().find((x) => x[2] === 460 && x[3] === 640); ok(m && Math.abs(m[0] - b[0]) > 15, "it can be dragged by its top", [b, m]); b = m || b; click(b[0] + 185, b[1] + 20); await wait(1500); photo("new-task"); }
+      if (b) { click(b[0] + 35, b[1] + 20); ok(await at(340, 540) && await none(460, 640), "and back to the chat", wins()); }
+      await ranky(); await none(340, 540);
+      const big = await until(() => spot("strip", /^Big/)); if (big) click(sx + big.x / k, sy + big.y / k); ok(await at(460, 640), "expand on the strip opens the bigger view", [big, wins()]); await wait(1200); photo("expand");
+      ok((await post({})).app === "clickup-tracker", "still answers");
+    } finally { p.kill(); await gone(p); }
+  }
+  srv.close();
   console.log(pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);
 })();
