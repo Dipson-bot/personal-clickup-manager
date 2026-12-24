@@ -83,7 +83,7 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
     r = await until(async () => { const x = await post({}); return x.timer && x; });
     ok(r && r.signedIn && r.user === "Ann Lee" && r.timer.taskId === "t1", "signs in and says what runs", r);
     ok((fs.statSync(path.join(dir, "settings.json")).mode & 0o77) === 0, "nobody else can read the sign-in");
-    await until(() => /27m/.test(words("strip"))); ok(/27m\/.*Today 27m\/7h/.test(words("strip")), "the times", words("strip"));
+    await until(() => /27m/.test(words("strip"))); ok(/27m \/ 2h.*Today 27m\/7h/.test(words("strip")), "the times", words("strip"));
     k = size("strip")[0] / 300; console.log("  pixels per point: " + k);
     AT.x = 200; AT.y = 400;
     await wait(500); photo("screen-strip");
@@ -113,8 +113,8 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
     await post({ pet: { on: true, svg: "", color: "#22c55e", look: "plain", state: "idle", looks: [{ id: "plain", name: "Ranky" }, { id: "two", name: "Another look" }], act: "reminder", actAt: Date.now(), actRem: "rem-abc1", actText: "Reminder: send the weekly numbers before the meeting, and check the menu on phones & tablets." } });
     await wait(700); photo("screen-reminder");
     console.log("  still, with a reminder: " + cost(p)); await wait(5000); console.log("  5 s later: " + cost(p));
-    const set = () => JSON.parse(fs.readFileSync(path.join(home, "settings.json"), "utf8")), x = 300 + 60 * k, y = 300 + 90 * k;
-    pointer("drag", x, y, x + 150, y + 60); await wait(500); const b = set().petBounds; ok(Math.abs(b.x - 450) < 4 && Math.abs(b.y - 360) < 4, "he can be dragged", b);
+    const set = () => JSON.parse(fs.readFileSync(path.join(home, "settings.json"), "utf8")), x = 300 + 135 * k, y = 300 + 250 * k; // his chest: beside him clicks go through, above him is the bubble
+    pointer("drag", x, y, x + 150, y + 60); await wait(500); const b = set().petBounds; ok(Math.abs(b.x - 450) < 4 && Math.abs(b.y - 360) < 4, "he can be dragged", b); photo("screen-dragged");
     pointer("right", x + 150, y + 60); await wait(900); photo("screen-menu");
     if (!mac) { run("xdotool", ["key", "Escape"]); await wait(400); }
     ok((await post({})).app === "clickup-tracker", "still answers after his menu"); photo("screen-end");
