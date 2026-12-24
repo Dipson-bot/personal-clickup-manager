@@ -138,7 +138,7 @@ fn answer(mut m: Value, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says
     drop(c);
     let mut a = json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "light": true, "ears": false, "rankyUp": UP.load(Ordering::Relaxed),
         "petCmds": cmds, "turnHave": have, "big": false, "chat": chat, "asks": asks,
-        "platform": "win32", "folders": true, "folderFiles": true, "extUpdate": true });
+        "platform": if cfg!(windows) { "win32" } else if cfg!(target_os = "macos") { "darwin" } else { "linux" }, "folders": true, "folderFiles": true, "extUpdate": true });
     if let Value::Object(s) = says(if main { &m } else { &Value::Null }) { a.as_object_mut().unwrap().extend(s); }
     a
 }

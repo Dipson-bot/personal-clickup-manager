@@ -3110,7 +3110,8 @@
       </div>
       <div class="gd-ospane" data-gd-pane="mac" hidden>
         <ol class="gd-steps">
-          <li>Download the Mac file: <a data-desk-asset="ClickUp-Tracker-arm64.dmg" href="#" target="_blank" rel="noopener"><b>Apple chip (M1 and newer)</b></a> or <a data-desk-asset="ClickUp-Tracker-x64.dmg" href="#" target="_blank" rel="noopener"><b>Intel</b></a> ( › About This Mac says which).</li>
+          <li><b>Rust version</b> (recommended, the lightest, for every Mac): download <a data-desk-asset="ClickUp-Tracker-Light-mac.zip" href="#" target="_blank" rel="noopener"><b>ClickUp Tracker Light</b></a>, double-click the .zip, move the app into <b>Applications</b> and open it. If the Mac says it can't verify it, click <b>Done</b>, then System Settings › Privacy &amp; Security › <b>Open Anyway</b>. That's all: the steps below are for the other version.</li>
+          <li><b>Electron version</b> (adds the chat, Task and New task windows, voice, dances and glow; much heavier): download <a data-desk-asset="ClickUp-Tracker-arm64.dmg" href="#" target="_blank" rel="noopener"><b>Apple chip (M1 and newer)</b></a> or <a data-desk-asset="ClickUp-Tracker-x64.dmg" href="#" target="_blank" rel="noopener"><b>Intel</b></a> ( › About This Mac says which).</li>
           <li>Open the .dmg and drag <b>ClickUp Tracker</b> into <b>Applications</b>.</li>
           <li>Open <b>Terminal</b> (Spotlight: Cmd+Space, type Terminal), paste this and press Enter - it removes the “downloaded from the internet” block that otherwise says the app “is damaged”:
             <div class="gd-cmd"><code>xattr -cr "/Applications/ClickUp Tracker.app"</code><button type="button" data-gd-copy='xattr -cr "/Applications/ClickUp Tracker.app"'>Copy</button></div></li>
@@ -3121,7 +3122,8 @@
       </div>
       <div class="gd-ospane" data-gd-pane="linux" hidden>
         <ol class="gd-steps">
-          <li>Download <a data-desk-asset="ClickUp-Tracker-linux.AppImage" href="#" target="_blank" rel="noopener"><b>AppImage</b></a> (any Linux), or <a data-desk-asset="ClickUp-Tracker-linux.deb" href="#" target="_blank" rel="noopener"><b>.deb</b></a> (Ubuntu / Debian) or <a data-desk-asset="ClickUp-Tracker-linux.rpm" href="#" target="_blank" rel="noopener"><b>.rpm</b></a> (Fedora).</li>
+          <li><b>Rust version</b> (recommended, the lightest; Ubuntu 22.04, Mint 21, Fedora 36 or newer): download <a data-desk-asset="ClickUp-Tracker-Light-linux.tar.gz" href="#" target="_blank" rel="noopener"><b>ClickUp Tracker Light</b></a>, right-click › <b>Extract</b>, move <b>clickup-tracker-light</b> to a folder where it can stay and double-click it. That's all: the steps below are for the other version.</li>
+          <li><b>Electron version</b> (adds the chat, Task and New task windows, voice, dances and glow; much heavier): download <a data-desk-asset="ClickUp-Tracker-linux.AppImage" href="#" target="_blank" rel="noopener"><b>AppImage</b></a> (any Linux), or <a data-desk-asset="ClickUp-Tracker-linux.deb" href="#" target="_blank" rel="noopener"><b>.deb</b></a> (Ubuntu / Debian) or <a data-desk-asset="ClickUp-Tracker-linux.rpm" href="#" target="_blank" rel="noopener"><b>.rpm</b></a> (Fedora).</li>
           <li>AppImage: make it runnable once, then open it:
             <div class="gd-cmd"><code>chmod +x ClickUp-Tracker-linux.AppImage</code><button type="button" data-gd-copy="chmod +x ClickUp-Tracker-linux.AppImage">Copy</button></div></li>
           <li>.deb / .rpm: double-click to install with your software centre.</li>
@@ -4414,8 +4416,8 @@
     <div class="desk-pick" id="deskPick">
       <div class="desk-opt first" id="deskOptRust">
         <div class="desk-opt-h"><b>Rust version</b><span class="desk-tag">Recommended</span><span class="desk-tag on" id="deskOnRust" hidden>You have this one</span></div>
-        <p>For every computer, slow ones too: uses the least memory and processor. A 1 MB download.</p>
-        <ul><li>Timer in the taskbar with Stop and Done</li><li>Ranky with your looks, notices and chat</li><li>Task, New task and client folders</li><li>Updates itself</li><li class="no">No voice, dances or glow</li></ul>
+        <p>For every computer, slow ones too: uses the least memory and processor. A small download (1 to 4 MB).</p>
+        <ul><li id="deskRustWhere">Timer in the taskbar with Stop and Done</li><li id="deskRustRanky">Ranky with your looks, notices and chat</li><li id="deskRustTasks">Task, New task and client folders</li><li>Updates itself</li><li class="no" id="deskRustNo">No voice, dances or glow</li></ul>
         <button type="button" class="primary" id="deskGetRust">Get the Rust version</button>
       </div>
       <div class="desk-opt" id="deskOptFull">
@@ -4431,7 +4433,7 @@
         <li>Open the downloaded file: <b>ClickUp-Tracker-Light-Setup.exe</b> (Rust) or <b>ClickUp-Tracker-Setup.exe</b> (Electron).</li>
         <li>If Windows shows <b>Windows protected your PC</b>, click <b>More info</b>. The app is safe; it just isn&rsquo;t signed with a paid certificate.<br><img src="icons/install-more-info.png" alt="Windows protected your PC, with More info circled" width="531" height="488" style="max-width:360px;width:100%;height:auto;border-radius:8px;margin:6px 0;"></li>
         <li>Click <b>Run anyway</b>. It installs by itself and the timer appears on your taskbar.<br><img src="icons/install-run-anyway.png" alt="The same window with Run anyway circled" width="527" height="492" style="max-width:360px;width:100%;height:auto;border-radius:8px;margin:6px 0;"></li>
-        <li>On a Mac: open the .dmg, drag ClickUp Tracker to Applications, then the first time right-click it and choose <b>Open</b> (or System Settings &rsaquo; Privacy &amp; Security &rsaquo; <b>Open Anyway</b>).</li>
+        <li>On a Mac: open the .zip (Rust) or .dmg (Electron), drag the app to Applications and open it. If the Mac stops it, click Done, then allow it once (System Settings &rsaquo; Privacy &amp; Security &rsaquo; <b>Open Anyway</b>).</li>
       </ol></div></details>
     <p class="hint" style="margin:0 0 10px;line-height:1.5;">A small window that stays on top of every app, showing the task you're tracking, how close it is to the
       estimate, and a face that goes from sad to happy as you reach it (and grumpy once you go over). It opens by itself when you start a task

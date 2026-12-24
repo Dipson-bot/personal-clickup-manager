@@ -13258,10 +13258,12 @@ if ($("admCalCard")) {
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
 const DESK_TAG = "desktop-v0.7.1";
-const DESK_TAG_RUST = "light-v0.7.2"; // the Rust version (Windows)
+const DESK_TAG_RUST = "light-v0.7.2"; // the Rust version on Windows
+const DESK_TAG_RUST_UNIX = "light-v0.7.3"; // and on Mac and Linux: the first release with their files
 const DESK_TAG_MAC = "desktop-v0.7.1"; // set to an older tag when a release has no Mac files
-const RUST_FILE = "ClickUp-Tracker-Light-Setup.exe";
-const deskTag = (osOrFile) => (osOrFile === RUST_FILE ? DESK_TAG_RUST : /^mac|\.dmg$/.test(osOrFile) ? DESK_TAG_MAC : DESK_TAG);
+const RUST_FILE = { win: "ClickUp-Tracker-Light-Setup.exe", mac: "ClickUp-Tracker-Light-mac.zip", linux: "ClickUp-Tracker-Light-linux.tar.gz" };
+const rustFile = (os) => RUST_FILE[os.replace(/-.*/, "")] || "";
+const deskTag = (osOrFile) => (osOrFile === RUST_FILE.win ? DESK_TAG_RUST : /^ClickUp-Tracker-Light-/.test(osOrFile) ? DESK_TAG_RUST_UNIX : /^mac|\.dmg$/.test(osOrFile) ? DESK_TAG_MAC : DESK_TAG);
 // Guide › Install the ClickUp Tracker: the Windows / Mac / Linux switch, download links of this tag, Copy.
 document.querySelectorAll("[data-desk-asset]").forEach((a) => { a.href = "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/" + deskTag(a.dataset.deskAsset) + "/" + a.dataset.deskAsset; });
 document.querySelectorAll("[data-gd-os]").forEach((b) => { b.onclick = () => {
@@ -13276,39 +13278,50 @@ async function deskPlatform() {
   try { const pi = await chrome.runtime.getPlatformInfo(); deskOs = pi.os === "mac" ? (pi.arch === "arm" || pi.arch === "arm64" ? "mac-arm" : "mac-x64") : pi.os; } catch (e) { deskOs = "other"; }
   return deskOs;
 }
-// rust: the light version (Windows only; elsewhere there is just the one app)
+// rust: the light version
 async function deskDownload(rust) {
   const os = await deskPlatform();
-  const file = rust && os === "win" ? RUST_FILE : os === "win" ? "ClickUp-Tracker-Setup.exe" : os === "mac-arm" ? "ClickUp-Tracker-arm64.dmg" : os === "mac-x64" ? "ClickUp-Tracker-x64.dmg" : os === "linux" ? "ClickUp-Tracker-linux.AppImage" : "";
+  const file = rust ? rustFile(os) : os === "win" ? "ClickUp-Tracker-Setup.exe" : os === "mac-arm" ? "ClickUp-Tracker-arm64.dmg" : os === "mac-x64" ? "ClickUp-Tracker-x64.dmg" : os === "linux" ? "ClickUp-Tracker-linux.AppImage" : "";
   if (!file) { chrome.tabs.create({ url: DESK_REL }).catch(() => {}); return ""; }
   // Is it published yet? (GitHub's API: one read, only when the button is pressed.)
   try {
-    const r = await fetch("https://api.github.com/repos/Dipson-bot/personal-clickup-manager/releases/tags/" + deskTag(file === RUST_FILE ? file : os), { cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
+    const r = await fetch("https://api.github.com/repos/Dipson-bot/personal-clickup-manager/releases/tags/" + deskTag(rust ? file : os), { cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
     if (r.status === 404) return "The taskbar app isn't published yet - it will be available here soon. Nothing was changed.";
     if (r.ok) { const j = await r.json(); if (!(j.assets || []).some((x) => x && x.name === file)) return "The taskbar app for this computer isn't ready yet - try again in a little while. Nothing was changed."; }
   } catch (e) { /* offline or GitHub busy: try the download anyway */ }
   const g = await chrome.storage.local.get("deskApp").catch(() => ({}));
   // Already installed (the app has answered this extension): don't fetch another copy by accident.
-  if (g && g.deskApp && g.deskApp.seenAt && (os !== "win" || !!g.deskApp.light === (file === RUST_FILE)) && !confirm("The taskbar timer is already installed on this computer" + (g.deskApp.running ? " and running" : "") + ". Download the installer again?")) return "";
+  if (g && g.deskApp && g.deskApp.seenAt && !!g.deskApp.light === !!rust && !confirm("The taskbar timer is already installed on this computer" + (g.deskApp.running ? " and running" : "") + ". Download the installer again?")) return "";
   await chrome.storage.local.set({ deskApp: { ...((g && g.deskApp) || {}), wanted: Date.now() } });
   // Taskbar from now on (the floating window stops opening by itself); Settings can change it.
   await send({ type: "SET_SETTINGS", patch: { timerPlace: "taskbar", timerPlaceChosen: true } }).catch(() => {});
   // Chrome's own download, never a page navigation: a tab that had gone to the
   // file's address was restored with the browser the next day and quietly
   // downloaded the installer again.
-  const tag = deskTag(file === RUST_FILE ? file : os), url = DESK_REL + "/download/" + tag + "/" + file;
+  const tag = deskTag(rust ? file : os), url = DESK_REL + "/download/" + tag + "/" + file;
   try { await chrome.downloads.download({ url, filename: file, conflictAction: "overwrite", saveAs: false }); }
   catch (e) { return "Couldn't start the download (" + (e && e.message ? e.message : e) + "). Get it from " + DESK_REL + "/tag/" + tag + " instead."; }
   deskWatch();
-  if (os === "linux") return "Downloading\u2026 Then, once:\n" +
+  const swap = !!(g && g.deskApp && g.deskApp.seenAt && !!g.deskApp.light !== !!rust);
+  const quit = swap && os !== "win" ? "First quit the ClickUp Tracker you have now (its icon by the clock \u203A Quit): only one runs at a time.\n" : "";
+  if (rust && os === "linux") return "Downloading\u2026 Then, once:\n" + quit +
+    "1. Right-click ClickUp-Tracker-Light-linux.tar.gz \u203A Extract, and move clickup-tracker-light to a folder where it can stay (not Downloads).\n" +
+    "2. Double-click it. It shows as a small floating timer strip and signs in by itself within a minute.\n" +
+    "It needs Ubuntu 22.04, Mint 21, Fedora 36 or newer. Fedora's GNOME hides tray icons unless the AppIndicator extension is on.";
+  if (rust && os.startsWith("mac")) return "Downloading\u2026 Then, once:\n" + quit +
+    "1. Double-click the .zip and move ClickUp Tracker Light into Applications.\n" +
+    "2. Open it from Applications. If your Mac says it could not verify the app, click Done (not Move to Trash).\n" +
+    "3. Open System Settings \u203A Privacy & Security, scroll down to Security and click Open Anyway. Enter your Mac password, then click Open.\n" +
+    "That's only needed the first time (the app isn't from the App Store). It then shows in the menu bar and signs in by itself within a minute.";
+  if (os === "linux") return "Downloading\u2026 Then, once:\n" + quit +
     "1. Make it runnable: right-click ClickUp-Tracker-linux.AppImage \u203A Properties \u203A Permissions \u203A Allow executing as a program (or in a terminal:  chmod +x ~/Downloads/ClickUp-Tracker-linux.AppImage ).\n" +
     "2. Double-click it. It shows as a small floating timer strip (Linux has no taskbar spot for it) and signs in by itself within a minute.\n" +
     "If it won't open on a newer Ubuntu / Mint, install libfuse2 (sudo apt install libfuse2). On Fedora, the .rpm from the release page installs like any other app. Fedora's GNOME hides tray icons unless the AppIndicator extension is on.";
   return os === "win"
-    ? "Downloading… Open " + file + " when it finishes. If Windows says \"Windows protected your PC\", click More info › Run anyway (the app isn't from the Microsoft Store). It then appears on your taskbar and signs in by itself within a minute." + (g && g.deskApp && g.deskApp.seenAt && !!g.deskApp.light !== (file === RUST_FILE) ? " It takes over from the version you have now." : "")
+    ? "Downloading… Open " + file + " when it finishes. If Windows says \"Windows protected your PC\", click More info › Run anyway (the app isn't from the Microsoft Store). It then appears on your taskbar and signs in by itself within a minute." + (swap ? " It takes over from the version you have now." : "")
     // The app isn't notarized by Apple (that needs a paid Apple Developer account),
     // so macOS stops it once: say exactly what it shows and the way past it.
-    : "Downloading\u2026 Then, once:\n" +
+    : "Downloading\u2026 Then, once:\n" + quit +
       "1. Open the .dmg and drag ClickUp Tracker into Applications.\n" +
       "2. Open it from Applications. If your Mac says \u201CApple could not verify \u2018ClickUp Tracker\u2019 is free of malware\u201D, click Done (not Move to Trash).\n" +
       "3. Open System Settings \u203A Privacy & Security, scroll down to Security and click Open Anyway next to \u201CClickUp Tracker was blocked\u201D. Enter your Mac password, then click Open.\n" +
@@ -13344,19 +13357,23 @@ async function deskRefresh() {
   }
   // An older app than the newest one: say so and make the button the update.
   const os = await deskPlatform(), win = os === "win", light = !!app.light;
-  const newest = deskTag(light ? RUST_FILE : os).replace(/^[a-z]+-v/, "");
+  const newest = deskTag(light ? rustFile(os) : os).replace(/^[a-z]+-v/, "");
   const older = !!(app.version && deskVerLess(app.version, newest));
-  if (el && older && app.running) el.innerHTML += " <b>v" + escapeHtml(newest) + " is out</b> - " + (win ? "it updates by itself, or press Update below." : "press Update below (it installs over this one and keeps your sign-in).");
-  const have = (r) => !!app.seenAt && (!win || light === r);
-  const label = (r) => (have(r) ? (older ? "Update to v" + newest : "Download it again") : (app.seenAt ? "Switch to the " : "Get the ") + (r ? "Rust version" : win ? "Electron version" : "taskbar timer"));
+  if (el && older && app.running) el.innerHTML += " <b>v" + escapeHtml(newest) + " is out</b> - " + (win ? "it updates by itself, or press Update below." : light ? "it updates by itself, or press Update below and replace this one." : "press Update below (it installs over this one and keeps your sign-in).");
+  const have = (r) => !!app.seenAt && light === r;
+  const label = (r) => (have(r) ? (older ? "Update to v" + newest : "Download it again") : (app.seenAt ? "Switch to the " : "Get the ") + (r ? "Rust version" : "Electron version"));
   if ($("deskGet")) $("deskGet").textContent = label(false);
   if ($("deskGetRust")) $("deskGetRust").textContent = label(true);
-  if ($("deskOnRust")) $("deskOnRust").hidden = !(win && have(true));
+  if ($("deskOnRust")) $("deskOnRust").hidden = !have(true);
   if ($("deskOnFull")) $("deskOnFull").hidden = !have(false);
-  if ($("deskOptRust")) $("deskOptRust").hidden = !win;
-  if ($("deskFullTxt") && !win) { $("deskFullTxt").textContent = "The timer with Stop and Done, Ranky with your looks, notices and chat, tasks and client folders."; $("deskFullAll").textContent = "Timer, Ranky, tasks and client folders"; }
+  if ($("deskOptRust") && !win) { // no chat window there yet
+    $("deskRustWhere").textContent = os.startsWith("mac") ? "Timer strip and menu bar icon, with Stop and Done" : "Floating timer strip with Stop and Done";
+    $("deskRustRanky").textContent = "Ranky with your looks and notices"; $("deskRustTasks").textContent = "Client folders";
+    $("deskRustNo").textContent = "No chat, Task or New task window yet, and no voice, dances or glow";
+    $("deskFullAll").textContent = "Everything in the Rust version, plus the chat, Task and New task";
+  }
   if ($("deskFullUpd") && os === "linux") $("deskFullUpd").textContent = "Updates itself (the AppImage; .deb and .rpm by hand)";
-  if ($("deskPickNote")) $("deskPickNote").textContent = win ? "Only one runs at a time. Installing the other one takes over; you can switch back whenever you like." : "The lighter Rust version is only for Windows so far.";
+  if ($("deskPickNote")) $("deskPickNote").textContent = "Only one runs at a time. " + (win ? "Installing the other one takes over; you can switch back whenever you like." : "To switch, quit the one you have and open the other; you can switch back whenever you like.");
   return app;
 }
 // "0.3.5" < "0.3.6" (number by number).
