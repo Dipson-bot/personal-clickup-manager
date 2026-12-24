@@ -138,8 +138,11 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
     const click = (x, y) => run(swift, ["click", String(x), String(y)]), type = (t) => run(swift, ["type", t]), key = (n, m) => run(swift, ["key", String(n), m || ""]);
     const ranky = async () => { await wait(700); click(px + 90, py + 165); }; // not a double click
     try {
-      await until(() => post({})); await post({ token: TOK, teamId: "9", style: "B", show: true, pet: { on: true, svg: "", color: "#22c55e", look: "plain", state: "idle", looks: [{ id: "plain", name: "Ranky" }] } });
-      ok(await until(async () => (await post({})).timer), "connected"); await wait(500); console.log("  closed: " + cost(p));
+      const hello = { token: TOK, teamId: "9", style: "B", show: true, pet: { on: true, svg: "", color: "#22c55e", look: "plain", state: "idle", looks: [{ id: "plain", name: "Ranky" }] } };
+      // sent again until it is signed in, as the extension does: the very first one can come before the program is ready
+      const on = await until(async () => { const r = await post({}); if (!r.signedIn) await post(hello); return r.timer && r; }, 15000);
+      ok(on, "connected"); if (!on) throw new Error("never connected: nothing after this would say anything");
+      ok(await until(() => { const w = wins(); return w.some((b) => b[2] === 300) && w.some((b) => b[3] > 120); }), "Ranky and the strip are on the screen", wins()); photo("before-chat"); await wait(500); console.log("  closed: " + cost(p));
       await ranky(); ok(await until(async () => (await post({})).chat === true), "a click on Ranky opens the chat");
       let c = await at(340, 540); ok(c, "its window is there", wins()); await wait(2500); photo("chat");
       const ask = async (type) => { const poll = post({ chatPoll: true }); await wait(200); await type(); key(36); const r = await Promise.race([poll, wait(8000)]); return r && r.asks && r.asks[0]; };
@@ -153,12 +156,12 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
       click(W - 30, Hi / 2); ok(await none(340, 540), "using another program closes it");
       await ranky(); c = await at(340, 540); await wait(1500); if (c) click(c[0] + 105, c[1] + 20);
       let b = await at(460, 640); ok(b && await none(340, 540), "the Task tab: the bigger view in place of the chat", wins()); await wait(2500); photo("task");
-      if (b) { run(swift, ["drag", String(b[0] + 330), String(b[1] + 18), String(b[0] + 290), String(b[1] + 38)]); await wait(600); const m = wins().find((x) => x[2] === 460 && x[3] === 640); ok(m && Math.abs(m[0] - b[0]) > 15, "it can be dragged by its top", [b, m]); b = m || b; click(b[0] + 185, b[1] + 20); await wait(1500); photo("new-task"); }
+      if (b) { run(swift, ["drag", String(b[0] + 330), String(b[1] + 18), String(b[0] + 290), String(b[1] + 78)]); await wait(600); const m = wins().find((x) => x[2] === 460 && x[3] === 640); ok(m && Math.abs(m[0] - b[0]) > 15, "it can be dragged by its top", [b, m]); b = m || b; click(b[0] + 185, b[1] + 20); await wait(1500); photo("new-task"); }
       if (b) { click(b[0] + 35, b[1] + 20); ok(await at(340, 540) && await none(460, 640), "and back to the chat", wins()); }
       await ranky(); await none(340, 540);
       const big = await until(() => spot("strip", /^Big/)); if (big) click(sx + big.x / k, sy + big.y / k); ok(await at(460, 640), "expand on the strip opens the bigger view", [big, wins()]); await wait(1200); photo("expand");
       ok((await post({})).app === "clickup-tracker", "still answers");
-    } finally { p.kill(); await gone(p); }
+    } catch (e) { ok(false, String(e.message || e), wins()); photo("stopped"); } finally { p.kill(); await gone(p); }
   }
   srv.close();
   console.log(pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);
