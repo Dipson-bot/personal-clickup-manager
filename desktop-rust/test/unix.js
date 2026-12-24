@@ -156,10 +156,12 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
       click(W - 30, Hi / 2); ok(await none(340, 540), "using another program closes it");
       await ranky(); c = await at(340, 540); await wait(1500); if (c) click(c[0] + 105, c[1] + 20);
       let b = await at(460, 640); ok(b && await none(340, 540), "the Task tab: the bigger view in place of the chat", wins()); await wait(2500); photo("task");
-      if (b) { run(swift, ["drag", String(b[0] + 330), String(b[1] + 18), String(b[0] + 290), String(b[1] + 78)]); await wait(600); const m = wins().find((x) => x[2] === 460 && x[3] === 640); ok(m && Math.abs(m[0] - b[0]) > 15, "it can be dragged by its top", [b, m]); b = m || b; click(b[0] + 185, b[1] + 20); await wait(1500); photo("new-task"); }
+      if (b) { run(swift, ["drag", String(b[0] + 330), String(b[1] + 18), String(b[0] + 390), String(b[1] + 48)]); await wait(600); const m = wins().find((x) => x[2] === 460 && x[3] === 640); ok(m && Math.abs(m[0] - b[0]) > 15, "it can be dragged by its top", [b, m]); b = m || b; click(b[0] + 185, b[1] + 20); await wait(1500); photo("new-task"); }
       if (b) { click(b[0] + 35, b[1] + 20); ok(await at(340, 540) && await none(460, 640), "and back to the chat", wins()); }
       await ranky(); await none(340, 540);
-      const big = await until(() => spot("strip", /^Big/)); if (big) click(sx + big.x / k, sy + big.y / k); ok(await at(460, 640), "expand on the strip opens the bigger view", [big, wins()]); await wait(1200); photo("expand");
+      run(swift, ["move", String(sx + 110), String(sy + 12)]); // the ⤢ is on the strip's card
+      const big = await until(() => spot("card", /^Big/)), cs = size("card"), cw = big && await until(() => wins().find((b) => Math.abs(b[2] - cs[0] / k) < 2 && Math.abs(b[3] - cs[1] / k) < 2));
+      if (cw) click(cw[0] + big.x / k, cw[1] + big.y / k); ok(await at(460, 640), "expand on the strip opens the bigger view", [big, wins()]); await wait(1200); photo("expand");
       ok((await post({})).app === "clickup-tracker", "still answers");
     } catch (e) { ok(false, String(e.message || e), wins()); photo("stopped"); } finally { p.kill(); await gone(p); }
   }

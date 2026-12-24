@@ -71,7 +71,7 @@ pub fn show(kind: Kind) {
 fn make(kind: Kind, gen: u32) -> Os {
     let m = mtm();
     let r = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(340.0, 540.0));
-    let win = Panel::alloc(m).set_ivars(Looks { kind, pressed: RefCell::new(None) });
+    let win = Panel::alloc(m).set_ivars(Looks { kind, pressed: Cell::new((NSPoint::ZERO, NSPoint::ZERO)), held: Cell::new(false) });
     let win: Retained<Panel> = unsafe { msg_send![super(win), initWithContentRect: r, styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel, backing: NSBackingStoreType::Buffered, defer: false] };
     unsafe { win.setReleasedWhenClosed(false); }
     win.setTitle(&NSString::from_str(title(kind)));
@@ -114,7 +114,8 @@ fn make(kind: Kind, gen: u32) -> Os {
 }
 
 // ---------- the window ----------
-pub struct Looks { kind: Kind, pressed: RefCell<Option<Retained<NSEvent>>> }
+/// Where the pointer and the window were when the button went down; `held` once the page says it is a drag.
+pub struct Looks { kind: Kind, pressed: Cell<(NSPoint, NSPoint)>, held: Cell<bool> }
 define_class!(
     #[unsafe(super(NSPanel))]
     #[thread_kind = MainThreadOnly]
@@ -126,7 +127,14 @@ define_class!(
         fn can_type(&self) -> bool { true } // a window without a title bar can't be typed in otherwise
         #[unsafe(method(sendEvent:))]
         fn event(&self, e: &NSEvent) {
-            if e.r#type() == NSEventType::LeftMouseDown { *self.ivars().pressed.borrow_mut() = Some(e.copy()); }
+            let (i, t) = (self.ivars(), e.r#type());
+            if t == NSEventType::LeftMouseDown { i.pressed.set((NSEvent::mouseLocation(), self.frame().origin)); i.held.set(false); }
+            if t == NSEventType::LeftMouseUp { i.held.set(false); }
+            if t == NSEventType::LeftMouseDragged && i.held.get() {
+                let (now, (from, at)) = (NSEvent::mouseLocation(), i.pressed.get());
+                self.setFrameOrigin(NSPoint::new(at.x + now.x - from.x, at.y + now.y - from.y));
+                return;
+            }
             unsafe { let _: () = msg_send![super(self), sendEvent: e]; }
         }
         /// Copy, paste and the like come from a program's Edit menu; this one has no menus.
@@ -190,7 +198,7 @@ define_class!(
             let Ok(s) = m.body().downcast::<NSString>() else { return };
             let Ok(m) = serde_json::from_str::<Value>(&s.to_string()) else { return };
             if m["ch"] == "drag" {
-                if let Some(w) = with(kind, |p| p.os.win.clone()) { let e = w.ivars().pressed.borrow().clone(); if let Some(e) = e { w.performWindowDragWithEvent(&e); } }
+                if let Some(w) = with(kind, |p| p.os.win.clone()) { w.ivars().held.set(NSEvent::pressedMouseButtons() & 1 != 0); }
                 return;
             }
             // after this event is over: a menu or a question box can't hold up the web view
