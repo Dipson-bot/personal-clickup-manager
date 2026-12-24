@@ -242,6 +242,7 @@ mod tests {
         take("close all my apps", 0); assert_eq!(take("yes", 9), Some(Take::Run(Cmd { act: CloseAll, arg: String::new() })));
         take("shut down my pc", 0); take("what is next", 5); assert_eq!(take("yes", 6), None, "another question in between");
     }
+    #[cfg(windows)]
     #[test]
     fn nothing_slips_past_the_question() {
         for x in ["logoff", "shutdown", "shutdown.exe", "log off.exe", "a&b", "..\\x"] { assert!(!open(x).0, "{x}"); }
