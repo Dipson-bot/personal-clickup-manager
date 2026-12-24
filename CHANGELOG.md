@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.8.9
+
+- Reminders › Meetings is tidier: each invite you haven't answered has one row at the top, however many dates it has, and the meetings below take one line each with a date tile like your reminders
+- Lighter pages: Ranky takes less work to draw, and he now rests with every look while you work in another window. For slow computers, tick Light Ranky in General › Features
+- Light Ranky (General › Features) now really keeps every look still. Before, it did nothing for full-character looks: they kept moving
+- Less memory and less work when a page opens: the Teams numbers and the Site monitor table load only when you open them, each Teams period is kept apart instead of all six being read at once, and the Word report writer loads when you make a report
+- ClickUp's request limit is hit far less often: background updates now follow ClickUp's own count of what is left this minute, so they step back when the ClickUp Tracker, a second Chrome profile or another computer is busy with the same account
+- ClickUp setup: the rate limit line is plain text again, without the pink boxes over it
+
 ## v4.8.8
 
 - Reminders › Meetings: answer invites right there with Yes, Maybe or No instead of in Google Calendar. One click covers every date of a repeating meeting, and "Yes to all" answers every open invite at once. Google asks once for the permission to answer.

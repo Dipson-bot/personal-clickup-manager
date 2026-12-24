@@ -1255,7 +1255,7 @@
     chk.disabled = !!c.isOff;
     chk.onclick = () => { chk.disabled = true; chk.textContent = "Checking…"; if (c.onCheck) c.onCheck(); setTimeout(close, 600); };
     const exBtn = box.querySelector(".sd-export");
-    if (exBtn) exBtn.onclick = () => { if (window.PcmReportExport && window.docx) window.PcmReportExport.menu(exBtn, c); else say("The report builder didn't load - reload the extension."); };
+    if (exBtn) exBtn.onclick = () => { if (window.PcmReportExport) window.PcmReportExport.menu(exBtn, c); else say("The report builder didn't load - reload the extension."); };
     const shareBtn = box.querySelector(".sd-share");
     shareBtn.onclick = () => shareMenu(shareBtn, c, days, say);
     box.querySelectorAll(".sd-add[data-i]").forEach((b) => { b.onclick = () => addTask(c, items[Number(b.dataset.i)], days, say); });

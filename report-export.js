@@ -68,6 +68,17 @@
     return problems;
   }
 
+  // The Word library is big: loaded when a report is made, not with every page.
+  let docxLoad = null;
+  function needDocx() {
+    if (window.docx) return Promise.resolve();
+    return (docxLoad = docxLoad || new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = "vendor/docx.iife.js"; s.onload = () => res();
+      s.onerror = () => { docxLoad = null; s.remove(); rej(new Error("The Word writer didn't load. Reload the extension and try again.")); };
+      document.head.appendChild(s);
+    }));
+  }
   // The Word look every report shares (Lexend, black, navy table heads, US Letter).
   function kit() {
     const D = window.docx;
@@ -95,6 +106,7 @@
 
   // ---- Search growth (Insights > Teams): only what went up. r = { title, sub, summary: [text], sections: [{ title, note, rows, chart }] } ----
   async function winsBlob(r) {
+    await needDocx();
     const { para, table, image, h1, h2, pack } = kit();
     const kids = [h1(r.title), para(r.sub, { size: 18 })].concat(r.summary.map((t) => para(t, null, { bullet: { level: 0 }, spacing: { after: 80 } })));
     for (const x of r.sections) {
@@ -123,6 +135,7 @@
 
   // ---- The Word documents (client + internal) ----
   async function docxBlob(r, shots, internal) {
+    await needDocx();
     const { para, table, image, h1, h2, pack } = kit();
     const kids = [];
     kids.push(h1((internal ? "INTERNAL — do not send: " : "") + r.title));

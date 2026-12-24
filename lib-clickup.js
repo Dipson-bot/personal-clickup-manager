@@ -115,12 +115,14 @@ function rateLimitError(res) {
 // passes through guardedFetch (per token):
 //  - at most RL_CONCURRENT in flight; the rest queue;
 //  - at most RL_PER_MIN started in any 60 s; the next waits for a slot;
-//  - ClickUp's own X-RateLimit-Remaining: at RL_LOW or less, everything waits
-//    for its X-RateLimit-Reset;
+//  - ClickUp's own X-RateLimit-Remaining, which also counts what the ClickUp Tracker,
+//    another Chrome profile or another computer sent with the same token, and what went
+//    out before this worker was restarted: at RL_LOW or less everything waits for its
+//    X-RateLimit-Reset, background work already at RL_BG_LEAVE;
 //  - after a 429, nothing goes out for that token until the wait ClickUp asked for.
 // A short wait is simply waited out; one longer than RL_MAX_WAIT_MS fails at once
 // with the usual rate-limit error (status 429) instead of hanging the caller.
-const RL_PER_MIN = 90, RL_CONCURRENT = 4, RL_LOW = 3, RL_MAX_WAIT_MS = 20000;
+const RL_PER_MIN = 90, RL_CONCURRENT = 4, RL_LOW = 5, RL_BG_LEAVE = 35, RL_MAX_WAIT_MS = 20000;
 // Two lanes. Background work (the timed refresh, getting recently used views
 // ready ahead of time) carries a "bg" token: it never goes ahead of a request
 // someone is waiting for, keeps one of the 4 slots free for them, uses at most
@@ -149,7 +151,7 @@ const rlState = new Map(); // token -> { sent: [startedAt], inFlight, waiters: [
 function rlOf(token) {
   const k = String(token || "");
   let st = rlState.get(k);
-  if (!st) { st = { sent: [], inFlight: 0, waiters: [], pausedUntil: 0, fgWaiting: 0 }; rlState.set(k, st); }
+  if (!st) { st = { sent: [], inFlight: 0, waiters: [], pausedUntil: 0, fgWaiting: 0, left: Infinity, resetAt: 0 }; rlState.set(k, st); }
   return st;
 }
 const rlSleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -172,7 +174,9 @@ async function guardedFetch(token, url, init) {
       if (st.pausedUntil > now) wait = st.pausedUntil - now;
       else {
         while (st.sent.length && now - st.sent[0] >= 60000) st.sent.shift();
-        if (st.sent.length >= RL_PER_MIN) wait = 60000 - (now - st.sent[0]) + 50;
+        if (st.resetAt <= now) st.left = Infinity; // a new minute at ClickUp: its next answer says how many
+        if (st.left <= (bg ? RL_BG_LEAVE : RL_LOW)) wait = st.resetAt - now + 50;
+        else if (st.sent.length >= RL_PER_MIN) wait = 60000 - (now - st.sent[0]) + 50;
         else if (bg && st.sent.length >= RL_BG_PER_MIN) wait = 60000 - (now - st.sent[st.sent.length - RL_BG_PER_MIN]) + 50;
         else if (bg && (st.fgWaiting > 0 || st.inFlight >= RL_CONCURRENT - 1)) wait = 250; // someone is waiting: after them
       }
@@ -192,6 +196,7 @@ async function guardedFetch(token, url, init) {
   } finally { if (!bg) st.fgWaiting--; }
   st.inFlight++;
   st.sent.push(Date.now());
+  st.left--;
   if (st.sent.length >= 40 && st.sent.length % 10 === 0) rateNote("peak", { n: st.sent.length }); // a busy minute
   try {
     const res = await fetch(url, init);
@@ -199,9 +204,11 @@ async function guardedFetch(token, url, init) {
       const h = res && res.headers;
       const remRaw = h && h.get ? h.get("X-RateLimit-Remaining") : null;
       const resetRaw = h && h.get ? h.get("X-RateLimit-Reset") : null;
-      if (remRaw != null && remRaw !== "" && Number(remRaw) <= RL_LOW && resetRaw) {
-        const until = Number(resetRaw) * 1000; // epoch seconds
-        if (Number.isFinite(until) && until > Date.now()) st.pausedUntil = Math.max(st.pausedUntil, Math.min(until, Date.now() + 65000));
+      const until = Math.min(Number(resetRaw) * 1000, Date.now() + 65000); // epoch seconds
+      if (remRaw != null && remRaw !== "" && Number.isFinite(Number(remRaw)) && until > Date.now()) {
+        const left = Number(remRaw) - (st.inFlight - 1); // the ones still on their way count too
+        st.left = Math.abs(st.resetAt - until) < 3000 ? Math.min(st.left, left) : left; // answers of the same minute may arrive out of order
+        st.resetAt = until;
       }
     } catch (e) {}
     if (res && res.status === 429) {

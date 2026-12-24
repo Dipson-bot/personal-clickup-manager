@@ -66,7 +66,14 @@
   // Alliance - Fern Duct" = "Fern Air Duct Cleaning SEO - Zed Home"; "Bolt AU" =
   // "Bolt Furnishings Australia SEO"; a word may start a longer one).
   const CC = { au: "australia", ie: "ireland", uk: "kingdom", gb: "britain", us: "usa", nz: "zealand", ca: "canada", in: "india", np: "nepal", ae: "uae" };
+  const matched = new Map(); // the same few names are asked for thousands of times: each pair is worked out once
   function nameMatch(project, name) {
+    const k = project + "\n" + name;
+    let v = matched.get(k);
+    if (v === undefined) { if (matched.size > 20000) matched.clear(); matched.set(k, v = namesMatch(project, name)); }
+    return v;
+  }
+  function namesMatch(project, name) {
     // "Agency - Client" (a parent business, then the brand): the brand part alone also counts
     const dash = String(project || "").split(/\s+[-–—]\s+/);
     if (dash.length > 1 && dash[dash.length - 1].trim().length >= 3 && nameMatch(dash[dash.length - 1].trim(), name)) return true;
@@ -1015,7 +1022,7 @@
     const x = t.projects.filter((p) => p.name === name).map((pj) => ({ pj, ...projSite(pj, t) }))[0], say = (m) => { warnMsg = m; if (detail) paint(); };
     if (!x || !x.site) return say(name + " has no site in Site monitor, so there are no numbers to report.");
     if (x.via) return say(name + " has no site of its own: its numbers are " + x.via + "'s. Make the report for " + x.via + " instead.");
-    if (!window.PcmReportExport || !window.docx) return say("The Word writer isn't loaded. Reload this page and try again.");
+    if (!window.PcmReportExport) return say("The Word writer isn't loaded. Reload this page and try again.");
     const u = x.site.url, failed = () => (traffic.by[u] || {}).err || (traffic.mon[u] || {}).err || "";
     warnMsg = ""; copyMsg = ""; repBusy = name; paint();
     try {
@@ -1833,7 +1840,6 @@
   let myTeamIds = new Set(); // the teams I'm on (with projects), for green/orange in Site monitor
   const loadMine = () => ask({ type: "MY_TEAM_CLIENTS" }, 15000).then((r) => { myTeamIds = new Set((r && r.teamIds) || []); }).catch(() => {});
   loadOwn(); loadMine();
-  setTimeout(() => { if (teams !== null || host) return; quickTeams().then((ok) => { if (ok && teams.length && !data && !busy) fetchData(false).catch(() => {}); }).catch(() => {}); }, 2500);
   try { chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && (c.teamsShared || c.pcmTeams)) { loadOwn(); loadMine(); } }); } catch (e) {}
   function teamOfName(...names) {
     const ns = names.map((n) => String(n || "").replace(/^https?:\/\/(www\.)?/i, "").replace(/\/.*$/, "")).filter(Boolean);

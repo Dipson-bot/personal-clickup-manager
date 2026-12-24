@@ -1805,16 +1805,42 @@ const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 // The clients of the teams I'm on (Insights › Teams projects): each project's name, its "= list"
 // name and the ClickUp list names it was matched to (kept by TEAM_PROGRESS), so a client handed
 // over to my team counts as mine in Site monitor even before I have a task in it.
+// The Teams numbers are big (about half a MB a period): one storage key per period, so a page reads only
+// the period it shows, and the matched list names are kept apart for those who need only them.
+const TP = "teamProg:";
+let teamSaving = Promise.resolve(); // two periods can finish together: one save at a time
+function teamProgressSave(out) {
+  return (teamSaving = teamSaving.catch(() => {}).then(async () => {
+    const L = chrome.storage.local, g = await L.get(["teamProgIdx", "teamListNames"]);
+    const idx = { ...(g.teamProgIdx || {}), [out.key]: out.at }, names = { ...(g.teamListNames || {}) };
+    for (const p of Object.keys(out.projLists || {})) { const n = out.projLists[p].map((id) => out.listNames[id]).filter(Boolean); if (n.length) names[p] = n; }
+    const old = Object.keys(idx).sort((a, b) => idx[a] - idx[b]).slice(0, Math.max(0, Object.keys(idx).length - 6));
+    for (const k of old) delete idx[k];
+    await L.set({ [TP + out.key]: out, teamProgIdx: idx, teamListNames: names });
+    if (old.length) await L.remove(old.map((k) => TP + k));
+  }));
+}
+// Up to v4.8.8 every period sat in one 3 MB value: split it once.
+let teamMoved = null;
+function teamProgressMove() {
+  return (teamMoved = teamMoved || (async () => {
+    const L = chrome.storage.local;
+    if (!(await L.getBytesInUse("teamProgress"))) return;
+    const p = (await L.get("teamProgress")).teamProgress;
+    if (p && p.v === 5) for (const e of Object.values(p.by || {}).sort((a, b) => a.at - b.at)) if (e && e.key) await teamProgressSave(e);
+    await L.remove("teamProgress");
+  })().catch(() => { teamMoved = null; }));
+}
 async function myTeamClientNames() {
   const cfg = await getClickupConfig().catch(() => null), me = cfg && cfg.userId != null ? String(cfg.userId) : "";
   if (!me) return [];
-  const g = await chrome.storage.local.get(["teamsShared", "pcmTeams", "teamProgress"]);
+  const g = await (await teamProgressMove(), chrome.storage.local.get(["teamsShared", "pcmTeams", "teamListNames"]));
   const teams = g.teamsShared && Array.isArray(g.teamsShared.teams) && g.teamsShared.teams.length ? g.teamsShared.teams : (g.pcmTeams && g.pcmTeams.teams) || [];
-  const kept = Object.values((g.teamProgress && g.teamProgress.by) || {});
+  const names = g.teamListNames || {};
   const out = [];
   for (const t of teams) if ((t.members || []).map(String).includes(me)) for (const raw of t.projects || []) {
     out.push(String(raw).split("=")[0].trim(), projectListName(raw));
-    for (const e of kept) for (const id of (e.projLists || {})[raw] || []) if (e.listNames && e.listNames[id]) out.push(e.listNames[id]);
+    out.push(...(names[raw] || []));
   }
   return [...new Set(out.filter(Boolean))];
 }
@@ -15627,26 +15653,23 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         // failing after 20 s, and the period-before read for the trends goes behind everything else (background lane).
         const lane = msg.bg ? bgToken : patientToken, admin0 = cfg.adminToken && String(cfg.adminToken).trim(), admin = admin0 ? lane(admin0) : admin0, tok = lane(cfg.token);
         const key = "v8|" + ids.join(",") + "|" + projects.join(",") + "|" + from + "|" + to;
-        const g = await chrome.storage.local.get(["teamProgress", "teamLists"]);
-        const kept = g.teamProgress && g.teamProgress.v === 5 ? g.teamProgress.by || {} : {};
+        await teamProgressMove();
+        const hit = (await chrome.storage.local.get(TP + key))[TP + key];
         // peek: the last numbers kept for this window, however old, so the page shows them while it refreshes
         if (msg.peek) {
-          // a copy kept before list names were added (v4) still beats showing nothing
-          const old = g.teamProgress && g.teamProgress.v === 4 ? (g.teamProgress.by || {})["v4" + key.slice(2)] : null, hit = kept[key] || old;
           sendResponse(hit ? { ok: true, ...hit, stale: true } : { ok: false, reason: "none" }); break;
         }
-        if (!msg.force && kept[key] && Date.now() - kept[key].at < 10 * 60000) { sendResponse({ ok: true, ...kept[key] }); break; }
+        if (!msg.force && hit && Date.now() - hit.at < 10 * 60000) { sendResponse({ ok: true, ...hit }); break; }
         try {
           // The workspace's lists (kept a day) -> each project's list ids, by name.
+          const g = await chrome.storage.local.get("teamLists");
           let lists = g.teamLists && Date.now() - g.teamLists.at < 864e5 ? g.teamLists.lists : null;
           if (projects.length && !lists) { lists = await listAllLists(admin || tok, cfg.teamId); await chrome.storage.local.set({ teamLists: { at: Date.now(), lists } }); }
           const projLists = {}, listNames = {};
           for (const p of projects) { const tg = projectListName(p), ls = lists || [], own = ls.filter((l) => projectMatchesName(tg, l.name, true)), got = own.length ? own : ls.filter((l) => teamProjectHas(tg, [l.name])); projLists[p] = got.map((l) => l.id); for (const l of got) listNames[l.id] = l.name; }
           const r = await fetchTeamProgress(tok, admin, cfg.teamId, ids, from, to, cfg.userId, Object.values(projLists).flat());
           const out = { key, at: Date.now(), tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, admin: !!admin, me: String(cfg.userId) };
-          const by = { ...kept, [key]: out };
-          for (const k of Object.keys(by).sort((a, b) => by[a].at - by[b].at).slice(0, Math.max(0, Object.keys(by).length - 6))) delete by[k];
-          await chrome.storage.local.set({ teamProgress: { v: 5, by } });
+          await teamProgressSave(out);
           sendResponse({ ok: true, ...out });
         } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); }
         break;

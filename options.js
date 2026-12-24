@@ -10871,9 +10871,14 @@ let smGdPanelOpen = false; // Tools › Google data stays open while the table r
 let smPsiPanelOpen = false; // Tools › PageSpeed settings stays open while the table redraws
 let smHostProfile = "", smDocsProfile = ""; // smDocsProfile: storage docsProfile (task-panel.js opens data-gprof links there) // Chrome profile (its account) that hosting links open in; "" = this one
 function smToast(msg) { let el = document.getElementById("smToast"); if (!el) { el = document.createElement("div"); el.id = "smToast"; el.setAttribute("role", "status"); document.body.appendChild(el); } el.textContent = msg; el.className = "on"; clearTimeout(smToast.t); smToast.t = setTimeout(() => { el.className = ""; }, 4000); }
+// The table is the biggest thing on this page: drawn when Site monitor (or Teams, which opens the same site pages) is first shown.
+let smWaiting = false;
+const smNeeded = () => !document.body.classList.contains("tabbed") || !!document.querySelector('.panel.on[data-panel="sites"]') || (insSub === "teams" && !!document.querySelector('.panel.on[data-panel="insights"]'));
 function renderSiteMonitorStatus(cfg) {
   const el = $("siteMonitorStatus");
   if (!el) return;
+  if (!smNeeded()) { smWaiting = true; return; }
+  smWaiting = false;
   if (!cfg || !Array.isArray(cfg.sites) || cfg.sites.length === 0) {
     el.innerHTML = '<p class="hint">No sites configured yet.</p>';
     return;
@@ -11838,6 +11843,7 @@ function showOptTab(name) {
   if (name === "builtin") { try { window.PcmBuiltin && window.PcmBuiltin.render(); } catch (e) {} }
   if (name === "whatsnext") { try { window.PcmWhatsNext && window.PcmWhatsNext.render(); } catch (e) {} }
   if (name === "files") clSetSub(clSub);
+  if (smWaiting && smNeeded()) getSiteMonitorConfigOpt().then(renderSiteMonitorStatus).catch(() => {});
   try { localStorage.setItem("optTab", navName); } catch (e) {}
   const want = "#" + (navName === "teams" ? "teams" : name + (name === "insights" && insSub !== "health" ? "/" + insSub : name === "files" && clSub === "reports" ? "/reports" : ""));
   if (location.hash !== want) history.replaceState(null, "", want);
@@ -13768,10 +13774,10 @@ async function paintCuRate() {
   const wkHit = keys.reduce((a, k) => a + (days[k].hit || 0), 0), wkSlow = keys.reduce((a, k) => a + (days[k].slowed || 0), 0);
   const many = t.hit >= 3 || wkHit >= 10;
   el.innerHTML = "<b>ClickUp rate limit</b> (about 100 requests a minute): today " +
-    (t.hit ? '<span class="' + (many ? "warn" : "") + '">hit ' + t.hit + " time" + (t.hit === 1 ? "" : "s") + "</span>" : "not hit") +
-    ", slowed down " + t.slowed + " time" + (t.slowed === 1 ? "" : "s") + (t.waitMs ? " (" + Math.round(t.waitMs / 1000) + " s in all)" : "") +
-    (t.peak ? ", busiest minute " + t.peak + " requests" : "") + ". Last " + keys.length + " day" + (keys.length === 1 ? "" : "s") + ": hit " + wkHit + ", slowed " + wkSlow + "." +
-    (many ? ' <span class="warn">That is often: tell the developer (the ClickUp Tracker app or another computer may be using the same token).</span>' : "");
+    (t.hit ? '<span class="' + (many ? "cu-hot" : "") + '">hit ' + t.hit + " time" + (t.hit === 1 ? "" : "s") + "</span>" : "not hit") +
+    (t.peak ? ", busiest minute " + t.peak + " requests" : "") + ". Last " + keys.length + " day" + (keys.length === 1 ? "" : "s") + ": hit " + wkHit + " time" + (wkHit === 1 ? "" : "s") + "." +
+    (wkSlow ? " Background updates waited their turn " + wkSlow + " time" + (wkSlow === 1 ? "" : "s") + " to stay under it; that is normal." : "") +
+    (many ? ' <span class="cu-hot">Lists may update a minute later when it is hit. The ClickUp Tracker, another Chrome profile and another computer share the same limit.</span>' : "");
 }
 paintCuRate();
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.cuRateStats) paintCuRate(); });

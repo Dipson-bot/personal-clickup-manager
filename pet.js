@@ -2101,9 +2101,9 @@
   setInterval(paint, 30000); // minutes to a meeting, work hours
   let turnIdx = -2; // Take turns (as short as 30 sec): repaint the moment the next look is due, not at the 30 s paint
   setInterval(() => { if (avOf(G) !== "own") return; const o = ownSet(G); if (!(Number(o.turns) > 0) || o.byDay) { turnIdx = -2; return; } const k = ownIdx(G); const nw = card.querySelector(".rk-ownnow"); if (nw) { const h = ownNowInner(); if (nw.innerHTML !== h) nw.innerHTML = h; }
-    if (turnIdx !== -2 && k !== turnIdx) { card.querySelectorAll(".rk-ownit").forEach((it) => { const b = it.querySelector("[data-ownuse]"); it.classList.toggle("on", !!b && +b.dataset.ownuse === k); }); card.querySelectorAll("[data-pin]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.pin === k))); paint(); lastSwitchAt = Date.now(); if (!(G.settings || {}).petCalm) setTimeout(() => trick("special"), 50); } turnIdx = k; }, 100); // each switch plays the new look's Move
+    if (turnIdx !== -2 && k !== turnIdx) { card.querySelectorAll(".rk-ownit").forEach((it) => { const b = it.querySelector("[data-ownuse]"); it.classList.toggle("on", !!b && +b.dataset.ownuse === k); }); card.querySelectorAll("[data-pin]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.pin === k))); paint(); lastSwitchAt = Date.now(); if (!(G.settings || {}).petCalm && document.hasFocus()) setTimeout(() => trick("special"), 50); } turnIdx = k; }, 250); // each switch plays the new look's Move
   let autoMoveAt = 0; // Moves › Play its moves every N minutes (0 = off)
-  setInterval(() => { const st = G.settings || {}, e = Number(st.petMoveEvery) || 0, m = e === -1 ? (moveMs() + 1000) / 60000 : e, slot = m > 0 ? Math.floor(Date.now() / (m * 60000)) : 0; const ow = ownSet(G); if (!m || st.petCalm || document.hidden || (!document.hasFocus() && !me.querySelector(".rk-mv-poses")) || (avOf(G) === "own" && ow.turnsMove && ow.turns > 0 && !ow.byDay)) { autoMoveAt = slot; return; } if (slot !== autoMoveAt) { if (autoMoveAt) setTimeout(() => { if (Date.now() - lastSwitchAt > 1500) trick("special"); }, 300); autoMoveAt = slot; } }, 200); // a look switch on the same moment already plays the Move // switching each Move already plays it: a second start would restart it mid-Move
+  setInterval(() => { const st = G.settings || {}, e = Number(st.petMoveEvery) || 0, m = e === -1 ? (moveMs() + 1000) / 60000 : e, slot = m > 0 ? Math.floor(Date.now() / (m * 60000)) : 0; const ow = ownSet(G); if (!m || st.petCalm || document.hidden || !document.hasFocus() || (avOf(G) === "own" && ow.turnsMove && ow.turns > 0 && !ow.byDay)) { autoMoveAt = slot; return; } if (slot !== autoMoveAt) { if (autoMoveAt) setTimeout(() => { if (Date.now() - lastSwitchAt > 1500) trick("special"); }, 300); autoMoveAt = slot; } }, 200); // a look switch on the same moment already plays the Move // switching each Move already plays it: a second start would restart it mid-Move
   document.body.appendChild(root);
   nav.appendChild(row);
   // Any search (Ctrl K, the search bar, Ranky's Ask): the big Ranky joins it, unless the pet is hidden.
@@ -2129,21 +2129,27 @@
     const now = performance.now(), d = Math.min(1000, now - drawnAt); drawnAt = now;
     let any = false;
     const busy = /\b(rk-(?!nologo)|bounce|land)/.test(me.className) || !!drawn[1].length || !!drawn[2].length || row.classList.contains("party");
-    const awake = busy || (document.hasFocus() && (row.matches(":hover") || now - restAt > 7500));
+    const awake = busy || (!(G.settings || {}).petCalm && document.hasFocus() && (row.matches(":hover") || now - restAt > 7500));
     let shut = false;
+    // Everything is read first and moved after: a read between two moves makes Chrome work out the whole page's styles again (it did, 150 times a second).
+    const step = [];
     if (!document.hidden) for (const l of drawn) for (const box of l) if (!box.hidden) for (const a of box.getAnimations({ subtree: true })) {
       if (!a.animationName) continue; // transitions
+      const paused = a.playState === "paused", tm = a.effect.getComputedTiming();
       // Paused by us, Chrome no longer ends it when its style goes away (another look or mood): end it here
-      if (a.playState === "paused" && !getComputedStyle(a.effect.target, a.effect.pseudoElement).animationName.split(", ").includes(a.animationName)) { a.cancel(); continue; }
-      const t = Number(a.currentTime) || 0, tm = a.effect.getComputedTiming();
+      const gone = paused && !getComputedStyle(a.effect.target, a.effect.pseudoElement).animationName.split(", ").includes(a.animationName);
+      step.push([a, tm, gone, paused, Number(a.currentTime) || 0]);
+    }
+    for (const [a, tm, gone, paused, t] of step) {
+      if (gone) { a.cancel(); continue; }
       if (t >= tm.endTime) continue; // over (it only holds its last picture)
-      if (a.playState !== "paused") a.pause();
+      if (!paused) a.pause();
       if (/^rkOP\d$/.test(a.animationName)) { // 4 pictures one after another: a step only when the picture changes
         any = true; a._at = (a._at || 0) + d; const f = a._at / tm.duration, ph = f < .195 ? .1 : f < .455 ? .3 : f < .725 ? .6 : f < 1 ? .85 : 1;
         if (a._ph !== ph) { a._ph = ph; a.currentTime = ph * tm.duration; }
         continue;
       }
-      if (/Blink$/.test(a.animationName) && tm.progress > .9) shut = true;
+      if (/Blink$/.test(a.animationName) && tm.progress > .9) shut = true; // not even Light Ranky stays with his eyes shut
       else if (!awake) continue;
       any = true;
       a.currentTime = t + d;

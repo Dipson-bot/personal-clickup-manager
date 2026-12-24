@@ -210,19 +210,35 @@
     /* Meetings: every meeting to come, by day */
     .rm-meet { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--card); }
     .rm-meet h3 { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--text); }
+    .rm-meet .mt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+    .rm-meet .mt-head h3 { margin-right: auto; }
     .rm-meet .mt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 2px; font-size: 12px; color: var(--muted); }
     .rm-meet button, .rm-meet select { font: inherit; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg2); color: var(--text); cursor: pointer; }
     .rm-meet button.go { background: var(--indigo); border-color: var(--indigo); color: #fff; }
-    .rm-meet label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font: inherit; color: inherit; white-space: nowrap; } .rm-meet select { width: auto; margin: 0; }
+    .rm-meet button.link { border: 0; background: none; padding: 0; color: var(--muted); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+    .rm-meet label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font: inherit; font-size: 12px; color: var(--muted); white-space: nowrap; } .rm-meet select { width: auto; margin: 0; }
     .rm-meet button:disabled { opacity: .6; cursor: default; }
     .rm-meet .err { color: var(--red, #dc2626); }
-    .rm-meet h4 { margin: 12px 0 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
-    .rm-meet .mt-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
-    .rm-meet .mt-row time { flex: 0 0 142px; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .rm-meet .mt-row div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .rm-meet .mt-row small { display: block; color: var(--muted); font-size: 11.5px; }
-    .rm-meet .mt-row small.noans { color: var(--amber, #b45309); font-weight: 600; }
+    /* Waiting for an answer: one row per meeting, however many dates it has */
+    .rm-meet .mt-ask { margin: 10px 0 4px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--indigo) 8%, var(--card)); }
+    .rm-meet .mt-ask > .mt-head { font-size: 12.5px; font-weight: 700; } .rm-meet .mt-ask > .mt-head span { margin-right: auto; }
+    .rm-meet .mt-q { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; }
+    .rm-meet .mt-ask > .mt-head + .mt-q { margin-top: 6px; }
+    .rm-meet .mt-q > div { flex: 1 1 200px; min-width: 0; } .rm-meet small { color: var(--muted); font-size: 11.5px; }
+    .rm-meet .mt-q small { display: block; }
+    /* Every meeting to come: a date tile, then that day's meetings, one line each */
+    .rm-meet .mt-day { display: flex; gap: 12px; align-items: flex-start; padding: 7px 0; border-top: 1px solid var(--border); }
+    .rm-meet .mt-tile { flex: 0 0 46px; box-sizing: border-box; text-align: center; border: 1px solid var(--border); border-radius: 9px; padding: 2px 0 3px; background: var(--bg2); line-height: 1.15; }
+    .rm-meet .mt-tile small { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .03em; } .rm-meet .mt-tile b { display: block; font-size: 16px; }
+    .rm-meet .mt-day.today .mt-tile { background: var(--indigo); border-color: var(--indigo); color: #fff; } .rm-meet .mt-day.today .mt-tile small { color: inherit; }
+    .rm-meet .mt-rows { flex: 1; min-width: 0; align-self: center; }
+    .rm-meet .mt-row { display: flex; align-items: center; gap: 4px 12px; min-height: 30px; font-size: 13px; }
+    .rm-meet .mt-row time { flex: 0 0 136px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .rm-meet .mt-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .rm-meet .mt-row > div small { margin-left: 8px; }
+    .rm-meet .mt-row .noans { color: var(--amber, #b45309); font-weight: 600; }
     .rm-meet .mt-row.now time { color: var(--green, #16a34a); font-weight: 700; }
-    @media (max-width: 520px) { .rm-meet .mt-row { flex-wrap: wrap; gap: 2px 10px; } .rm-meet .mt-row time { flex-basis: 100%; } }
+    #meetList:not(:empty) + #remList { margin-top: 16px; }
+    @media (max-width: 620px) { .rm-page .rm-item { flex-wrap: wrap; } .rm-page .rm-item .rm-t { flex-basis: 180px; } .rm-meet .mt-row { flex-wrap: wrap; } .rm-meet .mt-row time { flex-basis: 100%; } }
     .rm-page .rm-note { margin: 0; } .rm-page .rm-note .md-area { min-height: 70px; }
     .rm-page .rm-chips { gap: 6px; } .rm-page .rm-chip { padding: 4px 11px; font-size: 12px; }
     .rm-page .rm-row2 { gap: 8px; }
@@ -796,17 +812,17 @@
     const btn = (t, busy, f, cls) => { const b = el("button", cls || "", t); b.type = "button"; b.onclick = async () => { b.disabled = true; b.textContent = busy; meetErr = ""; meetErrUrl = ""; const r = await f(); if (r && !r.ok) meetErr = r.error || "Couldn't do that. Try again."; b.disabled = false; renderMeets(); }; return b; };
     const connect = (pick) => async () => (await ask("GCAL_CONNECT", { pick })) || { ok: false, error: "Couldn't connect. Try again." };
     if (meetMail == null) { meetMail = ""; ask("GCAL_EMAIL").then((r) => { if (r && r.email) { meetMail = r.email; renderMeets(); } }); }
-    box.append(el("h3", "", "📅 Meetings"), bar);
+    const head = el("div", "mt-head"); head.append(el("h3", "", "📅 Meetings")); box.append(head, bar);
     const out = gcal.on && /ran out/.test(gcal.err || "");
     if (gcal.on) {
-      bar.append(el("span", "", "Google Calendar" + (gcal.email ? " · " + gcal.email : "") + (gcal.at && !gcal.err ? " · read " + new Date(gcal.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "")));
-      if (out) bar.append(btn("Connect again", "Connecting…", connect(false), "go")); else bar.append(btn("Refresh", "Reading…", () => ask("GCAL_REFRESH")));
-      bar.append(btn("Change account", "Connecting…", connect(true)), btn("Disconnect", "Disconnecting…", () => ask("GCAL_DISCONNECT")));
       const lb = el("label", "", "Remind me "), sel = el("select");
       for (const m of [5, 10, 15, 30, 60]) { const o = el("option", "", m === 60 ? "1 hour before" : m + " min before"); o.value = m; sel.append(o); }
       chrome.storage.local.get("settings").then((g) => { sel.value = String(Number(g.settings && g.settings.gcalMin) || 10); }).catch(() => {});
       sel.onchange = async () => { await ask("SET_SETTINGS", { patch: { gcalMin: Number(sel.value) } }); sel.blur(); };
-      lb.append(sel); bar.append(lb);
+      lb.append(sel); head.append(lb);
+      if (out) head.append(btn("Connect again", "Connecting…", connect(false), "go")); else head.append(btn("Refresh", "Reading…", () => ask("GCAL_REFRESH")));
+      bar.append(el("span", "", "Google Calendar" + (gcal.email ? " · " + gcal.email : "") + (gcal.at && !gcal.err ? " · read " + new Date(gcal.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "")));
+      bar.append(btn("Change account", "Connecting…", connect(true), "link"), btn("Disconnect", "Disconnecting…", () => ask("GCAL_DISCONNECT"), "link"));
       if (gcal.err) box.append(el("div", "mt-bar err", gcal.err));
     } else {
       bar.append(el("span", "", "Connect once to see your own meetings here and get a reminder before each one."), btn("Connect Google Calendar" + (meetMail ? " (" + meetMail + ")" : ""), "Connecting…", connect(false), "go"));
@@ -818,32 +834,45 @@
     const l = (list || []).filter((x) => x && Number(x.startTs) && (x.allDay ? Math.max(Number(x.endTs) || 0, x.startTs + 1) > now : (Number(x.endTs) || x.startTs) > now)).sort((a, b) => a.startTs - b.startTs || (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0));
     const tm = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     // Invites: answered here, a repeating one for all its dates at once.
-    const answer = (t, ids, say, tip, more) => { const b = btn(t, "Saving…", async () => { host.querySelectorAll("button").forEach((o) => { o.disabled = true; }); const r = await ask("GCAL_ANSWER", { ids, say, ...(more || {}) }); host.querySelectorAll("button").forEach((o) => { o.disabled = false; }); meetNo = ""; if (!r || !r.ok) { const u = ((list || []).find((q) => q.ask === ids[0]) || {}).askUrl || ""; if (/^https:\/\//.test(u)) meetErrUrl = u; } if (C.refresh) await C.refresh(); return r || { ok: false, error: "Your answer wasn't saved. Try again." }; }); b.title = tip; return b; };
-    const open = new Map(); for (const x of l) if (x.ask) open.set(x.rec ? x.ask.replace(/_[^_]+$/, "") : x.ask, x);
-    if (gcal.on && open.size > 1) {
-      const b = el("div", "mt-bar"); b.append(el("span", "", open.size + " invites aren't answered yet."));
-      const y = answer("Yes to all " + open.size, [...open.values()].map((x) => x.ask), "accepted", "Says yes to: " + [...open.values()].map((x) => x.title).join(", ") + ". Repeating ones: every date"); y.className = "go"; b.append(y); box.append(b);
+    const answer = (t, ids, say, tip, { cls, ...more } = {}) => { const b = btn(t, "Saving…", async () => { host.querySelectorAll("button").forEach((o) => { o.disabled = true; }); const r = await ask("GCAL_ANSWER", { ids, say, ...more }); host.querySelectorAll("button").forEach((o) => { o.disabled = false; }); meetNo = ""; if (!r || !r.ok) { const u = ((list || []).find((q) => q.ask === ids[0]) || {}).askUrl || ""; if (/^https:\/\//.test(u)) meetErrUrl = u; } if (C.refresh) await C.refresh(); return r || { ok: false, error: "Your answer wasn't saved. Try again." }; }, cls); b.title = tip; return b; };
+    const open = new Map(), dayOf = (t) => { const n = Math.round((new Date(t).setHours(0, 0, 0, 0) - day0.getTime()) / 86400000); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : new Date(t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); };
+    for (const x of l) if (x.ask) { const k = x.rec ? x.ask.replace(/_[^_]+$/, "") : x.ask, o = open.get(k); if (o) o.n++; else open.set(k, { x, n: 1 }); }
+    if (gcal.on && open.size) {
+      const w = el("div", "mt-ask"), h = el("div", "mt-head"), all = [...open.values()]; box.append(w); w.append(h);
+      h.append(el("span", "", open.size === 1 ? "1 meeting is waiting for your answer" : open.size + " meetings are waiting for your answer"));
+      if (open.size > 1) h.append(answer("Yes to all " + open.size, all.map((o) => o.x.ask), "accepted", "Says yes to: " + all.map((o) => o.x.title).join(", ") + ". Repeating ones: every date", { cls: "go" }));
+      for (const { x, n } of all) {
+        const q = el("div", "mt-q"), t = el("div", "", x.title), every = x.rec ? " for every date of this repeating meeting" : "";
+        t.append(el("small", "", (n > 1 ? n + " dates, first " : "") + dayOf(x.startTs) + (x.allDay ? ", all day" : ", " + tm(x.startTs)))); q.append(t);
+        if (meetNo === x.ask) {
+          const back = el("button", "", "Back"); back.type = "button"; back.onclick = () => { meetNo = ""; renderMeets(); };
+          q.append(answer("No, only " + dayOf(x.startTs).replace(/^To/, "to"), [x.ask], "declined", "The other dates stay as they are", { one: true }), answer("No, every date", [x.ask], "declined", "The whole series leaves your list"), back);
+        } else {
+          q.append(answer("Yes", [x.ask], "accepted", "Says yes" + every), answer("Maybe", [x.ask], "tentative", "Says maybe" + every));
+          if (x.rec) { const b = el("button", "", "No…"); b.type = "button"; b.title = "Only one date, or every date"; b.onclick = () => { meetNo = x.ask; renderMeets(); }; q.append(b); }
+          else q.append(answer("No", [x.ask], "declined", "Says no; it leaves your list"));
+        }
+        w.append(q);
+      }
     }
-    let day = "";
+    let day = "", rows = null;
     for (const x of meetAll ? l : l.slice(0, 8)) {
-      const at = Math.max(x.startTs, day0.getTime()), n = Math.round((new Date(at).setHours(0, 0, 0, 0) - day0.getTime()) / 86400000);
-      const dl = (n === 0 ? "Today, " : n === 1 ? "Tomorrow, " : "") + new Date(at).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
-      if (dl !== day) { day = dl; box.append(el("h4", "", dl)); }
+      const at = Math.max(x.startTs, day0.getTime()), d = new Date(at), key = d.toDateString(), today = key === day0.toDateString();
+      if (key !== day) {
+        day = key; const g = el("div", "mt-day" + (today ? " today" : "")), tile = el("div", "mt-tile"); rows = el("div", "mt-rows"); g.title = d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+        tile.append(el("small", "", today ? "Today" : d.toLocaleDateString([], { weekday: "short" })), el("b", "", String(d.getDate())), el("small", "", d.toLocaleDateString([], { month: "short" }))); g.append(tile, rows); box.append(g);
+      }
       const live = !x.allDay && x.startTs <= now, row = el("div", "mt-row" + (live ? " now" : "")), t = el("div", "", x.title);
       if (x.note) t.append(el("small", "", x.note));
-      if (x.ask) t.append(el("small", "noans", "Not answered yet"));
       row.append(el("time", "", x.allDay ? "All day" : (live ? "Now, until " + tm(x.endTs) : tm(x.startTs) + (Number(x.endTs) > x.startTs ? " - " + tm(x.endTs) : ""))), t);
-      if (x.ask && meetNo === x.ask) {
+      if (x.ask && meetNo === "1" + x.ask) {
         const back = el("button", "", "Back"); back.type = "button"; back.onclick = () => { meetNo = ""; renderMeets(); };
-        row.append(answer("No, only this date", [x.ask], "declined", "The other dates stay as they are", { one: true }), answer("No, every date", [x.ask], "declined", "The whole series leaves your list"), back);
+        row.append(answer("No, only this date", [x.ask], "declined", "The other dates stay as they are", { one: true }), back);
       } else if (x.ask) {
-        const all = x.rec ? " for every date of this repeating meeting" : "";
-        row.append(answer("Yes", [x.ask], "accepted", "Says yes" + all), answer("Maybe", [x.ask], "tentative", "Says maybe" + all));
-        if (x.rec) { const n = el("button", "", "No…"); n.type = "button"; n.title = "Only this date, or every date"; n.onclick = () => { meetNo = x.ask; renderMeets(); }; row.append(n); }
-        else row.append(answer("No", [x.ask], "declined", "Says no; it leaves your list"));
+        const c = el(x.rec ? "button" : "small", x.rec ? "link noans" : "noans", "Not answered"); if (x.rec) { c.type = "button"; c.title = "Can't come on this date only?"; c.onclick = () => { meetNo = "1" + x.ask; renderMeets(); }; } row.append(c);
       }
-      if (/^https:\/\//.test(x.url || "")) { const b = el("button", x.meet ? "go" : "", x.meet ? "Join" : "Open"); b.type = "button"; b.onclick = () => window.open(x.url, "_blank", "noopener"); row.append(b); }
-      box.append(row);
+      if (/^https:\/\//.test(x.url || "")) { const b = el("button", x.meet && today ? "go" : "", x.meet ? "Join" : "Open"); b.type = "button"; b.onclick = () => window.open(x.url, "_blank", "noopener"); row.append(b); }
+      rows.append(row);
     }
     if (!l.length) box.append(el("div", "mt-bar", team && team.has ? "No meetings in the next 60 days." : "Loading your team's meetings…"));
     if (l.length > 8) { const b = el("button", "", meetAll ? "Show fewer" : "Show all " + l.length + " meetings"); b.type = "button"; b.style.marginTop = "10px"; b.onclick = () => { meetAll = !meetAll; renderMeets(); }; box.append(b); }

@@ -13,7 +13,9 @@
   if (window.PcmClientNotices) return;
   const send = (msg) => new Promise((res) => { try { chrome.runtime.sendMessage(msg, (r) => { void chrome.runtime.lastError; res(r || null); }); } catch (e) { res(null); } });
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const key = (n) => String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  // Asked thousands of times for the same few names while a page draws: each name is cleaned once.
+  const keys = new Map();
+  const key = (n) => { let k = keys.get(n); if (k === undefined) { if (keys.size > 3000) keys.clear(); keys.set(n, k = String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "")); } return k; };
   const DAY = 86400000;
   const fmtDay = (ms) => new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   const dayStart = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -54,13 +56,15 @@
   // Showing: not hidden here, not judged unimportant, and still current - until a
   // week after its last date, or two weeks after it was posted when it names none.
   // ...and only for clients I have open tasks for (assigned to me) - none until those are known.
+  let openFor = { list: null, has: new Map() };
   function current() {
     const now = Date.now();
     const cur = notices.filter((n) => n && !dismissed[n.id] && n.important !== false &&
       ((n.untilMs ? n.untilMs + DAY : n.fromMs ? n.fromMs + 14 * DAY : Number(n.at) + 14 * DAY) > now));
     if (!cur.length) return [];
     if (!openTasks) { if (!tasksAsked) loadTasks(); return []; } // my tasks are only looked up while a notice is current
-    return cur.filter((n) => openTasks.some((t) => sameClient(t, n.client)));
+    if (openFor.list !== openTasks) openFor = { list: openTasks, has: new Map() }; // once per notice's name, not for every task row drawn
+    return cur.filter((n) => { if (!openFor.has.has(n.client)) openFor.has.set(n.client, openTasks.some((t) => sameClient(t, n.client))); return openFor.has.get(n.client); });
   }
   function active() {
     if (allOff) return [];
