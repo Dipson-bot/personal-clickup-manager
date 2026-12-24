@@ -140,7 +140,13 @@ impl Native {
         self.view.setNeedsDisplay(true);
     }
     pub fn show(&self, on: bool) { self.up.set(on); if on { self.win.orderFrontRegardless(); } else { self.win.orderOut(None); } }
-    pub fn front(&self) { if self.up.get() { self.win.orderFrontRegardless(); } }
+    pub fn front(&self) { if self.up.get() && self.win.level() == NSStatusWindowLevel { self.win.orderFrontRegardless(); } }
+    /// Under the chat or the bigger view where it would lie over one of them (these places), else above everything.
+    pub fn under(&self, open: &[NSRect]) {
+        let (a, over) = (self.win.frame(), |a: &NSRect, b: &NSRect| a.origin.x < b.origin.x + b.size.width && b.origin.x < a.origin.x + a.size.width && a.origin.y < b.origin.y + b.size.height && b.origin.y < a.origin.y + a.size.height);
+        let l = if open.iter().any(|b| over(&a, b)) { NSFloatingWindowLevel } else { NSStatusWindowLevel };
+        if self.win.level() != l { self.win.setLevel(l); }
+    }
     pub fn close(self) { self.win.orderOut(None); self.win.close(); }
 }
 /// The same bytes as a picture of the Mac's (red, green, blue, then how solid; colours already times that).

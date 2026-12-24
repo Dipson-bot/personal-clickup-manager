@@ -89,6 +89,9 @@ pub unsafe fn DestroyWindow(h: HWND) -> i32 {
     w.map(|w| w.native.close()).is_some() as i32
 }
 pub unsafe fn DefWindowProcW(_: HWND, _: u32, _: WPARAM, _: LPARAM) -> LRESULT { 0 }
+/// The Mac: the program's own small windows go under the open chat or bigger view.
+#[cfg(target_os = "macos")]
+pub fn under(open: &[objc2_foundation::NSRect]) { WINS.with_borrow(|w| w.values().for_each(|w| w.native.under(open))); }
 /// From any thread.
 pub unsafe fn PostMessageW(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> i32 { let id = h as usize; post(move || send(id, msg, w, l)); 1 }
 pub unsafe fn PostQuitMessage(_: i32) { post(|| std::process::exit(0)); }

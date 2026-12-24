@@ -33,7 +33,7 @@ impl Os {
     pub fn alive(&self) -> bool { self.win.is_some() }
     pub fn handle(&self) -> HWND { std::ptr::null_mut() } // a menu opens at the pointer
     pub fn send(&self, m: &str) { if let Some(v) = &self.view { unsafe { v.evaluateJavaScript_completionHandler(&NSString::from_str(&format!("window.chrome.webview.got({m})")), None); } } }
-    pub fn hide(&self, kind: Kind, ms: u32) { if let Some(w) = &self.win { w.orderOut(None); rest(kind, ms); } }
+    pub fn hide(&self, kind: Kind, ms: u32) { if let Some(w) = &self.win { w.orderOut(None); layers(); rest(kind, ms); } }
     pub fn close(&self) {
         if let Some(v) = &self.view {
             unsafe {
@@ -45,10 +45,15 @@ impl Os {
             }
             v.removeFromSuperview();
         }
-        if let Some(w) = &self.win { w.orderOut(None); w.close(); }
+        if let Some(w) = &self.win { w.orderOut(None); w.close(); layers(); }
     }
     pub fn focus(&self) { if let (Some(w), Some(v)) = (&self.win, &self.view) { w.makeKeyAndOrderFront(None); w.makeFirstResponder(Some(v)); } }
     pub fn rect(&self) -> Option<RECT> { self.win.as_ref().map(|w| place_of(w.frame())) }
+}
+/// The strip and Ranky step under an open window they would cover.
+fn layers() {
+    let open: Vec<NSRect> = [Kind::Chat, Kind::Big].into_iter().filter_map(|k| with(k, |p| p.os.win.clone())).filter(|w| w.isVisible()).map(|w| w.frame()).collect();
+    w32::under(&open);
 }
 fn rest(kind: Kind, ms: u32) {
     let turn = TURN[kind as usize].fetch_add(1, Ordering::Relaxed) + 1;
@@ -65,7 +70,7 @@ pub fn show(kind: Kind) {
     let mut r = spot(kind);
     if win::hidden() && std::env::var("PCM_HIDDEN").is_ok_and(|v| v != "here") { r.left -= 30_000; r.right -= 30_000; } // tests: off every screen
     let w = with(kind, |p| { p.shown = true; p.os.win.clone() });
-    if let Some(w) = w { w.setFrame_display(frame(&r), true); w.orderFrontRegardless(); }
+    if let Some(w) = w { w.setFrame_display(frame(&r), true); w.orderFrontRegardless(); layers(); w.orderFrontRegardless(); }
     focus(kind);
 }
 fn make(kind: Kind, gen: u32) -> Os {
@@ -129,7 +134,7 @@ define_class!(
         fn event(&self, e: &NSEvent) {
             let (i, t) = (self.ivars(), e.r#type());
             if t == NSEventType::LeftMouseDown { i.pressed.set((NSEvent::mouseLocation(), self.frame().origin)); i.held.set(false); }
-            if t == NSEventType::LeftMouseUp { i.held.set(false); }
+            if t == NSEventType::LeftMouseUp && i.held.replace(false) { layers(); self.orderFrontRegardless(); }
             if t == NSEventType::LeftMouseDragged && i.held.get() {
                 let (now, (from, at)) = (NSEvent::mouseLocation(), i.pressed.get());
                 self.setFrameOrigin(NSPoint::new(at.x + now.x - from.x, at.y + now.y - from.y));

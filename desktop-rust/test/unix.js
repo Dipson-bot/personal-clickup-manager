@@ -160,6 +160,7 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
       if (b) { click(b[0] + 35, b[1] + 20); ok(await at(340, 540) && await none(460, 640), "and back to the chat", wins()); }
       await ranky(); await none(340, 540);
       run(swift, ["move", String(sx + 110), String(sy + 12)]); // the ⤢ is on the strip's card
+      const spot = (n, re) => read(n).spots.find((s) => re.test(s.hit));
       const big = await until(() => spot("card", /^Big/)), cs = size("card"), cw = big && await until(() => wins().find((b) => Math.abs(b[2] - cs[0] / k) < 2 && Math.abs(b[3] - cs[1] / k) < 2));
       if (cw) click(cw[0] + big.x / k, cw[1] + big.y / k); ok(await at(460, 640), "expand on the strip opens the bigger view", [big, wins()]); await wait(1200); photo("expand");
       ok((await post({})).app === "clickup-tracker", "still answers");
