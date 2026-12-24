@@ -238,9 +238,11 @@ fn spot(kind: Kind) -> RECT {
     let (w, h) = if kind == Kind::Chat { (340.0, 540.0) } else { (460.0, 640.0) };
     let (w, h) = (((w * k) as i32).min(a.right - a.left), ((h * k) as i32).min(a.bottom - a.top));
     let gap = (6.0 * k) as i32;
-    let (x, y) = if kind == Kind::Chat {
+    let near = NEAR.get() == Near::Ranky && pet::shown();
+    // a low screen: with no room above or below Ranky, the chat goes beside it instead of over it
+    let (x, y) = if kind == Kind::Chat && !(near && head - h - gap < a.top && r.bottom + gap + h > a.bottom) {
         ((r.left + r.right - w) / 2, if head - h - gap >= a.top { head - h - gap } else { r.bottom + gap })
-    } else if NEAR.get() == Near::Ranky && pet::shown() {
+    } else if near {
         (if r.left - a.left > a.right - r.right { r.left - w - gap } else { r.right + gap }, r.bottom - h)
     } else { (r.left, if r.top - h - gap >= a.top { r.top - h - gap } else { r.bottom + gap }) };
     let (x, y) = (x.min(a.right - w).max(a.left), y.min(a.bottom - h).max(a.top));
