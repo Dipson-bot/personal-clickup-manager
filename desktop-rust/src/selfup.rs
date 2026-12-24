@@ -6,9 +6,9 @@ use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}, process::Command, sync::{atomic::{AtomicBool, Ordering}, mpsc::{channel, Sender}, Mutex, OnceLock}, time::{Duration, Instant}};
 
 const REPO: &str = "Dipson-bot/personal-clickup-manager";
-/// The program itself, as this system's file in the release.
-const FILE: &str = if cfg!(windows) { "ClickUp-Tracker-Light.exe" } else if cfg!(target_os = "macos") { "ClickUp-Tracker-Light-mac" } else { "ClickUp-Tracker-Light-linux" };
-const END: &str = if cfg!(windows) { ".exe" } else { "" };
+/// This system's file in the release: on Windows the program itself, elsewhere the packed one people download too.
+const FILE: &str = if cfg!(windows) { "ClickUp-Tracker-Light.exe" } else if cfg!(target_os = "macos") { "ClickUp-Tracker-Light-mac.zip" } else { "ClickUp-Tracker-Light-linux.tar.gz" };
+const END: &str = if cfg!(windows) { ".exe" } else if cfg!(target_os = "macos") { ".zip" } else { ".tar.gz" };
 /// an update that doesn't take is not tried for ever by itself; the menu still does it
 const TRIES: i64 = 3;
 const MAX: usize = 40 * 1048576;
@@ -81,19 +81,21 @@ fn fetch(u: &Up) -> Option<PathBuf> {
         let (_, b) = clickup::download(&u.url, None, u.size).filter(|(s, _)| *s == 200)?;
         if !same(&b, u) { return None; }
         fs::write(&f, b).ok()?;
-        runs(&f).ok()?;
     }
+    let try_dir = dir.join("try");
+    let new = unpack(&f, &try_dir).ok()?;
     // blocked by the computer or broken: found out now, not after this one is gone
     let shot = dir.join("check.png");
     let _ = fs::remove_file(&shot);
-    let mut c = Command::new(&f);
+    let mut c = Command::new(program(&new));
     #[cfg(windows)]
     { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
     let mut p = c.arg("--shot").arg(&shot).spawn().ok()?;
     for _ in 0..200 {
-        match p.try_wait() { Ok(Some(s)) => { let ok = s.success() && shot.exists(); let _ = fs::remove_file(&shot); return ok.then_some(f); } Ok(None) => std::thread::sleep(Duration::from_millis(100)), Err(_) => break }
+        match p.try_wait() { Ok(Some(s)) => { let ok = s.success() && shot.exists(); let _ = fs::remove_file(&shot); clear(&try_dir); return ok.then_some(f); } Ok(None) => std::thread::sleep(Duration::from_millis(100)), Err(_) => break }
     }
     let _ = p.kill();
+    clear(&try_dir);
     None
 }
 /// false: couldn't ask, or the file didn't arrive whole.
@@ -122,22 +124,58 @@ fn idle_secs() -> u32 {
 /// Tests: PCM_UPDATE = for how many seconds nobody has been at the computer.
 fn test() -> Option<u32> { if win::hidden() { std::env::var("PCM_UPDATE").ok()?.parse().ok() } else { None } }
 
-/// Marked as a program (Windows goes by the name).
-fn runs(_f: &Path) -> std::io::Result<()> {
-    #[cfg(not(windows))]
-    { use std::os::unix::fs::PermissionsExt; fs::set_permissions(_f, fs::Permissions::from_mode(0o755))?; }
-    Ok(())
+fn clear(p: &Path) { let _ = if p.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) }; }
+/// The checked file -> what takes this one's place: the program, on the Mac the whole app (its seal covers all of it).
+#[cfg(windows)]
+fn unpack(f: &Path, _: &Path) -> Result<PathBuf, String> { Ok(f.into()) }
+#[cfg(not(windows))]
+fn unpack(f: &Path, to: &Path) -> Result<PathBuf, String> {
+    clear(to);
+    fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    let ran = |c: &mut Command| c.output().map_err(|e| e.to_string()).and_then(|o| if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) });
+    if cfg!(target_os = "macos") {
+        ran(Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(f).arg(to))?;
+        let app = to.join("ClickUp Tracker Light.app");
+        ran(Command::new("/usr/bin/codesign").args(["--verify", "--strict"]).arg(&app))?;
+        Ok(app)
+    } else {
+        ran(Command::new("tar").arg("-xzf").arg(f).arg("-C").arg(to))?;
+        Ok(to.join("clickup-tracker-light"))
+    }
 }
-fn beside(exe: &Path, end: &str) -> PathBuf { let mut s = exe.as_os_str().to_owned(); s.push(end); s.into() }
-/// This program's file becomes the new one, under the same name, so "Start with Windows" and shortcuts keep working.
+fn program(new: &Path) -> PathBuf { if cfg!(target_os = "macos") { new.join("Contents/MacOS/clickup-tracker") } else { new.into() } }
+/// What an update replaces: this program's file, on the Mac the app it is in.
+fn place(exe: &Path) -> Result<PathBuf, String> {
+    if !cfg!(target_os = "macos") { return Ok(exe.into()); }
+    if moved_by_mac(exe) { return Err("move ClickUp Tracker Light into Applications and open it from there".into()); }
+    exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf).ok_or_else(|| "it isn't running as an app".into())
+}
+/// Opened where it was downloaded, the Mac runs a read-only copy from a hidden folder.
+fn moved_by_mac(exe: &Path) -> bool { exe.to_string_lossy().contains("/AppTranslocation/") }
+fn beside(at: &Path, end: &str) -> PathBuf { let mut s = at.as_os_str().to_owned(); s.push(end); s.into() }
+/// The new one next to this one, checked again: the file waited on the disk since it was fetched.
+fn bring(f: &Path, new: &Path, u: &Up) -> Result<(), String> {
+    const CHANGED: &str = "the new file changed on disk";
+    if cfg!(windows) {
+        fs::copy(f, new).map_err(|e| e.to_string())?;
+        return if good(new, u) { Ok(()) } else { Err(CHANGED.into()) };
+    }
+    if !good(f, u) { return Err(CHANGED.into()); }
+    let dir = beside(new, ".tmp");
+    let r = unpack(f, &dir).and_then(|p| fs::rename(p, new).map_err(|e| e.to_string()));
+    clear(&dir);
+    r
+}
+/// The new one takes this one's place, under the same name, so "Start with Windows" and shortcuts keep working.
 fn swap(exe: &Path, f: &Path, u: &Up) -> Result<(), String> {
-    let (new, old) = (beside(exe, ".new"), beside(exe, ".old"));
-    let _ = fs::remove_file(&old);
-    let made = fs::copy(f, &new).map_err(|e| e.to_string()).and_then(|_| if good(&new, u) { Ok(()) } else { Err("the new file changed on disk".into()) })
-        .and_then(|_| runs(&new).and_then(|_| fs::rename(exe, &old)).map_err(|e| e.to_string()));
-    if made.is_err() { let _ = fs::remove_file(&new); return made; }
-    let run = fs::rename(&new, exe).and_then(|_| Command::new(exe).arg("--updated").spawn());
-    run.map(|_| ()).map_err(|e| { let _ = fs::remove_file(exe); let _ = fs::rename(&old, exe); let _ = fs::remove_file(&new); e.to_string() })
+    let at = place(exe)?;
+    let (new, old) = (beside(&at, ".new"), beside(&at, ".old"));
+    clear(&old);
+    clear(&new);
+    let made = bring(f, &new, u).and_then(|_| fs::rename(&at, &old).map_err(|e| e.to_string()));
+    if made.is_err() { clear(&new); return made; }
+    let run = fs::rename(&new, &at).and_then(|_| Command::new(exe).arg("--updated").spawn());
+    run.map(|_| ()).map_err(|e| { clear(&at); let _ = fs::rename(&old, &at); clear(&new); e.to_string() })
 }
 /// Puts the new version in place and ends this one. On the main thread.
 fn run() -> Result<(), String> {
@@ -156,13 +194,14 @@ pub fn now() {
 
 pub fn start() {
     if win::hidden() && test().is_none() { return; }
+    if std::env::current_exe().is_ok_and(|e| moved_by_mac(&e)) { page::on_main(|| win::tell("Move ClickUp Tracker Light into your Applications folder and open it from there.\n\nWhere it is now, it can't update itself or start with the Mac.")); }
     let (tx, rx) = channel();
     let _ = ASKED.set(tx);
     std::thread::spawn(move || {
         // the version before this one, once it has ended
-        if let Ok(exe) = std::env::current_exe() {
-            let old = beside(&exe, ".old");
-            for _ in 0..20 { if !old.exists() || fs::remove_file(&old).is_ok() { break; } std::thread::sleep(Duration::from_millis(500)); }
+        if let Ok(at) = std::env::current_exe().map_err(|e| e.to_string()).and_then(|e| place(&e)) {
+            let old = beside(&at, ".old");
+            for _ in 0..20 { clear(&old); if !old.exists() { break; } std::thread::sleep(Duration::from_millis(500)); }
         }
         if test().is_none() { std::thread::sleep(Duration::from_secs(20)); }
         let (mut last, mut ver): (Option<Instant>, Option<String>) = (None, None);
@@ -200,6 +239,15 @@ mod tests {
         assert_eq!(got(vec![rel("light-v1.0.0", |r| r["draft"] = json!(true)), rel("light-v1.0.0", |r| r["prerelease"] = json!(true)), rel("light-v1.0.0", |r| r["assets"][0]["digest"] = Value::Null),
             rel("light-v1.0.0", |r| r["assets"][0]["browser_download_url"] = json!("https://example.com/ClickUp-Tracker-Light.exe")), rel("light-v1.0.0", |r| r["assets"][0]["state"] = json!("new")), rel("light-v1.0.0", |r| r["assets"][0]["size"] = json!(MAX + 1))]), None);
         assert_eq!(pick(&json!({ "message": "rate limit" }), "0.7.9"), None);
+    }
+    #[test]
+    fn what_is_replaced() {
+        let p = |s: &str| place(Path::new(s)).ok().map(|p| p.to_string_lossy().into_owned());
+        if cfg!(target_os = "macos") {
+            assert_eq!(p("/Applications/My Tracker.app/Contents/MacOS/clickup-tracker").as_deref(), Some("/Applications/My Tracker.app"));
+            assert_eq!(p("/private/var/folders/x/AppTranslocation/9/d/ClickUp Tracker Light.app/Contents/MacOS/clickup-tracker"), None);
+            assert_eq!(p("/Users/ann/bin/target/release/clickup-tracker"), None, "never a folder that isn't an app");
+        } else { assert_eq!(p("/home/ann/t").as_deref(), Some("/home/ann/t")); }
     }
     #[test]
     fn sha() { assert_eq!(sha256(b"abc").unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"); }

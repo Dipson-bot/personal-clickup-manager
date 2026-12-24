@@ -3,6 +3,7 @@
 name: Light tracker on Mac and Linux
 on:
   workflow_dispatch:
+  workflow_call: # the release build (light-tracker.yml) takes the files from here
   push:
     branches: [rust-mac-linux]
 permissions:
@@ -22,6 +23,8 @@ jobs:
       - run: xvfb-run -a cargo test --release --locked
       - name: Try it out
         run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -c 'xsetroot -solid "#4a7a9c"; picom --backend xrender & sleep 1; node test/unix.js target/release/clickup-tracker shots'
+      - name: It updates itself
+        run: xvfb-run -a dbus-run-session -- node test/update-unix.js target/release/clickup-tracker
       - run: mkdir -p out && cp target/release/clickup-tracker out/clickup-tracker-light && ldd out/clickup-tracker-light | head -40 && tar -C out -czf out/ClickUp-Tracker-Light-linux.tar.gz clickup-tracker-light && ls -l out
       - uses: actions/upload-artifact@v4
         if: always()
@@ -36,6 +39,8 @@ jobs:
       - run: cargo test --release --locked
       - name: Try it out
         run: node test/unix.js "out/ClickUp Tracker Light.app/Contents/MacOS/clickup-tracker" shots
+      - name: It updates itself
+        run: node test/update-unix.js "out/ClickUp Tracker Light.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: mac, path: "desktop-rust/shots\ndesktop-rust/out/*.zip" }
