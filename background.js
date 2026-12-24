@@ -4620,7 +4620,7 @@ async function deskPet(s) {
   const faces = own ? {} : { listen: nl(A.svg("alert", "", av, 0)), think: nl(A.svg("worried", "", av, 0)), talk: nl(A.svg("happy", "", av, 0)), yay: nl(A.svg("party", "", av, 0)), sad: nl(A.svg("sad", "", av, 0)) };
   return { on: petDeskOn(s), rankyOnly: s.rankyOnly !== false, faces, voices, voiceName, voicePitch: Number(s.rankyVoicePitch) || 1.3, voiceRate: Number(s.rankyVoiceRate) || 1.05, svg: own ? nl(A.ownSvg(own, mood)) : nl(A.svg(mood, "", av, 0)), svgDrag: own ? "" : nl(A.svg("alert", "", av, 0)), css: A.css, line, state: over ? "over" : run ? "working" : "idle",
     act: fresh ? ra.kind : "", actAt: fresh ? ra.at : 0, actText: fresh ? ra.text : "", actUrl: fresh ? ra.url || "" : "", actRem: ra.remId && ra.at && Date.now() - ra.at < 30 * 60000 ? ra.remId : "", turn, turnSvgs, lookKey: own ? "own:" + oi + ":" + String((oIt && oIt.name) || "").slice(0, 40) : "", look: own ? (oi >= 0 && (ownAll[oi] || {}).pin ? "pin:" + oi : "own") : av === "ranky" ? "plain" : "c:" + av, looks,
-    color: /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(g0.rankyColor || "")) ? g0.rankyColor : "", calm: !!s.petCalm, moveEvery: Number(s.petMoveEvery) === -1 ? -1 : Math.max(0, Math.min(240, Number(s.petMoveEvery) || 0)), moveDone: s.petMoveDone !== false, moveOver: s.petMoveOver !== false, moveMs: [900, 1500, 2500, 4000].includes(Number(s.petMoveMs)) ? Number(s.petMoveMs) : 4000, voice: !!s.rankyVoice, move: own && own.note ? String(own.note).slice(0, 120) : A.moveOf(av)[1], notify: s.petNotify !== false, voiceNotify: s.rankyVoiceNotify !== false }; // the palette's colour (pet.js keeps it) and Calm Ranky
+    color: /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(g0.rankyColor || "")) ? g0.rankyColor : "", calm: !!s.petDeskCalm, moveEvery: Number(s.petMoveEvery) === -1 ? -1 : Math.max(0, Math.min(240, Number(s.petMoveEvery) || 0)), moveDone: s.petMoveDone !== false, moveOver: s.petMoveOver !== false, moveMs: [900, 1500, 2500, 4000].includes(Number(s.petMoveMs)) ? Number(s.petMoveMs) : 4000, voice: !!s.rankyVoice, move: own && own.note ? String(own.note).slice(0, 120) : A.moveOf(av)[1], notify: s.petNotify !== false, voiceNotify: s.rankyVoiceNotify !== false }; // the palette's colour (pet.js keeps it) and Calm Ranky
 }
 // The sidebar Ranky's face or the palette changed: the desktop Ranky follows at once (not at the next minute's post).
 chrome.storage.onChanged.addListener((ch, area) => {
@@ -4673,7 +4673,7 @@ async function deskPetCmds(r) {
     if (c && c.type === "rankySay" && c.text) { const sayId = Number(c.id) || 0; rankySpeak(String(c.text).slice(0, 2000)).then(() => deskPost({ ext: chrome.runtime.id, saidDone: sayId }, 3000)).catch(() => {}); }
     if (c && c.type === "remAct" && /^rem-[\w-]{1,80}$/.test(String(c.id || ""))) { remAct(String(c.id), c.btn === 1 ? 1 : 0).catch(() => {}); chrome.storage.local.set({ rankyAct: { kind: "", at: Date.now() } }).catch(() => {}); } // Snooze / Done on Ranky's reminder
     if (c && c.type === "timerChanged") deskTimerChanged().catch(() => {}); // started / stopped / completed in the Tracker
-    if (c && c.type === "petCalm" && typeof c.calm === "boolean") patch.petCalm = c.calm;
+    if (c && c.type === "petCalm" && typeof c.calm === "boolean") patch.petDeskCalm = c.calm; // the desktop's own tick; General › Features (petCalm) is only for the extension's Ranky
     if (c && c.type === "petNotify" && typeof c.on === "boolean") patch.petNotify = c.on;
     if (c && c.type === "petVoice" && typeof c.on === "boolean") patch.rankyVoice = c.on;
     if (c && c.type === "petVoiceNotify" && typeof c.on === "boolean") patch.rankyVoiceNotify = c.on;
@@ -16454,7 +16454,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         const prevSettings = await getSettings();
         const next = await setSettings(msg.patch || {});
         if (msg.patch && ("rankyWake" in msg.patch || "rankyLang" in msg.patch)) wakeEnsure(next).catch(() => {});
-        if (msg.patch && ("petLook" in msg.patch || "petDesktop" in msg.patch || "rankyOnly" in msg.patch || "petLogo" in msg.patch || "petOff" in msg.patch || "petCalm" in msg.patch || "petMoveEvery" in msg.patch || "petMoveMs" in msg.patch || "petMoveDone" in msg.patch || "petMoveOver" in msg.patch || "petNotify" in msg.patch || "rankyVoice" in msg.patch || "rankyVoiceNotify" in msg.patch)) deskLink(true).catch(() => {}); // the desktop Ranky follows at once
+        if (msg.patch && ("petLook" in msg.patch || "petDesktop" in msg.patch || "rankyOnly" in msg.patch || "petLogo" in msg.patch || "petOff" in msg.patch || "petMoveEvery" in msg.patch || "petMoveMs" in msg.patch || "petMoveDone" in msg.patch || "petMoveOver" in msg.patch || "petNotify" in msg.patch || "rankyVoice" in msg.patch || "rankyVoiceNotify" in msg.patch)) deskLink(true).catch(() => {}); // the desktop Ranky follows at once
         if (msg.patch && "syncEverything" in msg.patch && !prevSettings.syncEverything && next.syncEverything) {
           // Everything now: push the history at once, then the files (Google may ask once).
           autoSyncIfSignedIn().catch(() => {});

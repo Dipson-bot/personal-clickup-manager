@@ -12901,7 +12901,7 @@ if ($("showPet")) {
   }
   if ($("petCalm")) {
     chrome.storage.local.get("settings").then((g) => { $("petCalm").checked = !!(g && g.settings && g.settings.petCalm); }).catch(() => {});
-    chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.settings && ch.settings.newValue) $("petCalm").checked = !!ch.settings.newValue.petCalm; }); // set from the tracker's right-click menu too
+    chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.settings && ch.settings.newValue) $("petCalm").checked = !!ch.settings.newValue.petCalm; });
     $("petCalm").onchange = () => { send({ type: "SET_SETTINGS", patch: { petCalm: $("petCalm").checked } }).catch(() => {}); };
   }
   $("showPet").onchange = () => { send({ type: "SET_SETTINGS", patch: { petOff: !$("showPet").checked } }).catch(() => {}); };
@@ -13258,8 +13258,8 @@ if ($("admCalCard")) {
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
 const DESK_TAG = "desktop-v0.7.1";
-const DESK_TAG_RUST = "light-v0.7.2"; // the Rust version on Windows
-const DESK_TAG_RUST_UNIX = "light-v0.7.3"; // and on Mac and Linux: the first release with their files
+const DESK_TAG_RUST = "light-v0.7.3"; // the Rust version on Windows
+const DESK_TAG_RUST_UNIX = "light-v0.7.3"; // and on Mac and Linux: set to an older tag when a release has no files for them
 const DESK_TAG_MAC = "desktop-v0.7.1"; // set to an older tag when a release has no Mac files
 const RUST_FILE = { win: "ClickUp-Tracker-Light-Setup.exe", mac: "ClickUp-Tracker-Light-mac.zip", linux: "ClickUp-Tracker-Light-linux.tar.gz" };
 const rustFile = (os) => RUST_FILE[os.replace(/-.*/, "")] || "";

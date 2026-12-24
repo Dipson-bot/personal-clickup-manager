@@ -1,11 +1,9 @@
-# Builds the light (Rust) ClickUp Tracker for the Mac and Linux and tries it out there. Nothing is released from here:
+# Builds the light (Rust) ClickUp Tracker for the Mac and Linux and tries it out there. Run by hand, or by the release build:
 # the programs are only attached to the run.
 name: Light tracker on Mac and Linux
 on:
   workflow_dispatch:
   workflow_call: # the release build (light-tracker.yml) takes the files from here
-  push:
-    branches: [rust-mac-linux]
 permissions:
   contents: read
 concurrency:

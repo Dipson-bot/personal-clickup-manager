@@ -3,6 +3,7 @@
 ## v4.9.0
 
 - The light ClickUp Tracker (Rust version) is now for Mac and Linux too: the timer strip, Ranky with your looks and notices, client folders, and it updates itself. General › Floating tracker shows both versions on every computer, and the Guide has the steps. On Mac and Linux it has no chat, Task or New task window yet; the Electron version still has them
+- Light Ranky (General › Features) now only stills the Ranky inside the extension. The desktop Ranky keeps moving; the Electron version has its own Light Ranky tick in its right-click menu
 
 ## v4.8.9
 
