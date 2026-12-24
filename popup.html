@@ -380,7 +380,7 @@
   @container cutl (max-width: 700px) { .cu-tasklist .cu-task .nmwrap .cu-parent { display: none; } }
   @container cutl (max-width: 560px) {
     .cu-tasklist .cu-task .estpairs { width: auto; min-width: 76px; justify-content: flex-end; }
-    .cu-tasklist .cu-task .estpairs .trk-all { display: none; } /* still in the time's hover */
+    .cu-tasklist .cu-task .estpairs .trk-all:not(.tot), .cu-tasklist .cu-task .estpairs .trk.mine { display: none; } /* still in the time's hover */
     .cu-tasklist .cu-task .estpairs:has(.est-guess, .est-staged) .est.zero { display: none; }
     .cu-tasklist .cu-task .cu-client { width: 64px; }
     .cu-tasklist .cu-task .cu-due { width: 42px; }
@@ -541,6 +541,8 @@
   .cu-tasklist .cu-task .estpairs:not(:has(.trk)):has(.est:not(.zero))::before { content: "0m /"; color: var(--muted); opacity: .7; }
   .cu-task .trk.over { color: var(--red); }
   .cu-task .trk.running::after { content: " \25CF"; color: var(--green); }
+  .cu-tasklist .cu-task .trk-all.tot { font-size: inherit; font-weight: 700; color: var(--green); } .cu-tasklist .cu-task .trk-all.tot.over { color: var(--red); }
+  .cu-tasklist .cu-task .trk.mine { font-size: 9.5px; font-weight: 400; color: var(--muted); } .cu-task .trk.mine::after { content: " yours"; } .cu-task .trk.mine.running::after { content: " yours \25CF"; }
 
   /* Custom (drag) order: a faint ⠿ handle at the left of each top-level row, and
      a coloured line marking where a dragged row will land. */
@@ -687,6 +689,7 @@
         <div class="cu-filter">
           <button type="button" class="cu-filter-btn" id="cuPlanBtn" title="Copy every task shown here (under whatever filter is on) with what the AI needs to plan them: the order, what can be done now and what must wait, whether it fits the time, what to do together, the audit check and what to ask for first.">&#129517; Plan</button>
           <button type="button" class="cu-filter-btn" id="cuExportBtn" title="Export the tasks shown here (CSV, Excel, Google Sheets/Docs)">&#10515; Export</button>
+          <button type="button" class="cu-filter-btn" data-pcm-history title="Every change you made in the last 90 days, with how it was before - look at it and put it back" aria-label="History of your changes">&#128344;</button>
           <button type="button" class="cu-filter-btn" id="cuFilterBtn" aria-expanded="false" aria-haspopup="true" title="Filter today's estimate &amp; task list">&#9662; Filter</button>
           <div class="cu-filter-menu" id="cuFilterMenu" hidden role="menu">
             <div class="cu-filter-bar">
@@ -933,6 +936,7 @@
   <script src="reminders.js"></script>
   <script src="lib-zip.js"></script>
   <script src="export-tasks.js"></script>
+  <script src="lib-descfmt.js"></script>
   <script src="wn-sync.js"></script>
   <script src="lib-teamdocs.js"></script>
   <script src="lib-ai.js"></script>
@@ -945,6 +949,7 @@
   <script src="mention.js"></script>
   <script src="long-list.js"></script>
   <script src="task-notes.js"></script>
+  <script src="history.js"></script>
   <script src="undo.js"></script>
   <script src="task-dupes.js"></script>
 <script src="rollup-help.js"></script>

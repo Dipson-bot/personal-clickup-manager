@@ -720,39 +720,13 @@
       '<circle cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + r + '" fill="none" stroke="' + ringColor(score) + '" stroke-width="' + stroke + '" stroke-linecap="round" stroke-dasharray="' + (c * p).toFixed(1) + " " + c.toFixed(1) + '" transform="rotate(-90 ' + size / 2 + " " + size / 2 + ')"/>' +
       '<text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" class="rt" style="font-size:' + Math.round(size * 0.26) + 'px">' + (score == null ? "—" : Math.round(score)) + "</text></svg>";
   }
-  // How well one task's estimate held: 1 at or under it, falling to 0 at twice it.
-  const estScore = (t) => { const r = t.spentMs / t.estimateMs; return r <= 1 ? 1 : Math.max(0, 2 - r); };
-  // A finished task as the rating sees it: YOUR part. A task shared by several
-  // people counts only your own tracked time against the estimate, and its
-  // deadline by the last day YOU worked on it - someone else running over or
-  // closing it late doesn't lower your rating. One you never tracked on isn't
-  // rated for you at all.
-  // Shared = several assignees now, OR other people tracked time on it (a dev task
-  // you were added to only to review: the devs may have been unassigned since, but
-  // ClickUp's total still holds their hours). Either way only your time counts.
-  function myPart(t, hist) {
-    if (!hist || !hist.taskMs) return t;
-    const id = String(t.id);
-    const mine = Number(hist.taskMs[id]) || 0;
-    const shared = Number(t.na) > 1 || (Number(t.spentMs) || 0) > mine + 5 * 60000;
-    if (!shared) return t;
-    // None of its time is yours: no estimate to judge you on. Still yours alone
-    // (only assignee) -> its deadline counts; shared with others -> not rated.
-    if (!mine) return Number(t.na) > 1 ? null : { ...t, spentMs: 0, shared: true };
-    let last = 0;
-    for (const [d, m] of Object.entries(hist.byDay || {})) if (m && Number(m[id]) > 0 && Number(d) > last) last = Number(d);
-    const doneAt = last ? Math.min(t.doneAt, last + DAY - 1) : t.doneAt;
-    // Only a small part of it was yours (under half of everyone's time - a review,
-    // say): left out of Estimates held, neither helping nor hurting; its deadline
-    // still counts by your last day on it.
-    if (mine < 0.5 * (Number(t.spentMs) || 0)) return { ...t, spentMs: 0, doneAt, shared: true, minor: true };
-    return { ...t, spentMs: mine, doneAt, shared: true };
-  }
+  // Only my part of a shared task, and early is never a penalty: one rule here and in the score the hub gets (lib-fair.js).
+  const { estScore, myPart } = PcmFair;
   // One rating out of 100 from the parts there is data for: time tracked against
   // the working-day target (40%), deadlines met (35%), estimates that held (25%).
   function ratingParts(o) {
     const parts = [];
-    if (o.target > 0) parts.push({ k: "hours", w: 40, s: Math.min(100, (o.tracked / o.target) * 100), label: "Time tracked", sub: fmt(o.tracked) + " of " + fmt(o.target) });
+    if (o.target > 0) parts.push({ k: "hours", w: 40, s: Math.min(100, (o.tracked / o.target) * 100), label: "Time tracked", sub: fmt(o.tracked) + " of " + fmt(o.target) + (o.early ? " · " + plural(o.early, "day") + " after finishing the week early not counted" : "") });
     // Deadlines: on finished tasks only (an open overdue backlog - someone senior
     // who simply gets more work - never lowers it), and by HOW late: a day late
     // costs 1/7 of a miss, a week or more late a full one.
@@ -781,7 +755,7 @@
     for (let d = from; d < to; d = addDays(d, 1)) if (isWorkday(d)) work.push(d);
     const tracked = work.reduce((a, d) => a + (Number(perf.days[d]) || 0), 0);
     const pd = o.done.filter((t) => t.doneAt >= from && t.doneAt < to);
-    const P = ratingParts({ tracked, target: sumTarget(work), dated: pd.filter((t) => t.dueDateMs > 0), acc: pd.filter((t) => t.estimateMs > 0 && t.spentMs > 0), late: o.late });
+    const P = ratingParts({ tracked, target: o.fairTarget(work), dated: pd.filter((t) => t.dueDateMs > 0), acc: pd.filter((t) => t.estimateMs > 0 && t.spentMs > 0), late: o.late });
     if (P.overall == null) return null;
     const prevName = PREV_NAME[o.ringP];
     const diff = Math.round(o.R.overall) - Math.round(P.overall);
@@ -800,8 +774,8 @@
       const pts = now && was ? (d * now.w) / wsum : 0;
       let why = "", tip = "";
       if (k === "hours" && now) {
-        const short = sumTarget(o.pWork) - o.pTracked;
-        why = fmtH(o.pTracked) + " tracked of " + fmtH(sumTarget(o.pWork)) + (short > 60000 ? " - " + fmtH(short) + " short" : " - on target");
+        const want = o.fairTarget(o.pWork), short = want - o.pTracked;
+        why = fmtH(o.pTracked) + " tracked of " + fmtH(want) + (short > 60000 ? " - " + fmtH(short) + " short" : " - on target");
         if (short > 60000) tip = "Track your full " + fmt(o.tMs) + " each working day - meetings and small jobs go on the Extra Task.";
       }
       if (k === "deadlines" && now) {
@@ -885,6 +859,9 @@
       '<p class="ip-sub">Your tracked time, deadlines and workload over the last 12 weeks (your rating can also look back 6 or 12 months, for a review).' + " Weekends and company holidays don't count against you. Click any number, bar or day to see what's behind it. Your overall score and Health counts are shared with your admin.</p>";
     if (!perf) { if (put(el, head + '<div class="ip-empty">' + (perfErr ? "Couldn't read your history: " + esc(perfErr) : "Reading your last 12 weeks from ClickUp (first time only, one short read)…") + "</div>")) wire(el); return; }
     const tMs = targetMs(), today = dayStart(Date.now());
+    // Days left after all of a week's tasks were done expect no hours (known only once my open tasks are read).
+    const free = openRows() ? PcmFair.freeDaysOf((perf.done || []).map((t) => myPart(t, perf)).filter(Boolean), openRows()) : () => false;
+    const fairTarget = (days) => sumTarget(days.filter((d) => !free(d)));
     const weeks = [];
     const firstMon = Math.max(monday(perf.fromTs), addDays(monday(Date.now()), -7 * 11));
     for (let w = 0; w < 12; w++) {
@@ -894,10 +871,10 @@
       const work = days.filter(isWorkday);
       let tracked = 0;
       for (let i = 0; i < 7; i++) tracked += Number(perf.days[addDays(mon, i)]) || 0;
-      weeks.push({ mon, days, work, tracked, target: sumTarget(work) });
+      weeks.push({ mon, days, work, tracked, target: fairTarget(work) });
     }
     const pastWork = [];
-    for (const w of weeks) for (const d of w.work) if (d < today) pastWork.push({ d, ms: Number(perf.days[d]) || 0 });
+    for (const w of weeks) for (const d of w.work) { const ms = Number(perf.days[d]) || 0; if (d < today && !(free(d) && ms < dayTarget(d) * 0.98)) pastWork.push({ d, ms }); }
     const recent = pastWork.filter((x) => x.d >= addDays(today, -28));
     const onT = (xs) => xs.filter((x) => x.ms >= dayTarget(x.d) * 0.98).length;
     const avg = (xs) => xs.length ? xs.reduce((a, x) => a + x.ms, 0) / xs.length : 0;
@@ -949,10 +926,10 @@
     const pDone = done.filter((t) => t.doneAt >= pFrom);
     const pDated = pDone.filter((t) => t.dueDateMs > 0);
     const pAcc = pDone.filter((t) => t.estimateMs > 0 && t.spentMs > 0);
-    const R = ratingParts({ tracked: pTracked, target: sumTarget(pWork), dated: pDated, acc: pAcc, late });
+    const R = ratingParts({ tracked: pTracked, target: fairTarget(pWork), early: pWork.filter(free).length, dated: pDated, acc: pAcc, late });
     // The period before (last week / last month / the 12 weeks before), rated the
     // same way - so the rating says if it went up or down, and which part moved it.
-    const W = perfWhy({ ringP, pFrom, thisMon, today, tMs, R, pTracked, pWork, pDated, pAcc, done, late, daysLate });
+    const W = perfWhy({ fairTarget, ringP, pFrom, thisMon, today, tMs, R, pTracked, pWork, pDated, pAcc, done, late, daysLate });
     const pLabel = RING_P;
     // By client: deadlines + estimates on what was finished, and the time tracked in the period.
     const cMs = new Map();
@@ -977,7 +954,7 @@
     rg += '<div class="ip-rmain"><div class="ip-rbig">' + ringSvg(R.overall, 132, 13) + '<div class="ip-rcap">' + (R.overall == null ? "Not enough data yet" : R.overall >= 85 ? "Excellent" : R.overall >= 70 ? "Good" : R.overall >= 55 ? "Fair" : "Needs attention") + "</div>" + (W ? W.chip : "") + "</div>" +
       '<div class="ip-rparts">' + (R.parts.length ? R.parts.map((p) => '<div class="ip-rpart"><div class="t"><b>' + esc(p.label) + '</b><span class="sc" style="color:' + ringColor(p.s) + '">' + Math.round(p.s) + '</span></div><div class="tr"><i style="width:' + Math.max(2, Math.round(p.s)) + "%;background:" + ringColor(p.s) + '"></i></div><small>' + esc(p.sub) + " · counts " + p.w + "%</small></div>").join("") : '<p class="ip-meta">Nothing to rate in this period yet' + (ringP === "week" ? " - the week has just started." : ".") + "</p>") + "</div></div>";
     if (W) rg += W.box;
-    rg += '<p class="hint" style="margin:10px 0 0">Out of 100: time tracked against your ' + fmt(tMs) + " working days (40%), deadlines met on the tasks you finished - a day late counts much less than a week late (35%) - and how close tasks came to their estimate (25%). Overdue tasks still open don't lower it: a big pile of work isn't held against you, only how the finished work went. Weekends and company holidays never count.</p>";
+    rg += '<p class="hint" style="margin:10px 0 0">Out of 100: time tracked against your ' + fmt(tMs) + " working days (40%), deadlines met on the tasks you finished - a day late counts much less than a week late (35%) - and how close tasks came to their estimate (25%). Overdue tasks still open don't lower it: a big pile of work isn't held against you, only how the finished work went. Weekends and company holidays never count, and once all of a week\'s tasks are done, the days left in that week expect no hours.</p>";
     if (cRows.length) {
       rg += '<h3 style="margin:16px 0 8px">By client</h3><div class="ip-rclients">' + cRows.map((r) =>
         '<button type="button" class="ip-rcl' + (drill && drill.card === "client" && drill.key === r.c ? " on" : "") + '" data-card="client" data-kind="client" data-key="' + esc(r.c) + '" title="' + esc(r.c + (r.parts.length ? " - " + r.parts.map((p) => p.label + " " + Math.round(p.s)).join(", ") : " - nothing finished in this period") + " - click for the tasks") + '">' +
@@ -1034,7 +1011,7 @@
         if (d > today) hm += '<span class="c fut"></span>';
         else if (isHoliday(d)) hm += '<span class="c h" title="' + esc(dDay(d)) + ': company holiday"></span>';
         else if (isLeave(d) && !(Number(perf.days[d]) > 0)) hm += '<span class="c h" title="' + esc(dDay(d)) + ': your leave"></span>';
-        else hm += '<button type="button" class="c' + (on ? " on" : "") + '" data-card="heat" data-kind="day" data-key="' + d + '" style="background:' + heatColor(d === today ? Math.max(ms / dayTarget(d), 0.01) : ms / dayTarget(d)) + '" title="' + esc(dDay(d)) + ": " + fmt(ms) + (d === today ? " so far" : "") + (leaveHalf(d) ? " (half-day leave)" : "") + ' - click for the tasks"></button>';
+        else hm += '<button type="button" class="c' + (on ? " on" : "") + '" data-card="heat" data-kind="day" data-key="' + d + '" style="background:' + (free(d) && ms < dayTarget(d) * 0.98 ? "var(--border)" : heatColor(d === today ? Math.max(ms / dayTarget(d), 0.01) : ms / dayTarget(d))) + '" title="' + esc(dDay(d)) + ": " + fmt(ms) + (d === today ? " so far" : "") + (leaveHalf(d) ? " (half-day leave)" : "") + (free(d) ? " (all of the week\'s tasks were done: not counted)" : "") + ' - click for the tasks"></button>';
       }
     }
     hm += "</div>";
@@ -1043,7 +1020,7 @@
       const d = Number(drill.key);
       dayDrill = drillBox("heat", esc(dDay(d)) + " · " + fmt(Number(perf.days[d]) || 0) + " tracked", hasDetail ? simpleRows(dayTasks(d), (t) => fmt(t.ms)) : needNew);
     }
-    h += '<div class="ip-card"><h3>Your ' + fmt(tMs) + ' days</h3><p class="hint">Green: target reached · amber: 70%+ · red: less · striped: holiday or your leave. Newest week on top; click a day for its tasks.</p>' + hm + dayDrill + "</div>";
+    h += '<div class="ip-card"><h3>Your ' + fmt(tMs) + ' days</h3><p class="hint">Green: target reached · amber: 70%+ · red: less · grey: the week\'s tasks were already done · striped: holiday or your leave. Newest week on top; click a day for its tasks.</p>' + hm + dayDrill + "</div>";
     // Deadlines per week
     const finWeek = (mon) => done.filter((t) => t.doneAt >= mon && t.doneAt < addDays(mon, 7));
     let dlDrill = "";

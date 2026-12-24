@@ -1093,7 +1093,7 @@
       const ta = el("textarea");
       ta.rows = 2; ta.maxLength = 300;
       ta.style.cssText = "width:100%;box-sizing:border-box;font:inherit;font-size:12.5px;";
-      ta.value = m === "behind" ? "Please open Personal ClickUp Manager (click its icon) so it updates to v" + VERSION + " - if it doesn't, go to General › Version and updates and press Check for updates." : "";
+      ta.value = m === "behind" ? "Please open Personal ClickUp Manager (click its icon) so it updates to v" + VERSION + " - if it doesn't, go to General › App › Version and updates and press Check for updates." : "";
       ta.placeholder = "What should they see? e.g. please log your hours before you finish today";
       const row = el("div"); row.style.cssText = "display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;";
       const go = el("button", "hb-mini", "Send"); go.type = "button";

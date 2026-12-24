@@ -1,4 +1,4 @@
-//! The Mac and Linux: the chat and the bigger view are not here yet. What they would do is done the short way:
+//! Linux: the chat and the bigger view are not here yet. What they would do is done the short way:
 //! the task opens in the browser, and a click on Ranky shows or hides the strip.
 use crate::{strip, w32, win, work};
 use serde_json::Value;

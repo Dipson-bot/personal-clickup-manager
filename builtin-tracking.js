@@ -57,6 +57,7 @@
   #btRoot .bt-form { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; background: var(--bg, transparent); }
   #btRoot .bt-form .bt-row { margin: 0 0 6px; }
   #btRoot .bt-form input[type=text].task { min-width: 280px; flex: 1; }
+  #btRoot .bt-form input[type=text].len { width: 100px; min-width: 0; flex: none; font-weight: 700; }
   #btRoot .bt-form input[type=text].note { flex: 1; min-width: 200px; }
   #btRoot .bt-send { position: sticky; bottom: 0; background: var(--card); padding: 8px 0; border-top: 1px solid var(--border); margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   #btRoot .bt-msg { font-size: 12.5px; margin-left: 4px; } #btRoot .bt-msg.err { color: #dc2626; } #btRoot .bt-msg.ok { color: #16a34a; }
@@ -141,7 +142,7 @@
     else if (fe) folder = '<span class="no">couldn\'t save (' + esc(fe) + ")</span>";
     else folder = backup.folderAt ? '<span class="ok">✓</span> saved ' + ago(backup.folderAt) : "waiting for the first save";
     const de = backup.driveErr || "";
-    const drive = de === "signed-out" ? '<span class="no">not signed in</span> (General › Drive sync)' : de ? '<span class="no">couldn\'t save (' + esc(de) + ")</span>" : backup.driveAt ? '<span class="ok">✓</span> saved ' + ago(backup.driveAt) : "waiting for the first save";
+    const drive = de === "signed-out" ? '<span class="no">not signed in</span> (General › Backup and sync › Drive Sync)' : de ? '<span class="no">couldn\'t save (' + esc(de) + ")</span>" : backup.driveAt ? '<span class="ok">✓</span> saved ' + ago(backup.driveAt) : "waiting for the first save";
     return '<span title="Chrome\'s own storage for this extension - cleared if the extension is removed">This Chrome <span class="ok">✓</span> ' + live + " entr" + (live === 1 ? "y" : "ies") + "</span>" +
       '<span title="pcm-data/builtin-time.json inside the extension\'s folder: a reinstall from the same folder gets every entry back">Extension folder: ' + folder + "</span>" +
       '<span title="A hidden file in your Google Drive\'s app data: another computer or a reinstall gets them back after signing in">Google Drive: ' + drive + "</span>" +
@@ -154,7 +155,7 @@
     return '<div class="bt-form" data-k="' + esc(e ? e.k : "") + '"><div class="bt-row"><b>' + (e ? "Change entry" : "Add an entry") + "</b></div>" +
       '<div class="bt-row"><input type="text" class="task" list="btTasks" placeholder="Task - type to search your tasks" value="' + esc(name) + '" data-id="' + esc(e ? e.taskId : "") + '">' +
       '<datalist id="btTasks">' + tasks.map((t) => '<option value="' + esc(t.name) + '"></option>').join("") + "</datalist></div>" +
-      '<div class="bt-row"><input type="date" class="day" value="' + dayVal(s) + '" aria-label="Day"><input type="time" class="st" value="' + timeVal(s) + '" aria-label="Start"><span>–</span><input type="time" class="en" value="' + timeVal(en) + '" aria-label="End"><b class="len"></b>' +
+      '<div class="bt-row"><label>How long</label><input type="text" class="len" maxlength="12" placeholder="46m, 1h 30m" title="Type the time you worked, like 46m or 1h 30m: the times follow by themselves" aria-label="How long" value="' + dur(en - s) + '"><span>on</span><input type="date" class="day" value="' + dayVal(s) + '" aria-label="Day"><input type="time" class="st" value="' + timeVal(s) + '" aria-label="Start"><span>–</span><input type="time" class="en" value="' + timeVal(en) + '" aria-label="End">' +
       '<input type="text" class="note" maxlength="500" placeholder="Note (optional)" value="' + esc(e ? e.description : "") + '"></div>' +
       '<div class="bt-row"><button type="button" class="primary" data-a="save">Save</button><button type="button" data-a="cancel">Cancel</button>' +
       (e ? "" : '<button type="button" data-a="startnow" title="Start a timer on this task now (built-in or ClickUp, as set above)">▶ Start timer now</button>') +
@@ -287,9 +288,28 @@
     slot.scrollIntoView({ block: "nearest" });
     const f = slot.querySelector(".bt-form");
     const day = f.querySelector(".day"), st = f.querySelector(".st"), en = f.querySelector(".en"), len = f.querySelector(".len"), task = f.querySelector(".task");
-    const span = () => { const s = at(day.value, st.value); let x = at(day.value, en.value); if (x <= s) x += DAY; len.textContent = "= " + dur(x - s); return [s, x]; };
-    [day, st, en].forEach((i) => { i.addEventListener("input", span); i.addEventListener("change", span); });
-    span();
+    const span = () => { const s = at(day.value, st.value); let x = at(day.value, en.value); if (x <= s) x += DAY; return [s, x]; };
+    let fromSet = false;
+    // The typed length sets the times. An existing entry keeps its start, unless it would then end in the future.
+    const byLength = () => {
+      const ms = window.PcmDurMs(len.value);
+      if (!(ms > 0) || ms > 12 * 3600000) return;
+      if (e) {
+        const now = new Date().setSeconds(0, 0);
+        if (at(day.value, st.value) + ms > now) { day.value = dayVal(now - ms); st.value = timeVal(now - ms); }
+        en.value = timeVal(at(day.value, st.value) + ms);
+        return;
+      }
+      const r = window.PcmTimeFit(ms, day.value, fromSet && st.value, en.value);
+      if (r) { st.value = r[0]; en.value = r[1]; }
+    };
+    const byTimes = () => { const [s, x] = span(); if (x > s) len.value = dur(x - s); };
+    for (const ev of ["input", "change"]) {
+      len.addEventListener(ev, byLength);
+      en.addEventListener(ev, byTimes);
+      day.addEventListener(ev, () => { if (!e) byLength(); });
+      st.addEventListener(ev, () => { fromSet = true; if (e) byTimes(); else if (st.value) byLength(); });
+    }
     const pickTask = () => {
       const v = task.value.trim();
       const hit = tasks.find((t) => t.name === v) || tasks.find((t) => t.id === v || v.endsWith("/t/" + t.id));
@@ -303,6 +323,8 @@
     f.querySelector('[data-a="save"]').onclick = async () => {
       const t = pickTask();
       if (!t) { say("Pick a task from the list (or paste its ClickUp link).", "err", fmsg); return; }
+      const ms = window.PcmDurMs(len.value);
+      if (!(ms > 0) || (ms > 12 * 3600000 && !e)) { say(ms > 0 ? "12 hours at most." : "Type how long, like 46m or 1h 30m.", "err", fmsg); len.focus(); return; }
       const [s, x] = span();
       if (x > Date.now() + 60000) { say("The end is in the future.", "err", fmsg); return; }
       say("Saving…", "", fmsg);

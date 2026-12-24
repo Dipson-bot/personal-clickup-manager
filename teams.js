@@ -14,33 +14,15 @@
   const dayStart = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
   // A task due in a week is on time if it's done within that week: late only after its week's Friday (a weekend due day is its own end).
   const weekEnd = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); const g = d.getDay(); d.setDate(d.getDate() + (g >= 1 && g <= 5 ? 5 - g : 0) + 1); return d.getTime(); };
-  function periodRange(kind, now) {
-    const today = new Date(dayStart(now));
-    // Overall: the last three calendar months, this one included (ClickUp reads stay a sensible size)
-    if (kind === "all") return { from: new Date(today.getFullYear(), today.getMonth() - 2, 1).getTime(), to: new Date(today.getFullYear(), today.getMonth() + 1, 1).getTime() - 1 };
-    if (kind === "month") {
-      const a = new Date(today.getFullYear(), today.getMonth(), 1), b = new Date(today.getFullYear(), today.getMonth() + 1, 1);
-      return { from: a.getTime(), to: b.getTime() - 1 };
-    }
-    const mon = new Date(today); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
-    if (kind === "last") mon.setDate(mon.getDate() - 7);
-    const sat = new Date(mon); sat.setDate(sat.getDate() + 5); // team rule: Monday starts the week, Friday ends it
-    return { from: mon.getTime(), to: sat.getTime() - 1 };
-  }
-  // The period before (for the trend): last week / the week before / last month.
-  function prevRange(kind, now) {
-    const r = periodRange(kind, now);
-    if (kind === "all") return null; // no "before" for overall
-    if (kind === "month") { const d = new Date(r.from); d.setDate(0); return periodRange("month", d.getTime()); }
-    return periodRange("week", r.from - 7 * DAY + 12 * H);
-  }
+  const periodRange = (kind, now) => PcmFair.periodRange(kind, now), prevRange = (kind, now) => PcmFair.prevRange(kind, now);
+  const ymd = (ts) => { const d = new Date(ts); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   // Working days from `from` up to today (or the period's end, if that's earlier).
-  function workdaysSoFar(from, to, now, isOff) {
+  function workdaysSoFar(from, to, now, isOff, isHalf) { // a half day for the office counts 0.5
     let n = 0;
     const end = Math.min(to, now);
     for (let d = new Date(from); d.getTime() <= end; d.setDate(d.getDate() + 1)) {
       const g = d.getDay();
-      if (g !== 0 && g !== 6 && !(isOff && isOff(d.getTime()))) n++;
+      if (g !== 0 && g !== 6 && !(isOff && isOff(d.getTime()))) n += isHalf && isHalf(d.getTime()) ? 0.5 : 1;
     }
     return n;
   }
@@ -52,10 +34,13 @@
   }
   const NONE = "_none"; // the "Unassigned" row
   const ofPerson = (t, uid) => (uid === NONE ? !t.who.length : t.who.includes(String(uid)));
-  function blank() { return { due: 0, done: 0, onTime: 0, late: 0, est: 0, estDone: 0, tracked: 0, trackedKnown: true, target: 0 }; }
-  function addTask(s, t, now) {
+  function blank() { return { due: 0, done: 0, onTime: 0, late: 0, est: 0, estDone: 0, files: 0, fileOk: 0, tracked: 0, trackedKnown: true, target: 0, plan: 0, extra: 0 }; }
+  // Finished after its due week. For one person on a shared task: by their own last day on it, so a teammate closing it late isn't theirs.
+  const doneLateBy = (t, uid) => !!(t.done && t.due && t.closed && t.closed >= weekEnd(t.due)) && !(uid && t.last && t.last[uid] && t.last[uid] < weekEnd(t.due));
+  function addTask(s, t, now, uid) {
     s.due++; s.est += t.est;
-    if (t.done) { s.done++; s.estDone += t.est; if (!t.closed || !t.due || t.closed < weekEnd(t.due)) s.onTime++; }
+    if (t.file) { s.files++; if (t.file === 1) s.fileOk++; } // finished tasks that have a File line, and those with a link in it
+    if (t.done) { s.done++; s.estDone += t.est; if (!doneLateBy(t, uid)) s.onTime++; }
     else if (isLate(t, now)) s.late++;
   }
   const key = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -135,13 +120,22 @@
     const merged = new Map(); for (const t of [].concat((data && data.tasks) || [], (data && data.projTasks) || [])) if (!merged.has(t.id)) merged.set(t.id, t);
     const now = opt.now, tasks = cleanTasks([...merged.values()]), tracked = data && data.tracked;
     const projTasks = cleanTasks(data && data.projTasks), projLists = data && data.projLists;
-    const days = workdaysSoFar(opt.from, opt.to, now, opt.isOff), perDay = opt.targetMs || 7 * H;
+    const perDay = opt.targetMs || 7 * H;
+    // someone's own leave: a day off for them alone, half a day for a half-day leave
+    const lvOn = (uid, d) => { const l = opt.leave && opt.leave[uid]; if (!l || !l.length) return null; const k = ymd(d); return l.find((e) => k >= e.f && k <= e.t) || null; };
     const person = (uid) => {
-      const s = blank();
-      for (const t of tasks) if (t.who.includes(uid)) addTask(s, t, now);
+      const off = (d) => { const lv = lvOn(uid, d); return !!(opt.isOff && opt.isOff(d)) || !!(lv && !lv.h); }, half = (d) => !!(opt.isHalf && opt.isHalf(d)) || !!lvOn(uid, d);
+      const days = workdaysSoFar(opt.from, opt.to, now, off, half);
+      const s = blank(), own = tasks.filter((t) => t.who.includes(uid));
+      for (const t of own) addTask(s, t, now, uid);
+      // all of a week's tasks done early: the rest of that week expects no hours
+      const free = PcmFair.freeDays(own), count = workdaysSoFar(opt.from, opt.to, now, (d) => off(d) || free(d), half);
+      s.early = days - count;
       s.trackedKnown = !!tracked;
       s.tracked = tracked ? tracked[uid] || 0 : 0;
-      s.target = days * perDay;
+      s.extra = (tracked && data.extra && data.extra[uid]) || 0; // on the weekly Extra Task: no task here, but part of the week's work
+      s.target = count * perDay;
+      s.plan = workdaysSoFar(opt.from, opt.to, opt.to, off, half) * perDay; // the whole period: what its estimates should add up to
       return s;
     };
     // A task only people on no team have (the marketing team doing a client's posts) isn't the
@@ -183,12 +177,15 @@
       s.trackedKnown = !!tracked;
       s.tracked = people.reduce((a, p) => a + p.tracked, 0);
       s.target = people.reduce((a, p) => a + p.target, 0);
+      s.plan = people.reduce((a, p) => a + p.plan, 0);
+      s.extra = people.reduce((a, p) => a + p.extra, 0);
+      s.early = people.reduce((a, p) => a + p.early, 0);
       // People not on this team with tasks in its own clients' lists (another team's, or no team's), and client tasks with
       // nobody on them. Sharing a task with a member elsewhere (another team's client, an internal list) doesn't list them.
       const ext = new Map(), inClients = new Set(projects.flatMap((pj) => pj.tasks.map((t) => t.id)));
       for (const t of mine.filter((x) => inClients.has(x.id))) { if (!t.who.length) ext.set(NONE, "Unassigned"); t.who.forEach((u, i) => { if (!tm.members.includes(u) && !ext.has(u)) ext.set(u, (t.people || [])[i] || ""); }); }
       const extPeople = [...ext].map(([uid, name]) => {
-        const ps = blank(); for (const t of mine) if (inClients.has(t.id) && ofPerson(t, uid)) addTask(ps, t, now);
+        const ps = blank(); for (const t of mine) if (inClients.has(t.id) && ofPerson(t, uid)) addTask(ps, t, now, uid);
         const home = teams.find((o) => o.id !== tm.id && (o.members || []).includes(uid));
         return { uid, name, ext: true, home: home ? home.name : "", ...ps, trackedKnown: false };
       }).sort((a, b) => (a.uid === NONE) - (b.uid === NONE) || b.due - a.due);
@@ -196,7 +193,7 @@
     });
     const totalEst = out.reduce((a, t) => a + t.est, 0);
     out.forEach((t) => { t.share = totalEst ? t.est / totalEst : 0; });
-    return { teams: out, totalEst, workdays: days };
+    return { teams: out, totalEst, workdays: workdaysSoFar(opt.from, opt.to, now, opt.isOff, opt.isHalf) };
   }
   // A team's people = the team list + the ClickUp user group with its name ("Team C"; "Global" = "Global pool"), so someone
   // added in ClickUp counts without editing the list. People in a group that matches no team are "outside" (not counted).
@@ -237,7 +234,41 @@
   // team list, or a busy account): twenty times the read, at most an hour.
   const EVERY = ["auto", "2", "10", "60"];
   const everyMs = (pick, readMs) => (pick === "auto" || !EVERY.includes(pick) ? Math.min(60, Math.max(10, (Number(readMs) || 0) * 20 / 60000)) : Number(pick)) * 60000;
-  globalThis.PcmTeamsCalc = { everyMs, movePerson, withGroups, ofPerson, periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate };
+  // Overall, 0-100, from a person's (or team's) own tasks, so having many tasks is no advantage by itself. A part with
+  // nothing to go on (tracked time not visible, no File lines) is left out and the rest fill the 100.
+  // A task still open is counted only once it is late (after its due week's Friday): the week isn't over before that.
+  // Estimates are a guide for planning (Planned), never part of it; they only settle equal scores (gapOf).
+  const SCORE = [["Tasks done", 35], ["On time", 30], ["File link added", 20], ["Tracked", 15]];
+  function scoreOf(x) {
+    const judged = x.done + (x.late || 0);
+    if (!judged) return { v: -1, got: [], tip: x.due ? "Nothing finished or late yet: open tasks don't count until their due week is over" : "No tasks due in this period" };
+    const cap = (a, b) => Math.min(1, a / b);
+    const got = [x.done / judged, x.done ? x.onTime / x.done : null, x.files ? x.fileOk / x.files : null, x.trackedKnown && x.target ? cap(x.tracked, x.target) : null];
+    let sum = 0, of = 0;
+    got.forEach((g, i) => { if (g != null) { sum += g * SCORE[i][1]; of += SCORE[i][1]; } });
+    return { v: Math.round((sum / of) * 100), got, tip: SCORE.map(([n, w], i) => n + " " + (got[i] == null ? "not counted" : Math.round(got[i] * 100) + "%") + " (counts " + w + ")").join(" · ") + (x.due > judged ? " · " + (x.due - judged) + " still open, not late: not counted" : "") };
+  }
+  // Equal scores: who planned and tracked the full target (within 3%; leave, half days and events lower it) comes first,
+  // then the smaller gap between the hours planned and tracked, so estimating far more than the work took can't lead.
+  // Days that don't count (still to come, or after finishing the week early) scale the plan down too.
+  // { ms, planned, by, reached, tie }: by = the plan for the days that count, when that is what was compared; tie is 0 (no gap) down to -1, a part of the target so a person with leave compares fairly.
+  function gapOf(x) {
+    if (!x.trackedKnown) return { ms: null, reached: false, tie: -0.99 };
+    const planned = (x.est || 0) + (x.extra || 0), tr = x.tracked || 0, plan = x.plan || 0, tg = x.target || 0;
+    const by = plan && tg < plan ? planned * tg / plan : planned, part = Math.abs(by - tr) < Math.abs(planned - tr), ms = Math.abs((part ? by : planned) - tr);
+    const okP = planned >= plan * 0.97, okT = tr >= tg * 0.97, short = Math.max(0, plan * 0.97 - planned) + Math.max(0, tg * 0.97 - tr), f = (ms + short) / (plan || tr || 36e5);
+    return { ms, planned, by: part ? by : null, okP, okT, reached: !short, tie: (short ? -0.5 : 0) - 0.49 * f / (1 + f) };
+  }
+  // Each part of the score as points of the 100 (null: not counted).
+  function pointsOf(x) { const g = scoreOf(x).got, of = SCORE.reduce((a, [, w], i) => a + (g[i] == null ? 0 : w), 0); return SCORE.map(([n, w], i) => ({ n, of: g[i] == null ? null : w * 100 / of, v: g[i] == null ? null : g[i] * w * 100 / of })); }
+  // What put a above b: { by: "score" (part = where most of it came from) | "target" | "gap" | "close" | "same" }.
+  function whyOver(a, b) {
+    const sa = scoreOf(a), sb = scoreOf(b), ga = gapOf(a), gb = gapOf(b);
+    if (sa.v !== sb.v) { const pa = pointsOf(a), pb = pointsOf(b), d = pa.map((p, i) => (p.v == null || pb[i].v == null ? 0 : p.v - pb[i].v)), m = Math.max(...d); return { by: "score", part: m > 0 ? pa[d.indexOf(m)].n : "" }; }
+    if (ga.tie === gb.tie) return { by: "same" };
+    return { by: ga.reached !== gb.reached ? "target" : ga.reached ? "gap" : "close" };
+  }
+  globalThis.PcmTeamsCalc = { pointsOf, whyOver, gapOf, scoreOf, everyMs, movePerson, withGroups, ofPerson, periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate };
   if (typeof document === "undefined") return; // node test
 
   // ---- page ----
@@ -247,7 +278,16 @@
   const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   // A person's round picture from ClickUp, their initials behind it (no picture, or it doesn't load).
   const badPics = new Set();
-  const pic = (uid, name, cls) => { const u = uid !== NONE && data && data.pics && data.pics[uid]; return '<span class="tm-av' + (cls ? " " + cls : "") + '">' + esc(uid === NONE ? "–" : initials(name)) + (u && !badPics.has(u) ? '<img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : "") + "</span>"; };
+  // Active now: a green dot on their picture (ClickUp, else Slack, else their extension; hover says which). Grey = not now.
+  let pres = {}, presAsk = 0;
+  const dot = (uid) => { const p = pres[uid]; return p ? '<i class="tm-on' + (p.on ? " on" : "") + '" role="img" aria-label="' + esc(p.label) + '"></i>' : ""; };
+  function readPres() {
+    if (!seen() || Date.now() - presAsk < 115000) return;
+    const people = roster().filter((m) => m.name).map((m) => ({ id: String(m.id), name: m.name })); if (!people.length) return;
+    presAsk = Date.now();
+    ask({ type: "TEAM_PRESENCE", people }, 60000).then((r) => { if (r && r.ok && JSON.stringify(r.map) !== JSON.stringify(pres)) { pres = r.map || {}; if (seen() && !edit && (!document.activeElement || document.activeElement.tagName !== "SELECT")) paint(); } });
+  }
+  const pic = (uid, name, cls) => { const u = uid !== NONE && data && data.pics && data.pics[uid]; return '<span class="tm-av' + (cls ? " " + cls : "") + '"' + (pres[uid] ? ' title="' + esc((name || nameOf(uid)) + " · " + pres[uid].label) + '"' : "") + ">" + esc(uid === NONE ? "–" : initials(name)) + (u && !badPics.has(u) ? '<img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : "") + dot(uid) + "</span>"; };
   const stack = (ppl, max) => '<span class="tm-faces" title="' + esc(ppl.map((p) => p[1]).join(", ")) + '">' + ppl.slice(0, max).map((p) => pic(p[0], p[1])).join("") + (ppl.length > max ? '<span class="tm-av more">+' + (ppl.length - max) + "</span>" : "") + "</span>";
   const whoOf = (x) => (x.who || []).map((u, k) => [String(u), (x.people || [])[k] || nameOf(u)]);
   const chips = (key, cur, list) => '<div class="td-chips" role="group">' + list.map(([k, l, n, tip]) => '<button type="button" data-' + key + '="' + k + '" class="' + (cur === k ? "on" : "") + '" aria-pressed="' + (cur === k) + '"' + (tip ? ' title="' + esc(tip) + '"' : "") + ">" + esc(l) + " <span>" + n + "</span></button>").join("") + "</div>";
@@ -263,11 +303,22 @@
   const pName = (pp) => (pp.uid === NONE ? "Unassigned" : roster().some((x) => String(x.id) === String(pp.uid)) || !pp.name ? nameOf(pp.uid) : pp.name);
   const nameOf = (uid) => { const m = roster().find((x) => String(x.id) === String(uid)); return m ? m.name || m.email || "User " + uid : "User " + uid; };
   const targetMs = () => { try { const h = Number(optClickup && optClickup.targetHours); return (h > 0 ? h : 7) * H; } catch (e) { return 7 * H; } };
+  const isHalf = (ts) => { try { return !!window.PcmCalendar.isHalfDay(ts); } catch (e) { return false; } };
   const isOff = (ts) => { try { return !!(window.PcmCalendar && window.PcmCalendar.isHoliday(ts)); } catch (e) { return false; } };
+
+  // Everyone's leave from the team hub (dates only), plus my own from Settings › My leave.
+  let hubLeave = {}, myLv = [];
+  const readMyLv = (s) => { myLv = ((s && s.myLeave) || []).filter((e) => e && e.from); };
+  try { chrome.storage.local.get("settings").then((g) => readMyLv(g.settings)).catch(() => {}); chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.settings) readMyLv(c.settings.newValue); }); } catch (e) {}
+  function leaveMap() {
+    const mine = myLv, me = data && data.me != null ? String(data.me) : "";
+    return me && mine.length ? { ...hubLeave, [me]: mine.map((e) => ({ f: e.from, t: e.to || e.from, ...(e.half ? { h: e.half } : {}) })).concat(hubLeave[me] || []) } : hubLeave;
+  }
 
   let host = null, teams = null, period = localStorage.getItem("teamsPeriod") || "week", data = null, busy = false, err = "";
   let ihOpen = {}; try { ihOpen = JSON.parse(localStorage.getItem("teamsIhOpen") || "{}") || {}; } catch (e) {} // a team's In-house section shown
-  let extOpen = {}; try { extOpen = JSON.parse(localStorage.getItem("teamsExtOpen") || "{}") || {}; } catch (e) {} // "Not on this team" shown, per team
+  const prjOpen = {}; // side by side: a team's finished projects shown
+  let extOpen = {}; try { extOpen = JSON.parse(localStorage.getItem("teamsExtOpen2") || "{}") || {}; } catch (e) {} // "Not on this team" shown, per team
   let moveMsg = "", dragP = null;
   let edit = null, open = {}, saveMsg = "", paste = null, prevData = null, drill = null, detail = null;
   let sortBy = {}, tables = {}, summaryText = "", exportRows = [], copyMsg = "", warnMsg = "", repBusy = "", teamsNow = [], smSites = [], baseline = {};
@@ -277,7 +328,7 @@
   let cardsView = (VIEWS.find((v) => v[0] === localStorage.getItem("teamsView")) || VIEWS[0])[0];
   let backTo = null; // the all-clients view a client was opened from: { range, cmp, metric, y, name }
   let mvDir = {}; // Key insights: "down" | "up" picked by hand, per view
-  let hist = {}, projOpen = "", projPerson = "", personOpen = "", glance = "", pane = "over", pFilter = "all", cFilter = "all", tkQ = "", tkC = "", tkP = "", trafExport = [], dailyExport = [];
+  let hist = {}, projOpen = "", projPerson = "", personOpen = "", pcTab = "", glance = "", pane = "over", pFilter = "all", cFilter = "all", tkQ = "", tkC = "", tkP = "", trafExport = [], dailyExport = [];
   const roTasks = new Map(), roOpen = new Set(); // person panel rows: their task (row._cuTask) and the descriptions shown
   let shared = { source: "local", by: "", at: 0 }, hubAdmin = false;
   if (!PERIODS.some((p) => p[0] === period)) period = "week";
@@ -289,16 +340,18 @@
     const [g, hub, info] = await Promise.all([chrome.storage.local.get("pcmTeams"), ask({ type: "TEAMS_SHARED", force: !!force }, 30000), ask({ type: "HUB_INFO" }, 15000)]);
     hubAdmin = !!(info && info.ok && (info.adminKey || (info.me && (info.me.role === "admin" || info.me.role === "owner"))));
     try { localStorage.setItem("teamsHubAdmin", hubAdmin ? "1" : ""); } catch (e) {}
+    if (hub && hub.leave) hubLeave = hub.leave;
     // 4. The team hub's list is everyone's; this browser's own list is only the fallback.
     if (hub && hub.ok && Array.isArray(hub.teams) && hub.teams.length) { teams = JSON.parse(JSON.stringify(hub.teams)); shared = { source: "hub", by: hub.by || "", at: hub.setAt || 0 }; }
     else { teams = (g.pcmTeams && Array.isArray(g.pcmTeams.teams)) ? g.pcmTeams.teams : []; shared = { source: "local", by: "", at: 0, hubOk: !!(hub && hub.ok) }; }
-    teams.forEach(norm);
+    teams = PcmFair.foldInhouse(teams); teams.forEach(norm);
     if (settle(teams) && shared.source === "local") chrome.storage.local.set({ pcmTeams: { teams, at: Date.now() } });
   }
   const cleanTeam = (t) => ({ id: t.id, name: String(t.name || "").trim() || "Team", color: t.color, members: [...new Set(t.members.map(String))], pending: t.pending || [], projects: [...new Set((t.projects || []).map((p) => String(p).trim()).filter(Boolean))], out: [...new Set((t.out || []).map(String))] });
   let hubKeepsOut = true;
   // Saves the team list (this browser, and the team hub for its admins). true, or the message to show.
   async function persistTeams(clean) {
+    clean = PcmFair.foldInhouse(clean);
     await chrome.storage.local.set({ pcmTeams: { teams: clean, at: Date.now() } });
     if (hubAdmin) {
       const r = await ask({ type: "TEAMS_SHARED", put: true, teams: clean }, 60000);
@@ -318,11 +371,12 @@
     for (const t of list) t.pending = t.pending.filter((n) => { const id = resolveName(n, all); if (!id) return true; if (!t.members.includes(id)) t.members.push(id); moved = true; return false; });
     return moved;
   }
-  let every = localStorage.getItem("teamsEvery") || "auto", readMs = 0, triedAt = 0;
+  let every = localStorage.getItem("teamsEvery") || "auto", readMs = 0, triedAt = 0, freshAt = 0; // freshAt: a pressed Refresh just finished, say so for 4 seconds
   if (!EVERY.includes(every)) every = "auto";
   // While the tab is on screen: read again when the numbers are older than the choice, behind everything else that asks ClickUp.
   const seen = () => !!host && host.isConnected && host.offsetParent !== null && !document.hidden;
   function tick() {
+    readPres();
     if (!seen() || busy || edit || !teams || !teams.length || !data || !data.at) return;
     const old = Date.now() - Math.max(data.at, triedAt);
     if (old >= everyMs(every, readMs)) fetchData(false, true); else if (!document.activeElement || document.activeElement.tagName !== "SELECT") paint(); // a list you have open stays open; "Updated 4 min ago" moves on
@@ -340,7 +394,7 @@
   async function fetchData(force, timed) {
     const { ids, projects } = who();
     askedFor = JSON.stringify([ids, projects, period]);
-    if (!ids.length && !projects.length) { data = null; return paint(); }
+    if (!ids.length && !projects.length) { data = null; busy = false; return paint(); }
     const r = periodRange(period, Date.now()), pr = prevRange(period, Date.now()), want = period;
     busy = true; err = "";
     const asked = Date.now();
@@ -355,7 +409,7 @@
     const res = await ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: r.from, to: r.to, force: !!force, bg: !!timed, maxAge: everyMs(every, readMs) - 5000 }, 600000);
     if (want !== period) return;
     busy = false; triedAt = Date.now();
-    if (res && res.ok) { if (res.at >= asked) readMs = res.at - asked; if (!data || !(res.at < data.at)) data = res; }
+    if (res && res.ok) { if (force) { freshAt = Date.now(); setTimeout(paint, 4100); } if (res.at >= asked) readMs = res.at - asked; if (!data || !(res.at < data.at)) data = res; }
     else if (!timed) err = res && res.reason === "not-configured" ? "Connect ClickUp first (ClickUp setup)." : ((res && res.error) || "Couldn't read ClickUp.");
     paint();
     // 5. The period before, for the ▲▼ trend: it hardly changes, so a timed update leaves it alone.
@@ -372,9 +426,9 @@
 
   function viewHtml() {
     const r = periodRange(period, Date.now());
-    const E = eff(), st = teamStats(E.teams, data, { from: r.from, to: r.to, now: Date.now(), targetMs: targetMs(), isOff, outside: E.outside });
+    const E = eff(), st = teamStats(E.teams, data, { from: r.from, to: r.to, now: Date.now(), targetMs: targetMs(), isOff, isHalf, leave: leaveMap(), outside: E.outside });
     const pr = prevRange(period, Date.now());
-    const pst = prevData && pr ? teamStats(E.teams, prevData, { from: pr.from, to: pr.to, now: Date.now(), targetMs: targetMs(), isOff, outside: E.outside }) : null;
+    const pst = prevData && pr ? teamStats(E.teams, prevData, { from: pr.from, to: pr.to, now: Date.now(), targetMs: targetMs(), isOff, isHalf, leave: leaveMap(), outside: E.outside }) : null;
     const fmtD = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: period === "month" || period === "all" ? undefined : "short", month: "short", day: "numeric" });
     // 6. Per-person numbers and tracked time: only for an Admin token holder or a hub admin.
     const seePeople = canSeePeople();
@@ -386,14 +440,14 @@
     const pHead = cardsView === "side" ? "" : '<div class="tm-p tm-ph"><span></span><span></span><span class="tm-pv">Done</span><span class="tm-pv">%</span><span class="tm-pv">Tracked</span></div>';
     const pRow = (pp, id, color, tot, tn, o) => { const nm = o.nm || nameOf(pp.uid), q = pct(pp.done, pp.due);
       const tip = pp.done + " of their own " + pp.due + " tasks done (" + q + "%). By estimated time: " + hrs(pp.estDone) + " of " + hrs(pp.est) + "." + (tot ? " That is " + pct(pp.done, tot) + "% of all tasks " + tn + " finished." : "");
-      if (cardsView === "side") return '<div class="tm-p' + (o.ext ? " ext" : "") + '"' + (o.drag || "") + '>' + pic(pp.uid, nm) + '<button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(id) + '" title="' + esc(o.title || "Show " + nm + "’s tasks") + '">' + esc(nm) + (pp.home && o.ext ? " <small>" + esc(pp.home) + "</small>" : "") + "</button>" + bar(q, color) +
-        '<span class="tm-pv" title="' + esc(tip) + '">' + pp.done + "/" + pp.due + '</span><span class="tm-pv" title="' + esc(tip) + '">' + (pp.due ? q + "%" : "—") + "</span>" +
-        (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(id) + '" title="' + esc("Show " + nm + "’s tasks") + '">' + pp.late + " late</button>" : '<span class="chip c-good">on track</span>') +
-        '<span class="tm-pv" title="Tracked time">' + (!o.ext && pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span></div>";
+      if (cardsView === "side") { const left = pp.due - pp.done, who = ' data-person="' + esc(pp.uid) + '" data-tid="' + esc(id) + '"', st = !pp.due ? ["", "—", "No tasks in this period"] : pp.late ? ["bad", pp.late + " late", pp.late + " late, " + left + " left in all"] : left ? ["", left + " left", left + " still to do, none late"] : ["ok", "✓", "All done"];
+        return '<div class="tm-p' + (o.ext ? " ext" : "") + '"' + (o.drag || "") + '>' + pic(pp.uid, nm) + '<button type="button" class="tm-pn"' + who + ' title="' + esc(o.title || "Show " + nm + "’s tasks") + '">' + esc(nm) + '</button><button type="button" class="tm-lf ' + st[0] + '"' + who + ' title="' + esc(st[2]) + '">' + st[1] + '</button><small title="' + esc(tip) + '">' + pp.done + "/" + pp.due + " done" + (!o.ext && pp.trackedKnown ? " · " + hrs(pp.tracked) + " tracked" : "") + (o.ext && pp.home ? " · " + esc(pp.home) : "") + "</small>" + bar(q, color) + "</div>"; }
       return '<div class="tm-p' + (o.ext ? " ext" : "") + '"' + (o.drag || "") + '>' + pic(pp.uid, nm) + '<span class="tm-pw"><button type="button" class="tm-pn" data-person="' + esc(pp.uid) + '" data-tid="' + esc(id) + '" title="' + esc(o.title || "Show " + nm + "’s tasks") + '">' + esc(nm) + "</button>" + (pp.home && o.ext ? "<small>" + esc(pp.home) + "</small>" : "") +
         (pp.late ? '<button type="button" class="chip c-bad" data-person="' + esc(pp.uid) + '" data-tid="' + esc(id) + '" title="' + esc("Show " + nm + "’s tasks") + '">' + pp.late + " late</button>" : "") + "</span>" +
         '<span class="tm-pv" title="' + esc(tip) + '">' + pp.done + "/" + pp.due + '</span><b class="tm-pv" title="' + esc(tip) + '">' + (pp.due ? q + "%" : "—") + '</b><span class="tm-pv">' + (!o.ext && pp.trackedKnown ? hrs(pp.tracked) : "—") + "</span>" + bar(q, color) + "</div>"; };
-    const dg = (uid, from) => (canDrag ? ' draggable="true" data-dragp="' + esc(uid) + '" data-from="' + esc(from) + '" title="Drag to another team, In-house or Not on this team"' : "");
+    // Side by side: who still has work first (late, then most left), the finished ones after, by name.
+    const byLeft = (l) => (cardsView !== "side" ? l : l.slice().sort((a, b) => b.late - a.late || (b.due - b.done) - (a.due - a.done) || (b.due > 0) - (a.due > 0) || pName(a).localeCompare(pName(b))));
+    const dg = (uid, from) => (canDrag ? ' draggable="true" data-dragp="' + esc(uid) + '" data-from="' + esc(from) + '" title="Drag to another team or Not on this team"' : "");
     // "In-house A": the company's own work done by Team A people, shown inside Team A's card in its own
     // section and kept out of Team A's numbers (a team of its own in the data, so it is counted apart).
     const ihKid = new Map(), ihKids = new Set();
@@ -405,7 +459,7 @@
         (k.projects.length ? '<div class="tm-prj"><span class="tm-pl">Projects</span>' + k.projects.map((pj) => '<span class="tm-pj' + (!pj.found ? " nf" : pj.late ? " late" : pj.due && pj.done === pj.due ? " ok" : "") + '">' + esc(pj.name) + " " + pj.done + "/" + pj.due + "</span>").join("") + "</div>" : "") +
         k.people.map((pp) => pRow(pp, k.id, t.color, k.done, "In-house", { drag: dg(pp.uid, k.id) })).join("")) + "</div>";
     };
-    if (detail) { const dt = st.teams.find((x) => x.id === detail.tid); if (dt) return detailHtml(dt, pst && pst.teams.find((x) => x.id === dt.id), trend, r); detail = null; }
+    if (detail) { const dt = st.teams.find((x) => x.id === detail.tid); if (dt) return detailHtml(dt, pst && pst.teams.find((x) => x.id === dt.id), r); detail = null; }
     const others = data && teams.some((t) => t.members.some((u) => String(u) !== data.me));
     let h = '<div class="tm-dist ip-card"><div class="tm-ch"><h3>How the work is spread</h3><span class="ip-meta">Estimated hours of tasks due ' + fmtD(r.from) + " – " + fmtD(r.to) + "</span></div>";
     const visT = st.teams.filter((t) => !ihKids.has(t)), visEst = visT.reduce((a, t) => a + t.est, 0);
@@ -414,7 +468,7 @@
       h += '<div class="tm-legend">' + visT.map((t) => '<span><i style="background:' + t.color + '"></i>' + esc(t.name) + " <b>" + hrs(t.est) + "</b> <em>" + pct(t.est, visEst) + "%</em></span>").join("") + "</div>";
     } else h += '<p class="ip-meta" style="margin:6px 0 0">' + (busy ? "Reading ClickUp…" : "No estimated tasks due in this period yet.") + "</p>";
     h += "</div>";
-    if (others && !data.admin && seePeople) h += '<div class="tm-note">Only tasks you can see are counted, and other people\'s tracked time needs the workspace Admin token: <b>ClickUp setup › Admin API token</b>.</div>';
+    if (others && !data.admin && seePeople) h += '<div class="tm-note">Only tasks you can see are counted, and other people\'s tracked time needs the workspace Admin token: <b>ClickUp setup › Connection › Admin API token</b>.</div>';
     if (teams.length > 1 && cardsView !== "wide" && cardsView !== "side") return h + '<div class="tm-all' + (!data ? " tm-wait" : "") + '">' + allHtml(cardsView, st.teams) + "</div>";
     h += '<div class="tm-grid' + (cardsView === "side" ? " side" : "") + (!data ? " tm-wait" : "") + '">' + (() => { const card = (t) => {
       const ihk = ihKid.get(t.id), extP = ihk ? t.extPeople.filter((pp) => !ihk.members.includes(pp.uid)) : t.extPeople;
@@ -431,14 +485,18 @@
           '<button type="button" class="tm-st" data-drill="todo" data-tid="' + esc(t.id) + '" title="Open the team page at Still to do"><span>Work done ›</span><b>' + hrs(t.estDone) + '</b><em>of ' + hrs(t.est) + " estimated</em></button>" +
         "</div>" +
         (dOpen("late") ? drillHtml(t.tasks.filter((x) => isLate(x, Date.now())), "No late tasks") : "") +
-        (t.projects.length ? '<div class="tm-prj"><span class="tm-pl">Projects</span>' + t.projects.map((pj) => '<button type="button" class="tm-pj' + (!pj.found ? " nf" : pj.late ? " late" : pj.due && pj.done === pj.due ? " ok" : "") + (dOpen("proj", pj.name) ? " on" : "") + '" data-drill="proj" data-tid="' + esc(t.id) + '" data-key="' + esc(pj.name) + '"' + (pj.found ? ' data-clientp="' + esc(pj.name) + '"' : "") + ' title="' + esc(pj.name) + ": " + (!pj.found ? "no ClickUp list with this name - in ✎ Edit teams rename it, or write it as Name = ClickUp list name" : pj.due ? pj.done + " of " + pj.due + " done" + (pj.late ? ", " + pj.late + " late" : "") + " - click for the tasks" : "nothing due in this period") + '">' + esc(pj.name) + (pj.due ? " <b>" + pj.done + "/" + pj.due + "</b>" : "") + "</button>").join("") + "</div>" : "") +
+        (t.projects.length ? '<div class="tm-prj"><span class="tm-pl">Projects</span>' + ((one) => { if (cardsView !== "side") return t.projects.map(one).join("");
+          // Side by side: the unfinished ones, most left first; finished, nothing due and not found behind one button.
+          const left = (pj) => (pj.found ? pj.due - pj.done : 0), todo = t.projects.filter((pj) => left(pj) > 0).sort((a, b) => b.late - a.late || left(b) - left(a)), rest = t.projects.filter((pj) => !todo.includes(pj)), fin = rest.filter((pj) => pj.due).length, sh = !!prjOpen[t.id] || rest.some((pj) => dOpen("proj", pj.name));
+          return todo.map(one).join("") + (rest.length ? '<button type="button" class="tm-pj tm-pjx" data-prjx="' + esc(t.id) + '" aria-expanded="' + sh + '" title="' + esc(rest.map((pj) => pj.name).join(", ")) + '">' + (fin ? "✓ " + fin + " finished" : "") + (fin && rest.length > fin ? " · " : "") + (rest.length > fin ? rest.length - fin + " with no tasks" : "") + (sh ? " ▾" : " ▸") + "</button>" + (sh ? rest.map(one).join("") : "") : "");
+        })((pj) => '<button type="button" class="tm-pj' + (!pj.found ? " nf" : pj.late ? " late" : pj.due && pj.done === pj.due ? " ok" : "") + (dOpen("proj", pj.name) ? " on" : "") + '" data-drill="proj" data-tid="' + esc(t.id) + '" data-key="' + esc(pj.name) + '"' + (pj.found ? ' data-clientp="' + esc(pj.name) + '"' : "") + ' title="' + esc(pj.name) + ": " + (!pj.found ? "no ClickUp list with this name - in ✎ Edit teams rename it, or write it as Name = ClickUp list name" : pj.due ? pj.done + " of " + pj.due + " done" + (pj.late ? ", " + pj.late + " late" : "") + " - click for the tasks" : "nothing due in this period") + '">' + esc(pj.name) + (pj.due ? " <b>" + (cardsView === "side" && pj.done < pj.due ? (pj.late ? pj.late + " late" : pj.due - pj.done + " left") : pj.done + "/" + pj.due) + "</b>" : "") + "</button>") + "</div>" : "") +
         ((pj) => (pj ? drillHtml(pj.tasks, "Nothing due for " + pj.name + " in this period") : ""))(t.projects.find((pj) => dOpen("proj", pj.name))) +
         (t.pending && t.pending.length ? '<div class="tm-pend">Not found in ClickUp: ' + esc(t.pending.join(", ")) + " - add them in ✎ Edit teams.</div>" : "") +
         (seePeople ? '<button type="button" class="tm-tog" data-open="' + esc(t.id) + '" aria-expanded="' + isOpen + '">' + (isOpen ? "▾" : "▸") + " People</button>" : "") +
-        (isOpen ? '<div class="tm-people"><div class="tm-dz" data-drop="in" data-tid="' + esc(t.id) + '">' + (t.people.length ? pHead + t.people.map((pp) => {
+        (isOpen ? '<div class="tm-people"><div class="tm-dz" data-drop="in" data-tid="' + esc(t.id) + '">' + (t.people.length ? pHead + byLeft(t.people).map((pp) => {
           return pRow(pp, t.id, t.color, t.done, t.name, { drag: dg(pp.uid, t.id) });
         }).join("") : '<p class="ip-meta">No people yet - ✎ Edit teams.</p>') + "</div>" +
-          '<div class="tm-dz' + (extP.length ? "" : " empty") + '" data-drop="out" data-tid="' + esc(t.id) + '">' + (extP.length ? '<button type="button" class="tm-exth" data-extopen="' + esc(t.id) + '" aria-expanded="' + !!extOpen[t.id] + '" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team. Click to show or hide them.">' + (extOpen[t.id] ? "▾" : "▸") + " Not on this team · " + extP.length + "</button>" + (!extOpen[t.id] ? "" : extP.map((pp) => {
+          '<div class="tm-dz' + (extP.length ? "" : " empty") + '" data-drop="out" data-tid="' + esc(t.id) + '">' + (extP.length ? '<button type="button" class="tm-exth" data-extopen="' + esc(t.id) + '" aria-expanded="' + !!extOpen[t.id] + '" title="People who aren\'t on this team but have tasks in its clients\' lists this period. Their tasks count for this team. Click to show or hide them.">' + (extOpen[t.id] ? "▾" : "▸") + " Not on this team · " + extP.length + (cardsView === "side" && !extOpen[t.id] ? stack(extP.map((pp) => [pp.uid, pName(pp)]), 5) : "") + "</button>" + (!extOpen[t.id] ? "" : byLeft(extP).map((pp) => {
             const nm = pName(pp);
             return pRow(pp, t.id, t.color, t.done, t.name, { ext: true, nm, drag: pp.uid === NONE ? "" : dg(pp.uid, ""), title: nm + (pp.uid === NONE ? "" : " (" + (pp.home ? "on " + pp.home : "not on a team") + ")") + " - show the tasks for this team" });
           }).join("")) : '<div class="tm-dzh">Drop here to take them off ' + esc(t.name) + "</div>") + "</div>" + ihHtml(t) + "</div>" : "") +
@@ -452,7 +510,7 @@
 
   // A team opened in full (click its card): the numbers, why on time is what it is,
   // what's late, what's next, and the same split by project and by person.
-  function detailHtml(t, pt, trend, r) {
+  function detailHtml(t, pt, r) {
     const now = Date.now(), seePeople = canSeePeople();
     const dd = (ts) => (ts ? new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
     const endOf = (x) => weekEnd(x.due);
@@ -493,9 +551,8 @@
     if (seePeople && t.trackedKnown && t.target && tp < 80) tips.push("Tracked time is " + tp + "% of the daily target so far (" + hrs(t.tracked) + " of " + hrs(t.target) + ").");
     if (t.skipped && t.skipped.length) { const who = top(t.skipped, (x) => x.people || []); tips.push(t.skipped.length + (t.skipped.length === 1 ? " task" : " tasks") + " in this team's clients' lists " + (t.skipped.length === 1 ? "is" : "are") + " not counted: only people on no team (such as the marketing team) are on " + (t.skipped.length === 1 ? "it" : "them") + (seePeople && who.length ? " (" + who.map((a) => a[0]).join(", ") + ")" : "") + ". Add a person to a team (Edit teams) to count their work."); }
     if (!tips.length || (tips.length === 1 && t.skipped && t.skipped.length)) tips.push(t.due ? "Everything due is done on time. Nothing to fix." : "Nothing is due for this team in this period.");
-    const tile = (label, big, sub, cls, jump) => '<button type="button" class="td-tile" data-jump="' + jump + '" title="Show the details"><span>' + label + '</span><b class="' + (cls || "") + '">' + big + "</b>" + (sub ? "<em>" + sub + "</em>" : "") + "</button>";
     const pbtn = (pj, c) => (pj.found ? { ...c, h: '<button type="button" class="td-numbtn" data-projtasks="' + esc(pj.name) + '" title="Show the tasks behind this number">' + c.h + "</button>" } : c);
-    const dlOf = (l) => l.filter((x) => x.done && x.due && x.closed && x.closed >= endOf(x)), noFile = (l) => l.some((x) => x.file === 2);
+    const dlOf = (l, uid) => l.filter((x) => doneLateBy(x, uid)), noFile = (l) => l.some((x) => x.file === 2);
     const cLook = (pj) => pj.late > 0 || dlOf(pj.tasks).length > 0 || noFile(pj.tasks), cOpen = (pj) => pj.done < pj.due;
     const cKinds = [["all", "All clients", t.projects.length], ["look", "Needs a look", t.projects.filter(cLook).length, "Late work, work finished late, or a finished task with no link in File"], ["open", "Work left", t.projects.filter(cOpen).length, "Tasks of this period not done yet"], ["done", "All done", t.projects.filter((pj) => pj.due && !cOpen(pj)).length]];
     const cShow = t.projects.filter((pj) => cFilter === "look" ? cLook(pj) : cFilter === "open" ? cOpen(pj) : cFilter === "done" ? pj.due && !cOpen(pj) : true);
@@ -512,14 +569,14 @@
     const po = projOpen && t.projects.find((x) => x.name === projOpen);
     const projPanel = !po ? "" : (() => {
       const isMine = (x, uid) => (uid === NONE ? !(x.who && x.who.length) : (x.who || []).map(String).includes(String(uid)));
-      const ALL = po.tasks, L = projPerson ? ALL.filter((x) => isMine(x, projPerson)) : ALL, dl = L.filter((x) => x.done && x.due && x.closed && x.closed >= endOf(x)), lo = L.filter((x) => isLate(x, now)), td = L.filter((x) => !x.done && !isLate(x, now)), ok = L.filter((x) => x.done && !dl.includes(x));
+      const ALL = po.tasks, L = projPerson ? ALL.filter((x) => isMine(x, projPerson)) : ALL, dl = L.filter((x) => doneLateBy(x, projPerson)), lo = L.filter((x) => isLate(x, now)), td = L.filter((x) => !x.done && !isLate(x, now)), ok = L.filter((x) => x.done && !dl.includes(x));
       const { grp } = roKit({ row, endOf, dd, daysLate, projOf, now });
       // Everyone with a task of this client in the period (from the tasks Teams already read: no ClickUp call).
       const known = t.people.concat(t.extPeople), by = new Map();
       for (const x of ALL) (x.who && x.who.length ? x.who : [NONE]).forEach((uid, k) => {
         const m = by.get(uid) || { uid, name: "", n: 0, done: 0, late: 0, dl: 0 }; by.set(uid, m);
         m.name = m.name || (uid === NONE ? "No one assigned" : ((o) => (o ? pName(o) : ""))(known.find((o) => String(o.uid) === String(uid))) || (x.people || [])[k] || "Someone");
-        m.n++; if (x.done) m.done++; if (isLate(x, now)) m.late++; if (x.done && x.due && x.closed && x.closed >= endOf(x)) m.dl++;
+        m.n++; if (x.done) m.done++; if (isLate(x, now)) m.late++; if (doneLateBy(x, uid)) m.dl++;
       });
       const ppl = [...by.values()].sort((a, b) => b.n - a.n);
       const pick = projPerson ? ppl.find((m) => String(m.uid) === String(projPerson)) || null : null;
@@ -530,7 +587,7 @@
         grp("Late, still open", lo, "Nothing overdue.") + grp("Still to do", td, "Nothing else due.") + grp("Done late", dl, "None - every finished task was on time.") + grp("Done on time", ok, "Nothing finished yet.", true) + "</section>";
     })();
     const tasksOf = new Map(t.people.concat(t.extPeople).map((p) => [p, t.tasks.filter((x) => ofPerson(x, p.uid))]));
-    const pLook = (p) => p.late > 0 || dlOf(tasksOf.get(p)).length > 0 || noFile(tasksOf.get(p)), pAll = t.people.concat(t.extPeople);
+    const pLook = (p) => p.late > 0 || dlOf(tasksOf.get(p), p.uid).length > 0 || noFile(tasksOf.get(p)), pAll = t.people.concat(t.extPeople);
     const pKinds = [["all", "Everyone", pAll.length], ["team", "This team", t.people.length], ["ext", "Helping out", t.extPeople.length, "Not on this team, but with tasks in its clients' lists"], ["look", "Needs a look", pAll.filter(pLook).length, "Late work, work finished late, or a finished task with no link in File"], ["open", "Work left", pAll.filter((p) => p.done < p.due).length, "Tasks of this period not done yet"]];
     const pShow = pAll.filter((p) => pFilter === "team" ? !p.ext : pFilter === "ext" ? p.ext : pFilter === "look" ? pLook(p) : pFilter === "open" ? p.done < p.due : true);
     const pPanel = seePeople && personOpen ? personPanel(t, { row, endOf, dd, daysLate, projOf, now }) : "";
@@ -538,9 +595,10 @@
       pShow.map((pp) => {
         const nm = pName(pp), L = tasksOf.get(pp), isOpen = personOpen === String(pp.uid), tag = pp.ext ? (pp.uid === NONE ? "no one assigned" : pp.home ? "on " + pp.home : "not on a team") : "";
         const nc = new Set(L.map(projOf).filter(Boolean)).size;
+        const pgo = (k, c) => (c.v === -1 ? c : { ...c, h: '<button type="button" class="td-link td-go" data-person="' + esc(pp.uid) + '" data-pcgo="' + PCGO[k][0] + '" title="' + esc(nm + ": " + PCGO[k][1]) + '">' + c.h + "</button>" });
         return { ext: !!pp.ext, cls: (isOpen ? "sel" : "") + (pp.ext ? " ext" : ""), under: isOpen ? pPanel : "", cells: { name: { v: nm, t: nm + (tag ? " (" + tag + ")" : ""), h: '<button type="button" class="td-link td-who" aria-expanded="' + isOpen + '" data-person="' + esc(pp.uid) + '" title="Show ' + esc(nm) + '’s tasks"><i class="td-chev" aria-hidden="true">▸</i>' + pic(pp.uid, nm, "big") + '<span class="td-nm">' + esc(nm) + "<small>" + esc([tag, nc + (nc === 1 ? " client" : " clients")].filter(Boolean).join(" · ")) + "</small></span></button>" },
-          done: progCell(pp.done, pp.due), left: numCell(pp.due - pp.done - pp.late), late: numCell(pp.late, true), dl: numCell(dlOf(L).length, true), on: onCell(pp.onTime, pp.done), file: fileCell(L),
-          tr: { v: pp.trackedKnown ? pp.tracked : -1, t: pp.trackedKnown ? hrs(pp.tracked) : "", h: pp.trackedKnown ? '<span class="td-prog sm" title="' + pct(pp.tracked, pp.target) + '% of the daily target so far"><i style="width:' + Math.min(100, pct(pp.tracked, pp.target)) + '%"></i></span><b>' + hrs(pp.tracked) + "</b>" + (pp.target ? ' <span class="ip-meta">of ' + hrs(pp.target) + "</span>" : "") : '<span class="ip-meta">—</span>' } } };
+          done: pgo("done", progCell(pp.done, pp.due)), left: pgo("left", numCell(pp.due - pp.done - pp.late)), late: pgo("late", numCell(pp.late, true)), dl: pgo("on", numCell(dlOf(L, pp.uid).length, true)), on: pgo("on", onCell(pp.onTime, pp.done)), file: pgo("fl", fileCell(L)),
+          tr: pgo("tr", { v: pp.trackedKnown ? pp.tracked : -1, t: pp.trackedKnown ? hrs(pp.tracked) : "", h: pp.trackedKnown ? '<span class="td-prog sm" title="' + pct(pp.tracked, pp.target) + '% of the daily target so far"><i style="width:' + Math.min(100, pct(pp.tracked, pp.target)) + '%"></i></span><b>' + hrs(pp.tracked) + "</b>" + (pp.target ? ' <span class="ip-meta">of ' + hrs(pp.target) + "</span>" : "") : '<span class="ip-meta">—</span>' }) } };
       }), { tools: chips("pfilter", pFilter, pKinds), split: "Helping out: not on this team, but with tasks in its clients' lists", none: "No one matches this filter." }) : "";
     const others = teamsNow.filter((x) => x.id !== t.id), part = (k) => '<div class="td-pane" role="tabpanel" data-part="' + k + '"' + (pane === k ? "" : " hidden") + ">";
     summaryText = [t.name + " · " + PERIODS.find((x) => x[0] === period)[1] + " (" + dd(r.from) + " – " + dd(r.to) + ")",
@@ -556,16 +614,7 @@
       '<div class="td-top"><span class="tm-dot"></span><h3>' + esc(t.name) + '</h3><span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + " · " + esc(PERIODS.find((x) => x[0] === period)[1]) + " (" + dd(r.from) + " – " + dd(r.to) + ") · Esc goes back</span>" + "</div>" +
       '<div class="td-panes" role="tablist" aria-label="Parts of this page">' + PANES.map(([k, l]) => { const n = { tasks: t.tasks.length, clients: t.projects.length, people: seePeople ? t.people.length : 0 }[k];
         return '<button type="button" role="tab" data-pane="' + k + '" class="' + (pane === k ? "on" : "") + '" aria-selected="' + (pane === k) + '">' + esc(l) + (n ? " <span>" + n + "</span>" : "") + (k === "tasks" && lateOpen.length ? ' <em title="Late and still open">' + lateOpen.length + " late</em>" : "") + "</button>"; }).join("") + "</div>" +
-      part("over") + '<div class="td-tiles">' +
-        tile("Done", p + "%", t.done + " of " + t.due + " tasks " + trend(p, pt ? pct(pt.done, pt.due) : 0, pt && pt.due && t.due), "", "done") +
-        tile("On time", t.done ? on + "%" : "—", t.onTime + " of " + t.done + " done on time " + trend(on, pt ? pct(pt.onTime, pt.done) : 0, pt && pt.done && t.done), "c-" + (t.done ? tone(on) : "mut"), "ontime") +
-        tile("Late, still open", String(lateOpen.length), "past their due week", lateOpen.length ? "c-bad" : "c-good", "late") +
-        tile("Still to do", String(toDo.length), "due later in this period", "", "todo") +
-        tile("Tracked", seePeople && t.trackedKnown ? hrs(t.tracked) : "—", !seePeople ? "admins only" : t.trackedKnown && t.target ? "of " + hrs(t.target) + " · " + tp + "%" : "needs Admin token", "", "people") +
-        tile("Work done", hrs(t.estDone), "of " + hrs(t.est) + " estimated", "", "proj") +
-      "</div>" +
-      '<div class="td-tips' + foldCls("tips") + '" data-fold="tips"><h4>' + foldBtn("tips", "What to work on") + '</h4><ul>' + tips.map((x) => '<li class="' + (/late on average/.test(x) ? "k-dl" : /past due/.test(x) ? "k-late" : /due later/.test(x) ? "k-todo" : /Tracked/.test(x) ? "k-tr" : "k-ok") + '">' + esc(x) + "</li>").join("") + "</ul></div>" +
-      glanceHtml(t, r, { row, endOf, dd, daysLate, projOf, now }) + "</div>" +
+      part("over") + overHtml(t, r, { row, endOf, dd, daysLate, projOf, now, doneOk, doneLate, toDo, lateOpen, on, lastDone: pt && pt.due ? pct(pt.done, pt.due) : null, note: tips.find((x) => /not counted: only people on no team/.test(x)) }) + "</div>" +
       part("tasks") + tkBar + sec("ontime", "Done late", "why on time is " + (t.done ? on + "%" : "—") + ": finished after the due week (Friday)", F(doneLate), tkNone("None - every finished task was on time.")) +
       sec("late", "Late, still open", "past the due week and not done", F(lateOpen), tkNone("Nothing overdue.")) +
       sec("todo", "Still to do", "due later in this period", F(toDo), tkNone("Nothing else due."), !tkOn && doneLate.length + lateOpen.length > 0) +
@@ -592,26 +641,16 @@
     if (box) box.classList.toggle("td-folded", folds.includes(id));
     b.setAttribute("aria-expanded", String(!folds.includes(id)));
   });
-  // Overall, 0-100, from a person's (or team's) own tasks, so having many tasks is no advantage by itself. A part with
-  // nothing to go on (nothing done yet, no estimates, tracked time not visible) is left out and the rest fill the 100.
-  const SCORE = [["Tasks done", 35], ["On time", 25], ["Finished hours", 20], ["Tracked", 20]];
-  function scoreOf(x) {
-    if (!x.due) return { v: -1, tip: "No tasks due in this period" };
-    const cap = (a, b) => Math.min(1, a / b);
-    const got = [x.done / x.due, x.done ? x.onTime / x.done : null, x.target && x.est ? cap(x.estDone, x.target) : null, x.trackedKnown && x.target ? cap(x.tracked, x.target) : null];
-    let sum = 0, of = 0;
-    got.forEach((g, i) => { if (g != null) { sum += g * SCORE[i][1]; of += SCORE[i][1]; } });
-    return { v: Math.round((sum / of) * 100), tip: SCORE.map(([n, w], i) => n + " " + (got[i] == null ? "not counted" : Math.round(got[i] * 100) + "%") + " (counts " + w + ")").join(" · ") };
-  }
   // Ways to rank the People and Compare lists: [column, button, what it means].
-  const RANKS = [["score", "Overall", "Score out of 100: tasks done 35, on time 25, finished estimated hours against the daily target 20, tracked time against the daily target 20. Hover a score for its parts."],
-    ["n", "Most tasks", "Most tasks due in this period; the same number: more done first."], ["done", "Tasks done", "Most tasks finished; the same number: the higher % done first."],
-    ["p", "% done", "Share of their own tasks finished; the same %: more tasks done first."], ["on", "On time", "Share of finished tasks done by the end of their due week; the same %: more tasks on time first."],
-    ["tr", "Tracked", "Most hours tracked."], ["est", "Work done", "Most estimated hours finished."]];
+  const RANKS = [["score", "Overall", "Score out of 100: tasks done 35, on time 30, File link added on finished tasks 20, tracked time against the daily target 15. Holidays, half days, leave and days after finishing the week early expect fewer hours or none. Planned (the estimates of their tasks, plus the time spent on their Extra Task) isn't scored, but settles equal scores: first who planned and tracked the full target (about 7h a day), then the smallest gap between planned and tracked. Hover a score for its parts."],
+    ["done", "Tasks done", "Most tasks finished; the same number: the higher % done first."],
+    ["p", "% done", "Share of their own tasks finished; the same %: the higher Overall first."], ["on", "On time", "Share of finished tasks done by the end of their due week; the same %: the higher Overall first."],
+    ["tr", "Tracked", "Most hours tracked."]];
   const RANKED = ["allpeople", "allteams"], RANK0 = () => ({ k: "score", dir: -1 });
-  let byTeam = false;
+  let byTeam = false, rankOpen = "", teamAs = "cards"; // by team: cards side by side, or one table
+  try { if (localStorage.getItem("tmTeamAs") === "table") teamAs = "table"; } catch (e) {}
   try { byTeam = localStorage.getItem("tmByTeam") === "1"; } catch (e) {}
-  RANKED.forEach((id) => { try { const s = JSON.parse(localStorage.getItem("tmRank-" + id) || "null"); sortBy[id] = s && s.k && (s.dir === 1 || s.dir === -1) ? s : RANK0(); } catch (e) { sortBy[id] = RANK0(); } });
+  RANKED.forEach((id) => { try { const s = JSON.parse(localStorage.getItem("tmRank-" + id) || "null"); sortBy[id] = s && s.k && s.k !== "n" && s.k !== "fl" && s.k !== "est" && (s.dir === 1 || s.dir === -1) ? s : RANK0(); } catch (e) { sortBy[id] = RANK0(); } });
   function setSort(id, s) {
     if (s) sortBy[id] = s; else if (RANKED.includes(id)) sortBy[id] = RANK0(); else delete sortBy[id];
     if (RANKED.includes(id)) try { localStorage.setItem("tmRank-" + id, JSON.stringify(sortBy[id])); } catch (e) {}
@@ -620,13 +659,83 @@
   const none = (c) => c.v === -1;
   const cmpCells = (x, y, dir) => (typeof x.v === "string" ? x.v.localeCompare(y.v) * dir || (y.v2 || 0) - (x.v2 || 0) : none(x) !== none(y) ? none(x) - none(y) : ((x.v - y.v) || ((x.v2 || 0) - (y.v2 || 0))) * dir);
   // The # column: the place from the best, whichever way the list is turned; only a real tie shares a place.
-  // Names and "Late, open" (more isn't better) are just counted from the top.
+  // Names, the number of tasks and "Late, open" (more isn't better) are just counted from the top.
   function number(rows, s) {
     rows.forEach((r, i) => {
-      const c = r.cells[s.k], plain = typeof c.v === "string" || s.k === "late";
+      const c = r.cells[s.k], plain = typeof c.v === "string" || s.k === "late" || s.k === "n";
       const n = plain ? i + 1 : none(c) ? 0 : 1 + rows.filter((o) => cmpCells(o.cells[s.k], c, -1) < 0).length;
-      r.cells.no = { v: n, t: n ? String(n) : "", h: n ? '<span class="td-no' + (!plain && n <= 3 ? " top" : "") + '">' + n + "</span>" : '<span class="ip-meta">—</span>' };
+      r.cells.no = { v: n, t: n ? String(n) : "", h: n ? '<span class="td-no' + (!plain && n <= 3 ? " top" : "") + '">' + (!plain && n <= 3 && r.cls !== "grp" ? medal(n) : n) + "</span>" : '<span class="ip-meta">—</span>' };
     });
+  }
+  // Gold, silver and bronze for the first three places.
+  const medal = (n) => '<svg class="td-medal m' + n + '" viewBox="0 0 28 34" role="img" aria-label="Place ' + n + '"><path class="r1" d="M6 0h7l4 13h-7z"/><path class="r2" d="M22 0h-7l-4 13h7z"/><circle cx="14" cy="21" r="12"/><circle class="in" cx="14" cy="21" r="9"/><text x="14" y="25.5" text-anchor="middle">' + n + "</text></svg>";
+  // The gap in words, so nobody has to guess what was compared with what.
+  const gapSay = (x, g) => (g.by == null ? hrs(g.planned) + " planned" : hrs(g.planned) + " planned in all, " + hrs(g.by) + " of it for the days counted so far") + ", " + hrs(x.tracked) + " tracked: a gap of " + hrs(g.ms);
+  // The parts of the score as little bars, as wide as each part counts.
+  const scoreBar = (s) => '<span class="td-sb" aria-hidden="true">' + SCORE.map(([, w], i) => '<i style="flex:' + w + '"' + (s.got[i] == null ? ' class="no"' : "") + '><i style="width:' + Math.round((s.got[i] || 0) * 100) + '%"></i></i>').join("") + "</span>";
+  // A short burst over the first three, once a day for the same three in the same order: 24 dots moved by the graphics
+  // card for under two seconds, then removed. Nothing keeps running, and it is off with Celebrations or reduced motion.
+  let cheered = "", cheerOn = false;
+  try { chrome.storage.local.get("settings").then((g) => { cheerOn = !(g.settings && g.settings.celebrations === false); }).catch(() => {}); } catch (e) {}
+  function podCheer() {
+    const pod = host.querySelector(".pod"); if (!pod || !cheerOn || busy || !data || document.hidden) return;
+    const id = [new Date().toDateString(), period, ...[...pod.querySelectorAll(".pod-c")].map((c) => c.dataset.rankp + ":" + (/ g(\d)/.exec(c.className) || [])[1])].join("|");
+    if (cheered === id) return;
+    const r = pod.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > innerHeight) return; // not in sight yet: when it is
+    cheered = id;
+    let last = {}; try { last = JSON.parse(localStorage.getItem("podCheerDay") || "{}") || {}; } catch (e) {}
+    if (last[period] === id) return;
+    last[period] = id; try { localStorage.setItem("podCheerDay", JSON.stringify(last)); } catch (e) {}
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const box = document.createElement("div"); box.setAttribute("aria-hidden", "true"); box.style.cssText = "position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:50;contain:strict";
+    const col = ["#f5b301", "#aab4c4", "#cd7f32", "#6366f1", "#16a34a", "#ec4899"];
+    [...pod.querySelectorAll(".pod-c")].forEach((c, n) => { const b = c.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + 46;
+      for (let i = 0; i < 8; i++) { const d = document.createElement("i"), a = Math.PI * (1.1 + 0.8 * (i / 7)), go = 90 + (i * 37 % 60);
+        d.style.cssText = "position:absolute;left:" + x + "px;top:" + y + "px;width:7px;height:" + (i % 2 ? 7 : 11) + "px;border-radius:" + (i % 2 ? "50%" : "2px") + ";opacity:0;background:" + col[(i + n) % col.length];
+        d.animate([{ transform: "translate(0,0)", opacity: 1 }, { transform: "translate(" + Math.cos(a) * go + "px," + Math.sin(a) * go + "px) rotate(160deg)", opacity: 1, offset: .3, easing: "ease-in-out" }, { transform: "translate(" + Math.cos(a) * go * 1.15 + "px," + (Math.sin(a) * go + 70) + "px) rotate(300deg)", opacity: 1, offset: .75 }, { transform: "translate(" + Math.cos(a) * go * 1.25 + "px," + (Math.sin(a) * go + 130) + "px) rotate(420deg)", opacity: 0 }], { duration: 4500, delay: 500 + n * 350 });
+        box.append(d); } });
+    document.body.append(box); setTimeout(() => box.remove(), 6000);
+  }
+  function podiumHtml(rows, s) {
+    const top = rows.filter((r) => r.pp && r.cells.no.v && r.cells.no.v <= 3).slice(0, 3), rk = RANKS.find((x) => x[0] === s.k);
+    if (top.length < 3 || !rk || s.dir > 0) return "";
+    return '<div class="pod">' + top.map((r, i) => { const pp = r.pp, sc = scoreOf(pp), gp = gapOf(pp), nm = pName(pp), c = r.cells;
+      return '<button type="button" class="pod-c p' + (i + 1) + " g" + c.no.v + (rankOpen === String(pp.uid) ? " on" : "") + '" style="--tc:' + r.tc + '" data-rankp="' + esc(pp.uid) + '" aria-expanded="' + (rankOpen === String(pp.uid)) + '" title="Show ' + esc(nm) + '’s tasks">' + medal(c.no.v) + '<span class="pod-av">' + pic(pp.uid, nm) + "</span>" +
+        '<span class="pod-n">' + esc(nm) + '</span><span class="tm-tn"><i></i>' + esc(r.team) + '</span><span class="pod-v"><b>' + esc(c[s.k].t) + "</b> " + (s.k === "score" ? "of 100" : s.k === "p" ? "done" : esc(rk[1].toLowerCase())) + "</span>" + scoreBar(sc) +
+        '<span class="pod-s"><span><b>' + pp.done + "/" + pp.due + "</b> done</span><span><b>" + (pp.done ? pct(pp.onTime, pp.done) + "%" : "—") + "</b> on time</span>" + (pp.trackedKnown ? "<span><b>" + hrs(pp.tracked) + "</b> tracked</span>" : "") + (gp.ms != null ? '<span class="pod-g" title="' + esc(gapSay(pp, gp) + ". With equal scores, the smaller gap is ahead") + '"><b>' + hrs(gp.ms) + "</b> gap</span>" : "") + "</span></button>"; }).join("") + "</div>";
+  }
+  // By team, as cards next to each other: the team's place and numbers, then its people ranked. rows: a team row, its people, the next team row...
+  function teamCards(rows, s) {
+    const k = RANKS.some((x) => x[0] === s.k) ? s.k : "score", unit = { score: "of 100", p: "done", on: "on time", tr: "tracked", done: "done" }[k], val = (r) => r.cells[k].t || "—", st = (r, c, l) => (r.cells[c].t ? "<span><b>" + esc(r.cells[c].t) + "</b> " + l + "</span>" : "");
+    const teams = []; rows.forEach((r) => { if (r.cls === "grp") teams.push({ h: r, l: [] }); else if (teams.length) teams[teams.length - 1].l.push(r); });
+    const open = rows.find((r) => r.under);
+    return '<div class="tc-g">' + teams.map(({ h, l }) => '<article class="tc" style="--tc:' + h.tc + '"><header>' + (h.cells.no.v ? '<span class="tc-no" title="Place ' + h.cells.no.v + '">' + h.cells.no.v + "</span>" : "") + '<div class="tc-t">' + h.cells.name.h + h.cells.team.h + '</div><span class="tc-v"><b>' + esc(val(h)) + "</b> " + unit + "</span></header>" + (h.x && scoreOf(h.x).v >= 0 ? scoreBar(scoreOf(h.x)) : "") +
+      '<div class="tc-s"><span><b>' + h.x.done + "/" + h.x.due + "</b> done</span>" + st(h, "on", "on time") + st(h, "tr", "tracked") + (h.x.late ? '<span class="c-bad"><b>' + h.x.late + "</b> late</span>" : "") + "</div><ol>" +
+      l.map((r) => { const pp = r.pp, nm = pName(pp), n = r.cells.no.v, on = rankOpen === String(pp.uid), sc = scoreOf(pp);
+        return '<li><button type="button" class="tc-p' + (/\bme\b/.test(r.cls) ? " me" : "") + (on ? " on" : "") + '" data-rankp="' + esc(pp.uid) + '" aria-expanded="' + on + '" title="Show ' + esc(nm) + '’s tasks"><span class="tc-m">' + (n && n <= 3 ? medal(n) : n || "—") + "</span>" + pic(pp.uid, nm) + '<span class="tc-n"><b>' + esc(nm) + (/\bme\b/.test(r.cls) ? '<span class="td-you">You</span>' : "") + "</b><small>" + (pp.due ? pp.done + "/" + pp.due + " done" : "no tasks") + (pp.trackedKnown ? " · " + hrs(pp.tracked) + " tracked" : "") + (pp.late ? ' · <em class="c-bad">' + pp.late + " late</em>" : "") + "</small>" + (sc.v < 0 ? "" : scoreBar(sc)) + '</span><span class="tc-x">' + esc(val(r)) + "</span></button></li>"; }).join("") + "</ol></article>").join("") + "</div>" + (open ? '<div class="tc-u" style="--tc:' + open.tc + '">' + open.under + "</div>" : "");
+  }
+  // 💡 Why this order?: one person (or team) next to the one they are compared with, in bars. whyAt = { id, k: who }.
+  let whyAt = null;
+  const whyKey = (r) => String((r.pp && r.pp.uid) || (r.x && r.x.id) || "");
+  function whyHtml(id, rows) {
+    const l = rows.filter((r) => r.cells.no.v && (r.pp || r.x)).sort((a, b) => a.cells.no.v - b.cells.no.v); if (!l.length) return "";
+    const at = Math.max(0, l.findIndex((r) => whyKey(r) === whyAt.k)), A = l[at], B = l[at ? at - 1 : 1], nm = (r) => r.cells.name.t, X = (r) => r.pp || r.x, first = !at;
+    const chips = '<div class="wy-l" role="group" aria-label="Whose place">' + l.map((r) => '<button type="button" data-whyp="' + esc(whyKey(r)) + '" class="' + (r === A ? "on" : "") + '" aria-pressed="' + (r === A) + '" style="--tc:' + r.tc + '"><i>' + r.cells.no.v + "</i>" + esc(nm(r)) + "</button>").join("") + "</div>";
+    const done = (h) => '<div class="wy" id="td-why"><div class="wy-h"><b>Why this order?</b><span class="ip-meta">Pick anyone to see what put them there.</span><button type="button" class="ip-btn sm" data-why="' + id + '">✕ Close</button></div>' + chips + h + "</div>";
+    if (!B) return done("");
+    const up = first ? A : B, dn = first ? B : A, w = whyOver(X(up), X(dn)), ga = gapOf(X(A)), gb = gapOf(X(B)), sa = scoreOf(X(A)).v, sb = scoreOf(X(B)).v, n1 = (v) => String(Math.round(v * 10) / 10);
+    const said = { score: "has the higher score" + (w.part ? ", mostly from " + w.part.toLowerCase() : ""), target: "planned and tracked the full target", gap: "has the smaller gap between planned and tracked", close: "came closer to the full target and to their plan", same: "" }[w.by];
+    const say = w.by === "same" ? "<b>" + esc(nm(A)) + "</b> and <b>" + esc(nm(B)) + "</b> are exactly equal, so they share place " + A.cells.no.v + "." : "<b>" + esc(nm(up)) + "</b> is ahead of <b>" + esc(nm(dn)) + "</b>: " + (w.by === "score" ? "" : "the same score, but ") + esc(nm(up)) + " " + esc(said) + ".";
+    const bar = (cls, v, of, txt) => '<span class="wy-b ' + cls + '"><i><i style="width:' + Math.max(0, Math.min(100, of ? v / of * 100 : 0)) + '%"></i></i><em>' + txt + "</em></span>";
+    const pa = pointsOf(X(A)), pb = pointsOf(X(B)), pts = (cls, p) => (p.v == null ? '<span class="wy-b ' + cls + ' no"><i></i><em>not counted</em></span>' : bar(cls, p.v, p.of, "<b>" + n1(p.v) + "</b> of " + n1(p.of)));
+    const step = (n, t, on, h) => '<div class="wy-s' + (on ? " on" : "") + '"><p><i>' + n + "</i><b>" + t + "</b>" + (on ? "<em>decides</em>" : "") + "</p>" + h + "</div>";
+    const mark = (r, g) => { const x = X(r), li = (ok, t) => '<li class="' + (ok ? "ok" : "bad") + '">' + (ok ? "✓ " : "✕ ") + t + "</li>"; return '<div class="wy-c"><small>' + esc(nm(r)) + "</small>" + (g.ms == null ? '<ul><li class="bad">Tracked time not visible</li></ul>' : "<ul>" + li(g.okP, "Planned <b>" + hrs(g.planned) + "</b> of " + hrs(x.plan)) + li(g.okT, "Tracked <b>" + hrs(x.tracked) + "</b> of " + hrs(x.target)) + "</ul>") + "</div>"; };
+    const most = Math.max(...[[A, ga], [B, gb]].flatMap(([r, g]) => (g.ms == null ? [0] : [g.by == null ? g.planned : g.by, X(r).tracked || 0])), 1);
+    const gap = (r, g, cls) => '<div class="wy-c"><small>' + esc(nm(r)) + "</small>" + (g.ms == null ? "" : bar(cls + " pl", g.by == null ? g.planned : g.by, most, "<b>" + hrs(g.by == null ? g.planned : g.by) + "</b> planned" + (g.by == null ? "" : " so far")) + bar(cls, X(r).tracked || 0, most, "<b>" + hrs(X(r).tracked) + "</b> tracked") + '<span class="wy-g">Gap <b>' + hrs(g.ms) + "</b></span>") + "</div>";
+    return done('<p class="wy-say" role="status">' + say + '</p><div class="wy-k" style="--tc:' + A.tc + '"><span><i class="a"></i>' + esc(nm(A)) + '</span><span><i class="b"></i>' + esc(nm(B)) + "</span></div>" +
+      '<div class="wy-g3" style="--tc:' + A.tc + '">' + step(1, "Score", w.by === "score", '<div class="wy-t"><b>' + sa + '</b><span>of 100</span><b class="b">' + sb + "</b></div>" + pa.map((p, i) => '<div class="wy-p"><small>' + p.n + "</small>" + pts("a", p) + pts("b", pb[i]) + "</div>").join("")) +
+      (sa !== sb ? "" : step(2, "Same score: was the full target reached?", w.by === "target" || w.by === "close", '<div class="wy-2">' + mark(A, ga) + mark(B, gb) + "</div>") + step(3, "Still equal: the smaller gap wins", w.by === "gap", '<div class="wy-2">' + gap(A, ga, "a") + gap(B, gb, "b") + "</div>")) + "</div>" +
+      '<p class="ip-meta">The target is about 7h a day. Leave, half days, holidays, and days after finishing the week early lower it. Estimates never change the score itself.</p>');
   }
   // Compare, People and Projects: every team in one sortable table. An In-house team follows its own team.
   function allHtml(view, all) {
@@ -636,28 +745,35 @@
     const txt = (v, h) => ({ v, t: v, h: h || esc(v) });
     const team = (t) => txt(t.name, '<span class="tm-tn"><i></i>' + esc(t.name) + "</span>");
     const link = (attrs, inner, tip) => '<button type="button" class="td-link" ' + attrs + ' title="' + esc(tip) + '">' + inner + "</button>";
+    const planCell = (x, some) => { const c = time(x.est + (x.extra || 0), some, x.plan); return { ...c, v2: x.estDone, h: x.extra ? '<span title="' + esc(hrs(x.est) + " estimated for tasks + " + hrs(x.extra) + " spent on the Extra Task") + '">' + c.h + "</span>" : c.h }; };
     // The numbers of a person or a team, the same columns for both; v2 settles equal values.
-    const nums = (x) => { const s = scoreOf(x), some = x.due ? 1 : 0;
-      return { score: { v: s.v, v2: x.done, t: s.v < 0 ? "" : String(s.v), h: s.v < 0 ? '<span class="ip-meta" title="' + esc(s.tip) + '">—</span>' : '<b class="td-score" title="' + esc(s.tip) + '">' + s.v + "</b>" },
+    const nums = (x) => { const s = scoreOf(x), gp = gapOf(x), sv = s.v < 0 ? s.v : s.v + gp.tie, some = x.due ? 1 : 0;
+      if (s.v >= 0 && gp.ms != null) s.tip += " · Equal scores: " + (gp.reached ? "planned and tracked the full target" : "under the target in planned or tracked hours") + ", " + gapSay(x, gp);
+      return { score: { v: s.v, v2: gp.tie, t: s.v < 0 ? "" : String(s.v), h: s.v < 0 ? '<span class="ip-meta" title="' + esc(s.tip) + '">—</span>' : '<span class="td-sc" title="' + esc(s.tip) + '"><b class="td-score">' + s.v + "</b>" + scoreBar(s) + "</span>" },
         n: { ...numCell(x.due), v2: x.done }, done: { v: some ? x.done : -1, v2: some && x.done / x.due, t: String(x.done), h: '<span class="td-mini"><i style="width:' + pct(x.done, x.due) + '%"></i></span>' + x.done },
-        p: { ...share(x.done, x.due), v2: x.done }, on: { ...onCell(x.onTime, x.done), v2: x.onTime }, late: numCell(x.late, true), tr: time(x.tracked, x.trackedKnown, x.target), est: { ...time(x.estDone, some, x.est), v2: x.est } }; };
-    const COLS = [["score", "Overall"], ["n", "Tasks"], ["done", "Done"], ["p", "% done"], ["on", "On time"], ["late", "Late, open"], ["tr", "Tracked"], ["est", "Work done"]];
+        p: { ...share(x.done, x.due), v2: sv }, on: { ...onCell(x.onTime, x.done), v2: sv }, fl: { ...onCell(x.fileOk || 0, x.files), v2: sv }, late: numCell(x.late, true), tr: time(x.tracked, x.trackedKnown, x.target), est: planCell(x, some) }; };
+    const COLS = [["score", "Overall"], ["n", "Tasks"], ["done", "Done"], ["p", "% done"], ["on", "On time"], ["fl", "File link"], ["late", "Late, open"], ["tr", "Tracked"], ["est", "Planned"]];
+    // every number opens what is behind it: { column: where it goes }
+    const go = (cells, attrs, to, who) => { for (const k of Object.keys(to)) if (cells[k] && cells[k].v !== -1) cells[k] = { ...cells[k], h: '<button type="button" class="td-link td-go" ' + attrs(to[k][0]) + ' title="' + esc(who + ": " + to[k][1]) + '">' + cells[k].h + "</button>" }; return cells; };
+    const goTeam = (t) => go(nums(t), (x) => 'data-drill="' + x + '" data-tid="' + esc(t.id) + '"', { n: ["all", "open the team"], done: ["all", "open the team"], p: ["all", "open the team"], on: ["ontime", "what was finished late"], fl: ["all", "open the team"], late: ["late", "the late tasks"], tr: ["person", "time per person"], est: ["proj", "work per client"] }, t.name);
+    const goPerson = (pp) => go(nums(pp), (x) => 'data-rankp="' + esc(pp.uid) + '" data-pcgo="' + x + '"', PCGO, pName(pp));
     const teamLink = (t) => '<span class="tm-tn"><i></i>' + link('data-drill="all" data-tid="' + esc(t.id) + '"', esc(t.name), "Open " + t.name) + "</span>";
     if (view === "compare") return tableHtml("allteams", "Teams compared", "click a team to open it", [["no", "#"], ["name", "Team"]].concat(COLS, [["ppl", "People"]]),
-      list.map((t) => ({ tc: t.color, cells: { name: txt(t.name, teamLink(t)), ...nums(t), ppl: numCell(t.members.length) } })), { rank: true });
+      list.map((t) => ({ x: t, tc: t.color, cells: { name: txt(t.name, teamLink(t)), ...goTeam(t), ppl: numCell(t.members.length) } })), { rank: true });
     if (view === "people") {
       const seen = new Set(), rows = [];
-      for (const t of list) for (const pp of t.people) { if (seen.has(String(pp.uid))) continue; seen.add(String(pp.uid)); const nm = pName(pp);
-        rows.push({ tc: t.color, cells: { name: txt(nm, link('data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '"', pic(pp.uid, nm) + esc(nm), "Show " + nm + "’s tasks")), team: { ...team(t), v2: scoreOf(pp).v }, ...nums(pp) }, g: t.id }); }
-      const heads = byTeam ? list.filter((t) => rows.some((r) => r.g === t.id)).map((t) => ({ tc: t.color, cls: "grp", g: t.id, cells: { name: txt(t.name, teamLink(t)), team: txt(t.name, '<span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + "</span>"), ...nums(t) } })) : null;
-      return tableHtml("allpeople", "Everyone", "each person's own tasks · click a name for their tasks", [["no", "#"], ["name", "Person"], ["team", "Team"]].concat(COLS), rows, { rank: true, heads });
+      for (const t of list) for (const pp of t.people) { if (seen.has(String(pp.uid))) continue; seen.add(String(pp.uid)); const nm = pName(pp), isOpen = rankOpen === String(pp.uid), me = !!data && String(pp.uid) === String(data.me);
+        rows.push({ pp, team: t.name, tc: t.color, cls: (me ? "me" : "") + (isOpen ? " sel" : ""), under: isOpen ? '<div id="tm-rankcard">' + personCard(t, pp, cardCtx(t), 'data-rankp=""', true) + "</div>" : "",
+          cells: { name: txt(nm, link('data-rankp="' + esc(pp.uid) + '" aria-expanded="' + isOpen + '"', '<i class="td-chev" aria-hidden="true">▸</i>' + pic(pp.uid, nm) + esc(nm) + (me ? '<span class="td-you">You</span>' : ""), "Show " + nm + "’s tasks here")), team: { ...team(t), v2: scoreOf(pp).v + gapOf(pp).tie }, ...goPerson(pp) }, g: t.id }); }
+      const heads = byTeam ? list.filter((t) => rows.some((r) => r.g === t.id)).map((t) => ({ x: t, tc: t.color, cls: "grp", g: t.id, cells: { name: txt(t.name, teamLink(t)), team: txt(t.name, '<span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + "</span>"), ...goTeam(t) } })) : null;
+      return tableHtml("allpeople", "Everyone", "each person's own tasks · click a name for their tasks", [["no", "#"], ["name", "Person"], ["team", "Team"]].concat(COLS), rows, { rank: true, heads, podium: !byTeam });
     }
     return tableHtml("allprojects", "Every project", "late work first · click a project for its tasks, or a heading to sort", [["name", "Project"], ["team", "Team"], ["done", "Done"], ["p", "%"], ["on", "On time"], ["late", "Late, open"], ["left", "Still to do"], ["est", "Work done"]],
       list.flatMap((t) => t.projects.map((pj) => ({ t, pj }))).sort((x, y) => y.pj.late - x.pj.late || y.pj.due - x.pj.due).map(({ t, pj }) => ({ tc: t.color, cls: pj.found ? "" : "nf", cells: { name: txt(pj.name, pj.found ? link('data-clientp="' + esc(pj.name) + '" data-drill="proj" data-tid="' + esc(t.id) + '"', esc(pj.name), "Show " + pj.name + "’s tasks") : '<span title="No ClickUp list with this name">' + esc(pj.name) + "</span>"), team: team(t), done: doneCell(pj.done, pj.due), p: share(pj.done, pj.due), on: onCell(pj.onTime, pj.done), late: numCell(pj.late, true), left: numCell(pj.due - pj.done - pj.late), est: time(pj.estDone, true, pj.est) } })));
   }
   // opt.rank: a # column and the Rank by buttons; opt.heads: one row per team, its people ranked under it.
   function tableHtml(id, title, sub, cols, rows, opt) {
-    const o = opt || {}, under = (r) => (r.under ? '<tr class="td-under"><td colspan="' + cols.length + '"><div>' + r.under + "</div></td></tr>" : ""), s = o.rank && sortBy[id] && !(rows[0] && rows[0].cells[sortBy[id].k]) ? RANK0() : sortBy[id];
+    const o = opt || {}, under = (r) => (r.under ? '<tr class="td-under"' + (r.tc ? ' style="--tc:' + r.tc + '"' : "") + '><td colspan="' + cols.length + '"><div>' + r.under + "</div></td></tr>" : ""), s = o.rank && sortBy[id] && !(rows[0] && rows[0].cells[sortBy[id].k]) ? RANK0() : sortBy[id];
     const order = (l) => (s ? l.slice().sort((a, b) => cmpCells(a.cells[s.k], b.cells[s.k], s.dir)) : l);
     // first click on a heading: names A to Z, numbers highest first
     const first = (k) => (rows[0] && typeof rows[0].cells[k].v === "string" ? 1 : -1);
@@ -666,15 +782,15 @@
     else if (o.rank) number(rows, s);
     if (o.split) rows = rows.filter((r) => !r.ext).concat(rows.filter((r) => r.ext));
     const splitAt = o.split ? rows.findIndex((r) => r.ext) : -1;
-    const rk = o.rank && RANKS.find((x) => x[0] === s.k);
+    const rk = o.rank && RANKS.find((x) => x[0] === s.k), whyOn = rk && s.k === "score" && !o.heads && rows.filter((r) => r.cells.no.v).length > 1;
     const tools = o.rank ? '<div class="td-rank"><span class="ip-meta">Rank by</span><div class="td-rk" role="group" aria-label="Rank by">' + RANKS.map(([k, l, tip]) => '<button type="button" data-rankby="' + id + ":" + k + '" class="' + (s.k === k ? "on" : "") + '" aria-pressed="' + (s.k === k) + '" title="' + esc(tip) + '">' + l + "</button>").join("") + "</div>" +
-      (id === "allpeople" ? '<button type="button" class="td-byteam' + (byTeam ? " on" : "") + '" data-byteam aria-pressed="' + byTeam + '" title="Rank the teams, and the people inside each team">Group by team</button>' : "") +
-      '<p class="ip-meta">' + esc(rk ? rk[2] : "Sorted by " + (cols.find((c) => c[0] === s.k) || ["", ""])[1].toLowerCase() + ".") + (rk && s.dir > 0 ? " Turned around: the last place is on top." : "") + "</p></div>" : "";
+      (id === "allpeople" ? '<div class="tm-seg td-grp" role="group" aria-label="Show">' + [["all", "Everyone", "One list of everybody"], ["cards", "Team cards", "A card for each team, side by side, with its people ranked"], ["table", "Team table", "The teams under each other, with its people ranked and every column"]].map(([v, l, t]) => { const on = (byTeam ? teamAs : "all") === v; return '<button type="button" data-grp="' + v + '" class="' + (on ? "on" : "") + '" aria-pressed="' + on + '" title="' + t + '">' + l + "</button>"; }).join("") + "</div>" : "") + (whyOn ? '<button type="button" class="td-whyb' + (whyAt && whyAt.id === id ? " on" : "") + '" data-why="' + id + '" aria-expanded="' + !!(whyAt && whyAt.id === id) + '">💡 Why this order?</button>' : "") +
+      (rk && s.dir < 0 ? "" : '<p class="ip-meta">' + (rk ? "Turned around: the last place is on top." : esc("Sorted by " + (cols.find((c) => c[0] === s.k) || ["", ""])[1].toLowerCase() + ".")) + "</p>") + "</div>" + (whyOn && whyAt && whyAt.id === id ? whyHtml(id, rows) : "") : "";
     tables[id] = [cols.map((c) => c[1])].concat(rows.map((r) => cols.map((c) => r.cells[c[0]].t)));
-    return '<section class="td-sec' + foldCls(id) + '" id="td-' + id + '" data-fold="' + id + '"><div class="td-sh"><h4>' + foldBtn(id, title) + "</h4>" + (sub ? '<span class="ip-meta">' + esc(sub) + "</span>" : "") + '<span class="sp"></span><button type="button" class="ip-btn sm" data-copytab="' + id + '" title="Copy this table (pastes into a sheet)">⧉ Copy</button></div>' + tools + (o.tools || "") +
-      '<div class="td-tw"><table class="td-tab' + (o.rank ? " rank" : "") + '"><thead><tr>' + cols.map((c) => (c[0] === "no" ? '<th class="k-no" title="Place">#</th>' : '<th class="k-' + c[0] + (s && s.k === c[0] ? " by" : "") + '" aria-sort="' + (s && s.k === c[0] ? (s.dir > 0 ? "ascending" : "descending") : "none") + '"><button type="button" data-sort="' + id + ":" + c[0] + '" data-first="' + first(c[0]) + '" title="Sort by ' + esc(c[1].toLowerCase()) + '">' + esc(c[1]) + (s && s.k === c[0] ? (s.dir > 0 ? " ▲" : " ▼") : "") + "</button></th>")).join("") + "</tr></thead><tbody>" +
+    return '<section class="td-sec' + foldCls(id) + '" id="td-' + id + '" data-fold="' + id + '"><div class="td-sh"><h4>' + foldBtn(id, title) + "</h4>" + (sub ? '<span class="ip-meta">' + esc(sub) + "</span>" : "") + '<span class="sp"></span><button type="button" class="ip-btn sm" data-copytab="' + id + '" title="Copy this table (pastes into a sheet)">⧉ Copy</button></div>' + tools + (o.podium ? podiumHtml(rows, s) : "") + (o.tools || "") +
+      (o.heads && teamAs === "cards" ? teamCards(rows, s) + "</section>" : '<div class="td-tw"><table class="td-tab' + (o.rank ? " rank" : "") + '"><thead><tr>' + cols.map((c) => (c[0] === "no" ? '<th class="k-no" title="Place">#</th>' : '<th class="k-' + c[0] + (s && s.k === c[0] ? " by" : "") + '" aria-sort="' + (s && s.k === c[0] ? (s.dir > 0 ? "ascending" : "descending") : "none") + '"><button type="button" data-sort="' + id + ":" + c[0] + '" data-first="' + first(c[0]) + '" title="Sort by ' + esc(c[1].toLowerCase()) + '">' + esc(c[1]) + (s && s.k === c[0] ? (s.dir > 0 ? " ▲" : " ▼") : "") + "</button></th>")).join("") + "</tr></thead><tbody>" +
       (rows.length ? "" : '<tr class="td-none"><td colspan="' + cols.length + '">' + esc(o.none || "Nothing to show.") + "</td></tr>") +
-      rows.map((r, n) => (n === splitAt ? '<tr class="td-split"><td colspan="' + cols.length + '">' + esc(o.split) + "</td></tr>" : "") + '<tr class="' + (r.cls || "") + '"' + (r.tc ? ' style="--tc:' + r.tc + '"' : "") + ">" + cols.map((c) => '<td class="k-' + c[0] + (o.rank && s.k === c[0] ? " by" : "") + '">' + r.cells[c[0]].h + "</td>").join("") + "</tr>" + under(r)).join("") + "</tbody></table></div></section>";
+      rows.map((r, n) => (n === splitAt ? '<tr class="td-split"><td colspan="' + cols.length + '">' + esc(o.split) + "</td></tr>" : "") + '<tr class="' + (r.cls || "") + '"' + (r.tc ? ' style="--tc:' + r.tc + '"' : "") + ">" + cols.map((c) => '<td class="k-' + c[0] + (o.rank && s.k === c[0] ? " by" : "") + '">' + r.cells[c[0]].h + "</td>").join("") + "</tr>" + under(r)).join("") + "</tbody></table></div></section>");
   }
 
   // Search & traffic per client site (Search Console + Analytics) for the last 7/14/28 days,
@@ -1200,8 +1316,9 @@
         '<span class="estpairs"><span class="est' + (x.est ? "" : " zero") + '" title="Estimate">' + (x.est ? hrs(x.est) : "no est") + "</span></span>" +
         (x.desc ? '<div class="ro-desc">' + esc(x.desc) + "</div>" : "") + "</div>";
     };
-    const grp = (title, list, none, closed) => '<details class="td-pg"' + (closed ? "" : " open") + "><summary><b>" + title + '</b> <span class="td-n">' + list.length + "</span></summary>" + (list.length ? '<div class="td-list td-rolist">' + list.slice().sort((a, b) => (a.due || 0) - (b.due || 0)).slice(0, 200).map(prow).join("") + "</div>" : '<p class="ip-meta">' + none + "</p>") + "</details>";
-    return { grp };
+    const listOf = (list, none) => (list.length ? '<div class="td-list td-rolist">' + list.slice().sort((a, b) => (a.due || 0) - (b.due || 0)).slice(0, 200).map(prow).join("") + "</div>" : '<p class="ip-meta">' + none + "</p>");
+    const grp = (title, list, none, closed) => '<details class="td-pg"' + (closed ? "" : " open") + "><summary><b>" + title + '</b> <span class="td-n">' + list.length + "</span></summary>" + listOf(list, none) + "</details>";
+    return { grp, list: listOf };
   }
   // The period at a glance: work per day (by due date), by status, and finished tasks whose File has no link. A click lists the tasks.
   function glanceData(tasks, from, to, now) {
@@ -1218,39 +1335,126 @@
     return { weekly, days: [...days], status: [...status].sort((a, b) => b[1].length - a[1].length), file: [...file.values()].filter((f) => f.miss.length).sort((a, b) => b.miss.length - a.miss.length || b.miss.length / b.n - a.miss.length / a.n),
       checked: tasks.filter((x) => x.file).length, miss: tasks.filter((x) => x.file === 2) };
   }
-  function glanceHtml(t, r, h) {
-    if (!t.tasks.length) return "";
-    const g = glanceData(t.tasks, r.from, r.to, h.now), seePeople = canSeePeople(), known = t.people.concat(t.extPeople);
+  // Done against what was due by today (a period that is running): + ahead, - behind.
+  function paceOf(tasks, from, to, now) {
+    if (now < from || now > to) return null;
+    const end = new Date(now); end.setHours(23, 59, 59, 999);
+    const due = tasks.filter((x) => x.due && x.due <= end.getTime()).length, done = tasks.filter((x) => x.done).length;
+    return { due, done, diff: done - due };
+  }
+  // The Overview tab: how far the team is, what to do about it, the work per day, who and which client has what left.
+  function overHtml(t, r, h) {
+    if (!t.tasks.length) return '<div class="ov-box ov-empty"><b>Nothing is due for this team in this period.</b><span class="ip-meta">Pick another period on the Teams page, or add clients with Edit teams.</span></div>';
+    const g = glanceData(t.tasks, r.from, r.to, h.now), seePeople = canSeePeople(), known = t.people.concat(t.extPeople), n = t.tasks.length, per = (a, b) => (b ? (a / b) * 100 : 0);
     const kind = (x) => (x.done ? "ok" : isLate(x, h.now) ? "late" : "open"), split = (l) => ["ok", "open", "late"].map((k) => [k, l.filter((x) => kind(x) === k).length]);
     const say = (l) => split(l).filter((s) => s[1]).map((s) => s[1] + " " + ({ ok: "done", open: "still to do", late: "late, still open" })[s[0]]).join(", ") || "nothing due";
     const who = (uid) => { const o = known.find((p) => String(p.uid) === uid); return uid === NONE ? "No one assigned" : o ? pName(o) : ((x) => (x ? x.people[x.who.indexOf(uid)] : ""))(t.tasks.find((x) => x.who.includes(uid))) || "Someone"; };
-    const btn = (key, cls, tip, inner) => '<button type="button" class="' + cls + (glance === key ? " on" : "") + '" data-glance="' + esc(key) + '" aria-pressed="' + (glance === key) + '" title="' + esc(tip) + '">' + inner + "</button>";
-    const segs = (l, max, side) => split(l).filter((s) => s[1]).map((s) => '<i class="' + s[0] + '" style="' + side + ":" + (s[1] / max) * 100 + '%"></i>').join("");
-    const top = Math.max(1, ...g.days.map((d) => d[1].length)), most = Math.max(1, ...g.status.map((s) => s[1].length)), mm = Math.max(1, ...g.file.map((f) => f.miss.length));
-    const label = (ts) => (g.weekly || g.days.length > 7 ? h.dd(ts) : new Date(ts).toLocaleDateString(undefined, { weekday: "short" }) + " " + new Date(ts).getDate());
-    const every = Math.ceil(g.days.length / 8);
-    const picked = glance.startsWith("d:") ? ((d) => d && [(g.weekly ? "Week of " : "Due ") + h.dd(d[0]), d[1]])(g.days.find((d) => "d:" + d[0] === glance))
-      : glance.startsWith("s:") ? ((s) => s && ["Status: " + s[0], s[1]])(g.status.find((s) => "s:" + s[0] === glance))
-      : glance === "f:" ? ["Finished without a File link", g.miss] : glance.startsWith("f:") ? ((f) => f && [who(f.uid) + " · finished without a File link", f.miss])(g.file.find((f) => "f:" + f.uid === glance)) : null;
-    return '<section class="td-sec td-glance' + foldCls("glance") + '" data-fold="glance"><h4>' + foldBtn("glance", "Period at a glance") + '</h4><div class="tg-in"><p class="ip-meta">Click a day, a status or a person to list the tasks.</p>' +
-      '<div class="tg-box"><div class="tg-h"><b>Work per ' + (g.weekly ? "week" : "day") + '</b><span class="ip-meta">by due date</span><span class="sp"></span><span class="tg-key"><i class="ok"></i>Done</span><span class="tg-key"><i class="open"></i>Still to do</span><span class="tg-key"><i class="late"></i>Late, still open</span></div>' +
-        '<div class="tg-days">' + g.days.map(([ts, l], n) => btn("d:" + ts, "tg-day", (g.weekly ? "Week of " : "") + h.dd(ts) + ": " + say(l), "<b>" + (l.length || "") + '</b><span class="tg-col">' + segs(l, top, "height") + "</span><em>" + (n % every ? "" : esc(label(ts))) + "</em>")).join("") + "</div></div>" +
-      '<div class="tg-two"><div class="tg-box"><div class="tg-h"><b>By status</b></div>' + g.status.slice(0, 8).map(([s, l]) => btn("s:" + s, "tg-row", s + ": " + say(l), "<span>" + esc(s) + '</span><span class="tg-bar">' + segs(l, most, "width") + "</span><b>" + l.length + "</b>")).join("") + "</div>" +
-      '<div class="tg-box"><div class="tg-h"><b>Finished without a File link</b></div>' + (!g.checked ? '<p class="ip-meta">' + (t.tasks.some((x) => x.file != null) ? "No finished task here has a File line." : "Shows after the next read of ClickUp (Refresh).") + "</p>" : btn("f:", "tg-sum", "List them all", "<b class=\"" + (g.miss.length ? "c-bad" : "c-good") + '">' + g.miss.length + "</b> of " + g.checked + " finished tasks (" + pct(g.miss.length, g.checked) + "%)") +
-        (seePeople ? g.file.slice(0, 8).map((f) => btn("f:" + f.uid, "tg-row", who(f.uid) + ": " + f.miss.length + " of " + f.n + " finished tasks have no link in File", "<span>" + pic(f.uid, who(f.uid)) + esc(who(f.uid)) + '</span><span class="tg-bar"><i class="late" style="width:' + (f.miss.length / mm) * 100 + '%"></i></span><b>' + f.miss.length + "<small>/" + f.n + "</small></b>")).join("") : "")) + "</div></div>" +
-      (picked ? '<div class="tg-list" role="status">' + roKit(h).grp(esc(picked[0]), picked[1], "No tasks.") + "</div>" : "") + "</div></section>";
+    const btn = (key, cls, tip, inner) => '<button type="button" class="ov-b ' + cls + (glance === key ? " on" : "") + '" data-glance="' + esc(key) + '" aria-pressed="' + (glance === key) + '" title="' + esc(tip) + '">' + inner + "</button>";
+    const go = (attr, cls, tip, inner) => '<button type="button" class="ov-b ' + cls + '" ' + attr + ' title="' + esc(tip) + '">' + inner + "</button>";
+    const segs = (l, max, side) => split(l).filter((s) => s[1]).map((s) => '<i class="' + s[0] + '" style="' + side + ":" + per(s[1], max) + '%"></i>').join("");
+    const meter = (v, cls) => '<span class="ov-m"><i class="' + (cls || "") + '" style="width:' + Math.min(100, Math.max(0, v)) + '%"></i></span>';
+    const faces = (l) => (seePeople ? stack([...l.flatMap(whoOf).reduce((m, p) => m.set(p[0], [p[0], p[1], ((m.get(p[0]) || [])[2] || 0) + 1]), new Map()).values()].sort((a, b) => b[2] - a[2]), 4) : "");
+    // 1. the ring: every task once
+    let at = 0; const C = 2 * Math.PI * 52;
+    const parts = [["ok", h.doneOk.length, "Done on time", "done"], ["dl", h.doneLate.length, "Done late", "ontime"], ["open", h.toDo.length, "Still to do", "todo"], ["late", h.lateOpen.length, "Late, still open", "late"]];
+    const ring = '<svg viewBox="0 0 128 128" class="ov-ring" role="img" aria-label="' + esc(parts.map((p) => p[1] + " " + p[2].toLowerCase()).join(", ")) + '"><circle cx="64" cy="64" r="52"/>' + parts.filter((p) => p[1]).map((p) => { const len = (p[1] / n) * C, s = '<circle class="' + p[0] + '" cx="64" cy="64" r="52" stroke-dasharray="' + Math.max(1.5, len - (n === p[1] ? 0 : 2)) + " " + C + '" stroke-dashoffset="' + -at + '" transform="rotate(-90 64 64)"/>'; at += len; return s; }).join("") + "</svg>";
+    const pc = paceOf(t.tasks, r.from, r.to, h.now);
+    const pace = pc ? '<p class="ov-pace ' + (pc.diff < 0 ? "behind" : "") + '"><b>' + (pc.diff > 0 ? "▲ " + pc.diff + " ahead of plan" : pc.diff < 0 ? "▼ " + -pc.diff + " behind plan" : "✓ Right on plan") + "</b>" + pc.due + (pc.due === 1 ? " was" : " were") + " due by today, " + pc.done + " done</p>" : h.lastDone != null ? '<p class="ov-pace"><b>' + h.lastDone + "%</b>done in the period before</p>" : "";
+    const hero = '<div class="ov-box ov-hero"><div class="ov-rw">' + ring + "<span><b>" + pct(t.done, n) + "%</b><small>" + t.done + " of " + n + '</small></span></div><div class="ov-leg">' + parts.map((p) => go('data-jump="' + p[3] + '"', "", "Show these tasks", '<i class="' + p[0] + '"></i><span>' + p[2] + "</span><b>" + p[1] + "</b>")).join("") + pace + "</div></div>";
+    const kpi = (label, big, sub, v, cls, b) => b("ov-kpi", '<span class="l">' + label + '</span><b class="v">' + big + "</b>" + meter(v, cls) + "<small>" + sub + "</small>");
+    const fOk = g.checked - g.miss.length, fp = pct(fOk, g.checked), tone2 = (v) => (v >= 90 ? "ok" : v >= 70 ? "dl" : "late"), T = seePeople && t.trackedKnown;
+    const kpis = '<div class="ov-kpis">' +
+      kpi("On time", t.done ? h.on + "%" : "—", t.done ? t.onTime + " of " + t.done + " finished in their due week" : "nothing finished yet", h.on, tone2(h.on), (c, i) => go('data-jump="ontime"', c, "Show what was finished late", i)) +
+      kpi("File link added", g.checked ? fp + "%" : "—", g.checked ? fOk + " of " + g.checked + " finished tasks" : "no finished task has a File line yet", g.checked ? fp : 0, tone2(fp), (c, i) => btn("f:", c, "Show the finished tasks without a link", i)) +
+      kpi("Tracked", T ? hrs(t.tracked) : "—", !seePeople ? "for admins" : !t.trackedKnown ? "needs the Admin token" : t.target ? "of " + hrs(t.target) + " expected by today" : t.early ? "all done early, no hours expected" : "no working day yet", T ? pct(t.tracked, t.target) : 0, "", (c, i) => go('data-jump="people"', c, "Show it per person", i)) +
+      kpi("Work done", hrs(t.estDone), "of " + hrs(t.est) + " estimated", pct(t.estDone, t.est), "", (c, i) => go('data-jump="proj"', c, "Show it per client", i)) + "</div>";
+    // 2. what to work on
+    const today = new Date(h.now).toDateString(), open = h.toDo.concat(h.lateOpen), dToday = h.toDo.filter((x) => x.due && new Date(x.due).toDateString() === today), noEst = open.filter((x) => !x.est), alone = open.filter((x) => !x.who.length);
+    const avg = h.doneLate.length ? Math.round((h.doneLate.reduce((a, x) => a + h.daysLate(x), 0) / h.doneLate.length) * 10) / 10 : 0;
+    const act = (key, tone, list, title, sub) => (!list.length ? "" : btn(key, "ov-act " + tone, "List these tasks", '<b class="n">' + list.length + "</b><span><b>" + title + "</b><small>" + sub + "</small></span>" + faces(list)));
+    const acts = [act("w:late", "late", h.lateOpen, "late and still open", "finish or re-date these first"), act("w:today", "open", dToday, "due today, still open", hrs(dToday.reduce((a, x) => a + (x.est || 0), 0)) + " estimated"),
+      act("w:dl", "dl", h.doneLate, "finished after their week", avg + (avg === 1 ? " day" : " days") + " late on average"), act("w:est", "dl", noEst, "without an estimate", "add one to plan the week"),
+      act("f:", "dl", g.miss, "without a File link", "finished: add the link"), act("w:alone", "dl", alone, "with no one assigned", "pick who does it")].filter(Boolean);
+    const work = '<h4 class="ov-t">What to work on</h4>' + (acts.length ? '<div class="ov-acts">' + acts.join("") + "</div>" : '<p class="ov-fine">✓ Everything due so far is done, on time and with its File link.</p>') + (h.note ? '<p class="ip-meta">' + esc(h.note) + "</p>" : "");
+    // 3. per day, and who has what left
+    const topDay = Math.max(1, ...g.days.map((d) => d[1].length)), every = Math.ceil(g.days.length / 8);
+    const isNow = (ts) => (g.weekly ? h.now >= ts && h.now < ts + 7 * DAY : new Date(ts).toDateString() === today), label = (ts) => (isNow(ts) && !g.weekly ? "Today" : g.weekly || g.days.length > 7 ? h.dd(ts) : new Date(ts).toLocaleDateString(undefined, { weekday: "short" }) + " " + new Date(ts).getDate());
+    const key = '<span class="ov-key"><i class="ok"></i>Done</span><span class="ov-key"><i class="open"></i>Still to do</span>' + (h.lateOpen.length ? '<span class="ov-key"><i class="late"></i>Late</span>' : "");
+    const days = '<div class="ov-box ov-chart"><div class="ov-h"><h4>Work per ' + (g.weekly ? "week" : "day") + '</h4><span class="ip-meta">by due date</span><span class="sp"></span>' + key + '</div><div class="ov-days">' +
+      g.days.map(([ts, l], i) => { const left = l.filter((x) => !x.done).length; return btn("d:" + ts, "ov-day" + (isNow(ts) ? " now" : ""), (g.weekly ? "Week of " : "") + h.dd(ts) + ": " + say(l), '<span class="c">' + (l.length ? "<b>" + l.length + "</b>" : "") + segs(l, topDay, "height") + "</span><em>" + (i % every && !isNow(ts) ? "" : esc(label(ts))) + "</em>" + (g.days.length > 8 ? "" : "<small>" + (!l.length ? "nothing due" : left ? left + " left" : "all done") + "</small>")); }).join("") + "</div></div>";
+    const line = (attr, pre, name, l, tip) => { const left = l.filter((x) => !x.done).length; return { left, n: l.length, h: go(attr, "ov-row", tip + ": " + say(l), pre + '<span class="nm">' + esc(name) + '</span><span class="ov-m">' + segs(l, l.length, "width") + '</span><span class="r">' + (left ? "<b>" + left + "</b> left" : "✓ done") + "</span>") }; };
+    const rowsBox = (title, sub, rows, max, pane, all) => '<div class="ov-box"><div class="ov-h"><h4>' + title + '</h4><span class="ip-meta">' + sub + '</span><span class="sp"></span>' + go('data-pane="' + pane + '"', "ov-all", "Open the tab", all + " ›") + "</div>" + (rows.length ? rows.sort((a, b) => b.left - a.left || b.n - a.n).slice(0, max).map((x) => x.h).join("") : '<p class="ip-meta">Nothing here yet.</p>') + "</div>";
+    const ppl = seePeople ? rowsBox("Who has work left", "this team", t.people.map((p) => { const l = t.tasks.filter((x) => ofPerson(x, p.uid)); return l.length ? line('data-person="' + esc(p.uid) + '"', pic(p.uid, pName(p)), pName(p), l, pName(p)) : null; }).filter(Boolean), 7, "people", "All people") : "";
+    const cli = rowsBox("Clients", "most left first", t.projects.filter((p) => p.found && p.tasks.length).map((p) => line('data-projtasks="' + esc(p.name) + '"', "", p.name, p.tasks, p.name)), 7, "clients", "All clients");
+    // 4. statuses and missing links
+    const st = '<div class="ov-box"><div class="ov-h"><h4>By status</h4></div><div class="ov-st">' + g.status.map(([s, l]) => btn("s:" + s, "ov-chip", s + ": " + say(l), '<i class="' + kind(l.find((x) => !x.done) || l[0]) + '"></i>' + esc(s) + " <b>" + l.length + "</b>")).join("") + "</div>" +
+      (g.miss.length && seePeople ? '<div class="ov-h ov-h2"><h4>No File link, per person</h4><span class="ip-meta">missing of finished</span></div><div class="ov-st">' + g.file.map((f) => btn("f:" + f.uid, "ov-chip", who(f.uid) + ": " + f.miss.length + " of " + f.n + " finished tasks have no link in File", pic(f.uid, who(f.uid)) + esc(who(f.uid)) + " <b>" + f.miss.length + "</b>/" + f.n)).join("") + "</div>" : "") + "</div>";
+    const find = (l, k, f) => { const x = l.find((y) => k + (y.uid || y[0]) === glance); return x ? f(x) : null; };
+    const picked = ({ "w:late": ["Late and still open", h.lateOpen], "w:today": ["Due today, not done yet", dToday], "w:dl": ["Finished after their due week", h.doneLate], "w:est": ["Open without an estimate", noEst], "w:alone": ["Open with no one assigned", alone], "f:": ["Finished without a File link", g.miss] })[glance] ||
+      (glance[0] === "d" ? find(g.days, "d:", (d) => [(g.weekly ? "Week of " : "Due ") + h.dd(d[0]), d[1]]) : glance[0] === "s" ? find(g.status, "s:", (s) => ["Status: " + s[0], s[1]]) : glance[0] === "f" ? find(g.file, "f:", (f) => [who(f.uid) + " · finished without a File link", f.miss]) : null);
+    const list = picked ? '<div class="ov-box ov-list" role="status">' + go('data-glance="' + esc(glance) + '"', "ov-x", "Close this list", "✕ Close") + roKit(h).grp(esc(picked[0]), picked[1], "No tasks.") + "</div>" : "";
+    // the list opens right under what was clicked
+    const up = /^(w:|f:$)/.test(glance), mid = glance[0] === "d";
+    return '<div class="ov">' + '<div class="ov-top">' + hero + kpis + "</div>" + work + (up ? list : "") + '<div class="ov-two' + (ppl ? "" : " one") + '">' + days + ppl + "</div>" + (mid ? list : "") + '<div class="ov-two">' + cli + st + "</div>" + (up || mid ? "" : list) + "</div>";
   }
   function personPanel(t, h) {
     const pp = personOpen && t.people.concat(t.extPeople).find((x) => String(x.uid) === personOpen);
-    if (!pp) return "";
-    const nm = pName(pp), L = t.tasks.filter((x) => ofPerson(x, pp.uid)), now = h.now;
-    const dl = L.filter((x) => x.done && x.due && x.closed && x.closed >= h.endOf(x)), lo = L.filter((x) => isLate(x, now)), td = L.filter((x) => !x.done && !isLate(x, now)), ok = L.filter((x) => x.done && !dl.includes(x));
-    const { grp } = roKit(h);
-    const est = L.reduce((a, x) => a + (x.est || 0), 0);
-    return '<section class="td-sec td-projpanel" id="td-personpanel"><div class="td-sh"><h4>' + pic(pp.uid, nm, "big") + esc(nm) + " · " + L.length + (L.length === 1 ? " task" : " tasks") + " this period" + (pp.ext ? (pp.uid === NONE ? " · in this team's clients' lists" : " · " + (pp.home ? "on " + esc(pp.home) : "not on a team") + ", tasks for this team only") : "") + "</h4>" +
-      '<span class="ip-meta">' + pp.done + " done, " + lo.length + " late, " + td.length + " still to do · " + hrs(est) + " estimated" + (pp.trackedKnown ? " · " + hrs(pp.tracked) + " tracked" : "") + '</span><span class="sp"></span><button type="button" class="ip-btn sm" data-person="" title="Close">✕ Close</button></div>' +
-      ((cs) => (cs.length ? '<p class="td-cph">Works on · click a client to open it</p><div class="td-cppl">' + cs.map(([k, l]) => { const real = t.projects.some((p) => p.found && p.name === k), dn = l.filter((x) => x.done).length; return '<button type="button" class="td-cp"' + (real ? ' data-projtasks="' + esc(k) + '"' : " disabled") + ' title="' + esc(k + ": " + dn + " of " + l.length + " done") + '"><span>' + esc(k) + "</span><b>" + dn + "/" + l.length + "</b></button>"; }).join("") + "</div>" : ""))([...L.reduce((m, x) => { const k = h.projOf(x) || "Other"; return m.set(k, (m.get(k) || []).concat(x)); }, new Map())].sort((a, b) => b[1].length - a[1].length)) +
-      grp("Late, still open", lo, "Nothing overdue.") + grp("Still to do", td, "Nothing else due.") + grp("Done late", dl, "None - everything finished was on time.") + grp("Done on time", ok, "Nothing finished yet.", true) + "</section>";
+    return pp ? '<section class="td-projpanel" id="td-personpanel">' + personCard(t, pp, h, 'data-person=""') + "</section>" : "";
+  }
+  // What a card needs when no team page is open around it (the People ranking).
+  function cardCtx(t) {
+    const now = Date.now(), endOf = (x) => weekEnd(x.due);
+    return { now, endOf, dd: (ts) => (ts ? new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""), daysLate: (x) => Math.max(1, Math.ceil(((x.done ? x.closed : now) - endOf(x)) / DAY)),
+      projOf: (x) => { const pj = t.projects.find((p) => (p.tasks || []).some((y) => y.id === x.id)); return pj ? pj.name : (x.where && x.where[0]) || ""; } };
+  }
+  // One person: picture in a done ring, their numbers, clients, and one list of tasks at a time.
+  // A number in a table -> the part of the person's card it opens.
+  const PCGO = { n: ["all", "all their tasks"], done: ["all", "all their tasks"], p: ["all", "all their tasks"], left: ["todo", "what is left"], late: ["late", "the late tasks"], on: ["dl", "what was finished late"], fl: ["file", "finished tasks without a File link"], tr: ["time", "every time entry"], est: ["all", "all their tasks with their estimates"] };
+  const times = new Map(); // a person's time entries, read when asked for: "uid|from|to" -> { at, busy, error, entries }
+  let pcTime = false; // the Tracked details are open in the person's card
+  const LONG = 10 * H; // one entry longer than any working day: most likely a timer left running
+  function timeKey(uid) { const r = periodRange(period, Date.now()); return { k: uid + "|" + r.from + "|" + r.to, from: r.from, to: r.to }; }
+  async function loadTimes(uid) {
+    const q = timeKey(uid), c = times.get(q.k);
+    if (c && (c.busy || (!c.error && Date.now() - c.at < 120000))) return;
+    times.set(q.k, { at: Date.now(), busy: true, entries: (c && c.entries) || null }); paint();
+    const r = await ask({ type: "TEAM_TIME", userId: uid, from: q.from, to: q.to }, 90000);
+    times.set(q.k, r && r.ok ? { at: Date.now(), entries: r.entries || [] } : { at: Date.now(), error: (r && r.error) || "no answer from ClickUp" }); paint();
+  }
+  function timeHtml(uid) {
+    const c = times.get(timeKey(uid).k), box = (x) => '<section class="pc-time" aria-label="Tracked time"><div class="pc-th">' + x + "</section>", x = '<span class="sp"></span><button type="button" class="ip-btn sm" data-pcgo="time">✕ Close</button></div>';
+    if (!c || (c.busy && !c.entries)) return box("<b>Tracked time</b><span class=\"ip-meta\" role=\"status\">Reading the time entries from ClickUp…</span>" + x);
+    if (c.error) return box("<b>Tracked time</b><span class=\"ip-meta\" role=\"status\">Couldn't read it: " + esc(c.error) + "</span>" + x);
+    const E = c.entries.slice().sort((a, b) => b.start - a.start), sum = (l) => l.reduce((a, e) => a + e.ms, 0), long = E.filter((e) => e.ms > LONG).sort((a, b) => b.ms - a.ms);
+    const day = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }), clock = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const dur = (ms) => { const m = Math.round(ms / 60000); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + (m % 60 || m < 60 ? (m % 60) + "m" : ""); };
+    const span = (e) => clock(e.start) + " – " + (day(e.end) === day(e.start) ? "" : day(e.end) + ", ") + clock(e.end);
+    const row = (e, withDay) => '<div class="pc-tr' + (e.ms > LONG ? " long" : "") + '"><span class="pc-tw">' + esc((withDay ? day(e.start) + ", " : "") + span(e)) + "</span>" + (e.taskId ? '<a href="https://app.clickup.com/t/' + encodeURIComponent(e.taskId) + '" target="_blank" rel="noopener" title="Open in ClickUp">' + esc(e.name || "(no name)") + "</a>" : "<span>" + esc(e.name || "No task") + "</span>") + "<b>" + dur(e.ms) + "</b></div>";
+    const days = [...E.reduce((m, e) => m.set(day(e.start), (m.get(day(e.start)) || []).concat(e)), new Map())];
+    return box("<b>" + dur(sum(E)) + " tracked</b><span class=\"ip-meta\">" + E.length + (E.length === 1 ? " time entry" : " time entries") + " on " + days.length + (days.length === 1 ? " day" : " days") + "</span>" + x +
+      (long.length ? '<div class="pc-tl"><b>⚠ ' + long.length + (long.length === 1 ? " entry is" : " entries are") + " longer than 10 hours</b><span>Most likely a timer that was left running. Without " + (long.length === 1 ? "it" : "them") + ": " + (dur(sum(E) - sum(long)) || "0m") + ".</span>" + long.map((e) => row(e, true)).join("") + '<span class="ip-meta">To correct it, open the task in ClickUp and change the entry under Time tracked.</span></div>' : "") +
+      (E.length ? '<div class="pc-tds">' + days.map(([d, l]) => '<div class="pc-td"><h5>' + esc(d) + "<b>" + dur(sum(l)) + "</b></h5>" + l.map((e) => row(e)).join("") + "</div>").join("") + "</div>" : '<p class="ip-meta">No time entries in this period.</p>'));
+  }
+  function personCard(t, pp, h, closeAttr, inRank) {
+    const nm = pName(pp), L = t.tasks.filter((x) => ofPerson(x, pp.uid)), n = L.length, now = h.now;
+    const dl = L.filter((x) => doneLateBy(x, pp.uid)), lo = L.filter((x) => isLate(x, now)), td = L.filter((x) => !x.done && !isLate(x, now)), ok = L.filter((x) => x.done && !dl.includes(x));
+    const est = L.reduce((a, x) => a + (x.est || 0), 0), estDone = L.reduce((a, x) => a + (x.done ? x.est || 0 : 0), 0), done = ok.length + dl.length, fl = L.filter((x) => x.file), miss = fl.filter((x) => x.file === 2);
+    const tabs = [["all", "All", L], ["late", "Late, open", lo], ["todo", "Still to do", td], ["dl", "Done late", dl], ["file", "No File link", miss], ["ok", "Done on time", ok], ["est", "Finished with an estimate", L.filter((x) => x.done && x.est)], ["link", "With a File link", fl.filter((x) => x.file !== 2)]];
+    // nothing late or missing behind the number clicked: the good ones instead
+    const cur = tabs.find((x) => x[0] === pcTab && x[2].length) || tabs.find((x) => x[0] === { file: "link", dl: "ok" }[pcTab] && x[2].length) || tabs.find((x) => x[0] === "late" && x[2].length) || tabs.find((x) => x[0] === "todo" && x[2].length) || tabs[0];
+    const stat = (label, big, sub, v, cls, to, tip) => '<button type="button" class="pc-st' + ((to === "time" ? pcTime : cur[0] === to && pcTab === to) ? " on" : "") + '"' + (to ? ' data-pcgo="' + to + '"' : " disabled") + ' title="' + tip + '"><span>' + label + (to ? " ›" : "") + "</span><b>" + big + "</b>" + (v == null ? "" : '<i class="pc-m"><i class="' + (cls || "") + '" style="width:' + Math.min(100, v) + '%"></i></i>') + "<small>" + sub + "</small></button>";
+    const col = (v) => (v >= 90 ? "ok" : v >= 70 ? "dl" : "late"), onP = pct(ok.length, done), fp = pct(fl.length - miss.length, fl.length);
+    const cs = [...L.reduce((m, x) => { const k = h.projOf(x) || "Other"; return m.set(k, (m.get(k) || []).concat(x)); }, new Map())].sort((a, b) => b[1].length - a[1].length);
+    const where = pp.uid === NONE ? "in this team's clients' lists" : pp.ext ? (pp.home ? "on " + pp.home : "not on a team") + ", tasks for this team only" : t.name;
+    return '<div class="pc"><div class="pc-top"><span class="pc-ring" style="--p:' + pct(done, n) + '" title="' + done + " of " + n + ' done">' + pic(pp.uid, nm) + "</span>" +
+      '<div class="pc-who"><b>' + esc(nm) + "</b><span>" + esc(where) + " · " + n + (n === 1 ? " task" : " tasks") + " this period</span>" + (n && done === n && !dl.length ? '<em>✓ Everything done, on time</em>' : lo.length ? '<em class="bad">' + lo.length + " late and still open</em>" : td.length ? "<em class=\"left\">" + td.length + " left, nothing late</em>" : "") + "</div>" +
+      '<div class="pc-act">' + (inRank ? '<button type="button" class="ip-btn sm" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Open the team page at this person">Open in ' + esc(t.name) + " ›</button>" : "") + '<button type="button" class="ip-btn sm" ' + closeAttr + ' title="Close">✕ Close</button></div></div>' +
+      '<div class="pc-sts">' + stat("Done", pct(done, n) + "%", done + " of " + n + " tasks", pct(done, n), "", "all", "Show all their tasks") + stat("On time", done ? onP + "%" : "—", done ? ok.length + " of " + done + " finished" : "nothing finished yet", done ? onP : 0, col(onP), dl.length ? "dl" : ok.length ? "ok" : "", dl.length ? "Show what was finished late" : "Show what was finished on time") +
+        stat("Tracked", pp.trackedKnown ? hrs(pp.tracked) : "—", pp.trackedKnown ? (pp.target ? "of " + hrs(pp.target) + " expected by today" : pp.early ? "no hours expected" : "this period") + (pp.early ? " · " + pp.early + (pp.early === 1 ? " day" : " days") + " after finishing early not counted" : "") : "needs the Admin token", pp.trackedKnown && pp.target ? pct(pp.tracked, pp.target) : 0, "", pp.trackedKnown ? "time" : "", "Time the ClickUp timer really ran. Click for every time entry, day by day") + 
+        stat("Planned", hrs(est + (pp.extra || 0)), (pp.extra ? hrs(est) + " tasks + " + hrs(pp.extra) + " Extra Task" : "estimated for their tasks") + (pp.plan ? " · guide " + hrs(pp.plan) : ""), pp.plan ? pct(est + (pp.extra || 0), pp.plan) : null, "", estDone ? "est" : "", "The estimates of their tasks, plus the time spent on their Extra Task. Not part of the score, but its gap to tracked settles equal scores. Click for the finished tasks with an estimate") + stat("File link added", fl.length ? fp + "%" : "—", fl.length ? fl.length - miss.length + " of " + fl.length + " finished tasks" : "no File line yet", fl.length ? fp : 0, col(fp), miss.length ? "file" : fl.length ? "link" : "", miss.length ? "Show the finished tasks without a link" : "Show the tasks with a link") + "</div>" + (pcTime ? timeHtml(String(pp.uid)) : "") +
+      (cs.length ? '<p class="td-cph">Works on</p><div class="pc-cs">' + cs.map(([k, l]) => { const real = t.projects.some((p) => p.found && p.name === k), dn = l.filter((x) => x.done).length; return '<button type="button" class="pc-c"' + (!real ? " disabled" : inRank ? ' data-clientp="' + esc(k) + '" data-tid="' + esc(t.id) + '"' : ' data-projtasks="' + esc(k) + '"') + ' title="' + esc(k + ": " + dn + " of " + l.length + " done" + (real ? ". Click to open the client" : "")) + '"><span>' + esc(k) + "</span><b>" + dn + "/" + l.length + '</b><i class="pc-m"><i style="width:' + pct(dn, l.length) + '%"></i></i></button>'; }).join("") + "</div>" : "") +
+      '<div class="pc-tabs" role="tablist" aria-label="Tasks">' + tabs.filter((x) => (x[2].length && !["est", "link"].includes(x[0])) || x[0] === "all" || x === cur).map((x) => '<button type="button" role="tab" data-pctab="' + x[0] + '" class="' + (x === cur ? "on " : "") + "k-" + x[0] + '" aria-selected="' + (x === cur) + '">' + x[1] + " <b>" + x[2].length + "</b></button>").join("") + "</div>" +
+      roKit(h).list(cur[2], "No tasks in this period.") + "</div>";
   }
   function drillHtml(list, none) {
     const now = Date.now(), dd = (ts) => (ts ? new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
@@ -1313,15 +1517,15 @@
   function paint() {
     if (!host) return;
     const keep = document.activeElement && host.contains(document.activeElement) && document.activeElement.dataset.k ? { i: document.activeElement.dataset.i, k: document.activeElement.dataset.k, s: document.activeElement.selectionStart } : null;
-    let h = '<div class="ip-head"><h2>Teams</h2><span class="sp"></span>' +
-      '<div class="tm-seg" role="tablist">' + PERIODS.map((p) => '<button type="button" role="tab" data-period="' + p[0] + '" class="' + (p[0] === period ? "on" : "") + '" aria-selected="' + (p[0] === period) + '">' + p[1] + "</button>").join("") + "</div>" +
-      (edit || detail || teams.length < 2 ? "" : '<div class="tm-seg tm-cards" role="group" aria-label="How the teams are shown">' + VIEWS.map(([v, l, tip]) => '<button type="button" data-cards="' + v + '" class="' + (cardsView === v ? "on" : "") + '" aria-pressed="' + (cardsView === v) + '" title="' + tip + '">' + l + "</button>").join("") + "</div>") +
-      (edit || (shared.source === "hub" && !hubAdmin) ? "" : '<button type="button" class="ip-btn" data-edit>✎ Edit teams</button>') + "</div>" +
-      '<p class="ip-sub">How each team is doing: tasks done of those due, on time, late and still open, and tracked time against the daily target. Weeks run Monday to Friday.' +
-      (teams && teams.length ? ' <span class="ip-meta">' + (shared.source === "hub" ? "Teams set for everyone" + (shared.by ? " by " + esc(shared.by) : "") : "Teams kept in this browser") + " ·</span>" : "") +
-      (data && data.at ? ' <span class="ip-meta">' + (busy ? "Showing the numbers from " + ago(data.at) + " · refreshing…" : "Updated " + ago(data.at)) + "</span>" : busy ? ' <span class="ip-meta">Reading ClickUp…</span>' : "") +
-      (edit || !teams || !teams.length ? "" : ' <label class="tm-every" title="While this tab is open. Auto picks the pace itself (now every ' + Math.round(everyMs("auto", readMs) / 60000) + ' min): 10 minutes or more, longer when ClickUp answers slowly, so its request limit is left for your own work. 2 min, 10 min and 1 hour stay fixed. Refresh always reads at once.">Update every <select data-every>' +
-        [["auto", "Auto"], ["2", "2 min"], ["10", "10 min"], ["60", "1 hour"]].map(([v, l]) => '<option value="' + v + '"' + (v === every ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>") + "</p>";
+    const has = !edit && teams && teams.length;
+    let h = '<div class="tm-hd"><div><h2>Teams</h2><p>Weeks run Monday to Friday' + (teams && teams.length ? " · " + (shared.source === "hub" ? "teams set for everyone" + (shared.by ? " by " + esc(shared.by) : "") : "teams kept in this browser") : "") + '</p></div><span class="sp"></span>' +
+      (has ? '<div class="tm-sync' + (busy ? " busy" : "") + '"><i aria-hidden="true"></i><span role="status">' + (busy ? (data && data.at ? "Numbers from " + ago(data.at) : "Reading ClickUp…") : data && data.at ? "Updated " + ago(data.at) : "Not read yet") + "</span>" +
+        '<label class="tm-every" title="While this tab is open. Auto picks the pace itself (now every ' + Math.round(everyMs("auto", readMs) / 60000) + ' min): 10 minutes or more, longer when ClickUp answers slowly, so its request limit is left for your own work. 2 min, 10 min and 1 hour stay fixed. Refresh always reads at once.">Update every <select data-every>' +
+        [["auto", "Auto"], ["2", "2 min"], ["10", "10 min"], ["60", "1 hour"]].map(([v, l]) => '<option value="' + v + '"' + (v === every ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" +
+        '<button type="button" class="ip-btn tm-ref' + (busy ? " busy" : Date.now() - freshAt < 4000 ? " ok" : "") + '" data-refresh' + (busy ? ' disabled aria-busy="true"' : "") + ' title="Read the teams\' tasks and tracked time from ClickUp again">' + (busy ? '<i class="tm-spin" aria-hidden="true"></i>Refreshing…' : Date.now() - freshAt < 4000 ? "✓ Updated" : "↻ Refresh") + "</button></div>" : "") +
+      (edit || detail || teams.length < 2 ? "" : '<span class="brk"></span><div class="tm-seg tm-cards" role="group" aria-label="How the teams are shown">' + VIEWS.map(([v, l, tip]) => '<button type="button" data-cards="' + v + '" class="' + (cardsView === v ? "on" : "") + '" aria-pressed="' + (cardsView === v) + '" title="' + tip + '">' + l + "</button>").join("") + '</div><span class="sp"></span>') +
+      '<div class="tm-seg" role="tablist" aria-label="Period">' + PERIODS.map((p) => '<button type="button" role="tab" data-period="' + p[0] + '" class="' + (p[0] === period ? "on" : "") + '" aria-selected="' + (p[0] === period) + '">' + p[1] + "</button>").join("") + "</div>" +
+      (edit || (shared.source === "hub" && !hubAdmin) ? "" : '<button type="button" class="ip-btn" data-edit>✎ Edit teams</button>') + "</div>";
     if (err) h += '<div class="tm-note bad">' + esc(err) + "</div>";
     if (moveMsg && !edit) h += '<div class="tm-note">' + esc(moveMsg) + "</div>";
     if (edit) h += editorHtml();
@@ -1330,6 +1534,7 @@
     patchHtml(host, h);
     const find = host.querySelector("[data-tkq]"); if (find && find.value !== tkQ) find.value = tkQ;
     host.querySelectorAll(".cu-ro[data-tk]").forEach((r) => { r._cuTask = roTasks.get(r.dataset.tk) || null; });
+    podCheer(); readPres();
     if (keep) { const el = host.querySelector('[data-i="' + keep.i + '"][data-k="' + keep.k + '"]'); if (el) { el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch (e) {} } }
   }
 
@@ -1390,9 +1595,24 @@
       if (d.open) { open[d.open] = open[d.open] === false; return paint(); }
       if (d.tdesc) { if (!roOpen.delete(d.tdesc)) roOpen.add(d.tdesc); return paint(); }
       if (d.ihopen) { ihOpen[d.ihopen] = !ihOpen[d.ihopen]; try { localStorage.setItem("teamsIhOpen", JSON.stringify(ihOpen)); } catch (x) {} return paint(); }
-      if (d.extopen) { extOpen[d.extopen] = !extOpen[d.extopen]; try { localStorage.setItem("teamsExtOpen", JSON.stringify(extOpen)); } catch (x) {} return paint(); }
+      if (d.prjx) { prjOpen[d.prjx] = b.getAttribute("aria-expanded") !== "true"; if (!prjOpen[d.prjx] && drill && drill.kind === "proj" && drill.tid === d.prjx) drill = null; return paint(); }
+      if (d.extopen) { extOpen[d.extopen] = !extOpen[d.extopen]; try { localStorage.setItem("teamsExtOpen2", JSON.stringify(extOpen)); } catch (x) {} return paint(); }
       if ("back" in d) { const tid = detail && detail.tid; detail = null; personOpen = ""; paint(); const c = tid && host.querySelector('[data-card="' + tid + '"]'); if (c) { c.scrollIntoView({ block: "center" }); c.focus(); } return; }
+      if ("refresh" in d) return window.PcmTeams.refresh();
+      if (d.pctab) { pcTab = d.pctab; return paint(); }
+      // a number: opens that person's card (when it isn't open yet) at what is behind the number
+      if (d.pcgo) {
+        const uid = d.rankp || d.person || rankOpen && !detail && rankOpen || personOpen, was = d.rankp ? rankOpen === d.rankp : d.person ? personOpen === d.person : true;
+        if (d.rankp) rankOpen = d.rankp; else if (d.person) { personOpen = d.person; pane = "people"; }
+        if (d.pcgo === "time") { pcTime = was && !d.rankp && !d.person ? !pcTime : true; if (!was) pcTab = ""; if (pcTime) loadTimes(uid); }
+        else { pcTab = d.pcgo; if (!was) pcTime = false; }
+        paint();
+        const el = host.querySelector(d.pcgo === "time" ? ".pc-time" : d.rankp || d.person ? ".pc" : ".pc-tabs"); if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
+        return;
+      }
+      if (d.rankp != null) { rankOpen = rankOpen === d.rankp ? "" : d.rankp; pcTab = ""; pcTime = !!rankOpen && b.classList.contains("pod-c") && (sortBy.allpeople || {}).k === "tr"; if (pcTime) loadTimes(rankOpen); paint(); const el = rankOpen && host.querySelector("#tm-rankcard"); if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" }); return; }
       if (d.person != null) {
+        pcTab = ""; pcTime = false;
         if (d.tid && (!detail || detail.tid !== d.tid)) { personOpen = d.person; openDetail(d.tid, "personpanel"); return; }
         personOpen = personOpen === d.person ? "" : d.person; if (personOpen) { if (pane !== "people") pFilter = "all"; pane = "people"; } paint();
         const el = personOpen && host.querySelector("#td-personpanel"); if (el) { el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("td-flash"); setTimeout(() => el.classList.remove("td-flash"), 1200); }
@@ -1404,11 +1624,13 @@
       if (d.pfilter) { pFilter = d.pfilter; return paint(); }
       if (d.cfilter) { cFilter = d.cfilter; return paint(); }
       if ("tkclear" in d) { tkQ = tkC = tkP = ""; return paint(); }
-      if (d.glance != null) { glance = glance === d.glance ? "" : d.glance; return paint(); }
+      if (d.glance != null) { glance = glance === d.glance ? "" : d.glance; paint(); const l = glance && host.querySelector(".ov-list"); if (l) l.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" }); return; }
       if (d.goteam) { glance = ""; personOpen = ""; openDetail(d.goteam, "all"); return; }
       if (d.sort) { const [id, k] = d.sort.split(":"), cur = sortBy[id], one = Number(d.first) || 1; setSort(id, !cur || cur.k !== k ? { k, dir: one } : cur.dir === one ? { k, dir: -one } : RANKED.includes(id) ? { k, dir: one } : null); return paint(); }
+      if (d.why) { whyAt = whyAt && whyAt.id === d.why ? null : { id: d.why, k: "" }; return paint(); }
+      if (d.whyp != null) { whyAt = { ...whyAt, k: d.whyp }; paint(); const f = host.querySelector(".wy-l .on"); if (f) f.focus({ preventScroll: true }); return; }
       if (d.rankby) { const [id, k] = d.rankby.split(":"); setSort(id, { k, dir: -1 }); return paint(); }
-      if ("byteam" in d) { byTeam = !byTeam; try { localStorage.setItem("tmByTeam", byTeam ? "1" : ""); } catch (e2) {} return paint(); }
+      if (d.grp) { byTeam = d.grp !== "all"; if (byTeam) teamAs = d.grp; try { localStorage.setItem("tmByTeam", byTeam ? "1" : ""); localStorage.setItem("tmTeamAs", teamAs); } catch (e2) {} return paint(); }
       if (d.copytab) return copyText(tsv(tables[d.copytab] || []), "Table copied - paste it into a sheet");
       if ("copysum" in d) return copyText(summaryText, "Summary copied");
       if ("export" in d) { const tt = teamsNow.find((x) => detail && x.id === detail.tid); downloadCsv((tt ? tt.name : "Team") + " " + PERIODS.find((x) => x[0] === period)[1], exportRows.concat([[]], ...["proj", "people", "traffic"].filter((k) => tables[k] && document.getElementById("td-" + k)).map((k) => [[]].concat(tables[k])))); return; }
@@ -1514,17 +1736,10 @@
     });
   }
   function wireKeys() {
-    // Esc anywhere on the page (not only inside the Teams area) goes back to all teams.
-    document.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || !detail || !host || !host.isConnected || !host.offsetParent || e.defaultPrevented) return;
-      if (document.querySelector(".sd-back")) return; // a site page or dialog is open: Esc closes that first
-      if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
-      const bk = host.querySelector("[data-back]"); if (bk) { e.preventDefault(); bk.click(); }
-    }, true); // capture: runs before the site page's own Esc, while it is still on screen
+    // Esc (the open card first, then back to all teams) is esc-back.js.
     host.addEventListener("keydown", (e) => {
       const el = e.target;
       if (!edit && (e.key === "Enter" || e.key === " ") && el.dataset && el.dataset.card) { e.preventDefault(); return openDetail(el.dataset.card, "all"); }
-      if (detail && e.key === "Escape") { const bk = host.querySelector("[data-back]"); if (bk) bk.click(); return; }
       if (!edit || el.dataset.k !== "pq" || e.key !== "Enter") return;
       e.preventDefault();
       const t = edit[Number(el.dataset.i)], v = String(t.pq || "").trim();
@@ -1727,11 +1942,11 @@
   #insTeamView .td-d { font-style: normal; font-size: 11px; font-weight: 700; margin-left: 4px; color: var(--muted); }
   #insTeamView .td-d.up { color: var(--green); } #insTeamView .td-d.dn { color: var(--red); }
   #insTeamView .td-traffic { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; border-top: 1px dashed var(--border); }
-  #insTeamView .tm-av { position: relative; overflow: hidden; flex: none; } #insTeamView .tm-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; background: var(--card); } #insTeamView .tm-av img[hidden] { display: none; }
+  #insTeamView .tm-av { position: relative; flex: none; } #insTeamView .tm-on { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--card); box-sizing: content-box; background: #9ca3af; } #insTeamView .tm-on.on { background: #22c55e; } #insTeamView .tm-faces .tm-on { display: none; } #insTeamView .cu-who .tm-on { width: 6px; height: 6px; } #insTeamView .tm-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; background: var(--card); } #insTeamView .tm-av img[hidden] { display: none; }
   #insTeamView .td-who .tm-av.big, #insTeamView .td-sh .tm-av.big { width: 34px; height: 34px; font-size: 12px; margin: 0; } #insTeamView .td-sh .tm-av { display: inline-grid; place-items: center; color: var(--text); background: color-mix(in srgb, var(--tc) 18%, transparent); }
   #insTeamView .tm-faces { display: inline-flex; vertical-align: middle; } #insTeamView .tm-faces .tm-av { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: 0 0 0 -6px; border-radius: 50%; font-size: 9.5px; font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--tc) 22%, var(--card)); box-shadow: 0 0 0 2px var(--card); } #insTeamView .tm-faces .tm-av:first-child { margin-left: 0; } #insTeamView .tm-faces .more { background: var(--bg2, #eee); }
   #insTeamView .cu-who .av { position: relative; } #insTeamView .cu-who .av .tm-av { all: unset; } #insTeamView .cu-who .av .tm-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; } #insTeamView .cu-who .av .tm-av img[hidden] { display: none; }
-  #insTeamView .tg-row .tm-av { display: inline-grid; place-items: center; width: 20px; height: 20px; font-size: 8.5px; margin-right: 6px; vertical-align: middle; color: var(--text); background: color-mix(in srgb, var(--tc) 18%, transparent); } #insTeamView .td-cp .tm-av { width: 22px; height: 22px; font-size: 9px; }
+  #insTeamView .ov .tm-av { display: inline-grid; place-items: center; width: 20px; height: 20px; font-size: 8.5px; margin-right: 6px; vertical-align: middle; color: var(--text); background: color-mix(in srgb, var(--tc) 18%, transparent); } #insTeamView .td-cp .tm-av { width: 22px; height: 22px; font-size: 9px; }
   #insTeamView .td-who { display: inline-flex; align-items: center; gap: 10px; border-bottom: 0; } #insTeamView .td-who .td-nm { font-size: 13.5px; color: var(--text); display: flex; flex-direction: column; line-height: 1.3; } #insTeamView .td-who:hover .td-nm { text-decoration: underline; text-decoration-color: var(--tc); } #insTeamView .td-nm small { font-size: 11.5px; font-weight: 400; color: var(--muted); }
   #insTeamView .td-who:focus-visible { outline: 2px solid var(--tc); outline-offset: 3px; border-radius: 6px; } #insTeamView .td-chev { font-style: normal; font-size: 11px; color: var(--muted); transition: transform .15s; } #insTeamView .td-who[aria-expanded="true"] .td-chev { transform: rotate(90deg); }
   #insTeamView .td-prog { display: inline-block; width: 110px; height: 8px; border-radius: 99px; background: color-mix(in srgb, var(--muted) 20%, transparent); margin-right: 8px; vertical-align: middle; overflow: hidden; } #insTeamView .td-prog.sm { width: 64px; } #insTeamView .td-prog i { display: block; height: 100%; background: var(--tc); border-radius: 99px; }
@@ -1748,21 +1963,33 @@
   #insTeamView .td-panes span { font-size: 11.5px; font-weight: 500; color: var(--muted); } #insTeamView .td-panes em { font-style: normal; font-size: 11px; color: var(--red); }
   #insTeamView .td-pane { display: flex; flex-direction: column; gap: 22px; min-width: 0; } #insTeamView .td-pane[hidden] { display: none; }
   #insTeamView .td-pane[data-part="traffic"] .td-traffic { border-top: 0; padding-top: 0; }
-  #insTeamView .td-glance.td-folded .tg-in { display: none; } #insTeamView .tg-in { display: grid; gap: 10px; } #insTeamView .tg-in > p { margin: 0; }
-  #insTeamView .tg-box { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-width: 0; }
-  #insTeamView .tg-two .tg-box { display: flex; flex-direction: column; gap: 1px; } #insTeamView .tg-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; margin-bottom: 6px; } #insTeamView .tg-h .sp { flex: 1; }
-  #insTeamView .tg-key { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); } #insTeamView .tg-key i { width: 9px; height: 9px; border-radius: 3px; }
-  #insTeamView .tg-in i.ok { background: var(--green); } #insTeamView .tg-in i.open { background: #3b82f6; } #insTeamView .tg-in i.late { background: var(--red); }
-  #insTeamView .tg-in button { width: auto; margin: 0; border: 0; background: none; font: inherit; color: var(--text); cursor: pointer; box-shadow: none; }
-  #insTeamView .tg-in button:hover { background: rgba(99,102,241,.08); } #insTeamView .tg-in button.on { background: rgba(99,102,241,.14); box-shadow: inset 0 0 0 1.5px var(--indigo); }
-  #insTeamView .tg-days { display: flex; gap: 3px; } #insTeamView .tg-days .tg-day { flex: 1 1 0; min-width: 0; padding: 4px 2px; border-radius: 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
-  #insTeamView .tg-day b { font-size: 11.5px; height: 15px; line-height: 15px; font-variant-numeric: tabular-nums; } #insTeamView .tg-day em { font-style: normal; font-size: 11px; color: var(--muted); height: 15px; line-height: 15px; white-space: nowrap; }
-  #insTeamView .tg-col { width: 100%; max-width: 120px; height: 96px; display: flex; flex-direction: column-reverse; gap: 2px; border-bottom: 1px solid var(--border); } #insTeamView .tg-col i { display: block; min-height: 3px; border-radius: 2px; } #insTeamView .tg-col i:last-child { border-radius: 4px 4px 0 0; }
-  #insTeamView .tg-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
-  #insTeamView .tg-in .tg-row { display: grid; grid-template-columns: minmax(80px, 38%) minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; padding: 4px 6px; border-radius: 6px; text-align: left; font-size: 12.5px; }
-  #insTeamView .tg-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #insTeamView .tg-row b { min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; } #insTeamView .tg-row small { color: var(--muted); font-weight: 400; }
-  #insTeamView .tg-bar { display: flex; gap: 2px; height: 10px; } #insTeamView .tg-bar i { display: block; min-width: 3px; border-radius: 2px; }
-  #insTeamView .tg-in .tg-sum { padding: 3px 6px; border-radius: 6px; font-size: 12.5px; text-align: left; } #insTeamView .tg-sum b { font-size: 16px; }
+  /* ---- a team's Overview ---- */
+  #insTeamView .ov { display: grid; gap: 12px; } #insTeamView .ov > * { margin: 0; min-width: 0; }
+  #insTeamView .ov i.ok { background: var(--green); } #insTeamView .ov i.open { background: #3b82f6; } #insTeamView .ov i.dl { background: var(--amber, #d97706); } #insTeamView .ov i.late { background: var(--red); }
+  #insTeamView button.ov-b { all: unset; box-sizing: border-box; cursor: pointer; color: var(--text); border-radius: 8px; transition: background .12s, border-color .12s, box-shadow .12s; }
+  #insTeamView button.ov-b:hover { background: color-mix(in srgb, var(--tc) 9%, transparent); } #insTeamView button.ov-b:focus-visible { outline: 2px solid var(--tc); outline-offset: 1px; } #insTeamView button.ov-b.on { background: color-mix(in srgb, var(--tc) 14%, transparent); box-shadow: inset 0 0 0 1.5px var(--tc); }
+  #insTeamView .ov-box { border: 1px solid var(--border); border-radius: 14px; background: var(--card); padding: 14px 16px; min-width: 0; } #insTeamView .ov-empty { display: grid; gap: 4px; padding: 28px; text-align: center; }
+  #insTeamView .ov h4 { margin: 0; font-size: 14px; } #insTeamView .ov .ov-t { margin-top: 6px; } #insTeamView .ov-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 8px; } #insTeamView .ov-h .sp { flex: 1; } #insTeamView .ov-h2 { margin-top: 16px; }
+  #insTeamView .ov-top { display: grid; grid-template-columns: minmax(380px, 5fr) 6fr; gap: 12px; }
+  #insTeamView .ov-hero { display: flex; align-items: center; gap: 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--tc) 13%, var(--card)), var(--card) 70%); border-color: color-mix(in srgb, var(--tc) 30%, var(--border)); }
+  #insTeamView .ov-rw { position: relative; width: 156px; flex: none; } #insTeamView .ov-rw > span { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; } #insTeamView .ov-rw b { font-size: 32px; line-height: 1.1; } #insTeamView .ov-rw small { color: var(--muted); font-size: 12.5px; }
+  #insTeamView .ov-ring { display: block; width: 100%; } #insTeamView .ov-ring circle { fill: none; stroke-width: 13; stroke: color-mix(in srgb, var(--muted) 16%, transparent); } #insTeamView .ov-ring .ok { stroke: var(--green); } #insTeamView .ov-ring .dl { stroke: var(--amber, #d97706); } #insTeamView .ov-ring .open { stroke: #3b82f6; } #insTeamView .ov-ring .late { stroke: var(--red); }
+  #insTeamView .ov-leg { flex: 1; min-width: 0; display: grid; gap: 1px; } #insTeamView .ov-leg button { display: flex; align-items: center; gap: 9px; padding: 5px 8px; font-size: 13px; } #insTeamView .ov-leg button span { flex: 1; } #insTeamView .ov-leg i, #insTeamView .ov-key i, #insTeamView .ov-chip i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+  #insTeamView .ov-pace { margin: 8px 0 0; padding: 8px 8px 0; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); } #insTeamView .ov-pace b { display: block; font-size: 13.5px; color: var(--green); } #insTeamView .ov-pace.behind b { color: var(--amber, #d97706); }
+  #insTeamView .ov-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } #insTeamView button.ov-kpi { display: flex; flex-direction: column; justify-content: flex-start; gap: 3px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); } #insTeamView button.ov-kpi:hover { border-color: var(--tc); background: var(--card); box-shadow: 0 4px 14px rgba(0, 0, 0, .07); }
+  #insTeamView .ov-kpi .l, #insTeamView .ov-kpi small { font-size: 12px; color: var(--muted); } #insTeamView .ov-kpi .v { font-size: 24px; line-height: 1.2; }
+  #insTeamView .ov-m { display: flex; gap: 2px; height: 7px; border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--muted) 16%, transparent); } #insTeamView .ov-m i { display: block; background: var(--tc); min-width: 2px; } #insTeamView .ov-kpi .ov-m { margin: 3px 0; }
+  #insTeamView .ov-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; } #insTeamView button.ov-act { --c: var(--amber, #d97706); display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--border); border-left: 4px solid var(--c); border-radius: 12px; background: var(--card); } #insTeamView .ov-act.late { --c: var(--red); } #insTeamView .ov-act.open { --c: #3b82f6; }
+  #insTeamView button.ov-act:hover { border-color: var(--c); background: color-mix(in srgb, var(--c) 6%, var(--card)); } #insTeamView .ov-act .n { font-size: 22px; min-width: 26px; text-align: center; } #insTeamView .ov-act > span:not(.tm-faces) { flex: 1; min-width: 0; display: grid; font-size: 13px; } #insTeamView .ov-act small { color: var(--muted); font-size: 12px; } #insTeamView .ov-fine { padding: 11px 14px; border-radius: 12px; background: color-mix(in srgb, var(--green) 12%, var(--card)); }
+  #insTeamView .ov-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; } #insTeamView .ov-two.one { grid-template-columns: 1fr; } #insTeamView .ov-key { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+  #insTeamView .ov-chart { display: flex; flex-direction: column; } #insTeamView .ov-days { display: flex; gap: 6px; flex: 1; } #insTeamView button.ov-day { flex: 1 1 0; min-width: 0; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; } #insTeamView .ov-day.now { background: color-mix(in srgb, var(--tc) 8%, transparent); }
+  #insTeamView .ov-day .c { width: 100%; max-width: 64px; flex: 1 0 158px; display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: 2px; border-bottom: 1px solid var(--border); padding-top: 20px; box-sizing: border-box; } #insTeamView .ov-day .c b { order: 9; text-align: center; font-size: 12.5px; flex: none; } #insTeamView .ov-day .c i { display: block; min-height: 3px; border-radius: 3px; flex: 0 1 auto; } #insTeamView .ov-day em { font-style: normal; font-size: 12px; font-weight: 600; white-space: nowrap; height: 17px; } #insTeamView .ov-day small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  #insTeamView button.ov-row { display: grid; grid-template-columns: auto minmax(90px, 34%) minmax(0, 1fr) 58px; gap: 10px; align-items: center; width: 100%; padding: 6px 8px; font-size: 13px; } #insTeamView .ov-row > .nm:first-child { grid-column: 1 / 3; } #insTeamView .ov-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #insTeamView .ov-row .r { text-align: right; font-size: 12px; color: var(--muted); white-space: nowrap; } #insTeamView .ov-row .r b { color: var(--text); font-size: 13.5px; }
+  #insTeamView .ov .tm-av { width: 24px; height: 24px; font-size: 9.5px; } #insTeamView button.ov-all { font-size: 12px; font-weight: 600; color: var(--indigo); padding: 2px 7px; }
+  #insTeamView .ov-st { display: flex; flex-wrap: wrap; gap: 7px; } #insTeamView button.ov-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 99px; font-size: 12.5px; } #insTeamView .ov-chip .tm-av { width: 20px; height: 20px; font-size: 8.5px; margin: 0 0 0 -5px; }
+  #insTeamView .ov-list { position: relative; border-color: var(--tc); } #insTeamView button.ov-x { position: absolute; right: 12px; top: 12px; z-index: 1; font-size: 12px; padding: 3px 9px; border: 1px solid var(--border); background: var(--card); }
+  @media (max-width: 1080px) { #insTeamView .ov-top, #insTeamView .ov-two { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 560px) { #insTeamView .ov-hero { flex-direction: column; align-items: stretch; } #insTeamView .ov-rw { align-self: center; } #insTeamView .ov-acts { grid-template-columns: minmax(0, 1fr); } #insTeamView .ov-day em { font-size: 10.5px; } }
   #insTeamView .td-tiles.td-t4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   @media (max-width: 700px) { #insTeamView .td-tiles.td-t4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   #insTeamView .td-tile { border: 1px solid transparent; transition: border-color .15s; } #insTeamView .td-tile:hover { border-color: color-mix(in srgb, var(--tc) 40%, transparent); }
@@ -1924,12 +2151,24 @@
   #insTeamView .td-score { font-size: 14px; } #insTeamView .td-tab th.by button { color: var(--text); }
   #insTeamView .td-rank { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin: 2px 0 10px; } #insTeamView .td-rank p { flex-basis: 100%; margin: 0; }
   #insTeamView .td-rk { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-  #insTeamView .td-rk button, #insTeamView .td-byteam { font: inherit; font-size: 12px; margin: 0; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text); box-shadow: none; cursor: pointer; }
-  #insTeamView .td-rk button:hover, #insTeamView .td-byteam:hover { border-color: var(--indigo); } #insTeamView .td-rk button.on, #insTeamView .td-byteam.on { background: var(--indigo); border-color: var(--indigo); color: #fff; }
-  #insTeamView .td-byteam { border-radius: 8px; margin-left: auto; } #insTeamView .td-folded > .td-rank { display: none; }
+  #insTeamView .td-rk button { font: inherit; font-size: 12px; margin: 0; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text); box-shadow: none; cursor: pointer; }
+  #insTeamView .td-rk button:hover, #insTeamView .td-whyb:hover { border-color: var(--indigo); } #insTeamView .td-rk button.on { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+  #insTeamView .td-whyb { order: 1; font: inherit; font-size: 12px; font-weight: 600; margin: 0; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); box-shadow: none; cursor: pointer; } #insTeamView .td-whyb.on { border-color: var(--indigo); box-shadow: inset 0 0 0 1px var(--indigo); } #insTeamView .pod-g { cursor: help; border-bottom: 1px dotted var(--muted); } #insTeamView .td-folded > .wy { display: none; }
+  #insTeamView .wy { border: 1px solid var(--border); border-radius: 14px; background: var(--card); padding: 14px 16px; margin: 0 0 16px; } #insTeamView .wy-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } #insTeamView .wy-h > b { font-size: 15px; } #insTeamView .wy-h button { margin: 0 0 0 auto; }
+  #insTeamView .wy-l { display: flex; gap: 6px; overflow-x: auto; padding: 10px 2px; } #insTeamView .wy-l button { flex: none; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; margin: 0; padding: 4px 11px 4px 4px; border: 1px solid var(--border); border-radius: 99px; background: var(--card); color: var(--text); box-shadow: none; cursor: pointer; } #insTeamView .wy-l i { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; font-style: normal; font-size: 11px; font-weight: 700; background: color-mix(in srgb, var(--tc) 20%, var(--card)); } #insTeamView .wy-l .on { border-color: var(--tc); box-shadow: inset 0 0 0 1px var(--tc); font-weight: 700; }
+  #insTeamView .wy-say { margin: 4px 0 10px; font-size: 14.5px; } #insTeamView .wy-k { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; margin-bottom: 8px; } #insTeamView .wy-k i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; } #insTeamView .wy-k .a { background: var(--tc); } #insTeamView .wy-k .b { background: color-mix(in srgb, var(--muted) 60%, var(--card)); }
+  #insTeamView .wy-g3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 10px; margin-bottom: 10px; } #insTeamView .wy-s { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-width: 0; } #insTeamView .wy-s.on { border-color: #16a34a; box-shadow: inset 0 0 0 1px #16a34a; } #insTeamView .wy-s > p { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; } #insTeamView .wy-s > p i { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--muted) 18%, var(--card)); font-style: normal; font-size: 11px; font-weight: 700; } #insTeamView .wy-s.on > p i { background: #15803d; color: #fff; } #insTeamView .wy-s > p em { margin-left: auto; font-style: normal; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: #15803d; color: #fff; }
+  #insTeamView .wy-t { display: flex; align-items: baseline; gap: 10px; } #insTeamView .wy-t b { font-size: 24px; line-height: 1.1; color: var(--text); } #insTeamView .wy-t b.b { color: var(--muted); margin-left: auto; } #insTeamView .wy-t span, #insTeamView .wy small { font-size: 12px; color: var(--muted); } #insTeamView .wy-p { margin-top: 9px; } #insTeamView .wy-b { display: flex; align-items: center; gap: 8px; margin-top: 3px; } #insTeamView .wy-b > i { flex: 1; min-width: 40px; height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--muted) 16%, transparent); } #insTeamView .wy-b > i > i { display: block; height: 100%; border-radius: 4px; background: var(--tc); transform-origin: left; animation: wy-in .5s ease-out; } #insTeamView .wy-b.b > i > i { background: color-mix(in srgb, var(--muted) 60%, var(--card)); } #insTeamView .wy-b.pl > i > i { opacity: .45; } #insTeamView .wy-b em { flex: none; min-width: 78px; font-style: normal; font-size: 12px; color: var(--muted); } #insTeamView .wy-b em b { color: var(--text); }
+  #insTeamView .wy-2 { display: grid; gap: 12px; } #insTeamView .wy-c small { font-weight: 600; } #insTeamView .wy-c ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; font-size: 13px; } #insTeamView .wy-c .ok { color: #15803d; } #insTeamView .wy-c .bad { color: #c2410c; } #insTeamView .wy-g { display: inline-block; margin-top: 5px; font-size: 12.5px; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--border); } @keyframes wy-in { from { transform: scaleX(0); } } @media (prefers-reduced-motion: reduce) { #insTeamView .wy-b > i > i { animation: none; } }
+  #insTeamView .td-grp { margin-left: auto; } #insTeamView .td-folded > .tc-g, #insTeamView .td-folded > .tc-u { display: none; }
+  #insTeamView .tc-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; align-items: start; margin: 4px 0 14px; } #insTeamView .tc { min-width: 0; border: 1px solid var(--border); border-top: 4px solid var(--tc); border-radius: 14px; background: var(--card); padding: 14px 12px 8px; } #insTeamView .tc header { display: flex; align-items: center; gap: 10px; margin: 0 4px 10px; } #insTeamView .tc-no { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px; background: var(--tc); color: #fff; font-size: 16px; font-weight: 800; }
+  #insTeamView .tc-t { flex: 1; min-width: 0; display: grid; gap: 1px; } #insTeamView .tc-t .tm-tn { font-size: 15px; font-weight: 700; } #insTeamView .tc-t .tm-tn > i { display: none; } #insTeamView .tc-v { flex: none; font-size: 12px; color: var(--muted); } #insTeamView .tc-v b { font-size: 24px; line-height: 1; color: var(--text); } #insTeamView .tc > .td-sb { margin: 0 4px; width: auto; }
+  #insTeamView .tc-s { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 8px 4px 10px; font-size: 12px; color: var(--muted); } #insTeamView .tc-s b { color: var(--text); } #insTeamView .tc ol { list-style: none; margin: 0; padding: 6px 0 0; border-top: 1px solid var(--border); display: grid; gap: 2px; }
+  #insTeamView button.tc-p { width: 100%; display: grid; grid-template-columns: 26px 32px minmax(0, 1fr) auto; align-items: center; gap: 9px; margin: 0; padding: 7px 8px 7px 4px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; box-shadow: none; cursor: pointer; } #insTeamView button.tc-p:hover { background: color-mix(in srgb, var(--tc) 8%, transparent); } #insTeamView button.tc-p.me { background: color-mix(in srgb, var(--tc) 13%, transparent); } #insTeamView button.tc-p.on { box-shadow: inset 0 0 0 2px var(--tc); }
+  #insTeamView .tc-m { display: grid; place-items: center; font-size: 12.5px; color: var(--muted); } #insTeamView .tc-p .tm-av { width: 32px; height: 32px; margin: 0; display: grid; place-items: center; color: var(--text); background: color-mix(in srgb, var(--tc) 18%, transparent); } #insTeamView .tc-n { min-width: 0; display: grid; gap: 2px; } #insTeamView .tc-n > b { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #insTeamView .tc-n small { font-size: 12px; color: var(--muted); } #insTeamView .tc-n em { font-style: normal; } #insTeamView .tc-n .td-sb { height: 4px; margin-top: 2px; } #insTeamView .tc-x { font-size: 16px; font-weight: 700; } #insTeamView .tc-u { margin-bottom: 14px; } #insTeamView .td-folded > .td-rank { display: none; }
   #insTeamView .rank td.k-name .td-link { display: inline-flex; align-items: center; vertical-align: middle; } #insTeamView .rank td { vertical-align: middle; }
   #insTeamView .grp .td-no, #insTeamView .grp .td-no.top { background: var(--tc); color: #fff; border-radius: 7px; font-weight: 800; }
-  @media (max-width: 700px) { #insTeamView .td-byteam { margin-left: 0; } }
+  @media (max-width: 700px) { #insTeamView .td-grp { margin-left: 0; } }
   #insTeamView .tm-all .td-tab tbody tr.grp.grp td { background: color-mix(in srgb, var(--tc) 13%, var(--card)); font-weight: 700; border-top: 2px solid color-mix(in srgb, var(--tc) 45%, var(--card)); }
   #insTeamView .tm-all .td-tab tbody td { background: var(--card); } #insTeamView .tm-all .td-tab tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bg2, #f6f6f6) 35%, var(--card)); }
   #insTeamView .tm-all .td-tab tbody tr:hover td { background: color-mix(in srgb, var(--tc) 9%, var(--card)); }
@@ -1939,14 +2178,54 @@
   #insTeamView .tm-grid.side { grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 14px; }
   #insTeamView .side .tm-card { border-radius: 12px; padding: 14px 16px 12px; gap: 10px; }
   /* One set of columns per card, as wide as its longest number, so the time can't leave the card and only the name gives way. */
-  #insTeamView .side .tm-dz { display: grid; grid-template-columns: 24px minmax(0, 1fr) 32px repeat(4, auto); gap: 6px; }
+  #insTeamView .side .tm-dz { gap: 2px; } #insTeamView .side .tm-people { gap: 2px; padding-top: 6px; }
+  #insTeamView .side .tm-p { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 1px 9px; padding: 6px 6px 7px; border-radius: 10px; } #insTeamView .side .tm-p:hover { background: color-mix(in srgb, var(--tc) 7%, transparent); }
+  #insTeamView .side .tm-p > .tm-av { grid-area: 1 / 1 / 4 / 2; width: 30px; height: 30px; font-size: 11px; } #insTeamView .side .tm-p > .tm-pn { grid-area: 1 / 2; font-size: 13px; font-weight: 600; } #insTeamView .side .tm-p > .tm-lf { grid-area: 1 / 3 / 3 / 4; } #insTeamView .side .tm-p > small { grid-area: 2 / 2; margin: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #insTeamView .side .tm-p > .tm-bar { grid-area: 3 / 2 / 4 / -1; height: 4px; margin-top: 3px; }
+  #insTeamView button.tm-lf { all: unset; box-sizing: border-box; cursor: pointer; font-size: 12px; font-weight: 700; white-space: nowrap; padding: 2px 8px; border-radius: 99px; color: var(--text); background: color-mix(in srgb, var(--muted) 14%, transparent); } #insTeamView button.tm-lf.ok { color: var(--green); background: none; font-size: 14px; } #insTeamView button.tm-lf.bad { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); } #insTeamView button.tm-lf:focus-visible { outline: 2px solid var(--tc); }
+  #insTeamView .side .tm-exth { margin-top: 4px; padding: 9px 6px 5px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; } #insTeamView .side .tm-exth .tm-faces { float: right; padding-left: 6px; } #insTeamView .side .tm-exth .tm-av { width: 22px; height: 22px; font-size: 9px; }
+  #insTeamView .side .tm-stats { gap: 0; border-block: 1px solid var(--border); } #insTeamView .side .tm-stats > * { background: none; border-radius: 0; padding: 8px 4px 8px 12px; min-width: 0; } #insTeamView .side .tm-stats > :nth-child(odd) { padding-left: 2px; border-right: 1px solid var(--border); } #insTeamView .side .tm-stats > :nth-child(n + 3) { border-top: 1px solid var(--border); } #insTeamView .side .tm-stats span, #insTeamView .side .tm-stats em { font-size: 12px; } #insTeamView .side .tm-stats b { font-size: 17px; }
+  #insTeamView .side .tm-pj { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: none; box-shadow: inset 0 0 0 1px var(--border); } #insTeamView .side .tm-pj b { color: var(--text); } #insTeamView .side .tm-pj.ok b { color: var(--green); } #insTeamView .side .tm-pj.late { box-shadow: inset 0 0 0 1px rgba(220,38,38,.45); } #insTeamView .side .tm-pj.late b { color: var(--red); } #insTeamView .side button.tm-pj:hover, #insTeamView .side button.tm-pj.on { box-shadow: inset 0 0 0 1px var(--indigo); } #insTeamView .side .tm-pjx { color: var(--muted); max-width: 100%; }
+  #insTeamView .side .tm-head h3 { font-size: 15px; }
   #insTeamView .side .tm-dz.empty { display: none; } #insTeamView.tm-drag .side .tm-dz.empty { display: grid; }
   #insTeamView .side .tm-dz > * { grid-column: 1 / -1; }
-  #insTeamView .side .tm-p { display: grid; grid-template-columns: subgrid; gap: 0 6px; } #insTeamView .side .tm-p > :last-child { grid-column: -2 / -1; }
-  #insTeamView .side .tm-p > .tm-av, #insTeamView .side .tm-p > .tm-bar { grid-area: auto; } #insTeamView .side .tm-p > .tm-bar { min-width: 0; height: 8px; }
-  #insTeamView .side .tm-pv { min-width: 0; white-space: nowrap; } #insTeamView .side .tm-p .chip { justify-self: start; height: 19px; padding: 0 7px; font-size: 10px; }
-  @container tmcard (max-width: 300px) { #insTeamView .side .tm-dz { grid-template-columns: 24px minmax(0, 1fr) repeat(4, auto); } #insTeamView .side .tm-p > .tm-bar { display: none; } }
-  @container tmcard (max-width: 235px) { #insTeamView .side .tm-dz { grid-template-columns: 24px minmax(0, 1fr) repeat(4, auto); gap: 6px 4px; } #insTeamView .side .tm-p > .chip.c-good { display: none; } }
+  /* ---- header, people ranking and the person card ---- */
+  #insTeamView .tm-hd { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 16px; } #insTeamView .tm-hd > .sp { flex: 1; } #insTeamView .tm-hd > .brk { flex-basis: 100%; height: 0; margin-top: -6px; } #insTeamView .tm-hd .tm-seg { flex-wrap: wrap; } #insTeamView .tm-hd p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  #insTeamView .tm-sync { display: inline-flex; align-items: center; gap: 8px; padding: 3px 4px 3px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font-size: 12px; color: var(--muted); white-space: nowrap; } #insTeamView .tm-sync > i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); } #insTeamView .tm-sync.busy > i { background: var(--amber, #d97706); animation: tmPulse 1s ease-in-out infinite alternate; } @keyframes tmPulse { to { opacity: .3; } }
+  #insTeamView .tm-sync .tm-every { padding-left: 8px; border-left: 1px solid var(--border); } #insTeamView .tm-sync .ip-btn { border: 0; background: color-mix(in srgb, var(--indigo) 12%, transparent); color: var(--text); font-weight: 600; }
+  #insTeamView .tm-ref { min-width: 118px; justify-content: center; text-align: center; } #insTeamView .tm-ref:active { transform: scale(.96); } #insTeamView .tm-ref.busy, #insTeamView .tm-ref.busy:disabled { background: var(--indigo); color: #fff; opacity: 1; cursor: progress; } #insTeamView .tm-ref.ok { background: var(--green); color: #fff; }
+  #insTeamView .tm-spin { display: inline-block; width: 11px; height: 11px; margin-right: 7px; vertical-align: -1px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: tdspin .7s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { #insTeamView .tm-spin { animation-duration: 2.5s; } }
+  #insTeamView .tm-hd .tm-seg { padding: 3px; gap: 2px; border-radius: 10px; background: var(--card); } #insTeamView .tm-hd .tm-seg button { border: 0; border-radius: 7px; font-weight: 600; background: none; } #insTeamView .tm-hd .tm-seg button:hover:not(.on) { color: var(--text); background: var(--bg2, rgba(0,0,0,.05)); } #insTeamView .tm-hd .tm-seg button.on { background: var(--indigo); color: #fff; }
+  #insTeamView .td-medal { display: inline-block; width: 26px; height: 32px; vertical-align: middle; flex: none; } #insTeamView .td-medal .r1 { fill: #4f6bed; } #insTeamView .td-medal .r2 { fill: #e0475b; } #insTeamView .td-medal .in { fill: none; stroke: rgba(255,255,255,.65); stroke-width: 1.4; } #insTeamView .td-medal text { font: 800 13px system-ui, sans-serif; fill: #3a2a05; }
+  #insTeamView .m1 circle { fill: #f5b921; } #insTeamView .m2 circle { fill: #b9c2cf; } #insTeamView .m3 circle { fill: #d08a4e; } #insTeamView .rank .td-no.top:has(.td-medal) { background: none; }
+  #insTeamView .td-sb { display: flex; gap: 2px; width: 100%; height: 6px; } #insTeamView .td-sb > i { display: block; min-width: 0; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--muted) 20%, transparent); } #insTeamView .td-sb > i > i { display: block; height: 100%; background: var(--tc); } #insTeamView .td-sb > .no { opacity: .35; }
+  #insTeamView td .td-sc { display: flex; align-items: center; gap: 9px; min-width: 116px; } #insTeamView .td-sc .td-score { min-width: 24px; }
+  #insTeamView .pod { display: grid; grid-template-columns: 1fr 1.12fr 1fr; gap: 12px; align-items: end; margin: 6px 0 16px; } #insTeamView .pod-c.p1 { order: 2; } #insTeamView .pod-c.p2 { order: 1; } #insTeamView .pod-c.p3 { order: 3; }
+  #insTeamView button.pod-c { all: unset; box-sizing: border-box; order: 1; cursor: pointer; position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 18px 16px 14px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--mc) 55%, var(--border)); background: linear-gradient(180deg, color-mix(in srgb, var(--mc) 22%, var(--card)), var(--card) 62%); color: var(--text); text-align: center; transition: transform .14s, box-shadow .14s; }
+  #insTeamView .pod-c.g1 { --mc: #f5b921; } #insTeamView .pod-c.g2 { --mc: #b9c2cf; } #insTeamView .pod-c.g3 { --mc: #d08a4e; } #insTeamView button.pod-c.p1 { padding-top: 26px; padding-bottom: 22px; } #insTeamView button.pod-c.p2 { order: 0; } #insTeamView button.pod-c.p3 { order: 2; }
+  #insTeamView button.pod-c:hover { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(0,0,0,.12); } #insTeamView button.pod-c:focus-visible { outline: 2px solid var(--tc); outline-offset: 2px; } #insTeamView button.pod-c.on { box-shadow: 0 0 0 2px var(--tc); }
+  #insTeamView .pod-c > .td-medal { position: absolute; left: 14px; top: 0; width: 34px; height: 42px; } #insTeamView .pod-av .tm-av { width: 60px; height: 60px; font-size: 19px; background: var(--tc); color: #fff; box-shadow: 0 0 0 3px var(--card), 0 0 0 6px var(--mc); margin: 4px 0 8px; } #insTeamView .p1 .pod-av .tm-av { width: 78px; height: 78px; font-size: 24px; }
+  #insTeamView .pod-n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; } #insTeamView .pod-c .tm-tn { font-size: 12px; color: var(--muted); } #insTeamView .pod-v { font-size: 12px; color: var(--muted); } #insTeamView .pod-v b { font-size: 28px; line-height: 1.15; color: var(--text); } #insTeamView .pod-c .td-sb { max-width: 230px; } #insTeamView .pod-s { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; margin-top: 5px; font-size: 12px; color: var(--muted); } #insTeamView .pod-s b { color: var(--text); }
+  #insTeamView .td-you, #insTeamView .td-link .td-you { margin-left: 7px; padding: 1px 7px; border-radius: 99px; font-size: 10.5px; font-weight: 700; background: var(--tc); color: #fff; } #insTeamView .tm-all .td-tab tbody tr.me td { background: color-mix(in srgb, var(--tc) 12%, var(--card)); } #insTeamView .tm-all .td-tab tbody tr.sel td { background: color-mix(in srgb, var(--tc) 9%, var(--card)); }
+  #insTeamView .rank .td-link .td-chev { display: inline-block; font-style: normal; font-size: 10px; color: var(--muted); margin-right: 6px; transition: transform .12s; } #insTeamView .rank .td-link[aria-expanded=true] .td-chev { transform: rotate(90deg); }
+  #insTeamView .td-tab tbody .td-under > td { padding: 0; white-space: normal; text-align: left; } #insTeamView .tm-all .td-tw { container-type: inline-size; } #insTeamView .tm-all .td-tab tbody tr.td-under.td-under td { background: color-mix(in srgb, var(--tc) 5%, var(--card)); }
+  #insTeamView .pc { padding: 14px 10px 6px; font-weight: 400; } #insTeamView .td-under .td-projpanel { padding: 0; margin: 0; } #insTeamView .pc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+  #insTeamView .pc-ring { display: grid; place-items: center; width: 76px; height: 76px; flex: none; border-radius: 50%; background: radial-gradient(closest-side, var(--card) 86%, transparent 87%), conic-gradient(var(--tc) calc(var(--p) * 1%), color-mix(in srgb, var(--muted) 22%, transparent) 0); } #insTeamView .pc-ring .tm-av { width: 60px; height: 60px; font-size: 19px; margin: 0; background: var(--tc); color: #fff; }
+  #insTeamView .pc-who { flex: 1; min-width: 180px; display: grid; gap: 3px; justify-items: start; } #insTeamView .pc-who b { font-size: 18px; } #insTeamView .pc-who span { font-size: 12.5px; color: var(--muted); } #insTeamView .pc-who em { font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 99px; color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); } #insTeamView .pc-who em.bad { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); } #insTeamView .pc-who em.left { color: var(--text); background: color-mix(in srgb, #3b82f6 16%, transparent); } #insTeamView .pc-act { display: flex; gap: 8px; align-self: flex-start; }
+  #insTeamView .pc-st:disabled { cursor: default; } #insTeamView .pc-st:not(:disabled):hover, #insTeamView .pc-st.on { border-color: var(--tc, var(--indigo)); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+  #insTeamView .td-go { font: inherit; color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 5px; margin: -3px -5px; border-radius: 6px; } #insTeamView .td-go:hover { background: color-mix(in srgb, var(--tc, var(--indigo)) 14%, transparent); }
+  #insTeamView .pc-time { border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 12px 14px; margin: 0 0 14px; } #insTeamView .pc-th { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; } #insTeamView .pc-th > b { font-size: 15px; } #insTeamView .pc-th .sp { flex: 1; }
+  #insTeamView .pc-tds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 4px 28px; margin-top: 8px; max-height: 420px; overflow: auto; } #insTeamView .pc-td h5 { display: flex; justify-content: space-between; margin: 8px 0 2px; padding-bottom: 4px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  #insTeamView .pc-tr { display: grid; grid-template-columns: minmax(130px, auto) minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 4px 0; font-size: 13px; } #insTeamView .pc-tr a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #insTeamView .pc-tw { color: var(--muted); font-size: 12px; } #insTeamView .pc-tr.long b { color: var(--red); }
+  #insTeamView .pc-tl { display: grid; gap: 3px; margin-top: 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--red) 45%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--red) 7%, var(--card)); font-size: 13px; } #insTeamView .pc-tl > b { color: var(--red); }
+  @media (max-width: 560px) { #insTeamView .pc-tr { grid-template-columns: 1fr auto; } #insTeamView .pc-tr .pc-tw { grid-column: 1 / -1; } }
+  #insTeamView .pc-sts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; } #insTeamView .pc-st { font: inherit; color: inherit; text-align: left; cursor: pointer; display: grid; gap: 3px; align-content: start; padding: 10px 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); } #insTeamView .pc-st span, #insTeamView .pc-st small { font-size: 12px; color: var(--muted); } #insTeamView .pc-st b { font-size: 20px; line-height: 1.2; }
+  #insTeamView .pc-m { display: block; height: 6px; border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--muted) 18%, transparent); } #insTeamView .pc-m > i { display: block; height: 100%; border-radius: 99px; background: var(--tc); } #insTeamView .pc-m > i.ok { background: var(--green); } #insTeamView .pc-m > i.dl { background: var(--amber, #d97706); } #insTeamView .pc-m > i.late { background: var(--red); }
+  #insTeamView .pc-cs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0 0 14px; } #insTeamView button.pc-c { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 8px 12px 9px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font-size: 12.5px; } #insTeamView .pc-c span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #insTeamView .pc-c .pc-m { grid-column: 1 / -1; height: 4px; } #insTeamView button.pc-c:hover:not(:disabled) { border-color: var(--tc); box-shadow: 0 3px 10px rgba(0,0,0,.08); } #insTeamView button.pc-c:disabled { cursor: default; } #insTeamView button.pc-c:focus-visible, #insTeamView .pc-tabs button:focus-visible { outline: 2px solid var(--tc); outline-offset: 1px; }
+  #insTeamView .pc-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; } #insTeamView .pc-tabs button { all: unset; box-sizing: border-box; cursor: pointer; padding: 5px 13px; border: 1px solid var(--border); border-radius: 99px; background: var(--card); color: var(--text); font-size: 12.5px; } #insTeamView .pc-tabs button:hover { border-color: var(--tc); } #insTeamView .pc-tabs button.on { border-color: var(--tc); background: color-mix(in srgb, var(--tc) 18%, var(--card)); font-weight: 600; } #insTeamView .pc-tabs .k-late b { color: var(--red); }
+  @media (max-width: 560px) { #insTeamView .tm-sync { flex-wrap: wrap; white-space: normal; padding: 8px 12px; } #insTeamView .tm-sync .tm-every { padding-left: 0; border-left: 0; } }
+  @media (max-width: 760px) { #insTeamView .pod { grid-template-columns: minmax(0, 1fr); } #insTeamView button.pod-c.p1 { order: -1; } }
+  @media (prefers-reduced-motion: reduce) { #insTeamView button.pod-c, #insTeamView .td-chev { transition: none !important; } #insTeamView button.pod-c:hover { transform: none; } #insTeamView .tm-sync.busy > i { animation: none; } }
   @container tmcard (max-width: 330px) { /* four across on a laptop: the columns take less, the name keeps its room */
     #insTeamView .tm-grid:not(.side) .tm-card .tm-p { grid-template-columns: 26px minmax(0, 1fr) 40px 38px 42px; gap: 5px 7px; padding-inline: 2px; }
     #insTeamView .tm-grid:not(.side) .tm-card .tm-p .tm-av { width: 26px; height: 26px; font-size: 10px; }
@@ -1974,6 +2253,7 @@
   async function quickTeams() {
     const g = await chrome.storage.local.get(["teamsShared", "pcmTeams"]).catch(() => ({}));
     const h = g.teamsShared && Array.isArray(g.teamsShared.teams) && g.teamsShared.teams.length ? g.teamsShared : null;
+    if (h && h.leave) hubLeave = h.leave;
     if (h) { teams = JSON.parse(JSON.stringify(h.teams)); shared = { source: "hub", by: h.by || "", at: h.setAt || 0 }; }
     else if (g.pcmTeams && Array.isArray(g.pcmTeams.teams) && g.pcmTeams.teams.length) { teams = g.pcmTeams.teams; shared = { source: "local", by: "", at: 0 }; }
     else return false;
@@ -2013,5 +2293,5 @@
   const teamList = () => ownTeams.filter((t) => (t.projects || []).length).map((t) => ({ id: t.id, name: t.name, color: t.color }));
   // "own" = a client of a team I'm on, "prev" = another team's (a previous client), "" = I'm on no team with projects.
   const clientKind = (tm) => (!tm || !myTeamIds.size ? "" : myTeamIds.has(String(tm.id)) ? "own" : "prev");
-  window.PcmTeams = { teamOfName, teamList, clientKind, loadMine, spark, chg, fmtN, render, refresh: async () => { await loadTeams(true); prevData = null; if (teams.length) await fetchData(true); else paint(); } };
+  window.PcmTeams = { teamOfName, teamList, clientKind, loadMine, spark, chg, fmtN, render, refresh: async () => { busy = true; err = ""; if (teams) paint(); /* at once: the team list is read first and can take seconds */ try { await loadTeams(true); } catch (e) {} prevData = null; if (teams && teams.length) await fetchData(true); else { busy = false; paint(); } } };
 })();

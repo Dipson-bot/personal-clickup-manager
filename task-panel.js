@@ -26,8 +26,8 @@
   .pcm-panel a { color: var(--indigo); word-break: break-all; }
   .pcm-sec-h { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   .pcm-sec-h .pcm-sp { flex: 1; }
-  .pcm-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
-  .pcm-title .t { font-size: 14.5px; font-weight: 700; color: var(--text); line-height: 1.35; overflow-wrap: anywhere; user-select: text; cursor: text; }
+  .pcm-title { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; margin: 0; }
+  .pcm-title .t { flex: 1 1 260px; min-width: 0; font-size: 14.5px; font-weight: 700; color: var(--text); line-height: 1.35; overflow-wrap: anywhere; user-select: text; cursor: text; }
   .pcm-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 11px; align-items: center; }
   .pcm-meta b { color: var(--text); font-weight: 600; }
   .pcm-mchip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 11px; color: var(--muted); }
@@ -40,8 +40,35 @@
   .pcm-wnrow td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
   .pcm-wnrow td.v { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; }
   .pcm-wnrow td.empty { color: #dc2626; font-style: italic; }
+  .pcm-wnrow td.ed { cursor: pointer; } .pcm-wnrow td.ed:hover { background: rgba(127,127,127,.14); } .pcm-wnrow td.ed:focus-visible { outline: 2px solid var(--indigo); outline-offset: -2px; }
+  .pcm-wnrow td.chg { background: rgba(245,158,11,.2); } .pcm-wnrow td textarea, .pcm-wnrow td select { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: var(--card, #fff); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; resize: vertical; }
+  .pcm-cmp.busy { opacity: .7; pointer-events: none; }
+  .pcm-cmp-fill { display: block; white-space: normal; margin: 8px 0; } .pcm-cmp .pcm-cmp-fill select { font: inherit; width: auto; min-width: 120px; max-width: 100%; margin: 0 0 0 4px; padding: 3px 26px 3px 8px; display: inline-block; }
+  .pcm-cmp-pick { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: normal; margin: 0 0 4px; } .pcm-cmp-pick input { margin: 0; } .pcm-cmp-pick b { font-size: 11px; }
+  .pcm-cmp-b.on { border-color: var(--indigo); box-shadow: 0 0 0 1px var(--indigo); }
   .pcm-wnacts { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
-  .pcm-meta-acts { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-left: auto; align-items: center; }
+  .pcm-meta-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  /* What you can do with the task: small buttons beside its name, not a run of links. */
+  .pcm-panel .pcm-meta-acts > a, .pcm-panel .pcm-meta-acts > button { display: inline-flex; align-items: center; margin: 0; padding: 3px 10px; min-height: 24px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--text); font-family: inherit; font-size: 11.5px !important; font-weight: 600; line-height: 1.3; text-decoration: none; white-space: nowrap; cursor: pointer; }
+  .pcm-meta-acts > a:hover, .pcm-meta-acts > button:hover:not(:disabled) { border-color: var(--indigo); color: var(--indigo); }
+  .pcm-panel .pcm-meta-acts > a.main { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+  .pcm-panel .pcm-meta-acts > a.main:hover { color: #fff; filter: brightness(1.1); }
+  .pcm-panel button.pcm-mchip { font-family: inherit; font-size: 11px !important; padding: 2px 9px; line-height: inherit; font-weight: 600; color: var(--indigo); border-style: dashed; border-color: var(--indigo); cursor: pointer; }
+  .pcm-panel button.pcm-mchip.set { border-style: solid; border-color: var(--border); color: var(--muted); }
+  .pcm-panel button.pcm-mchip.set:hover { border-color: var(--indigo); }
+  .pcm-fields, .pcm-field-est { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pcm-panel .pcm-field-est input { width: 96px; padding: 2px 8px; font: inherit; font-size: 11.5px; border: 1px solid var(--indigo); border-radius: 999px; background: var(--card); color: var(--text); box-sizing: border-box; }
+  .pcm-panel .pcm-field-est input.bad { border-color: var(--red, #dc2626); }
+  .pcm-field-err { color: var(--red, #dc2626); font-size: 11px; }
+  .pcm-panel .pcm-rowtools { align-items: center; gap: 8px; padding: 2px 0 8px; border: 0; }
+  button.pcm-mchip:hover { background: color-mix(in srgb, var(--indigo) 12%, var(--card)); }
+  /* The task's row in the What's Next sheet: a line of its own. */
+  .pcm-wnline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); font-size: 11.5px; }
+  .pcm-wnline[hidden] { display: none; }
+  .pcm-wnline > b { font-weight: 700; color: var(--muted); }
+  .pcm-wnline .pcm-wnstat { margin: 0 auto 0 0; }
+  .pcm-wnline a, .pcm-wnline .pcm-link { font-size: 11.5px !important; font-family: inherit; font-weight: 600; text-decoration: none; }
+  .pcm-wnline a:hover, .pcm-wnline .pcm-link:hover { text-decoration: underline; }
   /* Status at a glance: red = stop (roadblock, blocked, on hold, waiting...), amber = review, blue = in progress, green = done. */
   .pcm-st { display: inline-flex; align-items: center; gap: 3px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 11px; font-weight: 700; text-transform: capitalize; color: var(--muted); white-space: nowrap; }
   .pcm-st.t-bad, .pcm-fam-st.t-bad, .pcm-fam-chip.t-bad { background: #dc2626; border-color: #dc2626; color: #fff; }
@@ -80,7 +107,7 @@
   .pcm-st-menu button:hover { background: var(--bg2, rgba(127,127,127,.1)); }
   .pcm-st-menu .msg { padding: 5px 8px; color: var(--muted); font-size: 11px; }
   /* One section at a time instead of one long page: Details / AI / My notes / Comments / Time. */
-  .pcm-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--border); margin: 2px 0 0; }
+  .pcm-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--border); margin: 4px 0 2px; }
   .pcm-tabs button { font: inherit; font-size: 12px; font-weight: 600; padding: 6px 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--muted); cursor: pointer; border-radius: 6px 6px 0 0; }
   .pcm-tabs button:hover { color: var(--text); background: rgba(127,127,127,.08); }
   .pcm-tabs button.on { color: var(--indigo); border-bottom-color: var(--indigo); }
@@ -116,6 +143,7 @@
   .pcm-attw.gone .pcm-file { opacity: .5; text-decoration: line-through; }
   .pcm-file { font-size: 11px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); text-decoration: none; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal !important; }
   .pcm-te { margin: 4px 0 8px; display: grid; gap: 4px; }
+  .pcm-te-add { justify-self: start; }
   .pcm-family { margin: 0; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); font-size: 12px; display: grid; gap: 6px; }
   .pcm-fam-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
   .pcm-fam-k { color: var(--muted); font-weight: 600; }
@@ -150,6 +178,11 @@
   .pcm-te-row .w { flex: 1; min-width: 160px; }
   .pcm-te-row.editing input { font: inherit; font-size: 12px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
   .pcm-te-row.editing input[type="text"] { flex: 1; min-width: 120px; }
+  .pcm-te-row.editing input.pcm-te-len { flex: 0 0 76px; min-width: 0; width: 76px; font-weight: 700; }
+  .pcm-te .pcm-btn, .pcm-tepop .pcm-btn { font-size: 11px !important; font-family: inherit; font-weight: 600; }
+  .pcm-te-to { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .pcm-te-to .pcm-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pcm-te-long { font-weight: 700; color: #b45309; }
   .pcm-te-row.editing input.pcm-te-why { flex-basis: 100%; }
   .pcm-btn { font-size: 11px; font-weight: 600; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); cursor: pointer; }
   .pcm-btn:hover:not(:disabled) { border-color: var(--indigo); color: var(--indigo); }
@@ -208,6 +241,8 @@
   .pcm-note { color: var(--muted); font-size: 11px; }
   .pcm-split { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 8px; }
   .pcm-spin { display: inline-block; width: 10px; height: 10px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: pcm-spin .8s linear infinite; }
+  .pcm-wnwait { display: flex; align-items: center; gap: 10px; padding: 12px; font-size: 13px; font-weight: 600; } .pcm-wnwait i { flex: none; width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--indigo); border-radius: 50%; animation: pcm-spin .8s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .pcm-wnwait i { animation: none; } }
   @keyframes pcm-spin { to { transform: rotate(360deg); } }
   .pcm-note:empty { display: none; }
   .pcm-tip { color: var(--amber, #b45309); }
@@ -324,43 +359,30 @@
   };
 
   // ---- What's Next links for a task's client (saved per client by options › What's Next: wnCfg / wnClientList) ----
-  const wnKey = (s) => String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]/g, "").replace(/s$/, "");
-  const wnBare = (k) => k.replace(/seo$/, "").replace(/s$/, ""); // ClickUp lists are often "<Client> SEO"
-  const wnWithGid = (u, gid) => String(u || "").replace(/#.*$/, "").replace(/([?&])gid=\d+&?/, "$1").replace(/[?&]$/, "") + "#gid=" + gid;
-  function wnPick(client, cfg, list) {
-    const k0 = wnKey(client), b0 = wnBare(k0); if (!k0) return null;
-    const ent = {};
-    for (const [k, v] of Object.entries(cfg || {})) ent[k] = { ...(ent[k] || {}), cfg: v || {} };
-    for (const c of list || []) { const k = wnKey(c && c.name); if (k) ent[k] = { ...(ent[k] || {}), row: c }; }
-    const keys = Object.keys(ent);
-    const k = keys.find((x) => x === k0) || keys.find((x) => wnBare(x) === b0)
-      || keys.filter((x) => b0.length >= 6 && wnBare(x).length >= 6 && (b0.includes(wnBare(x)) || wnBare(x).includes(b0))).sort((a, b) => b.length - a.length)[0];
-    if (!k) return null;
-    const c = ent[k].cfg || {}, r = ent[k].row || {};
-    const gid = (c.pin && c.pin.gid) || (c.tab && c.tab.gid);
-    let orig = c.sheet || r.link || "";
-    if (orig && gid != null && gid !== "") orig = wnWithGid(orig, gid);
-    const test = safeUrl(c.test || "");
-    return { key: k, base: c.sheet || r.link || "", pin: c.pin || null, orig: safeUrl(orig), staging: safeUrl(c.stagingTab || c.staging || r.staging || ""), tab: (c.pin && c.pin.name) || (c.tab && c.tab.name) || "", test, useTest: c.target === "test" && !!test };
-  }
-  // The sheet rows whose Task is this task (exact name first, else one name containing the other).
-  function wnFindRows(values, name) {
+  // (wn-sync.js, shared with the background)
+  const { wnKey, wnWithGid, wnPick, wnIsWn, wnTabFor } = window.PcmWnSync || {};
+  // The sheet rows of this task: by its ClickUp Task ID, else by its name (exact first, else one name containing the other).
+  function wnFindRows(values, name, id) {
     const v = values || [], nk = (x) => String(x == null ? "" : x).toLowerCase().replace(/[^a-z0-9]/g, "");
     let hr = -1; for (let i = 0; i < Math.min(8, v.length); i++) if ((v[i] || []).some((c) => nk(c) === "task")) { hr = i; break; }
     if (hr < 0) return { head: null, rows: [] };
     const head = v[hr], cT = head.findIndex((c) => nk(c) === "task"), cD = head.findIndex((c) => /date|week/i.test(String(c || ""))), want = nk(name);
     const hit = (exact) => { const out = []; for (let i = hr + 1; i < v.length; i++) { const t = nk((v[i] || [])[cT]); if (t && (exact ? t === want : want.length > 8 && (t.includes(want) || want.includes(t)))) out.push(i); } return out; };
-    let rows = hit(true); if (!rows.length) rows = hit(false);
+    const cI = head.findIndex((c) => nk(c) === "clickuptaskid");
+    let rows = []; const idOf = (i) => (cI >= 0 ? String((v[i] || [])[cI] || "").trim() : "");
+    if (id) for (let i = hr + 1; i < v.length; i++) if (idOf(i) === String(id)) rows.push(i);
+    // By name: never a row that carries another task's ID (its cells can be edited here).
+    const free = (l) => (id ? l.filter((i) => !idOf(i)) : l);
+    if (!rows.length) rows = free(hit(true)); if (!rows.length) rows = free(hit(false));
     return { head, rows: rows.map((i) => {
       let week = ""; if (cD >= 0) for (let j = i; j > hr && !week; j--) week = String((v[j] || [])[cD] || "").trim();
-      return { n: i + 1, week, cells: head.map((h, c) => ({ h: String(h || "").trim(), v: c === cD ? week : String((v[i] || [])[c] == null ? "" : v[i][c]).trim() })).filter((x) => x.h) };
+      return { n: i + 1, week, id: cI >= 0 ? String((v[i] || [])[cI] || "").trim() : "", cells: head.map((h, c) => ({ h: String(h || "").trim(), v: c === cD ? week : String((v[i] || [])[c] == null ? "" : v[i][c]).trim() })).filter((x) => x.h) };
     }) };
   }
   // The team archives a week by renaming the "Whats next" tab ("Whats next dec 7") and duplicating a
   // fresh one, so a saved #gid goes stale. Look at the sheet's tabs (10 min cache) and follow the tab
   // called Whats next, like the What's Next page does; a tab picked by hand stays unless it was renamed
   // away from Whats next. The found tab is kept in wnCfg[key].tab, which wnPick already prefers.
-  const wnIsWn = (n) => /^whats?next$/.test(String(n || "").toLowerCase().replace(/[^a-z]/g, ""));
   async function wnResolve(w) {
     if (!w || !w.orig || !w.key) return w;
     const g = await chrome.storage.local.get("wnCfg").catch(() => ({})), cfg = g.wnCfg || {}, c = cfg[w.key] || {};
@@ -377,31 +399,133 @@
     cfg2[w.key] = next; await chrome.storage.local.set({ wnCfg: cfg2 }).catch(() => {});
     return { ...w, orig: safeUrl(wnWithGid(w.base || w.orig, pick.tab.gid)), tab: pick.tab.name, alike: next.tab.alike };
   }
-  // tabs [{ name, gid, task }], gid = the link's tab, pin = { gid, name } picked by hand. Pure (tested).
-  function wnTabFor(tabs, gid, pin) {
-    const same = (a, b) => a != null && b != null && String(a) === String(b);
-    const wn = tabs.filter((t) => t.task !== false && wnIsWn(t.name));
-    const pinTab = pin ? tabs.find((t) => same(t.gid, pin.gid)) : null;
-    if (pinTab && !(wn.length && wnIsWn(pin.name) && !wnIsWn(pinTab.name))) return { tab: pinTab }; // a hand pick wins unless it was renamed away from Whats next
-    if (wn.length) return { tab: wn.find((t) => same(t.gid, gid)) || wn[0], dropPin: !!pin };
-    const own = tabs.find((t) => same(t.gid, gid));
-    return own ? { tab: own } : null;
+  // Why the hub didn't write a row, or "" when it did.
+  const wnBad = (res, id) => {
+    if (!res || !res.ok) return (res && res.error) || "no answer";
+    if ((res.missing || []).includes(id)) return "the row wasn't found (its ClickUp Task ID changed?)";
+    if ((res.changed || []).includes(id)) return "someone changed that cell in the sheet meanwhile. Open the row again to see it";
+    const e = ((res.rowEdits || []).find((x) => x && x.error) || {}).error;
+    return !e ? "" : e === "changed" ? "someone changed that cell in the sheet meanwhile. Open the row again to see it" : e === "sent" ? "it was sent to ClickUp meanwhile. Open the row again" : "the row isn't there any more";
+  };
+  const wnEdit = (row, name, set, was) => (row.id ? { id: row.id, set, was, chips: true } : { row: row.n, task: name, set, was });
+  const wnForget = (w) => { wnTabCache.delete(w.orig); wnStatusMemo.clear(); wnFresh.add(w.orig); };
+  const wnFresh = new Set(); // changed just now: the next check reads the sheet itself, not the copy read a moment ago
+  let wnSaid = null; // what Fix said, shown again after the details were read again
+  const WN_OLD_HUB = "Dropdowns missing in the row can only be put back once your admin updates the team hub script.";
+  // Columns the sheet fills in itself, or that act the moment they're picked there.
+  const WN_FIXED = new Set(["clickuptaskid", "sentstatu", "log", "send", "edit", "delete", "sync", "action", "daterange", "date", "week", "taskno"]);
+  // One cell of a What's Next row: shows its value, a click edits it. o: { set, was } = what's changed and what it was,
+  // paint() after a change, busy() while saving, grid = drawn as in the sheet (dropdown pills, an empty cell stays blank).
+  const WN_PILL = new Set(["category", "priority", "statu", "assignee", "tasktype", "action"]);
+  function wnCell(x, opts, o) {
+    const W = window.PcmWnSync, k = W.hkey(x.h), td = el("td", ""), fixed = WN_FIXED.has(k), day = k === "startdate" || k === "duedate", now = () => (x.h in o.set ? o.set[x.h] : x.v);
+    const show = () => {
+      const v = now(); td.className = (v ? "v" : "v empty") + (fixed ? "" : " ed") + (x.h in o.set ? " chg" : "");
+      if (!o.grid) td.textContent = v || "(empty)";
+      else {
+        const d = el("div", "gv"); td.textContent = ""; td.appendChild(d);
+        if (WN_PILL.has(k)) { const l = k === "assignee" ? W.namesOf(v) : [v]; for (const n of l.length ? l : [""]) { const p = el("span", "gp" + (k === "assignee" ? " who" : ""), n || "\u00a0"); p.dataset.v = n.toLowerCase(); d.appendChild(p); } }
+        else d.textContent = v;
+      }
+      if (!fixed) { td.tabIndex = 0; td.title = "Click to change it"; } else if (k === "action") td.title = "Pick it in the sheet: the sheet acts on it at once";
+    };
+    show();
+    if (fixed) return { td, show };
+    const keep = (v) => { if (v === x.v) { delete o.set[x.h]; delete o.was[x.h]; } else { o.set[x.h] = v; o.was[x.h] = x.v; } show(); o.paint(); };
+    const edit = () => {
+      if (td.classList.contains("on") || o.busy()) return;
+      const cur = now();
+      if (day) { if (window.PcmCalendar) window.PcmCalendar.pick(td, { value: new Date((W.parseDay(cur) || W.ymd(new Date())) + "T12:00:00").getTime(), what: k === "duedate" ? "due date" : "start date", onPick: (ms) => { if (ms) { const v = W.msYmd(ms); keep(v === W.parseDay(x.v) ? x.v : v); } } }); return; }
+      const list = { statu: opts.st, priority: opts.prio, category: opts.cat, tasktype: opts.type }[k];
+      td.classList.add("on"); td.textContent = "";
+      const i = el(list ? "select" : "textarea", ""); i.setAttribute("aria-label", x.h);
+      if (list) for (const v of [...new Set(["", cur, ...list])]) { const op = el("option", "", v || "(empty)"); op.value = v; op.dataset.v = v.toLowerCase(); i.appendChild(op); }
+      else i.rows = Math.min(12, Math.max(1, Math.ceil(cur.length / (o.grid ? 38 : 70)) + cur.split("\n").length - 1));
+      i.value = cur; td.appendChild(i); i.focus(); if (list) try { i.showPicker(); } catch (e) {} // one click opens the choices, as in the sheet
+      let done = false; const end = (yes) => { if (done) return; done = true; const v = i.value.replace(/\r\n?/g, "\n").trim(); if (yes) keep(v); else show(); };
+      i.onblur = () => end(true); if (list) i.onchange = () => end(true);
+      i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); end(false); td.focus(); } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey || (i.rows === 1 && !e.shiftKey))) { e.preventDefault(); end(true); td.focus(); } };
+    };
+    td.onclick = (e) => { e.stopPropagation(); if (!td.classList.contains("on")) edit(); };
+    td.onkeydown = (e) => { if (e.target === td && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); edit(); } };
+    return { td, show };
   }
-  async function wnRowInto(box, d, w) {
-    box.hidden = false; box.textContent = "Reading the What's Next tab…";
+  // Column widths of a What's Next tab, by header.
+  const wnColW = (k) => ({ task: 300, clientdescription: 260, taskdescription: 340, workfile: 340, assignee: 160, daterange: 140, date: 140, week: 140, sentstatu: 180, log: 200 }[k] || 120);
+  // Some rows of a What's Next tab the way the sheet shows them: column letters, row numbers, the tab's own columns.
+  // o: { url, start (Monday), me, after (don't use an older read), onRows(mine, all, first row) }. Other people's rows get the class gx.
+  // Click a cell to change it; Save writes every changed row at once.
+  async function wnSheetGrid(box, o) {
+    const W = window.PcmWnSync, say = (s) => { box.textContent = ""; box.appendChild(el("p", "hint", s)); };
+    let c = wnTabCache.get(o.url);
+    if (!c || Date.now() - c.at > 300000 || c.at < (o.after || 0)) {
+      say("Reading the sheet\u2026"); const r = await send({ type: "WN_CLIENTS", sheet: o.url, plain: true }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+      if (!r || !r.ok || !Array.isArray(r.values)) { say("Couldn't read the sheet: " + ((r && r.error) || "no answer") + "."); return false; }
+      c = { at: Date.now(), r }; wnTabCache.set(o.url, c);
+    }
+    const tab = W.readTab(c.r.values); if (!tab.ok) { say("This tab has no Task column."); return false; }
+    const rows = W.rowsOfWeek(tab, o.start, o.me, Date.now()), mine = rows.filter((r) => r.mine), opts = W.pickValues(tab);
+    if (o.onRows) o.onRows(mine.length, rows.length, (mine[0] || rows[0] || {}).n || 0);
+    if (!rows.length) { say("Nothing in this week yet."); return true; }
+    const cols = tab.head.map((h, i) => ({ h, i, k: W.hkey(h) })).filter((x) => x.h), t = el("table", "gs"), hd = el("thead", ""), l = el("tr", "gl"), h = el("tr", "gh"), tb = el("tbody", ""), cg = el("colgroup", "");
+    const cw = (n) => { const x = el("col", ""); x.style.width = n + "px"; cg.appendChild(x); }; cw(46);
+    l.appendChild(el("th", "gn", "")); h.appendChild(el("th", "gn", String(tab.hr + 1)));
+    for (const x of cols) { cw(wnColW(x.k)); const th = el("th", "", x.h); th.scope = "col"; l.appendChild(el("th", "", W.colLetter(x.i))); h.appendChild(th); }
+    const acts = el("div", "gsb"), save = el("button", "primary", "Save to the sheet"), msg = el("span", "hint", ""), eds = []; save.type = "button"; msg.setAttribute("role", "status");
+    const paint = () => { const n = eds.reduce((s, x) => s + Object.keys(x.set).length, 0); save.disabled = !n; acts.classList.toggle("dirty", !!n); save.textContent = n ? "Save to the sheet (" + n + (n === 1 ? " cell)" : " cells)") : "Save to the sheet"; box.dataset.dirty = n ? "1" : ""; };
+    for (const r of rows) {
+      const tr = el("tr", r.mine ? "" : "gx"), e = { r, set: {}, was: {}, cells: [] }; eds.push(e); tr.appendChild(el("td", "gn", String(r.n)));
+      for (const x of cols) { const cell = { h: x.h, v: String((c.r.values[r.n - 1] || [])[x.i] == null ? "" : c.r.values[r.n - 1][x.i]).trim() }, d = wnCell(cell, opts, { set: e.set, was: e.was, paint, busy: () => save._busy, grid: true }); e.cells.push({ cell, show: d.show }); tr.appendChild(d.td); }
+      tb.appendChild(tr);
+    }
+    save.onclick = async () => {
+      const on = eds.filter((x) => Object.keys(x.set).length); if (!on.length || save._busy) return;
+      save._busy = true; save.disabled = true; msg.textContent = "Saving to the sheet\u2026";
+      const res = await send({ type: "WN_CELLS", sheet: o.url, edits: on.map((x) => wnEdit(x.r, x.r.task, { ...x.set }, { ...x.was })) }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+      save._busy = false; const bad = []; let i = 0;
+      for (const x of on) {
+        // A row without a ClickUp Task ID has its own answer, in the order they were sent.
+        const why = x.r.id || !res || !res.ok ? wnBad({ ...res, rowEdits: [] }, x.r.id) : !Array.isArray(res.rowEdits) ? "your admin needs to update the team hub script first" : wnBad({ ok: true, rowEdits: [res.rowEdits[i++] || { error: "gone" }] }, "");
+        if (why) { bad.push("row " + x.r.n + ": " + why); continue; }
+        for (const y of x.cells) if (y.cell.h in x.set) { y.cell.v = x.set[y.cell.h]; if (W.hkey(y.cell.h) === "task") x.r.task = y.cell.v; delete x.set[y.cell.h]; delete x.was[y.cell.h]; y.show(); }
+      }
+      if (bad.length < on.length) wnForget({ orig: o.url });
+      paint(); msg.textContent = (bad.length < on.length ? "\u2713 Saved in the sheet. " : "") + (bad.length ? "Not saved, " + bad.join("; ") + "." : "ClickUp wasn't changed.");
+    };
+    hd.append(l, h); t.append(cg, hd, tb); const wrap = el("div", "gsw"); wrap.tabIndex = 0; wrap.setAttribute("role", "region"); wrap.setAttribute("aria-label", "What's Next rows"); wrap.appendChild(t);
+    acts.append(save, msg); box.textContent = ""; box.append(wrap, acts); paint(); return true;
+  }
+  // 👁 Sheet row: this task's row, every cell a click away from editing. Nothing is written until Save.
+  async function wnRowInto(box, d, w, again) {
+    box.hidden = false; box.dataset.cmp = ""; box.textContent = "Reading the What's Next tab…";
     Object.assign(w, await wnResolve(w).catch(() => w));
-    const r = await send({ type: "WN_CLIENTS", sheet: w.orig, plain: true });
+    const W = window.PcmWnSync, r = await send({ type: "WN_CLIENTS", sheet: w.orig, plain: true });
     if (!r || !r.ok || !Array.isArray(r.values)) { box.textContent = "Couldn't read the tab: " + ((r && r.error) || "no answer"); return; }
-    const f = wnFindRows(r.values, d.name), tab = r.tab || w.tab || "the tab";
+    const f = wnFindRows(r.values, d.name, d.id), tab = r.tab || w.tab || "the tab", opts = W.pickValues(W.readTab(r.values));
     box.textContent = "";
     if (!f.head) { box.appendChild(el("div", "why bad", "No Task column in " + tab + ", so this isn't a What's Next tab. Pick the right tab under What's Next › Original tab.")); return; }
     if (!f.rows.length) { box.appendChild(el("div", "why bad", "No row in " + tab + " has this task's name. It may have been renamed in ClickUp or in the sheet, or it's in another tab.")); return; }
     for (const row of f.rows) {
-      const desc = row.cells.find((x) => /^task\s*desc/i.test(x.h));
-      const why = !desc ? "This tab has no Task Description column." : desc.v ? "The sheet has a Task Description, so it was lost after the sheet, when the ClickUp task was made." : "The Task Description cell is empty in the sheet, so there was nothing to bring into ClickUp.";
-      box.appendChild(el("div", "why" + (desc && desc.v ? "" : " bad"), "Row " + row.n + " in " + tab + (row.week ? " (" + row.week + ")" : "") + ": " + why));
-      const t = el("table", ""); for (const x of row.cells) { const tr = el("tr", ""); tr.appendChild(el("td", "", x.h)); tr.appendChild(el("td", x.v ? "v" : "v empty", x.v || "(empty)")); t.appendChild(tr); }
-      box.appendChild(t);
+      const top = el("div", "why", "Row " + row.n + " in " + tab + (row.week ? " (" + row.week + ")" : "") + ". Click a cell to change it. "), go = link(W.wnRowUrl(w.orig, row.n), "Open this row ↗"); go.dataset.gprof = "1";
+      top.appendChild(go); box.appendChild(top);
+      const set = {}, was = {}, t = el("table", ""), acts = el("div", "pcm-wnacts"), save = el("button", "pcm-btn", "Save to the sheet"), chips = el("button", "pcm-btn", "Put missing dropdowns back"), msg = el("span", "pcm-note", "");
+      const name = (row.cells.find((x) => W.hkey(x.h) === "task") || {}).v || d.name;
+      save.type = chips.type = "button"; save.disabled = true; msg.setAttribute("role", "status");
+      const paint = () => { const n = Object.keys(set).length; save.disabled = !n; save.textContent = n ? "Save to the sheet (" + n + ")" : "Save to the sheet"; };
+      for (const x of row.cells) { const tr = el("tr", ""), c = wnCell(x, opts, { set, was, paint, busy: () => save._busy }); tr.append(el("td", "", x.h), c.td); t.appendChild(tr); }
+      const write = async (what) => {
+        save._busy = true; save.disabled = chips.disabled = true; msg.textContent = "Saving to the sheet…";
+        const res = await send({ type: "WN_CELLS", sheet: w.orig, edits: [wnEdit(row, name, what === "chips" ? {} : set, what === "chips" ? {} : was)] }), bad = wnBad(res, row.id);
+        save._busy = false; chips.disabled = false;
+        if (bad) { msg.textContent = "Not saved: " + bad + "."; paint(); return; }
+        if (what === "chips") { paint(); msg.textContent = res.chips == null ? WN_OLD_HUB : res.chips ? "✓ " + res.chips + " dropdown" + (res.chips === 1 ? "" : "s") + " put back." : "Nothing was missing: every dropdown is there."; return; }
+        wnForget(w); await wnRowInto(box, d, w, again);
+        box.prepend(el("div", "why", "✓ Saved in the sheet, row " + row.n + ". ClickUp wasn't changed.")); if (again) again();
+      };
+      save.onclick = (e) => { e.stopPropagation(); write(); };
+      chips.onclick = (e) => { e.stopPropagation(); write("chips"); };
+      chips.title = "Category, Priority, Status, Action…: copied from another row of this tab"; chips.hidden = !row.id;
+      acts.append(save, chips, msg); box.append(t, acts);
     }
   }
   // 📤 Send to What's Next: this task as a row of the client's tab (original, or the test copy picked for
@@ -457,81 +581,110 @@
     p.then((r) => { if (r.k === "err") wnStatusMemo.delete(k); }, () => wnStatusMemo.delete(k));
     return p;
   }
+  // The client's tab: this page's copy, else the one the background read in the last 5 minutes, else the sheet.
+  async function wnTabRead(w) {
+    let c = wnTabCache.get(w.orig);
+    if (!c || Date.now() - c.at > 300000) {
+      const r = await send({ type: "WN_CLIENTS", sheet: w.orig, plain: true, within: wnFresh.has(w.orig) ? 0 : 300000 });
+      if (!r || !r.ok || !Array.isArray(r.values)) throw new Error((r && r.error) || "no answer");
+      wnFresh.delete(w.orig); c = { at: r.readAt || Date.now(), r }; wnTabCache.set(w.orig, c);
+    }
+    return c;
+  }
+  // What's Next › Mismatches: these clients' tabs are read ahead, one after another, so a click doesn't wait for it.
+  async function wnWarm(clients) { for (const n of clients) { const w = await wnLinkFor(n, true).catch(() => null); if (w && w.orig) await wnTabRead(w).catch(() => {}); } }
   async function wnStatusNow(d, w) {
     const W = window.PcmWnSync; if (!W) return { k: "err", why: "not available here" };
     Object.assign(w, await wnResolve(w).catch(() => w));
-    let c = wnTabCache.get(w.orig);
-    if (!c || Date.now() - c.at > 300000) {
-      const r = await send({ type: "WN_CLIENTS", sheet: w.orig, plain: true });
-      if (!r || !r.ok || !Array.isArray(r.values)) return { k: "err", why: (r && r.error) || "no answer" };
-      c = { at: Date.now(), r }; wnTabCache.set(w.orig, c);
-    }
+    let c; try { c = await wnTabRead(w); } catch (e) { return { k: "err", why: String((e && e.message) || e) }; }
     const tab = W.readTab(c.r.values), name = c.r.tab || w.tab || "the What's Next tab";
     if (!tab.ok) return { k: "err", why: name + " has no Task column" };
-    const nk = (x) => String(x == null ? "" : x).toLowerCase().replace(/[^a-z0-9]/g, "");
-    let row = tab.rows.find((r) => r.id && r.id === String(d.id)), byName = false;
-    if (!row) { row = tab.rows.find((r) => nk(r.task) === nk(d.name)); byName = !!row; }
-    if (!row) return { k: "only", name };
+    const hit = W.findRow(tab, d.id, d.name, [d.startDateMs, d.dueDateMs]); if (!hit) { wnTell(d, null); return { k: "only", name }; }
+    const { row, byName } = hit;
     const tr = await send({ type: "WN_TASK_ROW", taskId: d.id });
     let diffs = null;
     try { if (tr && tr.ok) diffs = W.diffRow(row, tr.task, tab, window.PcmDescFmt); } catch (e) { diffs = null; }
-    return { k: "in", name, row, byName, diffs };
+    if (diffs) wnTell(d, diffs.length ? { n: row.n, week: row.week, byName, what: diffs.map((x) => x.label).join(", ").slice(0, 300) } : null, tr.task);
+    return { k: "in", name, row, byName, diffs, task: tr && tr.task, opts: W.pickValues(tab) };
   }
-  // ⚠ Differs → 📤 Update What's Next: each differing field as "sheet now → ClickUp", then one write
-  // (WN_CELLS, matched by the row's ClickUp Task ID) to the tab Send to What's Next uses.
-  // Click on "Differs from What's Next": ClickUp and the sheet's row side by side, the words that differ lit up.
-  function wnDiffInto(box, w, r, st) {
-    const W = window.PcmWnSync; if (!W || !W.diffWords) return;
+  // The mismatch list (⚠ on rows, Insights) follows what was just seen here.
+  function wnTell(d, hit, t) {
+    if (!hit && !wnDiffs[String(d.id)]) return;
+    send({ type: "WN_DIFF_ONE", id: String(d.id), hit: hit && { ...hit, name: d.name, url: d.url || "", client: d._client || d.list || "", status: d.status || "", done: !!d.done, due: Number(d.dueDateMs) || 0 }, people: (t && t.assigneeIds) || [] }).catch(() => {});
+  }
+  // Click on "Differs from What's Next" (or 📤 Update What's Next): ClickUp and the sheet's row side by side, the words
+  // that differ lit up. The right side is picked per field (ClickUp's to begin with); Fix writes both places at once.
+  function wnDiffInto(box, d, w, r, again) {
+    const W = window.PcmWnSync, fmt = window.PcmDescFmt; if (!W || !W.diffWords) return;
     if (!box.hidden && box.dataset.cmp === "1") { box.hidden = true; box.textContent = ""; box.dataset.cmp = ""; return; }
+    const dest = w.useTest && w.test ? w.test : w.orig, items = [], grp = "wnp" + Math.random().toString(36).slice(2);
     box.hidden = false; box.dataset.done = ""; box.dataset.cmp = "1"; box.textContent = "";
     const wrap = el("div", "pcm-cmp");
-    wrap.appendChild(el("div", "why", "Row " + r.row.n + " of " + r.name + " vs this task in ClickUp. Highlighted words are the difference: green = only in ClickUp, red = only in the sheet. Fix the side that's wrong (📤 Update What's Next copies ClickUp's version into the row)."));
+    wrap.appendChild(el("div", "why", "Row " + r.row.n + " of " + r.name + (dest === w.orig ? "" : " (the test copy)") + " and this task in ClickUp. Pick the right side of each, then press Fix. Highlighted words are the difference."));
     const dv = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : String(v == null ? "" : v));
-    const side = (cls, head, parts) => {
-      const b = el("div", "pcm-cmp-b " + cls); b.appendChild(el("b", "", head));
+    const go = el("button", "pcm-btn pri", ""), msg = el("span", "pcm-note", ""); go.type = "button"; msg.setAttribute("role", "status");
+    const plan = () => W.fixPlan(items, r.row, r.task, fmt);
+    const label = () => { const p = plan(), n = Object.keys(p.set).length; go.textContent = "✓ Fix " + [n && "the sheet", p.cu.some((c) => !c.tidy) && "ClickUp"].filter(Boolean).join(" and "); go.disabled = !n && !p.cu.length; };
+    const side = (it, k, head, parts) => {
+      const b = el("div", "pcm-cmp-b " + (k === "cu" ? "cu" : "sh")), l = el("label", "pcm-cmp-pick"), i = el("input", "");
+      i.type = "radio"; i.name = grp + items.length; i.checked = it.pick === k; i.disabled = k === "sheet" && !it.part && !it.x.cu;
+      b.classList.toggle("on", i.checked); i.onchange = () => { it.pick = k; for (const s of b.parentNode.children) s.classList.toggle("on", s === b); label(); };
+      l.append(i, el("b", "", head)); b.appendChild(l);
       if (!parts.some((p) => p.t.trim())) b.appendChild(el("span", "em", "(empty)"));
       else parts.forEach((p) => b.appendChild(p.d && p.t.trim() ? el("mark", "", p.t) : document.createTextNode(p.t)));
       return b;
     };
-    const pair = (label, cu, sh) => {
-      const dw = W.diffWords(W.shown(cu), W.shown(sh));
-      wrap.appendChild(el("h5", "", label));
-      const g = el("div", "pcm-cmp-g"); g.append(side("cu", "In ClickUp", dw.a), side("sh", "In What's Next (row " + r.row.n + ")", dw.b)); wrap.appendChild(g);
+    const pair = (name, cu, sh, x, part) => {
+      const dw = W.diffWords(W.shown(cu), W.shown(sh)), it = { x, part: part || null, pick: "cu" }; items.push(it);
+      wrap.appendChild(el("h5", "", name));
+      const g = el("div", "pcm-cmp-g"); g.append(side(it, "cu", x.field === "cd" ? "Clear it" : "Use ClickUp's", dw.a), side(it, "sheet", "Use the sheet's (row " + r.row.n + ")", dw.b)); wrap.appendChild(g);
     };
+    // A cell the sheet has empty: one list to pick from, ClickUp's value (or this person's usual one) picked to begin with.
+    const fill = (x) => {
+      const it = { x, part: null, pick: "cu" }, l = el("label", "pcm-cmp-fill"), s = el("select", ""), have = ((r.opts || {})[{ priority: "prio", category: "cat", tasktype: "type" }[x.field]] || []).slice();
+      for (const v of [x.cuVal].concat(x.field === "priority" ? ["Urgent", "High", "Normal", "Low"] : [])) if (!have.includes(v)) have.push(v);
+      for (const v of have) { const o = el("option", "", v); o.value = v; s.appendChild(o); }
+      const none = el("option", "", "(leave it empty)"); none.value = ""; s.appendChild(none); s.value = x.cuVal;
+      s.onclick = (e) => e.stopPropagation();
+      s.onchange = () => { it.pick = s.value ? "cu" : "sheet"; if (s.value) it.x = { ...x, sheet: { [x.label]: s.value } }; label(); };
+      l.append(el("b", "", x.label), " is empty in the sheet. Fill in: ", s); items.push(it); wrap.appendChild(l);
+    };
+    const empty = r.diffs.filter((x) => !x.cu && x.field !== "cd" && x.cuVal); empty.forEach(fill);
     for (const x of r.diffs) {
-      if (x.parts && x.parts.length) x.parts.forEach((p) => pair(p.label, p.cu, p.sheet));
-      else pair(x.label, dv(x.cuVal), dv(x.sheetVal));
+      if (empty.includes(x)) continue;
+      if (x.parts && x.parts.length) x.parts.forEach((p) => pair(p.label, p.cu, p.sheet, x, p));
+      else pair(x.label, dv(x.cuVal), dv(x.sheetVal), x);
     }
+    if (plan().cu.some((c) => c.tidy)) wrap.appendChild(el("div", "pcm-note", "ClickUp's text has curly quotes (“ ”), which the sheet's own sync puts in quotes again. Fix makes them straight in ClickUp too, so it doesn't come back."));
     const acts = el("div", "pcm-wnacts"), no = el("button", "pcm-btn", "Close"); no.type = "button";
     no.onclick = (e) => { e.stopPropagation(); box.hidden = true; box.textContent = ""; box.dataset.cmp = ""; };
-    acts.appendChild(no); wrap.appendChild(acts); box.appendChild(wrap);
-    try { box.scrollIntoView({ block: "nearest" }); } catch (e) {}
-  }
-  async function wnUpdateInto(box, d, w, r, st, up) {
-    const dest = w.useTest && w.test ? w.test : w.orig, where = w.useTest && w.test ? "the test copy" : "the original tab";
-    box.hidden = false; box.dataset.done = ""; box.dataset.cmp = ""; box.textContent = "";
-    box.appendChild(el("div", "why", "Writes ClickUp's version into row " + r.row.n + " of " + r.name + " (" + where + "). Only these cells change:"));
-    const t = el("table", ""), set = {};
-    const show = (v) => { v = String(v == null ? "" : v); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) v = new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); return v.length > 400 ? v.slice(0, 400) + "…" : v; };
-    for (const x of r.diffs) {
-      Object.assign(set, x.sheet);
-      const tr = el("tr", ""); tr.appendChild(el("td", "", x.label));
-      const td = el("td", "v"); td.append(el("div", "pcm-note", "Now: " + (show(x.sheetVal) || "(empty)")), el("div", "", "New: " + (show(x.cuVal) || "(empty)")));
-      tr.appendChild(td); t.appendChild(tr);
-    }
-    box.appendChild(t);
-    const acts = el("div", "pcm-wnacts"), go = el("button", "pcm-btn", "📤 Write to What's Next"), no = el("button", "pcm-btn", "Cancel"), msg = el("span", "pcm-note", "");
-    go.type = no.type = "button"; acts.append(go, no, msg); box.appendChild(acts);
-    no.onclick = (e) => { e.stopPropagation(); box.hidden = true; box.textContent = ""; };
     go.onclick = async (e) => {
-      e.stopPropagation(); go.disabled = no.disabled = true; msg.textContent = "Saving to the sheet…";
-      const res = await send({ type: "WN_CELLS", sheet: dest, edits: [{ id: String(r.row.id), set }] });
-      if (!res || !res.ok || (res.missing || []).includes(String(r.row.id))) { msg.textContent = "Not saved: " + (res && res.ok ? "the row wasn't found (its ClickUp Task ID changed?)" : (res && res.error) || "no answer"); go.disabled = no.disabled = false; return; }
-      wnTabCache.delete(w.orig); wnStatusMemo.clear();
-      acts.textContent = ""; acts.appendChild(el("span", "why", "✓ Row " + r.row.n + " updated in " + r.name + ". "));
-      if (safeUrl(dest)) { const a = link(dest, "Open it ↗"); a.dataset.gprof = "1"; acts.appendChild(a); }
-      st.className = "pcm-wnstat ok"; st.textContent = "✓ Updated in What's Next (row " + r.row.n + ")"; up.remove();
+      e.stopPropagation(); const p = plan(), id = String(r.row.id || ""), said = []; go.disabled = no.disabled = true; wrap.classList.add("busy");
+      const stop = (t) => { msg.textContent = t; go.disabled = no.disabled = false; wrap.classList.remove("busy"); };
+      let old = false;
+      if (Object.keys(p.set).length) {
+        msg.textContent = "Saving to the sheet…";
+        const res = await send({ type: "WN_CELLS", sheet: dest, edits: [wnEdit(r.row, r.row.task, p.set, Object.fromEntries(Object.keys(p.set).map((h) => [h, r.row.get(W.hkey(h))])))] }), bad = wnBad(res, id);
+        if (bad) return stop("Not saved: " + bad + ".");
+        old = res.chips == null; said.push("row " + r.row.n + " of the sheet" + (res.chips ? " (" + res.chips + " missing dropdown" + (res.chips === 1 ? "" : "s") + " put back)" : "")); wnForget(w);
+      }
+      const memo = {};
+      for (const ch of p.cu) {
+        msg.textContent = "Saving to ClickUp…";
+        const res = await W.applyCu(send, r.task, ch, memo);
+        if (!res || !res.ok) { wnForget(w); return stop((said.length ? "The sheet is fixed, but not ClickUp: " : "Not saved: ") + ((res && (res.error || res.reason)) || "no answer") + "."); }
+      }
+      if (p.cu.length) said.push("ClickUp");
+      wnForget(w); box.textContent = ""; box.dataset.cmp = "";
+      const ok = el("div", "why", "✓ Fixed: " + said.join(" and ") + ". "), a = link(W.wnRowUrl(dest, dest === w.orig ? r.row.n : 0), "Open the row ↗"); a.dataset.gprof = "1"; ok.appendChild(a); box.appendChild(ok);
+      if (old && id) box.appendChild(el("div", "pcm-note", WN_OLD_HUB));
+      if (!p.cu.length) return again();
+      // ClickUp's text changed too: the details are read again, and what was fixed stays on screen.
+      staleIds.add(String(d.id));
+      if (panel && panel._d && String(panel._d.id) === String(d.id)) { wnSaid = { id: String(d.id), nodes: [...box.childNodes] }; load(panel, d.id, true); } else again();
     };
+    label(); acts.append(go, no, msg); wrap.appendChild(acts); box.appendChild(wrap);
+    try { box.scrollIntoView({ block: "nearest" }); } catch (e) {}
   }
   // A client's original What's Next link (Site monitor, a site's popup). resolve: follow the
   // tab called Whats next (one sheet read, 10 min cache) - only where one link is shown.
@@ -573,6 +726,7 @@
   }, true);
   async function wnLinksInto(macts, box, d) {
     const client = d._client || d.list; if (!client) return;
+    if (wnSaid) { if (wnSaid.id === String(d.id)) { box.replaceChildren(...wnSaid.nodes); box.hidden = false; } wnSaid = null; }
     const read = async () => { const g = await chrome.storage.local.get(["wnCfg", "wnClientList", "wnShared", "wnOwnClients"]).catch(() => ({}));
       const list = ((g.wnClientList && g.wnClientList.list) || []).concat(Object.values((g.wnShared && g.wnShared.tabs) || {}), (g.wnOwnClients && g.wnOwnClients.list) || []);
       return { w: wnPick(client, g.wnCfg, list), at: (g.wnShared && g.wnShared.at) || 0 }; };
@@ -580,21 +734,27 @@
     // Nothing here yet and the team's list is old: read it once (the background keeps it 30 minutes).
     if ((!w || (!w.orig && !w.staging)) && Date.now() - sharedAt > 30 * 60000) { await send({ type: "WN_SHARED" }); ({ w } = await read()); }
     if (!w || (!w.orig && !w.staging)) return;
-    const at = macts.firstChild && macts.querySelector("a[href*='clickup.com']");
-    const put = (n) => { if (at && at.nextSibling) macts.insertBefore(n, at.nextSibling); else macts.appendChild(n); };
-    const add = [];
-    if (w.orig) { const a = link(w.orig, "What's Next ↗"); a.dataset.gprof = "1"; a.title = "Open " + client + "'s original What's Next" + (w.tab ? " tab (" + w.tab + ")" : ""); add.push(a);
+    const add = []; let open = null, check = () => {};
+    if (w.orig) { const a = open = link(w.orig, "Open sheet ↗"); a.dataset.gprof = "1"; a.title = "Open " + client + "'s original What's Next" + (w.tab ? " tab (" + w.tab + ")" : ""); add.push(a);
       wnResolve(w).then((v) => { if (v === w || !v.orig) return; w.orig = v.orig; w.tab = v.tab; a.href = v.orig; a.title = "Open " + client + "'s original What's Next tab (" + v.tab + ")"; }).catch(() => {}); }
     if (w.staging) { const a = link(w.staging, "Staging ↗"); a.title = "Open " + client + "'s staging What's Next tab"; add.push(a); }
-    if (w.orig) { const b = el("button", "pcm-link", "👁 Sheet row"); b.type = "button"; b.title = "Show this task's row in the original What's Next tab (read only)";
-      b.onclick = (e) => { e.stopPropagation(); if (!box.hidden && box.dataset.done) { box.hidden = true; return; } box.dataset.done = "1"; wnRowInto(box, d, w); }; add.push(b); }
+    if (w.orig) { const b = el("button", "pcm-link", "👁 Sheet row"); b.type = "button"; b.title = "Show this task's row in the original What's Next tab and change its cells";
+      b.onclick = (e) => { e.stopPropagation(); if (!box.hidden && box.dataset.done) { box.hidden = true; return; } box.dataset.done = "1"; wnRowInto(box, d, w, () => check()); }; add.push(b); }
     let sendBtn = null;
     if (w.orig && window.PcmWnSync) { const b = el("button", "pcm-link", "📤 Send to What's Next"); b.type = "button"; b.title = "Add this task to " + client + "'s What's Next tab (" + (w.useTest ? "the test copy" : "the original") + "). You see the row first.";
       b.onclick = (e) => { e.stopPropagation(); box.dataset.done = ""; wnSendInto(box, d, w).catch((x) => { box.textContent = "Couldn't: " + ((x && x.message) || x); }); }; b.hidden = true; sendBtn = b; add.push(b); }
     // the status line: in sync / differs / ClickUp only (only then the Send button)
     if (w.orig && window.PcmWnSync) {
       const st = el("span", "pcm-wnstat", "⏳ Checking What's Next…"); st.title = "Is this task in " + client + "'s What's Next tab, and does it match?"; add.splice(sendBtn ? add.indexOf(sendBtn) : add.length, 0, st);
-      wnStatus(d, w).then((r) => {
+      let up = null;
+      check = () => { if (up) { up.remove(); up = null; } const seen = wnDiffs[String(d.id)]; // what the last check found: said at once, while the row is read again
+        st.className = "pcm-wnstat" + (seen ? " warn" : ""); st.textContent = seen ? "⏳ Reading row " + seen.n + "… Differs: " + seen.what : "⏳ Checking What's Next…";
+        // Both sides are asked for (Fix, Mismatches): the wait is shown where they will be.
+        let wait = null; if (wantFix === String(d.id)) { wait = el("div", "pcm-wnwait", ""); wait.setAttribute("role", "status"); wait.append(el("i", ""), el("span", "", "Reading " + (seen && seen.n ? "row " + seen.n + " of " : "") + client + "'s What's Next sheet to show both sides. The first task of a client can take a while.")); box.replaceChildren(wait); box.hidden = false; box.dataset.cmp = box.dataset.done = ""; }
+        const waited = (say, retry) => { if (!wait || !wait.isConnected) return; if (!say) { box.replaceChildren(); box.hidden = true; return; } wait.classList.add("done"); wait.replaceChildren(el("span", "", say)); if (retry) { const b = el("button", "pcm-link", "Try again"); b.type = "button"; b.onclick = (e) => { e.stopPropagation(); wantFix = String(d.id); check(); }; wait.appendChild(b); } }; st.onclick = st.onkeydown = null; st.removeAttribute("role"); st.removeAttribute("tabindex"); wnStatus(d, w).then((r) => {
+        const showFix = wantFix === String(d.id); if (showFix) wantFix = "";
+        waited(r.k === "err" ? "Couldn't read the sheet: " + r.why + ". " : r.k === "only" ? "This task's row isn't in the sheet any more." : !r.diffs ? "Couldn't read this task from ClickUp to compare. " : !r.diffs.length ? "✓ This task matches its row now." : "", r.k === "err" || (r.k === "in" && !r.diffs));
+        if (open && r.row) { open.href = window.PcmWnSync.wnRowUrl(w.orig, r.row.n); open.title = "Open this task's row (" + r.row.n + ") in " + client + "'s original What's Next tab"; }
         st.className = "pcm-wnstat " + (r.k === "in" ? (r.diffs && r.diffs.length ? "warn" : "ok") : r.k === "only" ? "only" : "err");
         if (r.k === "err") { st.textContent = "What's Next: couldn't check"; st.title = r.why; if (sendBtn) sendBtn.hidden = false; return; }
         if (r.k === "only") { st.textContent = "ClickUp only · not in What's Next"; st.title = "No row in " + r.name + " has this task's ClickUp Task ID or name."; if (sendBtn) sendBtn.hidden = false; return; }
@@ -603,20 +763,24 @@
         if (!r.diffs.length) { st.textContent = "✓ In sync with What's Next (" + where + ")"; st.title = "The row in " + r.name + " matches this task."; return; }
         st.textContent = "⚠ Differs from What's Next (" + where + "): " + r.diffs.map((x) => x.label).join(", ");
         st.classList.add("click"); st.tabIndex = 0; st.setAttribute("role", "button");
-        st.onclick = (e) => { e.stopPropagation(); wnDiffInto(box, w, r, st); };
+        st.onclick = (e) => { e.stopPropagation(); wnDiffInto(box, d, w, r, check); };
         st.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); st.click(); } };
         const dv = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? new Date(v + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : v);
-        st.title = r.diffs.map((x) => x.label + ": ClickUp " + (dv(x.cuVal) || "(empty)") + " · sheet " + (x.sheetVal || "(empty)")).join("\n") + "\nClick to see both side by side. Update What's Next writes ClickUp's version into that row.";
-        // One click: write ClickUp's version into that row (by its ClickUp Task ID), after showing what changes.
-        if (r.row.id) {
-          const up = el("button", "pcm-link", "📤 Update What's Next"); up.type = "button";
-          up.title = "Write this task's ClickUp version into row " + r.row.n + " of " + r.name + " - you see the changes first";
-          st.after(up);
-          up.onclick = (e) => { e.stopPropagation(); wnUpdateInto(box, d, w, r, st, up).catch((x) => { box.hidden = false; box.textContent = "Couldn't: " + ((x && x.message) || x); }); };
-        }
-      }).catch(() => { st.textContent = "What's Next: couldn't check"; if (sendBtn) sendBtn.hidden = false; });
+        st.title = r.diffs.map((x) => x.label + ": ClickUp " + (dv(x.cuVal) || "(empty)") + " · sheet " + (x.sheetVal || "(empty)")).join("\n") + "\nClick to see both side by side and fix it.";
+        up = el("button", "pcm-link", "🔧 Fix it"); up.type = "button"; up.title = "See both sides, pick the right one and fix it";
+        st.after(up); up.onclick = (e) => { e.stopPropagation(); if (box.dataset.cmp !== "1") wnDiffInto(box, d, w, r, check); };
+        if (showFix) up.click();
+      }).catch(() => { st.textContent = "What's Next: couldn't check"; waited("Couldn't read the sheet. ", true); if (sendBtn) sendBtn.hidden = false; }); };
+      check();
+      // The sheet was open here and may have been changed: compare again.
+      const back = () => { if (!st.isConnected) return document.removeEventListener("pcm-sheet-closed", back); wnForget(w); check(); };
+      document.addEventListener("pcm-sheet-closed", back);
     }
-    for (const n of add.reverse()) put(n);
+    // How it stands first, then the links.
+    const stat = add.findIndex((n) => n.classList.contains("pcm-wnstat"));
+    if (stat > 0) add.unshift(...add.splice(stat, 1));
+    macts.append(...add);
+    macts.hidden = false;
   }
 
   // ClickUp markdown -> readable text with clickable links. Built with DOM nodes
@@ -895,7 +1059,7 @@
       if (c) out.push("Colour I gave it: " + c.name + (c.skip ? " (it can't be done yet: left out of plans and the 7h day)" : "") + (inNotes ? " - the reason is my note marked [colour: " + c.name + "] below" : c.note ? " - " + String(c.note).slice(0, 400) : ""));
       if (N && N.isPinned && N.isPinned(d.id)) out.push("Pinned by me (I want it kept in view).");
     } catch (e) {}
-    try { for (const w of warningsFor(d.id)) out.push("Warning - " + w.text + (w.ref && (w.ref.url || w.ref.id) ? " (" + (w.ref.url || "https://app.clickup.com/t/" + w.ref.id) + ")" : "")); } catch (e) {}
+    try { for (const w of holdsFor(d.id)) out.push("Warning - " + w.text + (w.ref && (w.ref.url || w.ref.id) ? " (" + (w.ref.url || "https://app.clickup.com/t/" + w.ref.id) + ")" : "")); } catch (e) {}
     const x = d._extra || {};
     for (const n of (x.nudges || []).slice(-5)) out.push("Reminder from " + (n.fromName || "a teammate") + (n.at ? " (" + fmtDay(n.at) + ")" : "") + ": " + String(n.text || "(no text)").slice(0, 500));
     for (const j of x.sched || []) out.push(j.failed ? "Couldn't add " + j.name + " to it as scheduled (" + (j.error || "ClickUp refused") + ")" : j.name + " is scheduled to be added to it on " + new Date(j.at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
@@ -916,7 +1080,7 @@
     return parts.length ? "\n\nFrom the client's audit (" + (a.fileName || "audit") + "):\n" + parts.join("\n\n") : "";
   }
   // The task plus the text of any files the user attached, within `cap` characters.
-  // ---- Report rules (General › Report rules, settings.reportRules) ----
+  // ---- Report rules (General › AI and work › Report rules, settings.reportRules) ----
   // For a task whose name says "report" (Monthly Report, Monthly Reporting,
   // Technical Monthly Report...), Copy for AI / Ask / Explain / Plan with AI add
   // these rules under "Reporting rules". Empty (the start): nothing added.
@@ -927,7 +1091,7 @@
     chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && ch.settings.newValue && typeof ch.settings.newValue.reportRules === "string") reportRules = ch.settings.newValue.reportRules; });
   } catch (e) {}
   const isReportTask = (d) => /\breport/i.test(String((d && d.name) || ""));
-  // Monthly report "Make my own task" (General › Report rules, off unless ticked):
+  // Monthly report "Make my own task" (General › AI and work › Report rules, off unless ticked):
   // on a monthly report task you share with others, one click makes your own
   // related task, takes you off this one and leaves the comment (background).
   let reportSplit = false;
@@ -942,7 +1106,7 @@
     const bar = el("div", "pcm-split");
     const b = el("button", "pcm-btn", "\u2702 Make my own task");
     b.type = "button";
-    b.title = "Makes your own task (the name in General \u203A Report rules) in this List, on you, due the Friday of this task's week, with its File: line, relates it to this task, takes you off this task and leaves your comment here.";
+    b.title = "Makes your own task (the name in General \u203A AI and work \u203A Report rules) in this List, on you, due the Friday of this task's week, with its File: line, relates it to this task, takes you off this task and leaves your comment here.";
     const st = el("span", "pcm-note");
     bar.append(b, st);
     p.appendChild(bar);
@@ -1851,6 +2015,9 @@
   // Loaded when opened (one ClickUp request), each entry editable: day, start,
   // end, note - or deleted. The task's time and the day's totals refresh after.
   const teDur = (ms) => { const m = Math.round(Math.max(0, ms) / 60000), h = Math.floor(m / 60); return h ? h + "h" + (m % 60 ? " " + (m % 60) + "m" : "") : m + "m"; };
+  // "1h 30m", "1.5h", "90m", "1:30", "90" (minutes) -> ms; 0 when it isn't a time.
+  const durMs = (v) => { const s = String(v || "").trim().toLowerCase(); let m = /^(\d+):([0-5]?\d)$/.exec(s); if (m) return (m[1] * 60 + Number(m[2])) * 60000; m = /^(?:(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*(?:m(?:in(?:ute)?s?)?)?)?$/.exec(s); return m && (m[1] || m[2]) ? Math.round((Number(m[1] || 0) * 60 + Number(m[2] || 0)) * 60000) : 0; };
+  window.PcmDurMs = durMs;
   const tePad = (n) => String(n).padStart(2, "0");
   const dayVal = (ms) => { const x = new Date(ms); return x.getFullYear() + "-" + tePad(x.getMonth() + 1) + "-" + tePad(x.getDate()); };
   const timeVal = (ms) => { const x = new Date(ms); return tePad(x.getHours()) + ":" + tePad(x.getMinutes()); };
@@ -1873,7 +2040,7 @@
     pop.append(h, sec);
     document.body.appendChild(pop);
     tePop = pop;
-    buildTimeEntries(sec, { id: String(t.id != null ? t.id : t.taskId) });
+    buildTimeEntries(sec, { id: String(t.id != null ? t.id : t.taskId), name: t.name || "" });
     const tog = sec.querySelector(".pcm-link");
     if (tog) { tog.parentElement.style.display = "none"; tog.click(); } // straight to the entries
     // Under the number, kept on screen.
@@ -1905,10 +2072,26 @@
     const box = el("div", "pcm-te");
     box.hidden = true;
     sec.appendChild(box);
-    let open = false, list = [];
+    let open = false, list = [], form = null, extra = null;
+    const wasOf = (e) => ({ startMs: e.startMs, endMs: e.startMs + e.durationMs, description: e.description }); // for History and Ctrl+Z
     const msg = el("div", "pcm-note");
+    // + Add time: a finished entry on the day and times you worked (add-time.js).
+    const addTime = () => {
+      if (!open) { tog.click(); }
+      if (!form) form = window.PcmAddTime({ taskId: String(d.id), name: d.name || "", onClose: () => { form = null; paint(); }, onDone: () => act(null, "") });
+      paint();
+    };
     const paint = () => {
+      const at = form && form.contains(document.activeElement) ? document.activeElement : null; // typing goes on after a redraw
       box.textContent = "";
+      if (at) setTimeout(() => at.focus(), 0);
+      if (form) box.appendChild(form);
+      else if (window.PcmAddTime) {
+        const b = el("button", "pcm-btn pcm-te-add", "+ Add time"); b.type = "button";
+        b.title = "Forgot to track? Add the time afterwards: it counts on the day you pick, not on today";
+        b.onclick = addTime;
+        box.appendChild(b);
+      }
       if (!list.length) { box.appendChild(el("div", "pcm-empty", "No time tracked by you on this task.")); box.appendChild(msg); return; }
       const total = list.reduce((s, e) => s + e.durationMs, 0);
       box.appendChild(el("div", "pcm-note", list.length + " entr" + (list.length === 1 ? "y" : "ies") + " \u00b7 " + teDur(total) + " in all"));
@@ -1920,33 +2103,64 @@
         row.appendChild(tx);
         if (e.kept) { const k = el("span", "pcm-note", "in extension"); k.title = "Kept by the extension (Built-in tracking) and counted in your totals. Send it to ClickUp from Options › Built-in tracking."; row.appendChild(k); }
         if (e.running) { row.appendChild(el("span", "pcm-note", "running")); box.appendChild(row); continue; }
-        const ed = el("button", "pcm-btn", "Edit"); ed.type = "button";
-        const del = el("button", "pcm-btn", "\u2715"); del.type = "button"; del.title = "Delete this entry";
+        // Longer than a whole work day: most likely a timer nobody stopped.
+        if (e.durationMs > 8 * 3600000) { const w = el("span", "pcm-te-long", "\u26A0 left running?"); w.title = "This entry is longer than a work day. Press Edit and type what you really worked, or remove it."; row.appendChild(w); }
+        const ed = el("button", "pcm-btn", "Edit"); ed.type = "button"; ed.title = "Change the day, times or length - for a timer left running, type what you really worked";
+        const del = el("button", "pcm-btn", "Remove"); del.type = "button"; del.title = "Remove this entry from ClickUp (asks first)";
         ed.onclick = () => editRow(row, e);
         del.onclick = () => {
           // Asked right here, with an optional reason that goes on the task as a comment.
           row.textContent = "";
           row.classList.add("editing");
-          row.appendChild(el("span", "w", "Delete " + teDur(e.durationMs) + " (" + when + ") from ClickUp?"));
+          row.appendChild(el("span", "w", "Remove " + teDur(e.durationMs) + " (" + when + ") from ClickUp?"));
           const why = el("input"); why.type = "text"; why.maxLength = 1000; why.className = "pcm-te-why";
           why.placeholder = "Why? (optional - posted as a comment on the task)";
-          const yes = el("button", "pcm-btn pri", "Delete"); yes.type = "button";
+          const yes = el("button", "pcm-btn pri", "Remove"); yes.type = "button";
           const no = el("button", "pcm-btn", "Cancel"); no.type = "button";
-          yes.onclick = () => act({ op: "delete", entryId: e.id, reason: why.value.trim(), change: "Tracked time removed: " + teDur(e.durationMs) + " on " + when + "." }, "Deleted \u2713");
+          yes.onclick = () => act({ op: "delete", entryId: e.id, was: wasOf(e), reason: why.value.trim(), change: "Tracked time removed: " + teDur(e.durationMs) + " on " + when + "." }, "Removed \u2713");
           no.onclick = () => paint();
           row.append(why, yes, no);
           setTimeout(() => why.focus(), 20);
         };
-        row.append(ed, del);
+        const mv = el("button", "pcm-btn", "Move"); mv.type = "button"; mv.title = "Tracked on the wrong task? Move this time to another task: the day and times stay the same";
+        mv.onclick = () => moveRow(row, e, when);
+        row.append(ed, mv, del);
         box.appendChild(row);
       }
       box.appendChild(msg);
     };
-    const act = async (extra, okText) => {
-      msg.className = "pcm-note"; msg.textContent = extra && extra.op ? "Saving in ClickUp\u2026" : "Loading\u2026";
-      const res = await send({ type: "TASK_TIME_ENTRIES", taskId: d.id, ...(extra || {}) });
-      if (res && res.ok) { list = res.entries || []; paint(); if (okText) { msg.textContent = okText + (res.commented ? " - the reason is posted as a comment on the task" : "") + " - the totals update in a moment."; } }
-      else { msg.className = "pcm-err"; msg.textContent = "Couldn't " + (extra && extra.op ? extra.op : "load") + ": " + ((res && (res.error || res.reason)) || "no reply"); if (!box.contains(msg)) box.appendChild(msg); }
+    const act = async (what, okText) => {
+      msg.className = "pcm-note"; msg.textContent = what && what.op ? "Saving in ClickUp\u2026" : "Loading\u2026";
+      const res = await send({ type: "TASK_TIME_ENTRIES", taskId: d.id, name: d.name || "", ...(what || {}) });
+      if (res && res.ok) { list = res.entries || []; extra = res.extra || null; msg.textContent = ""; paint(); if (okText) { msg.textContent = okText + (res.commented ? " - the reason is posted as a comment on the task" : "") + " - the totals update in a moment."; } }
+      else { msg.className = "pcm-err"; msg.textContent = "Couldn't " + (what && what.op ? { delete: "remove" }[what.op] || what.op : "load") + ": " + ((res && (res.error || res.reason)) || "no reply"); if (!box.contains(msg)) box.appendChild(msg); }
+    };
+    // Tracked on the wrong task (last week's Extra Task, say): the same time, on another one.
+    const moveRow = (row, e, when) => {
+      row.textContent = "";
+      row.classList.add("editing");
+      row.appendChild(el("span", "w", "Move " + teDur(e.durationMs) + " (" + when + ") to:"));
+      const to = (t) => act({ op: "move", entryId: e.id, was: wasOf(e), toId: t.id, toName: t.name }, "Moved to \u201C" + t.name + "\u201D \u2713");
+      const hits = el("div", "pcm-te-to"), find = el("input"); find.type = "text"; find.className = "pcm-te-why"; find.placeholder = "Search your open tasks by name or client\u2026"; find.setAttribute("aria-label", "Task to move this time to");
+      const no = el("button", "pcm-btn", "Cancel"); no.type = "button"; no.onclick = () => paint();
+      const opt = (t, label, cls) => { const b = el("button", "pcm-btn" + (cls || ""), label); b.type = "button"; b.title = t.name; b.onclick = () => to(t); return b; };
+      let all = null;
+      const show = () => {
+        const q = find.value.trim().toLowerCase();
+        hits.textContent = "";
+        if (extra && !q) hits.appendChild(opt(extra, "This week\u2019s Extra Task" + (extra.dueDateMs ? " (due " + fmtDay(extra.dueDateMs) + ")" : ""), " pri"));
+        if (!all) { hits.appendChild(el("span", "pcm-note", "Loading your open tasks\u2026")); return; }
+        const l = all.filter((t) => t && t.id && String(t.id) !== String(d.id) && (!extra || String(t.id) !== extra.id || q) && (!q || (t.name + " " + (t.client || "")).toLowerCase().includes(q))).slice(0, 8);
+        for (const t of l) hits.appendChild(opt({ id: String(t.id), name: String(t.name || "") }, t.name + (t.client ? " \u00b7 " + t.client : "")));
+        if (!l.length) hits.appendChild(el("span", "pcm-note", q ? "No open task of yours matches." : "No other open tasks."));
+      };
+      find.oninput = show;
+      row.append(find, hits, no);
+      show(); find.focus();
+      send({ type: "CLICKUP_OPEN_TASKS" }).then((r) => {
+        if (!row.isConnected || !row.contains(hits)) return;
+        if (r && r.ok && r.data) { all = r.data.tasks || []; show(); } else hits.replaceChildren(...[extra && hits.querySelector(".pri"), el("span", "pcm-note", "Couldn't read your open tasks just now. Press Cancel and try again in a minute.")].filter(Boolean));
+      });
     };
     const editRow = (row, e) => {
       row.textContent = "";
@@ -1956,21 +2170,28 @@
       const note = el("input"); note.type = "text"; note.value = e.description; note.placeholder = "Note (optional)"; note.maxLength = 500;
       const why = el("input"); why.type = "text"; why.maxLength = 1000; why.className = "pcm-te-why";
       why.placeholder = "Why the change? (optional - posted as a comment on the task)";
-      const len = el("span", "pcm-note");
-      const calc = () => { let s = at(day.value, st.value), x = at(day.value, en.value); if (x <= s) x += 86400000; len.textContent = "= " + teDur(x - s); return [s, x]; };
-      [day, st, en].forEach((i) => i.addEventListener("input", calc)); day.addEventListener("change", calc);
-      calc();
+      // The length can be typed too: "it ran all night, I worked 1h 30m" moves the end.
+      const len = el("input"); len.type = "text"; len.className = "pcm-te-len"; len.setAttribute("aria-label", "Length, for example 1h 30m"); len.title = "Type what you really worked, e.g. 1h 30m: the end time follows"; len.value = teDur(e.durationMs);
+      let ms = e.durationMs;
+      const start = () => at(day.value, st.value), calc = () => [start(), start() + ms];
+      const ok = () => { save.disabled = !(ms >= 60000) || !day.value || !st.value || start() + ms > Date.now() + 60000; };
+      const byTimes = () => { let s = start(), x = at(day.value, en.value); if (x <= s) x += 86400000; ms = x - s; len.value = teDur(ms); ok(); };
+      // Longer than there is time for since the start (it would end in the future): it starts earlier instead.
+      const byLength = () => { ms = durMs(len.value); if (ms) { const now = new Date().setSeconds(0, 0); if (start() + ms > now) { day.value = dayVal(now - ms); st.value = timeVal(now - ms); } en.value = timeVal(start() + ms); } ok(); };
+      // A new day moves the entry as it is; new times give a new length.
+      day.addEventListener("input", ok); day.addEventListener("change", ok); st.addEventListener("input", byTimes); en.addEventListener("input", byTimes); len.addEventListener("input", byLength);
       const save = el("button", "pcm-btn pri", "Save"); save.type = "button";
       const cancel = el("button", "pcm-btn", "Cancel"); cancel.type = "button";
       const span = (s, x) => new Date(s).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) + ", " + new Date(s).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " \u2013 " + new Date(x).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
       save.onclick = async () => {
         const [s, x] = calc();
         const change = "Tracked time changed: " + span(e.startMs, e.endMs) + " (" + teDur(e.durationMs) + ") \u2192 " + span(s, x) + " (" + teDur(x - s) + ").";
-        await act({ op: "save", entryId: e.id, startMs: s, endMs: x, description: note.value.trim(), reason: why.value.trim(), change }, "Saved \u2713");
+        await act({ op: "save", entryId: e.id, was: wasOf(e), startMs: s, endMs: x, description: note.value.trim(), reason: why.value.trim(), change }, "Saved \u2713");
       };
       cancel.onclick = () => paint();
-      row.append(day, st, el("span", "", "\u2013"), en, len, note, why, save, cancel);
+      row.append(el("b", "", "How long"), len, el("span", "", "on"), day, st, el("span", "", "\u2013"), en, note, why, save, cancel);
       row.classList.add("editing");
+      len.focus(); len.select();
     };
     tog.onclick = async () => {
       open = !open;
@@ -1978,6 +2199,7 @@
       tog.textContent = (open ? "\u25BE" : "\u25B8") + " Time tracked - " + (open ? "your entries" : "show your entries");
       if (open) { box.textContent = ""; box.appendChild(msg); await act(null, ""); }
     };
+    return { add: addTime, show: () => { if (!open) tog.click(); } };
   }
 
   function buildComments(sec, d) {
@@ -2525,8 +2747,10 @@
   // a live/schema step on an unwritten page, a PENDING parent, "only build if...")
   // and who it's waiting on (clickupState.waiting). One icon per row; the reasons
   // are in the task's ⚠ Warnings tab, where "Not a problem" hides them for good.
-  let warnFound = {}, warnWait = {}, warnOff = {}, warnAI = {};
-  chrome.storage.local.get(["holdFound", "clickupState", "warnDismissed", "holdAI"]).then((g) => {
+  // And its row in What's Next saying something else (wnDiff, read with the sheets a few times a day).
+  let warnFound = {}, warnWait = {}, warnOff = {}, warnAI = {}, wnDiffs = {}, wantFix = "";
+  chrome.storage.local.get(["holdFound", "clickupState", "warnDismissed", "holdAI", "wnDiff"]).then((g) => {
+    wnDiffs = (g.wnDiff && g.wnDiff.tasks) || {};
     warnFound = g.holdFound || {}; warnWait = (g.clickupState && g.clickupState.waiting) || {}; warnOff = g.warnDismissed || {}; warnAI = g.holdAI || {};
     markStopped();
   }).catch(() => {});
@@ -2534,11 +2758,16 @@
     if (area !== "local") return;
     if (ch.holdFound) warnFound = ch.holdFound.newValue || {};
     if (ch.holdAI) warnAI = ch.holdAI.newValue || {};
+    if (ch.wnDiff) wnDiffs = (ch.wnDiff.newValue && ch.wnDiff.newValue.tasks) || {};
     if (ch.clickupState) warnWait = (ch.clickupState.newValue && ch.clickupState.newValue.waiting) || {};
     if (ch.warnDismissed) warnOff = ch.warnDismissed.newValue || {};
-    if (ch.holdFound || ch.clickupState || ch.warnDismissed || ch.holdAI) markStopped();
+    if (ch.holdFound || ch.clickupState || ch.warnDismissed || ch.holdAI || ch.wnDiff) markStopped();
   });
   function warningsFor(id) {
+    const x = wnDiffs[String(id || "")], t = x && window.PcmWnSync ? window.PcmWnSync.diffText(x) : "";
+    return holdsFor(id).concat(t && warnOff["wn:" + id] !== t ? [{ k: "wn", text: t }] : []);
+  }
+  function holdsFor(id) {
     id = String(id || "");
     const out = [];
     const f = warnFound[id];
@@ -2821,6 +3050,8 @@
       tl.appendChild(el("span", "t", d.name)); // selectable, to copy it by hand
       p.appendChild(tl);
     }
+    const macts = el("span", "pcm-meta-acts");
+    (p.querySelector(":scope > .pcm-title") || p).appendChild(macts);
     const meta = el("div", "pcm-meta");
     if (d.status) {
       const sc = stChip(d.status, false);
@@ -2831,19 +3062,25 @@
       sc.onclick = (e) => { e.stopPropagation(); statusMenu(sc, p, d); };
       meta.appendChild(sc);
     }
-    const mchip = (k, v) => { const c = el("span", "pcm-mchip"); c.append(k + " "); c.appendChild(el("b", "", v)); return c; };
-    if (d.startDateMs) meta.appendChild(mchip("Start", fmtDay(d.startDateMs)));
-    if (d.dueDateMs) meta.appendChild(mchip("Due", fmtDay(d.dueDateMs)));
-    if (d.estimateMs) meta.appendChild(mchip("Estimate", fmtDur(d.estimateMs)));
-    const macts = el("span", "pcm-meta-acts");
+    const fields = el("span", "pcm-fields");
+    p._d = d; p._paintFields = () => fieldChips(fields, d); p._paintFields();
+    meta.appendChild(fields);
+    // Forgot to track? Straight to the form on the Time tab.
+    if (window.PcmAddTime) {
+      const at = el("button", "pcm-mchip", "+ Add time"); at.type = "button";
+      at.title = "Worked on this but didn't track it? Add the time afterwards, on the day and at the times you worked";
+      at.onclick = (e) => { e.stopPropagation(); if (p._showTab) p._showTab("time"); if (p._time) p._time.add(); };
+      const rt = el("button", "pcm-mchip", "\u2212 Fix or remove time"); rt.type = "button";
+      rt.title = "Timer left running, tracked by mistake or on the wrong task? Shorten the entry, remove it, or move it to the right task";
+      rt.onclick = (e) => { e.stopPropagation(); if (p._showTab) p._showTab("time"); };
+      meta.append(at, rt);
+    }
     // Share just this task (the dashboard; the client heading's Share does the whole client).
     if (window.PcmShareOne && safeUrl(d.url)) { try { macts.appendChild(window.PcmShareOne(d)); } catch (e) {} }
-    if (safeUrl(d.url)) macts.appendChild(link(d.url, "Open in ClickUp ↗"));
+    if (safeUrl(d.url)) { const a = link(d.url, "Open in ClickUp ↗"); a.className = "main"; macts.prepend(a); }
     const refresh = el("button", "pcm-link", "↻ Refresh");
     refresh.type = "button";
     refresh.onclick = () => { wnStatusMemo.clear(); load(p, d.id, true); };
-    macts.appendChild(refresh);
-    meta.appendChild(macts);
     if (window.PcmReminders) {
       const rem = el("button", "pcm-link", "⏰ Remind me");
       rem.type = "button";
@@ -2851,8 +3088,18 @@
       rem.onclick = (e) => { e.stopPropagation(); window.PcmReminders.open({ task: { id: d.id, name: d.name, url: d.url }, people: d.assigneePeople || [] }, rem); };
       macts.appendChild(rem);
     }
+    // What you changed on this task, with how it was before.
+    if (window.PcmHist && window.PcmHist.open) {
+      const hb = el("button", "pcm-link", "\u{1F558} History"); hb.type = "button";
+      hb.title = "What you changed on this task, with how it was before: look at an earlier description, date or time entry and put it back";
+      hb.onclick = (e) => { e.stopPropagation(); window.PcmHist.open({ taskId: String(d.id), name: d.name || "", onBack: () => { if (p === panel) load(p, d.id, true); } }); };
+      macts.appendChild(hb);
+    }
+    macts.appendChild(refresh);
     p.appendChild(meta);
-    { const wb = el("div", "pcm-wnrow"); wb.hidden = true; p.appendChild(wb); wnLinksInto(macts, wb, d).catch(() => {}); }
+    // Opened under a row that isn't a Dashboard row (Insights): the Dashboard row's people, start / stop and complete come along.
+    if (p.dataset.host && window.PcmRowTools) { try { p.appendChild(window.PcmRowTools(d, openClient)); } catch (e) {} }
+    { const wl = el("div", "pcm-wnline"), wb = el("div", "pcm-wnrow"); wl.hidden = wb.hidden = true; wl.appendChild(el("b", "", "What's Next")); p.append(wl, wb); wnLinksInto(wl, wb, d).catch(() => {}); }
     if (d._teamDocs && d._teamDocs.length) {
       const tr = el("div", "pcm-teamdocs");
       tr.appendChild(el("span", "pcm-teamdocs-h", "📌 Team docs:"));
@@ -2937,7 +3184,7 @@
 
     // Your tracked time on this task: each entry, to fix or delete a wrong one.
     const te = el("div");
-    buildTimeEntries(te, d);
+    p._time = buildTimeEntries(te, d);
     p.appendChild(te);
 
     const cs = el("div");
@@ -2974,7 +3221,13 @@
     };
     acts.appendChild(aib);
     // Set roadblock / Not a problem only when something was found.
-    if (warns.length && stTone(d.status) !== "t-bad") {
+    const holds = warns.filter((x) => x.k !== "wn");
+    if (warns.length > holds.length) {
+      const fx = el("button", "pcm-btn", "🔧 Fix it"); fx.type = "button"; fx.title = "See ClickUp and the sheet's row side by side, pick the right one and fix it";
+      fx.onclick = (e) => { e.stopPropagation(); wantFix = String(d.id); wantTab = "det"; load(p, d.id, true); };
+      acts.appendChild(fx);
+    }
+    if (holds.length && stTone(d.status) !== "t-bad") {
       const rb = el("button", "pcm-btn", "\u26D4 Set roadblock"); rb.type = "button";
       rb.title = "Set this task's status to roadblock in ClickUp";
       rb.onclick = async (e) => {
@@ -2989,9 +3242,9 @@
     ok.title = "Hide these warnings for this task (they come back only if the reason changes)";
     ok.onclick = async (e) => {
       e.stopPropagation();
-      const sig = warns.map((x) => x.text).join("|");
+      const sig = holds.map((x) => x.text).join("|"), wn = warns.find((x) => x.k === "wn");
       const g = await chrome.storage.local.get("warnDismissed").catch(() => ({}));
-      const next = { ...((g && g.warnDismissed) || {}), [String(d.id)]: sig };
+      const next = { ...((g && g.warnDismissed) || {}), ...(sig ? { [String(d.id)]: sig } : {}), ...(wn ? { ["wn:" + d.id]: wn.text } : {}) };
       const keep = Object.entries(next).slice(-300);
       await chrome.storage.local.set({ warnDismissed: Object.fromEntries(keep) }).catch(() => {});
       load(p, d.id, true);
@@ -3123,6 +3376,7 @@
       if (!wraps[k]) k = "det";
       for (const b of bar.children) b.classList.toggle("on", b.dataset.pt === k);
       for (const key in wraps) wraps[key].hidden = key !== k;
+      if (k === "time" && p._time) p._time.show(); // straight to the entries, nothing to unfold
       if (k === "det") { const dd = wraps.det.querySelector(".pcm-desc.pcm-editable"); if (dd && dd._fold) dd._fold(); }
       // Warnings is never the tab a task opens on by itself (every open task has it now):
       // it opens from the row's ⚠ or a click on the tab, and isn't remembered.
@@ -3511,7 +3765,79 @@
     if (ul.children.length) n.appendChild(ul);
     if (diff.length) n.appendChild(el("div", "", "Fix differences on the What's Next page (Compare with ClickUp), or in ClickUp."));
   }
+  // ---------- Start, Due and Estimate: set or change them right in the details ----------
+  const staleIds = new Set(); // changed here: the next open reads the task again instead of the copy kept for a minute
+  // An estimate or a move kept on this computer (not applied yet) is overtaken by the value just saved.
+  async function dropKept(key, id) {
+    const v = (await chrome.storage.local.get(key))[key];
+    if (!v || !v.items) return;
+    const left = Array.isArray(v.items) ? v.items.filter((x) => String(x && x.taskId) !== id) : Object.fromEntries(Object.entries(v.items).filter(([k]) => k !== id));
+    if (JSON.stringify(left) !== JSON.stringify(v.items)) await chrome.storage.local.set({ [key]: { ...v, at: Date.now(), items: left } });
+  }
+  function fieldChips(box, d) {
+    box.textContent = "";
+    box._editing = false;
+    const again = () => fieldChips(box, d);
+    const save = async (b, change) => {
+      box._editing = true;
+      b.disabled = true; b.textContent = "Saving\u2026";
+      const id = String(d.id), r = await send({ type: "CLICKUP_BULK_ONE", taskId: id, change }, 30000).catch(() => null);
+      if (!r || !r.ok) {
+        again();
+        const e = el("span", "pcm-field-err", "\u26A0 Couldn't save: " + ((r && (r.error || r.reason)) || "no answer from ClickUp"));
+        box.appendChild(e);
+        return;
+      }
+      box._editing = false;
+      window.dispatchEvent(new CustomEvent("pcm-task-patch", { detail: { id, patch: r.after || {} } }));
+      dropKept(change.kind === "estimate" ? "cuStagedEsts" : change.kind === "due" ? "cuStagedMoves" : "", id).catch(() => {});
+      try { chrome.runtime.sendMessage({ type: "CLICKUP_REFRESH" }, () => void chrome.runtime.lastError); } catch (x) {}
+    };
+    const chip = (label, add, val, tip, onclick) => {
+      const b = el("button", "pcm-mchip" + (val ? " set" : ""), val ? label + " " : add);
+      b.type = "button"; b.title = tip;
+      b.addEventListener("click", () => { const e = box.querySelector(".pcm-field-err"); if (e) e.remove(); });
+      if (val) b.appendChild(el("b", "", val));
+      b.onclick = (e) => { e.stopPropagation(); onclick(b); };
+      box.appendChild(b);
+    };
+    const date = (kind, label, ms) => chip(label, "+ " + label + " date", ms ? fmtDay(ms) : "", (ms ? "Change or clear" : "Set") + " the " + label.toLowerCase() + " date in ClickUp", (b) => {
+      if (!window.PcmCalendar || !window.PcmCalendar.pick) return;
+      window.PcmCalendar.pick(b, { value: Number(ms) || 0, canClear: !!ms, what: label.toLowerCase() + " date", onClose() {},
+        onPick: (day) => save(b, day ? { kind, mode: "set", dayMs: day } : { kind, mode: "clear" }) });
+    });
+    date("start", "Start", d.startDateMs);
+    date("due", "Due", d.dueDateMs);
+    chip("Estimate", "+ Estimate", d.estimateMs ? fmtDur(d.estimateMs) : "", (d.estimateMs ? "Change" : "Set") + " the time estimate in ClickUp", (b) => {
+      box._editing = true;
+      const parse = window.parseFlexDurationOpt || window.parseFlexDuration;
+      const f = el("span", "pcm-field-est"), inp = el("input"), ok = el("button", "pcm-mchip", "Save"), no = el("button", "pcm-mchip", "Cancel");
+      inp.type = "text"; inp.placeholder = "e.g. 1h 30m"; inp.setAttribute("aria-label", "Estimate"); inp.value = d.estimateMs ? fmtDur(d.estimateMs) : "";
+      ok.type = no.type = "button";
+      f.append(inp, ok, no);
+      // The same guess the Dashboard offers for a task without an estimate.
+      let g = null; try { g = !d.estimateMs && typeof cuGuessEst === "function" ? cuGuessEst({ id: String(d.id), name: d.name, client: openClient, estimateMs: 0 }) : null; } catch (e) {}
+      if (g && g.ms) { const u = el("button", "pcm-mchip", "~" + fmtDur(g.ms) + "?"); u.type = "button"; u.title = "Guess: " + g.why + ". Click to use it."; u.onclick = (e) => { e.stopPropagation(); inp.value = fmtDur(g.ms); go(); }; f.insertBefore(u, no); }
+      const go = () => { const ms = parse ? parse(inp.value.trim()) : null; if (ms == null || !(ms > 0)) { inp.classList.add("bad"); inp.title = "Type a time like 20m, 1h 30m or 1.5"; inp.focus(); return; } if (ms === d.estimateMs) { again(); return; } save(ok, { kind: "estimate", ms }); };
+      ok.onclick = (e) => { e.stopPropagation(); go(); };
+      no.onclick = (e) => { e.stopPropagation(); again(); };
+      inp.onclick = (e) => e.stopPropagation();
+      inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); again(); } };
+      b.replaceWith(f); inp.focus(); inp.select();
+    });
+  }
+  // A task was changed (here or on its row): the open details show it too.
+  window.addEventListener("pcm-task-patch", (e) => {
+    const x = e.detail || {}, id = String(x.id || "");
+    staleIds.add(id);
+    if (!panel || !panel._d || String(panel._d.id) !== id) return;
+    if (x.reload) { if (panel.dataset.host) load(panel, id, true); return; }
+    Object.assign(panel._d, x.patch);
+    const f = panel.querySelector(".pcm-fields");
+    if (f && !f._editing) panel._paintFields();
+  });
   async function load(p, id, force) {
+    if (staleIds.delete(String(id))) force = true;
     // A draft made in the extension (local-tasks.js): nothing to fetch.
     if (/^local-/.test(String(id)) && window.PcmLocalTasks) { window.PcmLocalTasks.fill(p, id); return; }
     // Reloading the same task (new status, roadblock, Refresh): what's typed is put back after.
@@ -3675,7 +4001,9 @@
       // A panel opened from an Insights list row (openIn) follows that row instead.
       const row = panel.dataset.host ? document.querySelector(panel.dataset.host + "[data-id=\"" + CSS.escape(openId) + "\"]") : openRow();
       if (sheet) return; // the popup's full view doesn't follow the list
-      if (row && panel.previousElementSibling !== row) row.after(panel);
+      // (a task can be in two Insights lists: the details stay under the row that was clicked)
+      const prev = panel.previousElementSibling, own = panel.dataset.host && panel.isConnected && prev && prev.matches(panel.dataset.host) && prev.dataset.id === openId;
+      if (row && !own && prev !== row) row.after(panel);
       setChevrons();
     });
   }).observe(document.documentElement, { childList: true, subtree: true });
@@ -3818,7 +4146,7 @@
     folderCache.set(k, { at: Date.now(), p });
     return p;
   }
-  window.PcmTaskPanel = { wnTabFor, wnLinkFor, wnUnsent,
+  window.PcmTaskPanel = { wnWarm, wnSheetGrid, wnTabFor, wnLinkFor, wnUnsent,
     REPORT_RULES_DEFAULT,
     // For Options > Task files: read any supported file the same way the AI does.
     readFile,
@@ -3848,12 +4176,15 @@
     wantTab(k) { wantTab = String(k || ""); },
     showTab(k) { if (panel && panel._showTab) { panel._showTab(k); return true; } wantTab = String(k || ""); return false; },
     // Any list row (Insights): its task's details right under it; again = close.
-    openIn(row, id) {
+    openIn(row, id, fix) {
+      if (fix) { wantFix = String(id); wantTab = "det"; } // straight to What's Next › Fix it
       id = String(id || "");
       if (!row || !id) return false;
-      if (openId === id && panel && panel.isConnected) { close(); return false; }
+      const host = !row.classList ? "" : row.classList.contains("trow") ? "#insView .trow" : row.classList.contains("wn-mmr") ? ".wn-mm .wn-mmr" : "";
+      if (openId === id && panel && panel.isConnected && panel.previousElementSibling === row) { if (fix) { load(panel, id, true); return true; } close(); return false; }
       open(row, id);
-      if (panel && row.classList && row.classList.contains("trow")) panel.dataset.host = "#insView .trow";
+      // Without this it would move to the same task's row in another list, even one on a hidden page.
+      if (panel && host) panel.dataset.host = host;
       return true;
     },
   };

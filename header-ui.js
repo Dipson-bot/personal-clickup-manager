@@ -133,7 +133,7 @@
     return { bg, card, bg2: mixHex(card, text, 0.06), border: mixHex(card, text, 0.16), field: darkCard ? card : "#ffffff", text, muted: mixHex(text, card, 0.42), indigo: acc, "indigo-dark": mixHex(acc, "#000000", 0.15) };
   }
   let customs = { light: null, dark: null };
-  // Saved looks (☀ menu › Your looks, General › Appearance): light / dark, both
+  // Saved looks (☀ menu › Your looks, General › Look › Appearance): light / dark, both
   // palettes, your own colours and the wallpaper with its settings - switched in
   // one click. themeLooks = [{ id, name, theme, palLight, palDark, customLight,
   // customDark, wall, imgKey, thumb }]; each picture is kept once under its own
@@ -172,7 +172,7 @@
   .pcm-thm { overflow-y: auto; }
   .pcm-thm .thm-more { display: block; width: 100%; margin-top: 2px; font: inherit; font-size: 12.5px; padding: 7px; border: 1px dashed var(--border); border-radius: 8px; background: none; color: var(--indigo); cursor: pointer; }
   .pcm-thm .thm-more:hover { border-color: var(--indigo); }
-  /* Wallpaper (Options › General › Appearance): behind everything, sized to any
+  /* Wallpaper (Options › General › Look › Appearance): behind everything, sized to any
      screen - "cover" crops the edges, "contain" shows the whole picture. */
   html.pcm-wall { background: var(--bg); }
   html.pcm-wall body { background: transparent !important; }
@@ -258,7 +258,7 @@
       }).join("") + (() => {
         // Your own palette: pick it, or (not made yet) go and make it.
         const c = customs[m];
-        if (!c) return '<button type="button" class="sw" data-edit="1" title="Make your own palette (Options › General › Appearance)"><i style="--a:transparent;--b:transparent;border-style:dashed"></i>+ Custom</button>';
+        if (!c) return '<button type="button" class="sw" data-edit="1" title="Make your own palette (Options › General › Look › Appearance)"><i style="--a:transparent;--b:transparent;border-style:dashed"></i>+ Custom</button>';
         const v = deriveCustom(c, m);
         return '<button type="button" class="sw' + (cur[m] === "custom" && mode === m ? " on" : "") + '" data-m="' + m + '" data-p="custom" title="Your own palette"><i style="--a:' + v.bg + ";--b:" + v.indigo + '"></i>Custom</button>';
       })();
@@ -558,6 +558,7 @@
     const card = document.getElementById("appearanceCard");
     if (card) {
       if (typeof window.showOptTab === "function") window.showOptTab("general");
+      if (window.pcmShowSetting) window.pcmShowSetting(card);
       setTimeout(() => { try { card.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { card.scrollIntoView(); } }, 60);
       return;
     }

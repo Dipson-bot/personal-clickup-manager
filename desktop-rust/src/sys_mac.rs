@@ -8,7 +8,7 @@ use objc2_foundation::*;
 use resvg::tiny_skia::Pixmap;
 use std::{cell::{Cell, OnceCell, RefCell}, path::Path, ptr::{null_mut, NonNull}, sync::OnceLock};
 
-fn mtm() -> MainThreadMarker { MainThreadMarker::new().expect("windows live on the first thread") }
+pub fn mtm() -> MainThreadMarker { MainThreadMarker::new().expect("windows live on the first thread") }
 pub fn is_main() -> bool { MainThreadMarker::new().is_some() }
 
 /// Pixels per point: the sharpest screen's. The system shrinks the pictures on the others.
@@ -20,11 +20,15 @@ pub fn scale() -> f32 {
 fn top() -> f64 { NSScreen::screens(mtm()).iter().next().map_or(0.0, |s| s.frame().size.height) }
 fn px(v: f64) -> i32 { (v * scale() as f64).round() as i32 }
 fn pt(v: i32) -> f64 { v as f64 / scale() as f64 }
+/// A place in Ranky's pixels as the Mac counts it, and back.
+pub fn frame(r: &RECT) -> NSRect { NSRect::new(NSPoint::new(pt(r.left), top() - pt(r.bottom)), NSSize::new(pt(r.right - r.left), pt(r.bottom - r.top))) }
+pub fn place_of(r: NSRect) -> RECT { let t = top(); RECT { left: px(r.origin.x), top: px(t - r.origin.y - r.size.height), right: px(r.origin.x + r.size.width), bottom: px(t - r.origin.y) } }
+/// Comes to the front. The newer activate() isn't there before macOS 14, and calling it would end the program.
+#[allow(deprecated)]
+pub fn activate() { NSApplication::sharedApplication(mtm()).activateIgnoringOtherApps(true); }
 pub fn pointer() -> (i32, i32) { let p = NSEvent::mouseLocation(); (px(p.x), px(top() - p.y)) }
 pub fn screens() -> Vec<Screen> {
-    let t = top();
-    let rect = |r: NSRect| RECT { left: px(r.origin.x), top: px(t - r.origin.y - r.size.height), right: px(r.origin.x + r.size.width), bottom: px(t - r.origin.y) };
-    NSScreen::screens(mtm()).iter().enumerate().map(|(i, s)| Screen { name: s.localizedName().to_string(), all: rect(s.frame()), work: rect(s.visibleFrame()), main: i == 0 }).collect()
+    NSScreen::screens(mtm()).iter().enumerate().map(|(i, s)| Screen { name: s.localizedName().to_string(), all: place_of(s.frame()), work: place_of(s.visibleFrame()), main: i == 0 }).collect()
 }
 
 // ---------- the thread of the windows ----------
@@ -136,7 +140,13 @@ impl Native {
         self.view.setNeedsDisplay(true);
     }
     pub fn show(&self, on: bool) { self.up.set(on); if on { self.win.orderFrontRegardless(); } else { self.win.orderOut(None); } }
-    pub fn front(&self) { if self.up.get() { self.win.orderFrontRegardless(); } }
+    pub fn front(&self) { if self.up.get() && self.win.level() == NSStatusWindowLevel { self.win.orderFrontRegardless(); } }
+    /// Under the chat or the bigger view where it would lie over one of them (these places), else above everything.
+    pub fn under(&self, open: &[NSRect]) {
+        let (a, over) = (self.win.frame(), |a: &NSRect, b: &NSRect| a.origin.x < b.origin.x + b.size.width && b.origin.x < a.origin.x + a.size.width && a.origin.y < b.origin.y + b.size.height && b.origin.y < a.origin.y + a.size.height);
+        let l = if open.iter().any(|b| over(&a, b)) { NSFloatingWindowLevel } else { NSStatusWindowLevel };
+        if self.win.level() != l { self.win.setLevel(l); }
+    }
     pub fn close(self) { self.win.orderOut(None); self.win.close(); }
 }
 /// The same bytes as a picture of the Mac's (red, green, blue, then how solid; colours already times that).
@@ -245,7 +255,7 @@ pub fn tray(t: &Tray, _: fn() -> Vec<Item>, _: fn(usize)) {
 pub fn boxed(text: &str, question: bool) -> bool {
     let text = text.to_string();
     super::on_main(move || {
-        NSApplication::sharedApplication(mtm()).activate();
+        activate();
         let a = NSAlert::new(mtm());
         a.setMessageText(ns_string!("ClickUp Tracker"));
         a.setInformativeText(&NSString::from_str(&text));
@@ -259,7 +269,7 @@ pub fn boxed(text: &str, question: bool) -> bool {
 pub fn pick_folder(title: &str, at: &Path) -> Option<String> {
     let (title, at) = (title.to_string(), at.ancestors().find(|a| a.is_dir()).map(|a| a.to_string_lossy().into_owned()));
     super::on_main(move || {
-        NSApplication::sharedApplication(mtm()).activate();
+        activate();
         let p = NSOpenPanel::openPanel(mtm());
         p.setCanChooseDirectories(true);
         p.setCanChooseFiles(false);

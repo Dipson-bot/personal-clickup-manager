@@ -321,7 +321,7 @@
   function openEditor(d0, focus, pre) {
     closeEditor();
     // A new task starts with the team's description format, ready to fill in (same as the taskbar tracker's New task).
-    const DESC0 = "Client Description: \u201c\u201d\n\nPre Description: \u201c\u201d\n\nPre File: \u201c\u201d\n\nDescription: \u201c\u201d\n\nFile: \u201c\u201d";
+    const DESC0 = 'Client Description: ""\n\nPre Description: ""\n\nPre File: ""\n\nDescription: ""\n\nFile: ""';
     const d = d0 ? { ...d0 } : { id: uid(), name: "", md: DESC0, category: "", listId: "", listName: "", client: "", dueDateMs: 0, startDateMs: 0, estimateMs: 0, priority: "", assignees: null, parentId: "", parentName: "", applyAt: 0, ...(pre && !d0 ? { name: pre.name || "", md: pre.md ? (window.PcmDescFmt ? window.PcmDescFmt.apply(String(pre.md), {}, 1) : pre.md) : DESC0, estimateMs: Number(pre.estimateMs) || 0, priority: pre.priority || "", ...(pre.listId ? { listId: String(pre.listId), listName: String(pre.listName || ""), client: String(pre.client || "") } : {}) } : {}) };
     if (!String(d.md || "").trim()) d.md = DESC0; // a draft or a prefill with no description still gets the format
     modal = el("div", "lt-modal");
@@ -352,8 +352,10 @@
     const errEl = dlg.querySelector("[data-err]");
     $("name").value = d.name || "";
     $("est").value = fmt(d.estimateMs);
-    $("prio").value = d.priority || "";
+    $("prio").value = d.priority || (d0 ? "" : "normal"); // the sheet has no "No priority": left empty there, the row looks unfinished
     $("cat").value = d.category || "";
+    // A new task starts with the Category most of my What's Next rows have.
+    if (!d0 && !d.category) chrome.storage.local.get("wnPlan").then((g) => { const c = $("cat"), v = g.wnPlan && g.wnPlan.cat; if (c && !c.value && v && [...c.options].some((o) => o.value === v)) c.value = v; }).catch(() => {});
 
     // Dates: the extension's own calendar (holidays, work-from-home days, how full each day is).
     const dates = { start: Number(d.startDateMs) || 0, due: Number(d.dueDateMs) || 0, applyday: d.applyAt ? dayStart(d.applyAt) : 0 };
@@ -648,11 +650,13 @@
     }
     await moveExtras(id, r.task);
     if (window.PcmTaskPanel) try { window.PcmTaskPanel.close(); } catch (e) {}
-    flash = { name: d.name, url: r.task.url, at: Date.now() };
+    // With no due date it's in none of the dated lists: said here, or it looks lost.
+    const nd = d.dueDateMs ? "" : "It has no due date, so it isn't in Today or This week: open it to add one. ";
+    flash = { name: d.name, url: r.task.url, at: Date.now(), ...(nd ? { msg: "“" + d.name + "” is now in ClickUp ✓ " + nd } : {}) };
     if (opt && opt.wn) {
       flash.msg = "“" + d.name + "” is now in ClickUp ✓ - adding it to What's Next… "; paint();
       const w = await wnPush(d, String(r.task.id)).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-      flash = { ...flash, at: Date.now(), msg: "“" + d.name + "” is now in ClickUp ✓ " + (w.ok ? (w.added ? "and in " + w.where + (w.rows && w.rows.length ? ", row " + w.rows.join(", ") : "") + " ✓ " : (w.fixed ? "and its row in " + w.where + " tidied (chips, Category) ✓ " : "(already in " + w.where + ") ")) : "but NOT in What's Next: " + w.error + " (use 📤 Send to What's Next in its task panel) ") };
+      flash = { ...flash, at: Date.now(), msg: "“" + d.name + "” is now in ClickUp ✓ " + (w.ok ? (w.added ? "and in " + w.where + (w.rows && w.rows.length ? ", row " + w.rows.join(", ") : "") + " ✓ " : (w.fixed ? "and its row in " + w.where + " tidied (chips, Category) ✓ " : "(already in " + w.where + ") ")) : "but NOT in What's Next: " + w.error + " (use 📤 Send to What's Next in its task panel) ") + nd };
     }
     if (r.relErr) alert(r.relErr);
     setTimeout(paint, 20500);

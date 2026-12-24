@@ -162,6 +162,24 @@
   // "What we measure" table, where each cell is one line starting with a tab (an empty cell is a lone tab).
   // null when the doc has neither.
   const MONTH_RE = /^(now\b|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]\b|week|month)/i;
+  // Where each row starts. A section heading ("Local") is a row of its own: with its empty cells, or, when the doc has
+  // that row merged, as one cell alone, and then a plain count puts every later row one column off. So the split
+  // is the one where labels read like labels (words) and values like values (numbers, "about 17", "-"), over the whole table.
+  const VAL_RE = /^(?:[-\u2013\u2014]|n\/?a|tbd|baseline|count\b.*|done|live|yes|no)$|^(?:about|around|under|over|above|below|up to|at least|top|page|~|<|>|\u2264|\u2265|\$|\+|-|#)?\s*\$?\d/i;
+  function kpiRows(cells, n) {
+    const lab = (s) => (!s ? -3 : VAL_RE.test(s) ? -2 : 1 + (/[a-z]{3}/i.test(s) ? 1 : 0) + (/\(.+\)$/.test(s) || s.length > 30 ? 1 : 0));
+    const val = (s) => (!s ? 0 : VAL_RE.test(s) ? 1 : s.length > 45 || /\(.{12,}\)$/.test(s) ? -3 : 0);
+    const best = Array(cells.length + 1).fill(null); best[cells.length] = { s: 0, next: -1 };
+    for (let i = cells.length - 1; i >= 0; i--) {
+      const opts = [{ s: -4 + (best[i + 1] ? best[i + 1].s : 0), next: i + 1, skip: true }]; // a stray cell
+      if (i + n < cells.length && best[i + 1 + n]) opts.push({ s: lab(cells[i]) + cells.slice(i + 1, i + 1 + n).reduce((a, v) => a + val(v), 0) + (cells.slice(i + 1, i + 1 + n).every((v) => !v) ? 2 : 0) + best[i + 1 + n].s, next: i + 1 + n });
+      if (best[i + 1] && cells[i]) opts.push({ s: lab(cells[i]) - 1.5 + best[i + 1].s, next: i + 1, merged: true });
+      best[i] = opts.sort((a, b) => b.s - a.s)[0];
+    }
+    const out = [];
+    for (let i = 0; i < cells.length; i = best[i].next) if (!best[i].skip) out.push({ at: i, merged: !!best[i].merged });
+    return out;
+  }
   function parseKpi(text) {
     const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
     const at = (re, from) => { for (let i = from || 0; i < lines.length; i++) if (!/^\t/.test(lines[i]) && re.test(lines[i].trim())) return i; return -1; };
@@ -185,9 +203,8 @@
       while (n < cells.length && MONTH_RE.test(cells[n])) n++;
       out.cols = cells.slice(0, n);
       let g = null;
-      for (let i = n; n && i + n < cells.length + 1; i += n + 1) {
-        const label = cells[i], vals = cells.slice(i + 1, i + 1 + n);
-        if (vals.length < n) break;
+      for (const { at: i, merged } of n ? kpiRows(cells, n) : []) {
+        const label = cells[i], vals = merged ? [] : cells.slice(i + 1, i + 1 + n);
         if (vals.every((v) => !v)) { g = { name: label, rows: [] }; out.groups.push(g); continue; }
         if (!g) { g = { name: "", rows: [] }; out.groups.push(g); }
         // "Calls from the profile (GBP Performance, Nov 2026)": the last brackets say where the Now figure comes from
@@ -207,6 +224,29 @@
     const x = parseFloat(m[1].replace(/,/g, ""));
     return Number.isFinite(x) ? x * (m[2] ? (/k/i.test(m[2]) ? 1e3 : 1e6) : 1) : null;
   }
+  // Which month's target counts now (the first one after "Now" when no column names this month), and how far a measure is
+  // towards it: ok / near (80% or more) / behind / na. Targets that fall month to month = lower is better (position, errors).
+  function kpiCol(k, now) { const mon = (now || new Date()).toLocaleString("en", { month: "short" }).toLowerCase(); return Math.max(1, k.cols.findIndex((c, i) => i > 0 && c.toLowerCase().startsWith(mon))); }
+  function kpiState(r, ci) {
+    const now = kpiNum(r.vals[0]), want = kpiNum(r.vals[ci]);
+    if (now == null || want == null || !want) return { k: "na", p: null };
+    const nums = r.vals.slice(1).map(kpiNum).filter((x) => x != null), low = nums.length > 1 && nums[nums.length - 1] < nums[0];
+    const p = Math.max(0, Math.min(1, low ? (now ? want / now : 1) : now / want));
+    return { k: p >= 1 ? "ok" : p >= 0.8 ? "near" : "behind", p, now, want, low };
+  }
+  // Whose work moves a measure.
+  const KPI_ROLES = [
+    ["technical", "Technical", /technical|tracking|speed|schema|page error|crawl|index|core web|site health/i],
+    ["onpage", "On-page", /on-?page|website pages|service pages|city pages|location pages|town pages/i],
+    ["content", "Content", /content|blog|posts?\b|article|writing/i],
+    ["offpage", "Off-page", /off-?page|links? from|backlinks?|local links|citations?/i],
+    ["local", "Local", /local|map|google profile|business profile|gbp|reviews?|listings?/i],
+  ];
+  const kpiRoleOf = (g, r) => {
+    const by = (t) => { for (const [k, , re] of KPI_ROLES) if (re.test(t || "")) return k; return ""; };
+    if (KPI_ROLES[2][2].test(r.label)) return "content"; // a "posts published" row is the writers' even under Website pages
+    return by(g.name) || by(r.label);
+  };
   // An "SEO wins" doc's text -> { title, sub, intro, wins: [{ n, title, section, meaning, details: [], proof: [], metric }] }.
   // Wins are the numbered lines ("1. Top 4 on Google in three towns"); "Part 2: ..." lines are sections;
   // "What this means: ..." is the plain-words line; screenshot captions ("Live Google search ...", "Boxed: ...")
@@ -261,7 +301,7 @@
     const n = title.match(/\b\d[\d,]*\b/);
     return n ? { kind: "num", value: n[0], label: "" } : null;
   }
-  const api = { KINDS, typeOf, kindOf, matchClient, gdocId, exportUrl, docLinks, fromMessage, merge, current, forClient, key, parseKpi, kpiNum, parseWins, winMetric };
+  const api = { KINDS, typeOf, kindOf, matchClient, gdocId, exportUrl, docLinks, fromMessage, merge, current, forClient, key, parseKpi, kpiNum, kpiCol, kpiState, KPI_ROLES, kpiRoleOf, parseWins, winMetric };
   g.PcmTeamDocs = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

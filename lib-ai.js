@@ -1,4 +1,4 @@
-// Your own AI: General › AI can point the extension at your own provider (NVIDIA, OpenRouter, Groq, OpenAI or any
+// Your own AI: General › AI and work › AI can point the extension at your own provider (NVIDIA, OpenRouter, Groq, OpenAI or any
 // OpenAI-style /chat/completions service). This file stands in for Chrome's built-in LanguageModel, so every feature
 // that uses AI (Ranky, Descriptions, What's Next, notices, the task panel) works with either one unchanged.
 // With no key set it simply hands everything to Chrome's own AI. If your provider fails, Chrome's AI is used instead
@@ -60,7 +60,7 @@
       const res = await fetch(base(c) + "/chat/completions", { method: "POST", signal: j.signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + c.key }, body: JSON.stringify(body) });
       if (!res.ok) {
         let why = ""; try { why = (await res.text()).slice(0, 300); } catch (e) {}
-        const err = new Error(res.status === 401 || res.status === 403 ? "Your AI key was refused (" + res.status + "). Check it in General › AI." : res.status === 429 ? "Your AI provider says: too many requests for now (429)." : res.status === 404 ? "Your AI provider doesn't know the model \"" + c.model + "\" (404)." : res.status === 503 || res.status === 502 || /overloaded|max_wait|capacity/i.test(why) ? "The model " + c.model + " is busy at the provider right now (" + res.status + "). Try again in a minute or pick another model." : "Your AI provider answered " + res.status + ". " + why);
+        const err = new Error(res.status === 401 || res.status === 403 ? "Your AI key was refused (" + res.status + "). Check it in General › AI and work › AI." : res.status === 429 ? "Your AI provider says: too many requests for now (429)." : res.status === 404 ? "Your AI provider doesn't know the model \"" + c.model + "\" (404)." : res.status === 503 || res.status === 502 || /overloaded|max_wait|capacity/i.test(why) ? "The model " + c.model + " is busy at the provider right now (" + res.status + "). Try again in a minute or pick another model." : "Your AI provider answered " + res.status + ". " + why);
         err.status = res.status; throw err;
       }
       return { res, done: j.done };
@@ -179,7 +179,7 @@
       const c = await conf();
       if (c) return OwnSession.make(c, opts);
       if (native) return native.create(opts);
-      throw new DOMException("No AI here: Chrome's built-in AI isn't available and no AI key is set in General › AI.", "NotSupportedError");
+      throw new DOMException("No AI here: Chrome's built-in AI isn't available and no AI key is set in General › AI and work › AI.", "NotSupportedError");
     },
     async params() {
       if (!(await conf()) && native && native.params) return native.params();
@@ -187,7 +187,7 @@
     },
   };
   g.LanguageModel = Shim;
-  // For General › AI: list the provider's models and send a test question.
+  // For General › AI and work › AI: list the provider's models and send a test question.
   // Ranky's chat attachments: a picture (shrunk to 1600 px, JPEG) or a text-type file (its text, up to 30,000 characters).
   const TEXTY = /\.(txt|md|csv|tsv|json|html?|css|js|ts|xml|log|php|py|yml|yaml|ini|svg)$/i;
   async function readFile(file) {
@@ -226,13 +226,13 @@
       try { if (native) chromeAi = await native.availability(opts || {}); } catch (e) {}
       return { chrome: chromeAi, own };
     },
-    // "chrome" = Chrome's built-in AI; "own:<model>" = your General › AI provider with that model; anything else = the usual choice.
+    // "chrome" = Chrome's built-in AI; "own:<model>" = your General › AI and work › AI provider with that model; anything else = the usual choice.
     async session(choice, opts) {
       choice = String(choice || "");
       if (choice === "chrome") { if (!native) throw new Error("Chrome's built-in AI isn't available here."); return native.create(opts); }
       if (choice.startsWith("own:")) {
         const o = (await chrome.storage.local.get("aiOwn")).aiOwn;
-        if (!o || !o.key || !o.base) throw new Error("No AI key is set in General › AI.");
+        if (!o || !o.key || !o.base) throw new Error("No AI key is set in General › AI and work › AI.");
         const m = choice.slice(4) || o.model;
         return OwnSession.make({ ...o, model: m, modelWrite: m, modelPic: m }, opts);
       }

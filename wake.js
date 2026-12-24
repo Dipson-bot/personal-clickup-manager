@@ -1,7 +1,7 @@
-// "Hi Ranky", hands-free (General › Features › Hi Ranky). Runs in the extension's hidden page (offscreen.html).
+// "Hi Ranky", hands-free (General › Ranky › Hi Ranky). Runs in the extension's hidden page (offscreen.html).
 // Waiting for "Hi Ranky" is done by Chrome's speech recognition ON THIS COMPUTER only (processLocally): if this
 // Chrome can't do that, Hi Ranky stays off rather than stream the microphone to Google. After the wake words,
-// the question is heard in Ranky's language (General › Ranky's language, e.g. Nepali); a language Chrome can't
+// the question is heard in Ranky's language (General › Ranky › Ranky's language, e.g. Nepali); a language Chrome can't
 // hear on this computer goes to Chrome's online speech service for that one question only.
 // The answer is spoken (and shown in the desktop Ranky's bubble); Ranky then listens a few seconds for a
 // follow-up without the wake words. "Bye Ranky" (or silence) goes back to waiting.
@@ -49,7 +49,7 @@
       if (st.rec !== r) return;
       st.rec = null;
       if (!st.on) return;
-      if (err === "not-allowed" || err === "service-not-allowed") { st.on = false; return say("blocked", "The microphone is blocked for the extension. Turn Hi Ranky off and on again in General › Features to allow it."); }
+      if (err === "not-allowed" || err === "service-not-allowed") { st.on = false; return say("blocked", "The microphone is blocked for the extension. Turn Hi Ranky off and on again in General › Ranky to allow it."); }
       if (err === "language-not-supported") { if (mode === "wake") { st.on = false; return say("nolocal", "This Chrome can't hear English on this computer, so Hi Ranky is off."); } }
       if (mode === "wake") {
         st.retry = err && err !== "no-speech" && err !== "aborted" ? st.retry + 1 : 0;

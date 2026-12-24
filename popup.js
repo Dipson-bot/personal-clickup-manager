@@ -855,6 +855,16 @@ function cuAllNote(spans, t) {
   const all = document.createElement("span");
   all.className = "trk-all";
   all.style.order = "5";
+  // Several people on it: the estimate is for all of them, so their time together stands against it, and mine is the note.
+  const trk = spans.querySelector(".trk"), people = Array.isArray(t.assignees) ? t.assignees.length : Number(t.assigneeCount) || 0;
+  if (trk && people > 1 && (!t.totalEstimateMs || Number(t.totalEstimateMs) === Number(t.estimateMs))) { // not where the estimate shown is one day's or the task's own part
+    const est = Number(t.estimateMs) || 0;
+    all.classList.add("tot"); all.style.order = "1"; if (est > 0 && allMs > est + CU_OVER_GRACE_MS) all.classList.add("over");
+    all.textContent = fmtDur(allMs);
+    all.title = "Everyone's tracked time on this shared task: " + fmtDur(allMs) + (est ? " of " + fmtDur(est) + " for all " + people : "") + ". Yours in this view: " + fmtDur(spent) + ". Your rating never compares your part alone with the whole estimate.";
+    trk.classList.add("mine"); trk.style.order = "5";
+    spans.appendChild(all); return;
+  }
   all.textContent = fmtDur(allMs) + " in all";
   all.title = "Tracked on this task in all, on any day: " + fmtDur(allMs) + ". This view counts only the time tracked on its own dates (" + fmtDur(spent) + ").";
   spans.appendChild(all);

@@ -177,13 +177,14 @@
     return company.filter((e) => e && e.kind !== "festival" && e.from && k >= e.from && k <= (e.to || e.from));
   }
   const isHoliday = (ts) => eventsOn(ts).some((e) => e.kind === "holiday");
+  const isHalfDay = (ts) => eventsOn(ts).some((e) => e.kind === "half"); // the whole office, morning worked
   const isWfh = (ts) => eventsOn(ts).some((e) => e.kind === "wfh");
   // My leave (Settings › My leave, settings.myLeave): a day off for me only.
   let leave = [];
   const leaveOn = (ts) => { const k = ymd(ts); return leave.find((e) => e && e.from && k >= e.from && k <= (e.to || e.from)) || null; };
   // A half day (half: "am" first half off / "pm" second half off) is still a working day, with half the target.
   const isLeave = (ts) => { const lv = leaveOn(ts); return !!lv && !lv.half; };
-  const leaveHalf = (ts) => { const lv = leaveOn(ts); return lv && (lv.half === "am" || lv.half === "pm") ? lv.half : ""; };
+  const leaveHalf = (ts) => { const lv = leaveOn(ts); return lv && (lv.half === "am" || lv.half === "pm") ? lv.half : isHalfDay(ts) ? "pm" : ""; };
   const isDayOff = (ts) => isHoliday(ts) || isLeave(ts);
   const fmtShort = (ts) => new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   // ---- times, for the date+time fields (reminders, a notice's "until") ----
@@ -207,7 +208,7 @@
     return String(h).padStart(2, "0") + ":" + String(Math.min(59, Math.max(0, Number(min) || 0))).padStart(2, "0");
   };
   const fmtTime12 = (hhmm) => { const t = to12(hhmm); return t.h12 + ":" + String(t.min).padStart(2, "0") + " " + (t.pm ? "PM" : "AM"); };
-  const icon = (kind) => kind === "holiday" ? "\uD83C\uDF89" : kind === "wfh" ? "\uD83C\uDFE0" : kind === "fest" ? "\uD83E\uDE94" : kind === "meet" ? "\uD83D\uDCC5" : "\uD83D\uDCCC";
+  const icon = (kind) => kind === "holiday" || kind === "half" ? "\uD83C\uDF89" : kind === "wfh" ? "\uD83C\uDFE0" : kind === "fest" ? "\uD83E\uDE94" : kind === "meet" ? "\uD83D\uDCC5" : "\uD83D\uDCCC";
   // An event's time ("2:00 PM") after its title.
   const evTime = (e) => { if (!e || !e.time) return ""; const [h, m] = e.time.split(":").map(Number); return " \u00b7 " + new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
   // Today's status or the next thing starting within two weeks, for the chip.
@@ -377,7 +378,7 @@
     html[data-theme="dark"] .pcal-day.lv { background: rgba(167,139,250,.42); } html[data-theme="dark"] .pcal-day.lv .ad { color: #fff; }
     .pcal-day.lv.lvhalf { background: linear-gradient(135deg, rgba(139,92,246,.30) 50%, transparent 50%); } /* a half-day leave: half filled */
     html[data-theme="dark"] .pcal-day.lv.lvhalf { background: linear-gradient(135deg, rgba(167,139,250,.42) 50%, transparent 50%); }
-    .pcal-day.flash { animation: pcal-flash 1.6s ease 2; }
+    .pcal-day.flash { animation: pcal-flash 1.6s ease; }
     @keyframes pcal-flash { 0%, 100% { box-shadow: 0 0 0 0 rgba(99,102,241,0); } 40% { box-shadow: 0 0 0 3px var(--indigo, #6366f1); } }
     .pcal-day.wfh { background: rgba(59,130,246,.16); }
     /* Dark mode: tints over a near-black background went muddy (maroon / grey),
@@ -643,7 +644,7 @@
       const evs = eventsOn(ts);
       if (evs.some((e) => e.kind === "holiday")) b.classList.add("hol");
       else if (!weekend && isLeave(ts)) { b.classList.add("lv"); b.title = (b.title ? b.title + " · " : "") + "Your leave"; }
-      else if (!weekend && leaveHalf(ts)) { b.classList.add("lv", "lvhalf"); b.title = (b.title ? b.title + " · " : "") + "Your leave - " + (leaveHalf(ts) === "am" ? "first half (morning)" : "second half (afternoon)"); }
+      else if (!weekend && leaveHalf(ts)) { b.classList.add("lv", "lvhalf"); b.title = (b.title ? b.title + " · " : "") + (isHalfDay(ts) ? "Half day for everyone - " : "Your leave - ") + (leaveHalf(ts) === "am" ? "first half (morning)" : "second half (afternoon)"); }
       else if (weekend) b.classList.add("we");
       else if (evs.some((e) => e.kind === "wfh")) b.classList.add("wfh");
       const bs = toBS(d);
@@ -979,7 +980,7 @@
   }
   // Open on the month of a given day.
   function openAt(anchor, ts) {
-    pop = el("div", "pcal-pop");
+    pop = el("div", "pcal-pop"); pop._esc = close; // esc-back.js: pressing the button that opened it would only open it again
     pop.onclick = (e) => e.stopPropagation();
     pop._anchor = anchor;
     document.body.appendChild(pop);
@@ -1201,5 +1202,5 @@
     return ib;
   }
   function repaintInline() { for (const ib of inlines) if (ib.box.isConnected) ib.paint(); }
-  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount, meetings: () => ({ list: meetings, gcal, team }) };
+  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isHalfDay, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount, meetings: () => ({ list: meetings, gcal, team }) };
 })();

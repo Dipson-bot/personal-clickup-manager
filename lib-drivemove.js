@@ -1,6 +1,6 @@
 // lib-drivemove.js
 // -----------------------------------------------------------------------------
-// Drive Sync with two Google accounts (Options > General > Drive Sync):
+// Drive Sync with two Google accounts (Options > General > Backup and sync > Drive Sync):
 //
 //  1. Move everything to another Google account (driveMoveJob). Copies, from the
 //     old account's Drive to the new one's:

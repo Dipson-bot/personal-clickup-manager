@@ -41,7 +41,7 @@
   const pausedNow = (n) => { try { return !!window.PcmPaused.pausedFor({ client: pauseName(n) }); } catch (e) { return false; } };
 
   let notices = [], dismissed = {}, openTasks = null, tasksAsked = false;
-  // General › Features › Show client notices (settings.cnoteOff): off = no card,
+  // Slack › Slack settings › Show client notices (settings.cnoteOff): off = no card,
   // no banner, no ⚠ on tasks. The Slack check goes on, so turning it back on shows
   // what's current at once.
   let allOff = false;
@@ -233,7 +233,7 @@
         taskRows +
         '<div class="cn-acts">' + (n.permalink ? '<a class="cn-btn" href="' + esc(n.permalink) + '" target="_blank" rel="noopener">Open in Slack</a>' : "") +
         // A real pause: offer to pause this client's tasks (only when pressed, after asking).
-        (kindKey(n) === "pause" && window.PcmPaused && !pausedNow(n) ? '<button type="button" class="cn-btn cn-pausebtn" data-cn-pause="' + esc(n.id) + '" title="Show this client\'s tasks as paused for you (General › Paused clients) - struck through, left out of your totals, Start asks first. Undo any time.">⏸ Pause this client\'s tasks</button>' : "") +
+        (kindKey(n) === "pause" && window.PcmPaused && !pausedNow(n) ? '<button type="button" class="cn-btn cn-pausebtn" data-cn-pause="' + esc(n.id) + '" title="Show this client\'s tasks as paused for you (General › AI and work › Paused clients) - struck through, left out of your totals, Start asks first. Undo any time.">⏸ Pause this client\'s tasks</button>' : "") +
         '<button type="button" class="cn-btn" data-cn-hide="' + esc(n.id) + '" title="Hide it on this computer">Got it - hide</button>' +
         '<button type="button" class="cn-btn" data-cn-noimp="' + esc(n.id) + '" title="Not a client instruction - hide it">Not important</button></div></div>';
     });
@@ -244,7 +244,7 @@
       (cats.length > 1 || v !== "all" ? catSel : "") +
       '<button type="button" class="cn-btn" data-cn-refresh="1" title="Look in the client channels now">Check Slack now</button>' +
       '<select class="cn-btn cn-hide" title="Hide every client notice for a while - this card, the banner, the ⚠ on tasks and the pop-ups. A line here says until when, with Show now."><option value="">Hide all ▾</option>' +
-      '<option value="1h">For 1 hour</option><option value="day">Until tomorrow</option><option value="week">For a week</option><option value="new">Until a new notice arrives</option><option value="off">Turn off (General › Features)</option></select>' + fold + "</div>" + items.join(""));
+      '<option value="1h">For 1 hour</option><option value="day">Until tomorrow</option><option value="week">For a week</option><option value="new">Until a new notice arrives</option><option value="off">Turn off (Slack settings)</option></select>' + fold + "</div>" + items.join(""));
     if (html !== lastCard) { lastCard = html; host.innerHTML = html; }
   }
   let lastCard = "";
@@ -262,7 +262,7 @@
       const n = notices.find((x) => x.id === b.dataset.cnPause);
       if (!n || !window.PcmPaused) return;
       const name = pauseName(n);
-      if (!confirm("Pause " + name + "'s tasks for you?\n\nTheir tasks are struck through with a ⏸ Paused pill, left out of your estimate totals, and Start asks first. Nothing changes in ClickUp, and you can resume them any time (General › Paused clients).")) return;
+      if (!confirm("Pause " + name + "'s tasks for you?\n\nTheir tasks are struck through with a ⏸ Paused pill, left out of your estimate totals, and Start asks first. Nothing changes in ClickUp, and you can resume them any time (General › AI and work › Paused clients).")) return;
       b.disabled = true;
       await window.PcmPaused.pauseForMe(name, "Client notice: " + String(say(n)).slice(0, 160));
       paint();

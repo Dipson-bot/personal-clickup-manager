@@ -395,6 +395,14 @@ export async function getTeams(token) {
   return teams.map((t) => ({ id: String(t.id), name: t.name || ("Workspace " + t.id) }));
 }
 
+// When each member was last active in ClickUp itself: { userId: ms }. Members ClickUp gives no time for are left out.
+export async function getMembersActive(token, teamId) {
+  const j = await cuFetch(token, "/team"), out = {};
+  const t = ((j && j.teams) || []).find((x) => String(x && x.id) === String(teamId));
+  for (const m of (t && t.members) || []) { const u = m && m.user; if (u && u.id != null && Number(u.last_active) > 0) out[u.id] = Number(u.last_active); }
+  return out;
+}
+
 // All assignable users in a workspace (members + guests). This powers the
 // Department Creator's search-as-you-type suggestion box AND the multi-assignee
 // task queries in the Filter card.
@@ -1466,6 +1474,7 @@ export async function addTaskComment(token, taskId, text, members) {
 // text the user started editing from: if someone changed the description in
 // ClickUp since then, nothing is written and their version comes back
 // (err.code "changed", err.current) instead of being overwritten.
+const straightQuotes = (md) => (md && globalThis.PcmDescFmt && globalThis.PcmDescFmt.straight ? globalThis.PcmDescFmt.straight(md) : md); // lib-descfmt.js
 export async function setTaskDescription(token, taskId, text, expected) {
   const key = String(taskId);
   const norm = (s) => String(s || "").replace(/\r\n/g, "\n").trim();
@@ -1479,7 +1488,7 @@ export async function setTaskDescription(token, taskId, text, expected) {
       throw err;
     }
   }
-  const md = norm(text);
+  const md = straightQuotes(norm(text));
   // ClickUp clears a description only with a single space (an empty value is ignored).
   await cuPut(token, "/task/" + encodeURIComponent(key), md ? { markdown_content: md, description: md } : { description: " " });
   panelCache.delete(key);
@@ -1502,7 +1511,7 @@ export async function relateTasks(token, taskId, otherId, kind) {
 }
 export async function createTask(token, listId, f) {
   const body = { name: String(f.name || "").trim().slice(0, 1000) };
-  const md = String(f.md || "").replace(/\r\n/g, "\n").trim();
+  const md = straightQuotes(String(f.md || "").replace(/\r\n/g, "\n").trim());
   if (md) { body.markdown_content = md; body.description = md; }
   if (Array.isArray(f.assignees) && f.assignees.length) body.assignees = f.assignees.map(Number).filter((n) => Number.isFinite(n));
   if (Number(f.dueDateMs) > 0) { body.due_date = Number(f.dueDateMs); body.due_date_time = false; }
@@ -2726,12 +2735,13 @@ export async function fetchTimeEntriesByDayTask(token, teamId, fromTs, toTs, ass
 // tracked is null when ClickUp refused to scope the time entries (unknown, not 0).
 // Three months of every team's tasks can pass 2,000 (20 pages): up to 6,000 per read here.
 const TEAM_MAX_PAGES = 60;
-export async function fetchTeamProgress(token, adminToken, teamId, userIds, fromTs, toTs, selfId, listIds, fileState) {
+export async function fetchTeamProgress(token, adminToken, teamId, userIds, fromTs, toTs, selfId, listIds, fileState, known) {
   const ids = [...new Set((userIds || []).map(String))].filter(Boolean);
   const lists = [...new Set((listIds || []).map(String))].filter(Boolean);
   const others = ids.some((id) => id !== String(selfId)) || lists.length > 0;
   const tk = others && adminToken ? adminToken : token;
-  // The daily Extra Task and paused clients' work don't count for or against anyone.
+  // The Extra Task and paused clients' work don't count for or against anyone as tasks. The hours on the Extra Task
+  // are kept apart (extra): they are in Tracked, so Planned needs them too.
   const slim = (t) => ({
     id: String(t.id), name: t.name || "", url: taskUrlFor(t.id),
     due: Number(t.due_date) || 0, closed: Number(t.date_closed || t.date_done) || 0, done: isTaskDone(t),
@@ -2771,12 +2781,18 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
     }
     return out;
   };
-  const tasks = ids.length ? await read(ids.map((id) => ["assignees[]", id])) : [];
+  // known: a longer period that holds this one was just read, so its tasks are picked from it by the same rule
+  // (due or finished in the window).
+  const inWin = (t) => (t.due >= fromTs && t.due <= toTs) || (t.done && t.closed >= fromTs && t.closed <= toTs);
+  if (known) Object.assign(pics, known.pics);
+  const tasks = known ? known.tasks.filter(inWin) : ids.length ? await read(ids.map((id) => ["assignees[]", id])) : [];
   // Projects: every task of the projects' own lists, whoever it's assigned to.
-  const projTasks = lists.length ? await read(lists.map((id) => ["list_ids[]", id])) : [];
-  let tracked = null;
+  const projTasks = known ? known.projTasks.filter(inWin) : lists.length ? await read(lists.map((id) => ["list_ids[]", id])) : [];
+  let tracked = null; const extra = {};
   if (ids.length) {
-    const params = [["start_date", String(fromTs)], ["end_date", String(toTs)]];
+    // A past period is read up to two weeks on: who still worked on a shared task after its week, and who had finished.
+    const till = Math.max(toTs, Math.min(Date.now(), toTs + 14 * 864e5)), lastOn = {};
+    const params = [["start_date", String(fromTs)], ["end_date", String(till)]];
     let j = null;
     try { j = await cuFetchTimeEntries(tk, teamId, params, ids); } catch (e) { if (e.status === 401 || e.status === 429) throw e; }
     const selfOnly = ids.length === 1 && ids[0] === String(selfId);
@@ -2785,11 +2801,26 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
       for (const e of Array.isArray(j.data) ? j.data : []) {
         const uid = String((e.user && e.user.id) != null ? e.user.id : "");
         const dur = Number(e.duration) || 0;
-        if (ids.includes(uid) && dur > 0) tracked[uid] = (tracked[uid] || 0) + dur;
+        if (!ids.includes(uid) || dur <= 0) continue;
+        const at = Number(e.start) || 0, tid = e.task && e.task.id;
+        if (at <= toTs) tracked[uid] = (tracked[uid] || 0) + dur;
+        if (at <= toTs && EXTRA_TASK_NAME_RE.test((e.task && e.task.name) || "")) extra[uid] = (extra[uid] || 0) + dur;
+        if (tid) { const m = lastOn[tid] = lastOn[tid] || {}; m[uid] = Math.max(m[uid] || 0, at); }
       }
+      // Closed after its due day by one of several people: each one's own last day on it (a person's "on time" uses it).
+      for (const t of tasks.concat(projTasks)) if (t.done && t.who.length > 1 && t.due && t.closed > t.due && t.closed <= till && lastOn[t.id]) t.last = lastOn[t.id];
     }
   }
-  return { tasks, projTasks, tracked, pics };
+  return { tasks, projTasks, tracked, extra, pics };
+}
+
+// Insights > Teams, a person's Tracked card: their time entries in a window, one by one (a timer left running shows here).
+export async function fetchPersonTime(token, adminToken, teamId, userId, fromTs, toTs, selfId) {
+  const uid = String(userId), self = uid === String(selfId);
+  const j = await cuFetchTimeEntries(!self && adminToken ? adminToken : token, teamId, [["start_date", String(fromTs)], ["end_date", String(toTs)]], [uid]);
+  if (!j || !(j.__scoped || self)) throw new Error("other people's time needs the workspace Admin token");
+  return (Array.isArray(j.data) ? j.data : []).filter((e) => String((e.user && e.user.id) != null ? e.user.id : "") === uid && Number(e.duration) > 0)
+    .map((e) => ({ start: Number(e.start) || 0, end: Number(e.end) || (Number(e.start) || 0) + Number(e.duration), ms: Number(e.duration), taskId: e.task && e.task.id ? String(e.task.id) : "", name: String((e.task && e.task.name) || e.description || "") }));
 }
 
 // Insights > Performance: tracked time per day per task AND the task names,

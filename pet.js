@@ -2,7 +2,7 @@
 // main page. It nudges (a meeting soon, Slack waiting, overdue tasks, the timer), shows a mood from
 // the day, answers "how do I..." through the Ctrl K search, and plays when clicked.
 // Reads only what the extension already keeps (no extra ClickUp / Slack / Google calls).
-// settings.petOff hides it (its card's Hide, or General › Show the RankMeTop pet).
+// settings.petOff hides it (its card's Hide, or General › Ranky › Show Ranky).
 // storage petSnooze { [nudgeKey]: until } - a nudge closed with × stays quiet for 2 hours.
 (() => {
   "use strict";
@@ -19,6 +19,8 @@
       const mins = Math.round((meet.start - now) / 60000);
       out.push({ key: "meet|" + meet.id + "|" + meet.start, ico: "📅", text: (mins > 0 ? "In " + mins + " min: " : "Now: ") + meet.title, act: meet.meet || meet.link ? { url: meet.meet || meet.link } : null, kind: "alert" });
     }
+    const nd = (g.cuNoDue && g.cuNoDue.list) || [];
+    if (nd.length) out.push({ key: "nodue|" + nd.map((x) => x.id).join(","), ico: "🚨", text: "Critical: missing due date on " + (nd.length === 1 ? "\u201c" + (nd[0].name.length > 60 ? nd[0].name.slice(0, 59) + "\u2026" : nd[0].name) + "\u201d" : nd.length + " tasks") + ". It can be missed - click to set it", act: { tab: "insights", sub: "health", drill: "nodue" }, kind: "alert" });
     const slack = (((g.slackMentions && g.slackMentions.items) || []).filter((x) => x && !x.answeredAt && !x.doneAt && (x.kind === "you" || x.kind === "dm")));
     if (slack.length) out.push({ key: "slack|" + slack.length, ico: "💬", text: slack.length + " Slack message" + (slack.length === 1 ? " is" : "s are") + " waiting for your reply", act: { tab: "slack" }, kind: "worry" });
     // Ranky watching Slack (background rankyFeed): a heads-up on what I'm working on, then the important ones I haven't looked at.
@@ -149,7 +151,7 @@
     }
     if (kind === "missed") {
       const m = f.missed;
-      if (!m) return "I'm not watching Slack right now (General › Features › Ranky watches Slack), or Slack isn't connected.";
+      if (!m) return "I'm not watching Slack right now (General › Ranky › Ranky watches Slack), or Slack isn't connected.";
       if (!m.total) return "Nothing new in your DMs, team channels or client channels since " + when(f.missedSince, now).replace(/^today at /, "") + ". 🌟";
       const k = m.byKind, parts = [k.dm && k.dm + " in DMs", k.team && k.team + " in your team's channels", k.client && k.client + " in client channels"].filter(Boolean);
       return m.total + " new message" + (m.total === 1 ? "" : "s") + " (" + parts.join(", ") + ")" + (m.important.length ? ". These look important:" : ", nothing that looks urgent.") +
@@ -486,7 +488,7 @@
     const clean = (t) => String(t || "").replace(/[*_#`>]|https?:\/\/\S+/g, " ").replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu, "").slice(0, 1200);
     return {
       canSpeak: true, canHear: !!SR,
-      on: () => !!(G.settings && G.settings.rankyVoice), // General › Features › Ranky's voice (the desktop Ranky follows it too)
+      on: () => !!(G.settings && G.settings.rankyVoice), // General › Ranky › Ranky's voice (the desktop Ranky follows it too)
       set: (v) => { G.settings = { ...(G.settings || {}), rankyVoice: !!v }; try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { rankyVoice: !!v } }, () => void chrome.runtime.lastError); } catch (e) {} },
       say(t) { try { chrome.runtime.sendMessage({ type: "RANKY_SPEAK", text: clean(t) }, () => void chrome.runtime.lastError); } catch (e) {} },
       stop() { try { chrome.runtime.sendMessage({ type: "RANKY_SPEAK", stop: true }, () => void chrome.runtime.lastError); } catch (e) {} },
@@ -1289,9 +1291,9 @@
     const live = nudges.filter((n) => !snoozed(n.key));
     const m0 = moodFrom(nudges, now, partyUntil, G), fl = G.rankyFeel || {};
     const m = m0 === "party" || !(Number(fl.until) > now) || !fl.mood ? m0 : fl.mood; // a reaction to news (background rankyFeel), the same face as the desktop Ranky
-    document.documentElement.classList.toggle("rk-nologo", !!(G.settings && G.settings.petLogo === false)); // General › Features: no RankMeTop logo
+    document.documentElement.classList.toggle("rk-nologo", !!(G.settings && G.settings.petLogo === false)); // General › Ranky: no RankMeTop logo
     const wx = wxKind(), av = avOf(G), hs = 0, look = m + "|" + wx + "|" + av + (av === "own" ? ownIdx(G) + ":" + !!((ownCur(G) || {}).eyes) : ""); // an own look redraws when the day moves it on
-    row.classList.toggle("calm", !!(G.settings && G.settings.petCalm)); // Calm Ranky (General › Features), at once
+    row.classList.toggle("calm", !!(G.settings && G.settings.petCalm)); // Calm Ranky (General › Ranky), at once
     if (m0 !== sentMood || now - sentAt > 600000) { sentMood = m0; sentAt = now; chrome.storage.local.set({ rankyMood: { mood: m0, at: now } }).catch(() => {}); } // the desktop Ranky shows the same face
     if (look !== mood && (av !== "own" || wear(ownCur(G)))) { // its pictures are still loading: the look before stays until they are in
       mood = look; me.innerHTML = draw(m, wx, av, hs) + conf; if (av === "own") wearNext();
@@ -1648,7 +1650,7 @@
       : { who: "rk", text: "I'm not sure about that one. Try other words, or press Search to look through everything." };
     let engine = "online";
     try { engine = window.PcmAI ? await window.PcmAI.engine() : "online"; } catch (e) {}
-    if (engine !== "builtin") { chat.push(files.length ? { who: "rk", text: "To read pictures and files I need an AI: Chrome's built-in AI, or your own AI key (General › AI)." } : fallback()); paintChat(); return; } // your day stays on this computer: no online AI here
+    if (engine !== "builtin") { chat.push(files.length ? { who: "rk", text: "To read pictures and files I need an AI: Chrome's built-in AI, or your own AI key (General › AI and work › AI)." } : fallback()); paintChat(); return; } // your day stays on this computer: no online AI here
     if (busy) busy.abort();
     const ac = busy = new AbortController();
     paintChat();
@@ -1733,7 +1735,7 @@
       '<div class="pick" role="group" aria-label="Ranky\u2019s look"' + (lookOpen ? "" : " hidden") + '><button type="button" data-look="plain" title="Plain Ranky" aria-pressed="' + (lookNow() === "plain") + '">' + svg("happy", "", "ranky", 0) + "<small>Ranky</small></button>" + costumePicks() + ownPick() + ownForm() + "</div>" +
       '<div class="ft"><button type="button" data-srch title="Search tasks, settings and how-tos (Ctrl K)">' + ICON.search + ' Search</button><button type="button" data-del title="Delete this chat">' + ICON.trash + " Delete</button><span></span>" +
       (Voice.canSpeak ? '<button type="button" data-voice aria-pressed="' + Voice.on() + '" title="Read Ranky\u2019s answers aloud">' + (Voice.on() ? ICON.vol + " Voice on" : ICON.volOff + " Voice off") + "</button>" : "") +
-      '<button type="button" data-hide title="Hide Ranky (General › Features brings it back)">Hide</button></div>';
+      '<button type="button" data-hide title="Hide Ranky (General › Ranky brings it back)">Hide</button></div>';
     const inp = card.querySelector('input[type="text"]');
     const paintAtts = () => {
       const box = card.querySelector(".atts"); if (!box) return;
@@ -1865,12 +1867,12 @@
         await chrome.storage.local.set({ rankyPromptSheets: made.concat(Array.isArray(G.rankyPromptSheets) ? G.rankyPromptSheets : []).filter((p) => !seen.has(sk(p)) && seen.add(sk(p))).slice(0, 12) }); sheetAs = 0; // the same sheet made again replaces the old one; Split a sheet of looks cuts the picture from these rows
         pmOpen = true; om("Made " + pmOut.length + " sheet prompt" + (pmOut.length === 1 ? "" : "s") + " in " + Math.round((Date.now() - t0) / 1000) + " s with " + who + ". Check each character's details before using it."); paintCard();
       } catch (e) { om("The AI didn\u2019t answer: " + String((e && e.message) || e)); } finally { clearInterval(pmTick); pmBusy = false; pmg.disabled = false; const b = card.querySelector("[data-pmgo]"); if (b) b.disabled = false; } };
-    // hidden (Automation on): try an NVIDIA image model with the key saved in General › AI
+    // hidden (Automation on): try an NVIDIA image model with the key saved in General › AI and work › AI
     if (of && of.querySelector("[data-pmmodel]") && !nvChecked) nvCheck();
     of.querySelectorAll("[data-pmimg]").forEach((b) => { b.onclick = async () => { const i = Number(b.dataset.pmimg), model = String(of.querySelector('[data-pmmodel="' + i + '"]').value || "");
       if (!model) return om(nvChecked ? "None of NVIDIA\u2019s picture models answer your key right now. Copy the prompt into your image AI instead." : "Still checking NVIDIA\u2019s picture models, try again in a few seconds.");
       await chrome.storage.local.set({ rankyNvImgModel: model }); G.rankyNvImgModel = model;
-      const o = (await chrome.storage.local.get("aiOwn")).aiOwn; if (!o || !o.key || !/nvidia/i.test(String(o.base || ""))) return om("Save your NVIDIA key in General \u203a AI first.");
+      const o = (await chrome.storage.local.get("aiOwn")).aiOwn; if (!o || !o.key || !/nvidia/i.test(String(o.base || ""))) return om("Save your NVIDIA key in General \u203a AI and work \u203a AI first.");
       b.disabled = true; om("Asking NVIDIA " + model + " for sheet " + (i + 1) + "\u2026 (up to a minute)");
       try { const t0 = Date.now(); let r, j;
         for (const [w, h] of [[1344, 1024], [1024, 1024]]) {
@@ -1981,7 +1983,7 @@
     card.classList.toggle("sv", view === "saved");
     card.querySelector("[data-hide]").onclick = async () => {
       const r = await new Promise((ok) => { try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { petOff: true } }, (x) => { void chrome.runtime.lastError; ok(x); }); } catch (e) { ok(null); } });
-      void r; row.hidden = true; place(); // back from General › Show the RankMeTop pet
+      void r; row.hidden = true; place(); // back from General › Ranky › Show Ranky
     };
     paintNudges();
     if (view === "saved") paintSaved(); else paintChat();
@@ -2083,7 +2085,7 @@
     else card.hidden = true;
   });
 
-  const KEYS = ["rankyAct", "petOwnLook", "automationTab", "rankyPackFile", "teamLooksPack", "rankyPromptSheets", "rankyNvImgModel", "rankyFollow", "teamDocs", "settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "clickupState", "petSnooze", "meetMine", "rankyFeed", "rankySeen", "rankyFeel"];
+  const KEYS = ["rankyAct", "petOwnLook", "automationTab", "rankyPackFile", "teamLooksPack", "rankyPromptSheets", "rankyNvImgModel", "rankyFollow", "teamDocs", "settings", "gcalAuth", "gcalEvents", "slackMentions", "insOpenCache", "cuNoDue", "clickupState", "petSnooze", "meetMine", "rankyFeed", "rankySeen", "rankyFeel"];
   async function load() {
     G = await chrome.storage.local.get(KEYS).catch(() => ({}));
     react();
@@ -2117,7 +2119,7 @@
   load();
   setTimeout(teamLooksTick, 20000); setInterval(teamLooksTick, 30 * 60000); // it asks Drive at most every 3 hours
   // Ranky waves hello, then waves again every 20 to 35 s (now and then another trick) - the same as the desktop Ranky.
-  // Calm Ranky (General › Features) skips all of this: it only moves when something happens or when you play with it.
+  // Calm Ranky (General › Ranky) skips all of this: it only moves when something happens or when you play with it.
   const calm = () => !!(G.settings && G.settings.petCalm);
   // Ranky is drawn 15 times a second (20 while he does something) instead of at the screen's full rate, which kept a whole
   // CPU core busy on fast screens. Each animation is paused and moved along by hand, so it lasts as long as before.

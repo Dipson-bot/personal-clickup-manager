@@ -42,7 +42,7 @@
     let m = /^https:\/\/docs\.google\.com\/(?:a\/[^/]+\/)?document\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,80})/.exec(u);
     if (m) { const tab = (/[?&#]tab=(t\.[A-Za-z0-9_-]{1,40})/.exec(u) || [])[1] || "", qs = [tab && "tab=" + tab, au && "authuser=" + au].filter(Boolean).join("&"); return { kind: "doc", id: m[1], tab, au, label: "Google Docs", src: "https://docs.google.com/document/d/" + m[1] + "/preview" + (qs ? "?" + qs : "") }; }
     m = /^https:\/\/docs\.google\.com\/(?:a\/[^/]+\/)?spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,80})/.exec(u);
-    if (m) return { kind: "sheet", id: m[1], gid: (/[#&?]gid=(\d{1,12})/.exec(u) || [])[1] || "", au, label: "Google Sheets" };
+    if (m) return { kind: "sheet", id: m[1], gid: (/[#&?]gid=(\d{1,12})/.exec(u) || [])[1] || "", row: Number((/[#&?]range=[A-Z]*(\d{1,7})/i.exec(u) || [])[1]) || 0, au, label: "Google Sheets" };
     m = /^https:\/\/docs\.google\.com\/(?:a\/[^/]+\/)?presentation\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,80})/.exec(u);
     if (m) return { kind: "frame", src: "https://docs.google.com/presentation/d/" + m[1] + "/preview" + (au ? "?authuser=" + au : ""), label: "Google Slides" };
     m = /^https:\/\/docs\.google\.com\/(?:a\/[^/]+\/)?forms\/(?:u\/\d+\/)?d\/(e\/)?([A-Za-z0-9_-]{20,120})/.exec(u);
@@ -57,6 +57,26 @@
     if (SHOT_HOST.test(h.hostname) && h.pathname.length > 2 && !/^\/(?:a|gallery|user|t|search|upload)\//i.test(h.pathname)) return { kind: "shot", page: u, label: h.hostname.replace(/^www\./, "") };
     return null;
   }
+  // Where Google gives the file itself (Word, Excel, PowerPoint, or as it was uploaded); a form has none.
+  function googleFile(f) {
+    const au = f.au || (/[?&]authuser=(\d+)/.exec(f.src || "") || [])[1] || "", a = (u) => u + (au ? (u.includes("?") ? "&" : "?") + "authuser=" + au : "");
+    if (f.kind === "doc") return a("https://docs.google.com/document/d/" + f.id + "/export?format=docx");
+    if (f.kind === "sheet") return a("https://docs.google.com/spreadsheets/d/" + f.id + "/export?format=xlsx");
+    let m = /^https:\/\/docs\.google\.com\/presentation\/d\/([^/]+)\/preview/.exec(f.src || "");
+    if (m) return a("https://docs.google.com/presentation/d/" + m[1] + "/export/pptx");
+    m = /^https:\/\/drive\.google\.com\/file\/d\/([^/]+)\/preview/.exec(f.src || "");
+    return m ? a("https://drive.google.com/uc?export=download&id=" + m[1]) : "";
+  }
+  // The words of a shown page: table rows with tabs (they paste into a sheet's cells), the rest line by line.
+  function plainOf(html) {
+    const d = new DOMParser().parseFromString(String(html || ""), "text/html");
+    d.querySelectorAll("script, style, noscript, template").forEach((x) => x.remove());
+    d.querySelectorAll("br").forEach((x) => x.replaceWith("\n"));
+    d.querySelectorAll("tr").forEach((r) => { if (r.querySelector("table")) return; r.replaceWith([...r.children].map((c) => c.textContent.replace(/\s+/g, " ").trim()).join("\t") + "\n"); });
+    d.querySelectorAll("p, div, li, h1, h2, h3, h4, h5, h6, section, article, pre, blockquote").forEach((x) => x.append("\n"));
+    return d.body.textContent.replace(/[ \u00a0]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  const fileName = (t, ext) => { const n = String(t || "file").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "file"; return !ext || n.toLowerCase().endsWith("." + ext) || /\.[a-z0-9]{2,5}$/i.test(n) ? n : n + "." + ext; };
   const isPic = (f) => f && (f.kind === "image" || f.kind === "shot");
   const page = (html) => (P().docPage ? P().docPage(html) : String(html || "").replace(/<script\b[\s\S]*?<\/script>/gi, ""));
   // A sheet tab drawn as a plain table from its cells: Google's own page needs its scripts to lay
@@ -76,6 +96,16 @@
       "tr:nth-child(even) td{background:#fafafa}a{color:#4f46e5}.more{padding:10px;color:#71717a}</style><table>" + body + "</table>" +
       (used.length > SHEET_ROWS ? '<div class="more">Showing the first ' + SHEET_ROWS + " of " + used.length + " rows - open it in Google Sheets for the rest.</div>" : "");
   }
+  // The real sheet, as in Google Sheets and editable with the person's own access, opening at that row.
+  const liveSheet = (f, gid, row) => "https://docs.google.com/spreadsheets/" + (f.au ? "u/" + f.au + "/" : "") + "d/" + f.id + "/edit?rm=minimal" + (gid ? "#gid=" + gid + (row ? "&range=" + row + ":" + row : "") : "");
+  // The row a task is in, from the tab's page: by its ClickUp Task ID, else its name (last = the lowest one). 0 = not there.
+  function rowIn(html, find) {
+    const keys = [find.id && String(find.id).toLowerCase(), normTxt(find.name)].filter((k) => k && k.length >= 4), rows = [];
+    const txt = (s) => normTxt(s.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, "").replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
+    for (const tr of String(html || "").match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) || []) { const n = Number((/row-header-wrapper[^>]*>\s*(\d+)\s*</i.exec(tr) || [])[1]); if (n) rows.push([n, txt(tr)]); }
+    for (const k of keys) { const hit = rows.filter((r) => r[1].includes(k)); if (hit.length) return (find.last ? hit.pop() : hit[0])[0]; }
+    return 0;
+  }
   const cache = new Map(); // what was read, this page only (reports can be large)
   const keep = (k, v) => { if (cache.size > 12) cache.delete(cache.keys().next().value); cache.set(k, v); return v; };
   const SLOW_MS = 4000; // a Doc still exporting after this shows Google's preview instead
@@ -85,8 +115,9 @@
   .rp-view-tip { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2147483601; background: #18181b; color: #fff; padding: 8px 16px; border-radius: 999px; font: 13px system-ui, sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
   .rp-view-back { position: fixed; inset: 0; z-index: 2147483600; background: rgba(15,15,20,.55); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; }
   .rp-view { width: min(1200px, 100%); height: 100%; display: flex; flex-direction: column; background: var(--card, #fff); color: var(--text, #18181b); border-radius: 12px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
-  .rp-view-top { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border, #e4e4e7); }
-  .rp-view-top .tt { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rp-view-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border, #e4e4e7); }
+  .rp-zoom { display: inline-flex; } .rp-view-top .rp-zoom button { min-width: 30px; border-radius: 0; margin-left: -1px; } .rp-view-top .rp-zoom button:first-child { border-radius: 7px 0 0 7px; margin-left: 0; } .rp-view-top .rp-zoom button:last-child { border-radius: 0 7px 7px 0; } .rp-view-top .rp-zoom [data-z0] { min-width: 54px; }
+  .rp-view-top .tt { flex: 1 1 160px; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .rp-view-top .tt small { font-weight: 400; color: var(--muted, #71717a); margin-left: 6px; }
   .rp-view-top button, .rp-view-top a, .rp-view-top select { font: inherit; font-size: 12.5px; padding: 5px 10px; border: 1px solid var(--border, #e4e4e7); border-radius: 7px; background: var(--card, #fff); color: inherit; cursor: pointer; text-decoration: none; white-space: nowrap; }
   .rp-view-top select { max-width: 220px; }
@@ -108,13 +139,16 @@
     back.className = "rp-view-back";
     back.innerHTML = '<div class="rp-view" role="dialog" aria-modal="true" aria-label="File"><div class="rp-view-top">' +
       '<button type="button" data-prev title="Previous (←)">‹</button><button type="button" data-next title="Next (→)">›</button>' +
-      '<div class="tt"></div><select data-tabs title="Tab of the sheet" hidden></select><button type="button" data-mode hidden></button><a data-open data-noview target="_blank" rel="noopener"></a><button type="button" data-close aria-label="Close" title="Close (Esc)">✕</button></div><div class="msg">Loading…</div></div>';
+      '<div class="tt"></div><select data-tabs title="Tab of the sheet" hidden></select><button type="button" data-mode hidden></button>' +
+      '<span class="rp-zoom" role="group" aria-label="Zoom" hidden><button type="button" data-zout title="Smaller" aria-label="Zoom out">−</button><button type="button" data-z0 title="Back to normal size">100%</button><button type="button" data-zin title="Bigger" aria-label="Zoom in">+</button></span>' +
+      '<button type="button" data-copy hidden>Copy</button><button type="button" data-save hidden>Download</button><a data-open data-noview target="_blank" rel="noopener"></a><button type="button" data-close aria-label="Close" title="Close (Esc)">✕</button></div><div class="msg">Loading…</div></div>';
     document.body.appendChild(back);
     const view = back.querySelector(".rp-view"), sel = back.querySelector("[data-tabs]"), mode = back.querySelector("[data-mode]");
     const many = list.length > 1;
     back.querySelector("[data-prev]").hidden = back.querySelector("[data-next]").hidden = !many;
     let n = Math.max(0, Math.min(list.length - 1, at || 0)), token = 0;
-    const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); list.forEach((c) => { if (c.blob && c.href) URL.revokeObjectURL(c.href); }); };
+    let sawSheet = false; // a live sheet was open: it may have been edited, so its task is compared again
+    const close = () => { back.remove(); if (sawSheet) document.dispatchEvent(new CustomEvent("pcm-sheet-closed")); document.removeEventListener("keydown", onKey, true); list.forEach((c) => { if (c.blob && c.href) URL.revokeObjectURL(c.href); }); };
     const onKey = (e) => {
       if (!back.isConnected) return document.removeEventListener("keydown", onKey, true);
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); }
@@ -126,7 +160,62 @@
     back.querySelector("[data-close]").onclick = close;
     back.querySelector("[data-prev]").onclick = () => show(n - 1);
     back.querySelector("[data-next]").onclick = () => show(n + 1);
-    const put = (node) => { const o = view.querySelector("iframe, .msg, .pic"); if (o) o.remove(); view.appendChild(node); };
+    // what = what Copy takes: { text }, { html } or { img: its address }; nothing for a page only Google can show.
+    const zoomer = back.querySelector(".rp-zoom"), z0 = back.querySelector("[data-z0]"), copyB = back.querySelector("[data-copy]"), saveB = back.querySelector("[data-save]");
+    const STEPS = [0.25, 0.33, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
+    let zoom = 1, shown = null, save = null; // the page zoom is kept from file to file; a picture starts fitted
+    const zoomed = () => { const fr = view.querySelector("iframe"); if (fr) { fr.style.zoom = zoom; z0.textContent = Math.round(zoom * 100) + "%"; } };
+    const picSize = () => { const img = view.querySelector(".pic img"); if (img && img.naturalWidth) z0.textContent = Math.round((img.getBoundingClientRect().width / img.naturalWidth) * 100) + "%"; };
+    const picZoom = (z) => { const box = view.querySelector(".pic"), img = box.querySelector("img"); box.classList.toggle("big", z != null); img.style.width = z == null ? "" : Math.round(img.naturalWidth * z) + "px"; picSize(); };
+    const step = (dir) => {
+      const img = view.querySelector(".pic img"), cur = img ? img.getBoundingClientRect().width / (img.naturalWidth || 1) : zoom;
+      const to = dir > 0 ? STEPS.find((s) => s > cur + 0.005) : STEPS.filter((s) => s < cur - 0.005).pop();
+      if (!to) return;
+      if (img) picZoom(to); else { zoom = to; zoomed(); }
+    };
+    back.querySelector("[data-zin]").onclick = () => step(1);
+    back.querySelector("[data-zout]").onclick = () => step(-1);
+    z0.onclick = () => { if (view.querySelector(".pic")) picZoom(null); else { zoom = 1; zoomed(); } };
+    const put = (node, what) => {
+      const o = view.querySelector("iframe, .msg, .pic"); if (o) o.remove(); view.appendChild(node);
+      shown = what || null; copyB.hidden = !shown;
+      copyB.title = shown && shown.img ? "Copy the picture, ready to paste" : "Copy everything shown here";
+      zoomer.hidden = node.className === "msg" || !!node._ownZoom; // a PDF has its own zoom
+      z0.title = node.className === "pic" ? "Fit to the window" : "Back to normal size";
+      zoomed();
+    };
+    const said = (b, t, name) => { b.disabled = false; b.textContent = t; clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = name; }, 2200); };
+    const bytes = async (src) => { const r = await fetch(src, /^blob:/.test(src) ? {} : { credentials: "include" }); if (!r.ok) throw new Error("The file answered " + r.status); return r.blob(); };
+    const png = async (src) => {
+      const u = URL.createObjectURL(await bytes(src));
+      try {
+        const img = new Image(); img.src = u; await img.decode();
+        const cv = document.createElement("canvas"); cv.width = img.naturalWidth; cv.height = img.naturalHeight; cv.getContext("2d").drawImage(img, 0, 0);
+        return await new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("no picture"))), "image/png"));
+      } finally { URL.revokeObjectURL(u); }
+    };
+    copyB.onclick = async () => {
+      const w = shown; if (!w) return;
+      copyB.disabled = true; copyB.textContent = "Copying…";
+      try {
+        if (w.img) await navigator.clipboard.write([new ClipboardItem({ "image/png": png(w.img) })]);
+        else if (w.html != null) await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([plainOf(w.html)], { type: "text/plain" }), "text/html": new Blob([w.html.replace(/<script\b[\s\S]*?<\/script>/gi, "")], { type: "text/html" }) })]);
+        else await navigator.clipboard.writeText(w.text);
+        said(copyB, "Copied ✓", "Copy");
+      } catch (e) { said(copyB, "Couldn't copy", "Copy"); }
+    };
+    const give = (href, name) => { const a = document.createElement("a"); a.href = href; if (name) a.download = name; else { a.target = "_blank"; a.rel = "noopener"; } a.dataset.noview = ""; document.body.appendChild(a); a.click(); a.remove(); };
+    saveB.onclick = async () => {
+      const s = save; if (!s) return;
+      if (s.go) { give(s.go); return said(saveB, "Google is sending it…", "Download"); }
+      saveB.disabled = true; saveB.textContent = "Downloading…";
+      try {
+        const b = s.blob || await bytes(s.src || shown.img), u = URL.createObjectURL(b);
+        give(u, fileName(s.name, ((b.type || "").split(/[/;+]/)[1] || "").replace("jpeg", "jpg").replace("plain", "txt").replace("octet-stream", "")));
+        setTimeout(() => URL.revokeObjectURL(u), 60000);
+        said(saveB, "Downloaded ✓", "Download");
+      } catch (e) { said(saveB, "Couldn't download", "Download"); }
+    };
     const msg = (html) => { const d = document.createElement("div"); d.className = "msg"; d.innerHTML = html; put(d); return d; };
     const frame = (src, title) => { const fr = document.createElement("iframe"); fr.src = src; fr.title = title; return fr; };
     // Links inside a shown page: "#part" jumps stay in the page (they resolved against this extension page, so the
@@ -178,9 +267,11 @@
     const picture = (src, title, fail) => {
       const box = document.createElement("div"); box.className = "pic";
       const img = document.createElement("img"); img.alt = title; img.referrerPolicy = "no-referrer"; img.src = src;
-      img.onclick = () => box.classList.toggle("big"); // fit to the window <-> real size
+      img.onclick = () => picZoom(box.classList.contains("big") ? null : 1); // fit to the window <-> real size
+      img.onload = picSize;
       img.onerror = fail;
-      box.appendChild(img); put(box);
+      box.appendChild(img); put(box, { img: src });
+      if (img.complete) picSize();
     };
     // Loading with the seconds counting, and after a while a way out (a big sheet can take a minute).
     const waiting = (my, href) => {
@@ -203,11 +294,11 @@
         if (!r.ok) return msg(esc(r.error));
         html = keep(k, sheetPage(r.text));
       }
-      put(safe(html, title, find));
+      put(safe(html, title, find), { html });
     }
     async function show(i) {
       n = Math.max(0, Math.min(list.length - 1, i));
-      const c = list[n], my = ++token;
+      const c = list[n]; let my = ++token;
       if (c.blob && !c.href) c.href = URL.createObjectURL(c.blob); // freed when the viewer closes
       const f = c.blob ? { kind: "b-" + blobKind(c), label: "a new tab" } : fileOf(c.href);
       const href = String(c.href).replace(MD_ESC, "$1"); MD_ESC.lastIndex = 0;
@@ -218,11 +309,16 @@
       back.querySelector("[data-prev]").disabled = n === 0;
       back.querySelector("[data-next]").disabled = n === list.length - 1;
       sel.hidden = true; sel.onchange = null; mode.hidden = true; mode.onclick = null;
+      shown = null; copyB.hidden = zoomer.hidden = true;
+      const go = googleFile(f), last = (() => { try { return decodeURIComponent(new URL(href).pathname.split("/").pop()); } catch (e) { return ""; } })();
+      save = c.blob ? { blob: c.blob, name: c.t || "file" } : go ? { go } : f.kind === "image" || f.kind === "html" ? { src: f.src, name: last || title } : f.kind === "shot" ? { name: title } : null;
+      saveB.hidden = !save;
+      saveB.title = f.kind === "doc" ? "Download it as a Word file" : f.kind === "sheet" ? "Download the whole sheet as an Excel file" : "Save this file on your computer";
       const fail = (e) => msg(esc(e) + '<br><br><a href="' + esc(href) + '" data-noview target="_blank" rel="noopener">Open it in a new tab ↗</a>');
       if (f.kind === "frame") return put(frame(f.src, title));
       if (f.kind === "b-image") return picture(href, title, () => my === token && fail("The image couldn't be shown here."));
-      if (f.kind === "b-pdf") return put(frame(href, title));
-      if (f.kind === "b-html" || f.kind === "b-text") { const tx = await c.blob.text(); if (my !== token || !back.isConnected) return; return put(safe(f.kind === "b-html" ? tx : '<pre style="white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;margin:16px">' + esc(tx) + "</pre>", title, c.find)); }
+      if (f.kind === "b-pdf") { const fr = frame(href, title); fr._ownZoom = true; return put(fr); }
+      if (f.kind === "b-html" || f.kind === "b-text") { const tx = await c.blob.text(); if (my !== token || !back.isConnected) return; return put(safe(f.kind === "b-html" ? tx : '<pre style="white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;margin:16px">' + esc(tx) + "</pre>", title, c.find), f.kind === "b-html" ? { html: tx } : { text: tx }); }
       if (f.kind === "html") {
         // read with this page (the extension may read any site), shown without its scripts; links and pictures resolve against the file
         let html = cache.get("html|" + href);
@@ -232,7 +328,7 @@
           catch (e) { if (my === token && back.isConnected) fail(String((e && e.message) || e)); return; }
           if (my !== token || !back.isConnected) return;
         }
-        return put(safe('<base href="' + esc(href) + '" target="_blank">' + html, title, c.find));
+        return put(safe('<base href="' + esc(href) + '" target="_blank">' + html, title, c.find), { html });
       }
       if (f.kind === "image") return picture(f.src, title, () => my === token && fail("The image couldn't be shown here."));
       if (f.kind === "shot") {
@@ -250,7 +346,7 @@
         // The clean copy (no Google menus) when it comes quickly; a big Doc shows Google's own preview
         // after a few seconds (it loads page by page). The button switches between the two.
         const k = f.id + "|" + f.tab;
-        const showClean = (html) => { put(safe(html, title, c.find)); mode.hidden = false; mode.textContent = "Google's view"; mode.title = "Show it in Google's own preview"; mode.onclick = showGoogle; };
+        const showClean = (html) => { put(safe(html, title, c.find), { html }); mode.hidden = false; mode.textContent = "Google's view"; mode.title = "Show it in Google's own preview"; mode.onclick = showGoogle; };
         const showGoogle = () => { put(frame(f.src, title)); mode.hidden = !cache.get(k); mode.textContent = "Clean view"; mode.title = "Show the clean copy (no Google menus)"; mode.onclick = () => showClean(cache.get(k)); };
         if (cache.get(k)) return showClean(cache.get(k));
         msg("Loading…");
@@ -264,7 +360,22 @@
         if (slow) { mode.hidden = false; return; } // already showing Google's view: the clean copy is one click away
         return showClean(cache.get(k));
       }
-      // a sheet: the linked tab (#gid=) loads at once; the tab list fills the picker when it comes.
+      // A sheet: the live one first. The plain table (lighter, needs no edit access) is one click away; the last choice is kept.
+      const plainFirst = (() => { try { return localStorage.getItem("pcmSheetView") === "plain"; } catch (e) { return false; } })();
+      const pickView = (v) => { try { localStorage.setItem("pcmSheetView", v); } catch (e) {} };
+      const showLive = () => {
+        const my2 = ++token, fr = frame(liveSheet(f, f.gid, f.row), title); sawSheet = true; sel.hidden = true; put(fr);
+        const at = (n) => { if (/#gid=/.test(href)) op.href = href.replace(/&range=[^&]*/, "") + "&range=" + n + ":" + n; const s = document.createElement("small"); s.className = "rp-find"; s.textContent = "· row " + n; back.querySelectorAll(".tt .rp-find").forEach((x) => x.remove()); back.querySelector(".tt").appendChild(s); };
+        mode.hidden = false; mode.textContent = "Plain table"; mode.title = "Lighter, read only. Use it if Google asks you to sign in or to request access"; mode.onclick = () => { pickView("plain"); showPlain(); };
+        if (f.row) return at(f.row);
+        if (f.gid && c.find) send({ type: "REPORTS_FETCH", what: "sheet", id: f.id, gid: f.gid, au: f.au }, 180000).then((r) => {
+          if (my2 !== token || !back.isConnected || !r.ok) return;
+          const n = rowIn(r.text, c.find); if (n) { fr.src = liveSheet(f, f.gid, n); at(n); }
+        });
+      };
+      const showPlain = () => { my = ++token; back.querySelectorAll(".tt .rp-find").forEach((x) => x.remove()); mode.hidden = false; mode.textContent = "Live sheet"; mode.title = "The real Google Sheet, which you can edit here"; mode.onclick = () => { pickView("live"); showLive(); }; return plain(); };
+      const plain = async () => {
+      // the linked tab (#gid=) loads at once; the tab list fills the picker when it comes.
       const fillTabs = (tabs, gid) => {
         if (tabs.length < 2 || my !== token) return;
         sel.innerHTML = tabs.map((t) => '<option value="' + esc(t.gid) + '"' + (t.gid === gid ? " selected" : "") + ">" + esc(t.name) + "</option>").join("");
@@ -292,6 +403,8 @@
       const gid = t.tabs[0].gid;
       fillTabs(t.tabs, gid);
       sheetTab(f, gid, my, title, href, c.find);
+      };
+      return plainFirst ? showPlain() : showLive();
     }
     show(n);
     return true;

@@ -58,6 +58,26 @@
     return { raw: unescape(sp.inner).trim(), quoted: sp.quoted };
   }
 
+  // The same description with straight quotes around each field: the What's Next sheets' own sync only knows "text",
+  // and wrapped “text” in quotes once more (""text""). A closing quote ClickUp pulled into the last link comes out again.
+  // What's written inside the quotes stays as it is.
+  function straight(text) {
+    const { src, lines } = fieldsOf(text);
+    let out = src;
+    for (const l of lines.slice().reverse()) {
+      let seg = src.slice(l.valueStart, l.end), sp = spanOf(seg);
+      if (!sp.quoted) continue;
+      seg = seg.replace(/\[([^\]\s]+)["“”]\]\((https?:\/\/[^)\s]+?)(?:["“”]|%22|%E2%80%9D)\)(\s*)$/i, '[$1]($2)"$3');
+      sp = spanOf(seg);
+      const at = sp.to - 1, closed = at > sp.from && Q_CLOSE.test(seg.charAt(at));
+      seg = seg.slice(0, sp.from) + '"' + (closed ? seg.slice(sp.from + 1, at) + '"' + seg.slice(sp.to) : seg.slice(sp.from + 1));
+      out = out.slice(0, l.valueStart) + seg + out.slice(l.end);
+    }
+    return out;
+  }
+  // A value still wrapped in a second pair of quotes (""text"" in the sheet) -> text. Quotes inside a text stay.
+  const unwrap = (v) => { let s = String(v == null ? "" : v).trim(), m; if (/^["“”\s]+$/.test(s)) return ""; while ((m = /^"([^"]*)"$|^“([^“”]*)”$/.exec(s))) s = (m[1] == null ? m[2] : m[1]).trim(); return s; };
+
   // Links in a piece of text: plain addresses, bare domains (abc.com) and
   // markdown links [text](url). Each once, in order.
   const URL_RE = /\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)|<(https?:\/\/[^>\s]+)>|\bhttps?:\/\/[^\s"“”<>,)\]]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s"“”<>,)\]]*)?/gi;
@@ -221,5 +241,5 @@
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return h.toString(16) + ":" + s.length;
   }
-  g.PcmDescFmt = { hash, check, apply, linksIn, fileState, fileValue, PROBLEM_LABEL, FORMAT1, FORMAT2 };
+  g.PcmDescFmt = { hash, check, apply, straight, unwrap, linksIn, fileState, fileValue, PROBLEM_LABEL, FORMAT1, FORMAT2 };
 })(globalThis);

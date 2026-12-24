@@ -500,7 +500,9 @@ async function load() {
       updateNepalTimes();
       ["arQuotaTime1", "arQuotaTime2", "arQuotaTime3"].forEach(id => $(id).oninput = updateNepalTimes);
     }
+    const first = !optClickup;
     optClickup = state.clickup || {};
+    if (first && insTabActive()) { try { renderInsights(); } catch (e) {} } // opened straight on Insights: it was drawn before this answer
     try { cuStagedPruneAll(optClickup.state); } catch (e) {}
     renderClickupSettings(optClickup);
     try { renderDashStrip(); } catch (e) {}
@@ -1975,6 +1977,16 @@ function cuAllNote(spans, t) {
   const all = document.createElement("span");
   all.className = "trk-all";
   all.style.order = "5";
+  // Several people on it: the estimate is for all of them, so their time together stands against it, and mine is the note.
+  const trk = spans.querySelector(".trk"), people = Array.isArray(t.assignees) ? t.assignees.length : Number(t.assigneeCount) || 0;
+  if (trk && people > 1 && (!t.totalEstimateMs || Number(t.totalEstimateMs) === Number(t.estimateMs))) { // not where the estimate shown is one day's or the task's own part
+    const est = Number(t.estimateMs) || 0;
+    all.classList.add("tot"); all.style.order = "1"; if (est > 0 && allMs > est + CU_OVER_GRACE_MS) all.classList.add("over");
+    all.textContent = fmtDurOpt(allMs);
+    all.title = "Everyone's tracked time on this shared task: " + fmtDurOpt(allMs) + (est ? " of " + fmtDurOpt(est) + " for all " + people : "") + ". Yours in this view: " + fmtDurOpt(spent) + ". Your rating never compares your part alone with the whole estimate.";
+    trk.classList.add("mine"); trk.style.order = "5";
+    spans.appendChild(all); return;
+  }
   all.textContent = fmtDurOpt(allMs) + " in all";
   all.title = "Tracked on this task in all, on any day: " + fmtDurOpt(allMs) + ". This view counts only the time tracked on its own dates (" + fmtDurOpt(spent) + ").";
   spans.appendChild(all);
@@ -2179,6 +2191,7 @@ async function cuApplyEsts(ids) {
     cuEstApplying.delete(id);
     if (r && r.ok) {
       delete cuEstStaged[id];
+      window.dispatchEvent(new CustomEvent("pcm-task-patch", { detail: { id, patch: { estimateMs: Number(st.ms) || 0 } } }));
       // Until ClickUp's data has it, the row shows the new value as syncing (never "no est" again for a moment).
       try { markEstPendingOpt(id, Number(st.ms) || 0, !!st.share); } catch (e) {}
     } else cuEstSaving.failed.push(st.name || id);
@@ -2350,6 +2363,7 @@ function startEditDueOpt(chip, task) {
       const r = await send({ type: "CLICKUP_SET_DUE", taskId: String(taskId), dueMs: newMs }, 15000);
       if (!r || !r.ok) throw new Error((r && (r.error || r.reason)) || "save failed");
       task.dueDateMs = newMs;
+      window.dispatchEvent(new CustomEvent("pcm-task-patch", { detail: { id: String(taskId), patch: { dueDateMs: newMs } } }));
       finish(newMs ? new Date(newMs).toLocaleDateString(undefined, { month: "numeric", day: "numeric" }) : "+ due",
         "cu-due" + (newMs ? " syncing" : " nodue"), "Saved to ClickUp - syncing…");
     } catch (e) {
@@ -3272,13 +3286,36 @@ async function sendTaskActionOpt(taskId, action, force, held, evidence) {
   }
   // Success: background updated clickupState; a full load() repaints with fresh
   // running/status everywhere (and the storage listener also fires).
+  window.dispatchEvent(new CustomEvent("pcm-task-patch", { detail: { id: tid, reload: true } }));
   await load();
+  cuPaintRowTools();
 }
 
 // Repaint both the Today preview and the Filter card so a per-task control's busy
 // "…" state and any inline (e.g. multi-assignee) message land on whichever list the
 // clicked row lives in - the same task can appear in either.
+// The Dashboard row's controls for a task opened in another list (Insights): who is on it, its
+// client, tracked time, start / stop and complete. Drawn again with the rows (task-panel.js places it).
+window.PcmRowTools = (d, client) => {
+  const row = document.createElement("div");
+  if (!client && insCache && insCache.data) client = (insCache.data.find((x) => String(x.id) === String(d.id)) || {}).client;
+  const t = { id: String(d.id), name: d.name || "", url: d.url || "", status: d.status || "", done: isDoneName(d.status), priority: d.priority || "", client: client || "", assignees: d.assigneePeople || [], spentMs: Number(d.spentMs) || 0 };
+  row._cuTask = t;
+  row._paint = () => {
+    row.className = "cu-task pcm-rowtools";
+    row.textContent = "";
+    row.append(prioBadge(t), whoSlot(t));
+    if (t.client) { const c = document.createElement("span"); c.className = "cu-client"; c.textContent = t.client; c.title = "Client: " + t.client; row.appendChild(c); }
+    if (t.spentMs > 0) { const s = document.createElement("span"); s.className = "trk"; s.textContent = fmtDurOpt(t.spentMs) + " tracked"; row.appendChild(s); }
+    appendTaskControlsOpt(row, t);
+  };
+  row._paint();
+  return row;
+};
+const isDoneName = (s) => /^(complete|completed|done|closed)$/i.test(String(s || "").trim());
+const cuPaintRowTools = () => document.querySelectorAll(".pcm-rowtools").forEach((r) => { if (r._paint) r._paint(); });
 function repaintCuTaskRows() {
+  cuPaintRowTools();
   if (optClickup && optClickup.state) renderClickupPreview(optClickup.state);
   renderOptionsFilter();
 }
@@ -3291,6 +3328,7 @@ function renderClickupSettings(cu) {
   $("cuSettingsBody").style.display = configured ? "block" : "none";
   $("cuTodayWrap").style.display = configured ? "" : "none"; // "": a column (simple-view.js), its Extra task at the bottom
   document.querySelectorAll(".cu-needs-config").forEach((el) => { el.style.display = configured ? "" : "none"; });
+  if (!configured) setSetSub("clickup", "conn"); // its other tabs need a connection
   if ($("cuDashEmpty")) $("cuDashEmpty").style.display = configured ? "none" : "";
   $("cuSaveToken").textContent = configured ? "Update token" : "Save & connect";
   // The "Connection settings" sub-section (API token + workspace) defaults to
@@ -3394,7 +3432,7 @@ function renderClickupSettings(cu) {
         ? "Looking for your Extra task…"
         : cu.state.extraLookup === "failed"
           ? "Couldn't check for your Extra task just now (ClickUp was busy) - it tries again on the next refresh."
-          : "No Extra task found for this week. It's found by its name - something like \"Extra Tasks - " + ((cu.user && cu.user.username) || "Your Name") + "\", assigned to you, with this week's dates. Or paste its link in ClickUp setup › Configured tasks.";
+          : "No Extra task found for this week. It's found by its name - something like \"Extra Tasks - " + ((cu.user && cu.user.username) || "Your Name") + "\", assigned to you, with this week's dates. Or paste its link in ClickUp setup › Tasks and clients › Recurring or multi-day tasks.";
     }
   }
   $("cuBadge").checked = cu.badge !== false;
@@ -3535,7 +3573,7 @@ function cuPaintChartBanner() {
 window.pcmPickDay = (ts) => cuShowChartDay(ts, "calendar");
 window.pcmPickRange = (fromTs, toTs) => cuShowChartDay(fromTs, "calendar", toTs);
 window.pcmPickDays = (list) => { const s = (list || []).slice().sort((a, b) => a - b); if (s.length) cuShowChartDay(s[0], "calendar", s[s.length - 1], s); };
-// The worked example under ClickUp setup › Advanced › Multi-day tasks: highlight
+// The worked example under ClickUp setup › Tasks and clients › Multi-day tasks: highlight
 // the row (and its explanation) of the option chosen in the dropdown.
 function paintMultiDayExample() {
   const sel = $("cuMultiDay"), box = $("cuMultiDayEx");
@@ -4154,7 +4192,7 @@ function renderOptionsWeeklyBody(cu) {
     "Accumulated " + fromD.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
     " → " + toD.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
     " · " + n + (n === 1 ? " working day" : " working days");
-  // How multi-day tasks count (same setting as ClickUp setup › Advanced) - flip it here to compare.
+  // How multi-day tasks count (same setting as ClickUp setup › Tasks and clients) - flip it here to compare.
   const modeBox = $("optWeekMode");
   if (modeBox) {
     const md = cu.multiDay === "days" || cu.multiDay === "excl0" ? cu.multiDay : "due";
@@ -7004,14 +7042,26 @@ var cuViewLoading = false; // set while the view being drawn is still loading (c
 // they aren't in any list here. Checked at most every 30 minutes (↻ on the strip checks now).
 let dashWnBusy = false;
 // A What's Next tab link that opens with that row selected (Sheets reads range= after #gid=).
-function wnRowUrl(url, n) { const u = String(url || ""); return n > 0 && /#gid=\d+/.test(u) ? u.replace(/&range=[^&]*/, "") + "&range=" + n + ":" + n : u; }
+function wnRowUrl(url, n) { return window.PcmWnSync.wnRowUrl(url, n); }
+// Next week has nothing for me in some clients' What's Next tabs (read by the background, What's Next › Is it planned?).
+// ✕ hides it until the week after. No reads here: only what was kept.
+async function dashWnPlan() {
+  const box = $("dashWnPlan"), W = window.PcmWnSync; if (!box || !W) return;
+  const g = await chrome.storage.local.get(["wnPlan", "wnPlanHid"]).catch(() => ({})), p = g.wnPlan, start = W.planWeeksOf(Date.now()).weeks[0].start;
+  const l = p && p.start === start && g.wnPlanHid !== start ? W.planGaps({ ...p, clients: p.clients.filter((c) => !c.other) }).week : [];
+  box.hidden = !l.length; if (!l.length) { box.innerHTML = ""; return; }
+  box.innerHTML = "<b>📅 Next week (" + escapeHtml(p.label) + ") has nothing for you in " + l.length + (l.length === 1 ? " client's plan" : " clients' plans") + '</b> <span class="hint">' + escapeHtml(l.slice(0, 4).map((c) => c.name).join(", ") + (l.length > 4 ? " and " + (l.length - 4) + " more" : "")) + '</span><button type="button" class="cu-filter-btn" data-wnp="open">See the plan ›</button><button type="button" class="cu-filter-btn" data-wnp="hide" title="Hide until next week" aria-label="Hide until next week">✕</button>';
+  box.querySelector('[data-wnp="open"]').onclick = () => { localStorage.setItem("wnTab", "plan"); location.hash = "whatsnext"; };
+  box.querySelector('[data-wnp="hide"]').onclick = async () => { await chrome.storage.local.set({ wnPlanHid: start }); dashWnPlan(); };
+}
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.wnPlan && !(ch.wnPlan.newValue && ch.wnPlan.newValue.busy)) dashWnPlan(); });
 async function dashWnUnsent(st, force) {
   const box = $("dashWnUnsent"); if (!box || !window.PcmTaskPanel || !window.PcmTaskPanel.wnUnsent) return;
   const rows = [].concat(st.tasks || [], st.deadlineTasks || [], st.trackedTasks || [], ...(((st.weekly && st.weekly.perDay) || []).map((d) => d.tasks || [])));
   const clients = [...new Set(rows.map((t) => String((t && t.client) || "").trim()).filter((c) => c && !/^(extra tasks?|daily tracking)$/i.test(c.replace(/^[^a-z0-9]+/i, ""))))].sort();
   const key = clients.join("|");
   const show = (c) => {
-    const list = (c && c.rows) || [];
+    const list = ((c && c.rows) || []).filter((r) => !(window.PcmWnNext && window.PcmWnNext.lists(r.url, r.n))); // listed under Not in ClickUp yet already
     box.hidden = !list.length; if (!list.length) { box.innerHTML = ""; return; }
     box.innerHTML = "<b>⚠ " + list.length + " What's Next task" + (list.length === 1 ? "" : "s") + " for you " + (list.length === 1 ? "isn't" : "aren't") + " in ClickUp yet</b>"
       + ' <span class="hint">- in the sheet but never sent, so ' + (list.length === 1 ? "it shows" : "they show") + " nowhere here. Send " + (list.length === 1 ? "it" : "them") + " from the tab (Send?) or ask whoever plans the week.</span>"
@@ -7318,6 +7368,8 @@ function renderClickupPreviewBody(st) {
   // Sidebar layout: the task lists render into the Dashboard's Tasks card
   // (#dashTasks); the Today card keeps just the numbers and bars.
   const lists = $("dashTasks") || box;
+  // My What's Next rows for these dates that aren't in ClickUp yet (wn-next.js).
+  if (window.PcmWnNext) window.PcmWnNext.paint({ range: cuViewRange(st, cuFilter) || (cuFilter.dueNextWeek || cuFilter.dueWeek ? (() => { const w = cuWeekOf(Date.now() + (cuFilter.dueNextWeek ? 7 * 864e5 : 0)); return { fromTs: w.start, toTs: w.end + 864e5 - 1 }; })() : null), basis: cuBasis(cuFilter), clients: clientsSel, search: cuSearchOpt });
   cuSetupDragOpt(lists); // one-time delegated drag wiring (self-guarded)
   cuWireListToWeek(lists); // rows can be dropped on a day of This week by day
   {
@@ -7326,6 +7378,7 @@ function renderClickupPreviewBody(st) {
     // The dates only: the clients ticked are on the Clients button (and each has
     // its own heading below) - listing them here ran to three lines.
     dashWnUnsent(st);
+    dashWnPlan();
     if ($("dashTasksScope")) { $("dashTasksScope").textContent = scopeTxt.toLowerCase(); $("dashTasksScope").title = clientsSel.length ? "Clients: " + clientsSel.join(", ") : ""; }
     const chip = $("dashTodayChip");
     if (chip) {
@@ -7653,6 +7706,7 @@ function renderClickupPreviewBody(st) {
       ? "No task here matches “" + cuSearchOpt.trim() + "”."
       : view.loading ? "Loading tasks for these dates…"
       : (clientsSel.length ? "None of your tasks for " + clientsSel.join(", ") + " in these dates. Explore tasks (below) shows everyone's." : "No tasks in this view.");
+    if (e.textContent === "No tasks in this view.") { e.dataset.plain = "1"; if (window.PcmWnNext) e.textContent = window.PcmWnNext.emptyText(); }
     lists.appendChild(e);
   } else if (lists !== box && searchHidden > 0) {
     const n = document.createElement("div");
@@ -7956,6 +8010,7 @@ $("cuRefreshNow").onclick = async () => {
 function openConnectionSettings() {
   if (typeof showOptTab === "function") showOptTab("clickup");
   const body = $("cuConnBody");
+  window.pcmShowSetting(body);
   const btn = document.querySelector('[data-optcollapse="connection"]');
   if (body) body.classList.remove("collapsed");
   if (btn) {
@@ -8587,6 +8642,34 @@ var INS_STORE = "insOpenCache";
 var insArchived = [], insArchivedAt = 0;
 // My tasks completed in the last 14 days whose File: "" has no link (background refreshRecentDone).
 var insNoFile = [];
+// My tasks whose row in What's Next says something else (background wnDiff), without the ones marked "Not a problem".
+var insWnDiff = { at: 0, list: [] };
+function insWnDiffSet(g) {
+  var d = (g && g.wnDiff) || {}, off = (g && g.warnDismissed) || {}, W = window.PcmWnSync;
+  insWnDiff = { at: Number(d.at) || 0, list: W ? W.diffList(d, off) : [] };
+}
+function insWnDiffRead() {
+  return chrome.storage.local.get(["wnDiff", "warnDismissed"]).then(function (g) {
+    insWnDiffSet(g); dashWnDiff(); if (window.PcmWhatsNext && window.PcmWhatsNext.paintDiff) window.PcmWhatsNext.paintDiff();
+    if (insTabActive() && insSub === "health" && !document.querySelector("#insView .pcm-panel")) renderInsights();
+  }).catch(function () {});
+}
+try {
+  insWnDiffRead();
+  chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && (ch.wnDiff || ch.warnDismissed)) insWnDiffRead(); });
+} catch (e) {}
+// Dashboard: how many there are, with a way to the list. ✕ hides it until there is another one.
+function dashWnDiff() {
+  var box = document.getElementById("dashWnDiff"), l = insWnDiff.list; if (!box) return;
+  var hid = []; try { hid = JSON.parse(localStorage.getItem("wnDiffHid") || "[]"); } catch (e) {}
+  box.hidden = !l.length || l.every(function (x) { return hid.indexOf(x.id) >= 0; });
+  if (box.hidden) { box.innerHTML = ""; return; }
+  box.innerHTML = "<b>\u21C4 " + l.length + (l.length === 1 ? " task differs" : " tasks differ") + ' from What\u2019s Next</b> <span class="hint">' +
+    escapeHtml(l.slice(0, 3).map(function (x) { return x.name + " (row " + x.n + ")"; }).join(", ") + (l.length > 3 ? " and " + (l.length - 3) + " more" : "")) +
+    '</span><button type="button" data-wnd="open">Show</button><button type="button" data-wnd="hide" title="Hide until another task differs" aria-label="Hide">✕</button>';
+  box.querySelector('[data-wnd="open"]').onclick = function () { localStorage.setItem("wnTab", "diff"); location.hash = "whatsnext"; };
+  box.querySelector('[data-wnd="hide"]').onclick = function () { localStorage.setItem("wnDiffHid", JSON.stringify(l.map(function (x) { return x.id; }))); dashWnDiff(); };
+}
 try {
   chrome.storage.local.get("cuRecentDone").then(function (g) { insNoFile = ((g && g.cuRecentDone && g.cuRecentDone.tasks) || []).filter(function (t) { return t && t.noFile; }); }).catch(function () {});
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.cuRecentDone) insNoFile = ((ch.cuRecentDone.newValue && ch.cuRecentDone.newValue.tasks) || []).filter(function (t) { return t && t.noFile; }); });
@@ -8778,6 +8861,8 @@ function insBuildModel(rows, st) {
     else bk = "later";
     buckets[bk].n++;
     bucketRows[bk].push(r);
+    r.umbrella = umbrella;
+    r.ownTime = /\bextra(?:\(s\)|s)?\s+task(?:\(s\)|s)?\b/i.test(r.name) || /^daily tracking$/i.test(String(r.client).trim()); // the week's own time bucket, not work due that day
     if (!umbrella) buckets[bk].est += r.est; // don't double-count umbrella hours
     if (bk === "overdue") { kOverdue++; c.overdue++; overdueList.push(r); }
     if (bk === "thisWeek") { kWeek++; if (!umbrella) c.weekEst += r.est; }
@@ -9033,6 +9118,7 @@ function renderInsights() {
     var descEl = document.getElementById("insDescView"), teamEl = document.getElementById("insTeamView");
     if (descEl) descEl.hidden = insSub !== "descriptions";
     if (teamEl) teamEl.hidden = insSub !== "teams";
+    var topBar = document.querySelector(".ins-top"); if (topBar) topBar.hidden = insSub === "teams" && !!window.PcmTeams; // Teams has its own Refresh, in its header
     if (insSub === "teams" && teamEl) {
       plus.hidden = true; view.hidden = true;
       if (window.PcmTeams) { try { window.PcmTeams.render(teamEl); } catch (e) { teamEl.textContent = "Couldn't show this: " + e.message; } }
@@ -9051,6 +9137,7 @@ function renderInsights() {
     if (other) { try { window.PcmInsightsPlus.render(insSub, plus); } catch (e) { plus.textContent = "Couldn't show this: " + e.message; } return; }
   }
   var st = (optClickup && optClickup.state) || {};
+  if (!optClickup) { view.innerHTML = insShell('<div class="ins-empty">Loading a health check of your tasks…</div>'); return; } // not known yet: drawn again when it is
   if (!insConnected()) {
     view.innerHTML = insShell('<div class="ins-empty">Connect ClickUp first &mdash; open <b>ClickUp setup</b> to sign in. Insights then shows a health check of everything assigned to you.</div>');
     return;
@@ -9065,9 +9152,13 @@ function renderInsights() {
   // At most one automatic refresh a minute: a failing one must not retry in a loop.
   if (!fresh && !insLoading && Date.now() - insLastAuto > 60000) { insLastAuto = Date.now(); insFetchOpen(false); }
   if (insCache && insCache.status === "ok") {
+    var openP = view.querySelector(".pcm-panel"), openRow = openP && openP.previousElementSibling, openIn = openRow && openRow.closest("details.ins-det[data-drill]");
+    // Typing in the open details (a comment, an estimate): drawn when that's finished.
+    if (openP && openP.contains(document.activeElement) && document.activeElement.matches("input, textarea, [contenteditable]")) { clearTimeout(insHeldT); insHeldT = setTimeout(function () { if (insTabActive()) renderInsights(); }, 3000); return; }
     var meta = "Updated " + insWhen(insCache.at) + " · one ClickUp fetch, then cached" + (insLoading ? " · refreshing…" : "");
     view.innerHTML = insPaint(insBuildModel(insCache.data, st), st, meta);
     insWire(view);
+    if (openIn && openRow.classList.contains("trow")) insKeepOpen(view, openP, openRow, openIn.getAttribute("data-drill"));
   } else if (insCache && insCache.status === "err") {
     view.innerHTML = insShell('<div class="ins-empty">Couldn’t load your tasks: ' + insEsc(insCache.error || "unknown error") +
       '<br><br><button type="button" class="lnk" id="insRetry">Try again</button></div>');
@@ -9161,8 +9252,10 @@ function insPaint(m, st, meta) {
         return (mm.due ? "due " + insDateShort(mm.due) : "no due date") + " · " + window.PcmDupes.whereOf(mm);
       }) };
   });
+  m.noFileList = (typeof insNoFile !== "undefined" ? insNoFile : []).map(function (t) { return { id: t.id, name: t.name, url: t.url, client: t.client || "" }; });
+  m.wnDiffList = (typeof insWnDiff !== "undefined" ? insWnDiff : { list: [] }).list;
   html += '<div class="page-h" style="display:flex;align-items:center;gap:10px;margin:0 0 4px;"><h2 style="margin:0;font-size:18px;">Insights</h2></div>';
-  html += '<p class="ins-sub">A weekly health check of everything assigned to you — the things that are easy to miss until it’s too late. Every number is a shortcut into the details, including the ones in the By client table.</p>';
+  html += '<p class="ins-sub">Everything assigned to you: what to do next, whether the week fits, and what is easy to miss. Every number opens its list.</p>';
   // Health score: one number for the whole list (100 = nothing overdue, blocked, unestimated
   // or undated, no missed deadline still open). Shares of the open tasks, so a long list
   // isn't punished for being long. A ring in the banner, its colour by band.
@@ -9174,47 +9267,68 @@ function insPaint(m, st, meta) {
   var hsTip = "Health score " + hs + "/100 - " + hsWord + ". 100 means nothing overdue, blocked, missing an estimate or a due date, and no missed deadline still open. Each counts by its share of your " + (k.open || 0) + " open tasks (overdue weighs most).";
   var hsRing = '<span class="ins-score ' + hsCls + '" title="' + insEsc(hsTip) + '"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5" class="trk"/><circle cx="18" cy="18" r="15.5" class="val" stroke-dasharray="' + (hs * 0.974).toFixed(1) + ' 97.4"/></svg><b>' + hs + "</b></span>";
   var hsLine = '<span class="ins-score-w ' + hsCls + '">Health ' + hs + " · " + hsWord + "</span>";
+  var chip = function (n, cls, text, drill) { return n ? '<button type="button" class="mini ' + cls + '" data-drill="' + drill + '" title="Show them">' + n + " " + text + "</button>" : ""; };
+  var facts = '<span class="mini">' + k.open + " open</span>" + '<span class="mini">' + k.week + " due this week</span>";
   if (problems) {
-    var bchips = [];
-    if (k.overdue) bchips.push('<span class="mini red">' + k.overdue + " overdue</span>");
-    if (k.blocked) bchips.push('<span class="mini red">' + k.blocked + " blocked</span>");
-    if (k.noEst) bchips.push('<span class="mini amber">' + k.noEst + " missing an estimate</span>");
-    if (k.noDue) bchips.push('<span class="mini amber">' + k.noDue + " missing a due date</span>");
+    var bchips = [facts, chip(k.overdue, "red", "overdue", "overdue"), chip(k.blocked, "red", "blocked", "blocked"), chip(k.noEst, "amber", "missing an estimate", "noest"), chip(k.noDue, "amber", "missing a due date", "nodue")];
     html += '<div class="banner warn">' + hsRing + '<div>' + hsLine + '<b>' + problems +
       " thing" + (problems === 1 ? "" : "s") + ' could use your attention</b><br><span class="b-sub">' +
       insEsc(meta) + '</span></div><div class="chips">' + bchips.join("") + "</div></div>";
   } else {
     html += '<div class="banner good">' + hsRing + '<div>' + hsLine + '<b>All caught up</b><br><span class="b-sub">' +
-      "Nothing overdue, everything estimated and dated. " + insEsc(meta) + "</span></div></div>";
+      "Nothing overdue, everything estimated and dated. " + insEsc(meta) + '</span></div><div class="chips">' + facts + "</div></div>";
   }
-  function barCol(cls) { return cls === "red" ? "var(--red)" : cls === "amber" ? "var(--amber)" : cls === "blue" ? "var(--blue)" : "var(--green)"; }
-  function barPct(n) { return Math.max(6, Math.min(100, Math.round((n / Math.max(1, k.open)) * 100))); }
-  function kpi(cls, n, label, drill, title) {
-    var tag = drill ? "button" : "div", attr = drill ? ' type="button" data-drill="' + drill + '"' : "";
-    return "<" + tag + ' class="kpi ' + cls + '"' + attr + ' title="' + insEsc(title || "") + '">' +
-      (drill ? '<span class="go">details →</span>' : "") +
-      '<div class="n">' + n + '</div><div class="l">' + label + '</div>' +
-      '<div class="bar"><i style="width:' + barPct(n) + "%;background:" + barCol(cls) + '"></i></div></' + tag + ">";
-  }
-  html += '<div class="kpis">' +
-    kpi("red", k.overdue, "Overdue", k.overdue ? "overdue" : "", "Past their due date and not done") +
-    (insLateList === false
-      ? '<div class="kpi red" title="Open Insights › Performance once - it reads your finished tasks, and this counts the late ones."><div class="n">—</div><div class="l">Deadlines missed</div><div class="bar"><i style="width:6%;background:var(--red)"></i></div></div>'
-      : kpi("red", m.lateList.length, "Deadlines missed", m.lateList.length ? "late" : "", m.lateOpenN + " still open past their due date + " + m.lateDone.length + " finished after it (last 4 weeks). Extra Tasks don't count.")) +
-    kpi("blue", k.week, "Due this week", "", "Due between today and the end of this week") +
-    kpi("amber", k.noEst, "No estimate", k.noEst ? "noest" : "", "Open tasks with no time estimate") +
-    kpi("amber", k.noDue, "No due date", k.noDue ? "nodue" : "", "Open tasks with no due date") +
-    kpi("red", k.blocked, "Blocked / waiting", k.blocked ? "blocked" : "", "Waiting on someone, or held by their own open subtasks") +
-    kpi("green", k.open, "Open total", "", "All open tasks assigned to you") +
-    "</div>";
-  html += '<div class="cols">' + insWorkloadCard(m) + insHygieneCard(m) + "</div>";
+  html += '<div class="cols">' + insNextCard(m) + insWorkloadCard(m, st) + "</div>";
+  html += insHygieneCard(m);
   html += insClientCard(m);
   html += insFilterBar(m);
-  html += '<div class="ins-cards">' + insDrillsHtml(m) + "</div>";
+  // Lists with nothing in them wait behind one line, so what is left is what needs you.
+  var lists = insDrillsHtml(m).split(/(?=<details class="ins-det)/), full = lists.filter(function (x) { return !/^<details class="[^"]* ins-zero"/.test(x); }), none = lists.filter(function (x) { return full.indexOf(x) < 0; });
+  html += '<div class="ins-cards">' + full.join("") + "</div>";
+  if (none.length) html += '<details class="ins-none"' + (insNoneOpen ? " open" : "") + '><summary>✓ ' + none.length + (none.length === 1 ? " list has" : " lists have") + ' nothing in ' + (none.length === 1 ? "it" : "them") + ' <span class="hint">' + none.map(function (x) { return ((x.match(/<span class="ins-lab">([^<·]*)/) || [])[1] || "").trim(); }).filter(Boolean).join(", ") + '</span></summary><div class="ins-cards">' + none.join("") + "</div></details>";
   return html;
 }
-var insWkModel = null, insWkShown = "";
-function insWorkloadCard(m) {
+var insWkModel = null, insWkShown = "", insNoneOpen = false;
+// What to do next: real tasks in the order that matters (late, someone asked, due today, a missing link, held up,
+// then what is due soonest), each with why. Tasks open right here (.trow .ttl-a).
+function insNextList(m) {
+  var out = [], seen = Object.create(null), DAY = 86400000, t0 = Number(m.todayStart) || 0;
+  function add(r, cls, tag, why) { if (!r || out.length >= 7 || (r.id && seen[r.id])) return; if (r.id) seen[r.id] = 1; out.push({ r: r, cls: cls, tag: tag, why: why }); }
+  var bigFirst = function (a, z) { return (z.est || 0) - (a.est || 0); };
+  (m.overdueList || []).slice(0, 3).forEach(function (r) { var d = insDaysAgo(r.due, t0); add(r, "red", d > 0 ? d + "d late" : "due", "Finish it or move its date" + (r.est ? " · " + insHrs(r.est) : "")); });
+  (m.unreadList || []).filter(function (r) { return r.mention; }).slice(0, 2).forEach(function (r) { add(r, "red", "@ you", r.latest ? r.latest.who + ": " + String(r.latest.text || "").slice(0, 110) : "Someone mentioned you"); });
+  var soon = [].concat((m.bucketRows || {}).thisWeek || [], (m.bucketRows || {}).nextWeek || []).filter(function (r) { return !r.umbrella && !r.ownTime; });
+  soon.filter(function (r) { return r.due < t0 + DAY; }).sort(bigFirst).forEach(function (r) { add(r, "amber", "today", r.est ? insHrs(r.est) + " estimated" : "no estimate yet"); });
+  (m.noFileList || []).slice(0, 2).forEach(function (r) { add(r, "amber", "📎 no link", "Finished, but its File: has no link"); });
+  (m.blockedList || []).slice(0, 2).forEach(function (r) { add(r, "red", "held up", r.reason); });
+  soon.filter(function (r) { return r.due >= t0 + DAY; }).sort(function (a, z) { return a.due - z.due || bigFirst(a, z); }).forEach(function (r) { add(r, "", insDateShort(r.due), r.est ? insHrs(r.est) + " estimated" : "no estimate yet"); });
+  return out;
+}
+function insNextCard(m) {
+  var rows = insNextList(m).map(function (x) {
+    var r = x.r;
+    return '<div class="trow"' + (r.id ? ' data-id="' + insEsc(r.id) + '"' : "") + '><span class="badge ' + x.cls + '">' + insEsc(x.tag) + '</span><div class="ttl"><b>' + (r.url ? '<a class="ttl-a" href="' + insEsc(r.url) + '" target="_blank" rel="noopener" title="Show this task here - Ctrl+click opens it in ClickUp">' + insEsc(r.name) + "</a>" : insEsc(r.name)) + "</b><small>" +
+      (r.client ? insEsc(r.client) + " · " : "") + insEsc(x.why || "") + "</small></div></div>";
+  }).join("");
+  var nw = (m.buckets || {}).nextWeek || { n: 0 };
+  return '<div class="card ins-nextc"><div class="dash-h"><div><h3>What to do next</h3><p class="hint">The most pressing first. Click one to open it here.</p></div></div>' +
+    (rows || '<p class="ins-calm">Nothing is waiting for you this week or next.</p>') +
+    (nw.n ? "" : '<a class="ins-nwk" href="#whatsnext">📅 Next week has no tasks for you yet. See if it is planned ›</a>') + "</div>";
+}
+// The next five working days (holidays and leave left out, half days count half): hours due against the daily target.
+function insDayBars(m, st) {
+  var C = typeof window !== "undefined" && window.PcmCalendar, target = Number(st && (st.fullTargetMs || st.targetMs)) || 7 * 3600000, days = [], d = new Date(Number(m.todayStart) || Date.now()), left = 0, i;
+  var all = [].concat((m.bucketRows || {}).thisWeek || [], (m.bucketRows || {}).nextWeek || [], (m.bucketRows || {}).later || []);
+  for (i = 0; i < 40 && days.length < 5; i++, d.setDate(d.getDate() + 1)) {
+    var from = d.getTime(), end = new Date(d); end.setDate(end.getDate() + 1); var to = end.getTime();
+    if (d.getDay() === 0 || d.getDay() === 6 || insOnHoliday(from)) continue;
+    var half = !!(C && C.leaveHalf && C.leaveHalf(from)), rows = all.filter(function (r) { return r.due >= from && r.due < to; });
+    var t = target * (half ? 0.5 : 1); if (from <= m.twTo) left += t;
+    days.push({ at: from, rows: rows, half: half, target: t, est: rows.reduce(function (a, r) { return a + (r.umbrella || r.ownTime ? 0 : r.est); }, 0) });
+  }
+  return { days: days, left: left };
+}
+function insWorkloadCard(m, st) {
   insWkModel = m;
   try { insAskHoldHints(m); } catch (e) {}
   var order = [
@@ -9224,42 +9338,60 @@ function insWorkloadCard(m) {
     { key: "later", lab: "Later", cls: "" },
     { key: "noDate", lab: "No date", cls: "nd" },
   ];
-  var max = 0, i;
-  for (i = 0; i < order.length; i++) max = Math.max(max, m.buckets[order[i].key].est);
-  var bars = "";
-  for (i = 0; i < order.length; i++) {
-    var o = order[i], bk = m.buckets[o.key];
-    var pct = max > 0 ? Math.max(bk.est > 0 ? 6 : 0, Math.round((bk.est / max) * 100)) : 0;
-    var val = o.key === "noDate" ? "—" : (bk.est > 0 ? insHrs(bk.est) : "—");
-    var top = ((m.bucketRows || {})[o.key] || []).slice().sort(function (a, z) { return (Number(z.est) || 0) - (Number(a.est) || 0); }).slice(0, 5);
+  var D = insDayBars(m, st), max = 1, bars = "", chips = "", i;
+  D.days.forEach(function (x) { max = Math.max(max, x.est, x.target); });
+  m.wkLabs = {};
+  function tipOf(list, n) {
+    var top = list.slice().sort(function (a, z) { return (Number(z.est) || 0) - (Number(a.est) || 0); }).slice(0, 5);
     var tip = top.map(function (r) { return "• " + String(r.name || "").slice(0, 60) + (r.est ? " (" + insHrs(r.est) + ")" : ""); }).join("\n");
-    bars += '<div class="wk-day wk-click ' + o.cls + (insWkShown === o.key ? " on" : "") + '" data-wk="' + o.key + '" role="button" tabindex="0" title="' + insEsc((tip ? tip + "\n" : "") + "Click to list " + (bk.n === 1 ? "this task" : "all " + bk.n + " tasks")) + '"><div class="wk-cnt">' + bk.n + (bk.n === 1 ? " task" : " tasks") + "</div>" +
-      '<div class="wk-bars"><div class="wk-bar est" style="height:' + pct + '%"></div></div>' +
-      '<div class="wk-lab">' + o.lab + '</div><div class="wk-val">' + val + "</div></div>";
+    return insEsc((tip ? tip + "\n" : "") + (n ? "Click to list " + (n === 1 ? "this task" : "all " + n + " tasks") : "Nothing due"));
   }
-  return '<div class="card"><div class="dash-h"><div><h3>Workload outlook</h3><p class="hint">Estimated hours waiting for you, by when it’s due</p></div></div>' +
-    '<div class="wk-chart">' + bars + "</div>" + '<div id="insWkList"></div>' +
-    '<div class="legend"><span><i style="background:color-mix(in srgb,var(--amber) 82%,transparent)"></i>Estimated hours</span>' +
-    '<span><i style="background:color-mix(in srgb,var(--red) 78%,transparent)"></i>Overdue</span>' +
-    '<span><i style="background:var(--muted);opacity:.5"></i>No due date</span></div></div>';
+  D.days.forEach(function (x, j) {
+    var key = "day" + j, dt = new Date(x.at), n = x.rows.length, name = dt.toLocaleDateString([], { weekday: "short", day: "numeric" });
+    m.bucketRows[key] = x.rows; m.wkLabs[key] = "Due " + dt.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+    bars += '<div class="wk-day wk-click' + (insWkShown === key ? " on" : "") + '" data-wk="' + key + '" role="button" tabindex="0" title="' + tipOf(x.rows, n) + '"><div class="wk-cnt">' + (x.est ? insHrs(x.est) : "free") + "</div>" +
+      '<div class="wk-bars"><span class="wk-tgt" style="bottom:' + Math.round(x.target / max * 100) + '%"></span><div class="wk-bar est" style="height:' + (x.est ? Math.max(5, Math.round(x.est / max * 100)) : 0) + '%"></div></div>' +
+      '<div class="wk-lab">' + (x.at === m.todayStart ? "Today" : name) + '</div><div class="wk-val">' + (x.half ? "half day" : n ? n + (n === 1 ? " task" : " tasks") : "–") + "</div></div>";
+  });
+  for (i = 0; i < order.length; i++) {
+    var o = order[i], bk = m.buckets[o.key]; if (!bk.n && insWkShown !== o.key) continue;
+    chips += '<button type="button" class="wk-chip wk-click ' + o.cls + (insWkShown === o.key ? " on" : "") + '" data-wk="' + o.key + '" title="' + tipOf((m.bucketRows || {})[o.key] || [], bk.n) + '">' + o.lab + " <b>" + bk.n + "</b>" + (bk.est ? " · " + insHrs(bk.est) : "") + "</button>";
+  }
+  // This week's estimates against the working time left in it (late work has to fit in too).
+  var own = 0, due = [].concat((m.bucketRows || {}).thisWeek || [], (m.bucketRows || {}).overdue || []).reduce(function (a, r) { if (r.ownTime) { own += r.est; return a; } return a + (r.umbrella ? 0 : r.est); }, 0), over = due - D.left;
+  var say = !due ? "Nothing with an estimate is due this week." : !D.left ? insHrs(due) + " is due and no working time is left this week." : insHrs(due) + " due, " + insHrs(D.left) + " of working time left this week" + (over > 1800000 ? ": " + insHrs(over) + " too much. Move something, or check the estimates." : over < -1800000 ? ": " + insHrs(-over) + " free." : ": a good fit.");
+  if (own) say += " Extra Tasks (" + insHrs(own) + ") not counted.";
+  return '<div class="card"><div class="dash-h"><div><h3>Workload outlook</h3><p class="hint">Estimated hours by the day they’re due. The dashed line is your daily target.</p></div></div>' +
+    '<p class="wk-say' + (due && over > 1800000 ? " over" : "") + '">' + say + "</p>" +
+    '<div class="wk-chart">' + bars + "</div>" + '<div class="wk-chips">' + chips + '</div><div id="insWkList"></div></div>';
 }
 function insHygieneCard(m) {
   var k = m.k;
+  var clear = [];
   function row(cls, n, title, sub, drill) {
-    var lnk = (drill && n) ? '<button type="button" class="lnk" data-drill="' + drill + '">Review →</button>' : '<span class="lnk" style="opacity:.4">—</span>';
-    return '<div class="hy-row ' + (n ? cls : "muted") + '"><div class="n">' + n + '</div><div class="l">' + title + "<small>" + sub + "</small></div>" + lnk + "</div>";
+    if (!n) { clear.push(title); return ""; }
+    var lnk = '<button type="button" class="lnk" data-drill="' + drill + '">Review →</button>';
+    return '<div class="hy-row ' + cls + '"><div class="n">' + n + '</div><div class="l">' + title + "<small>" + sub + "</small></div>" + lnk + "</div>";
   }
   var oldest = "None past due";
   if (m.overdueList.length) {
     var d = insDaysAgo(m.overdueList[0].due, m.todayStart);
     oldest = d > 0 ? ("Oldest: " + d + " day" + (d === 1 ? "" : "s") + " past due") : "Due today or just passed";
   }
-  return '<div class="card"><div class="dash-h"><div><h3>Needs tidying</h3><p class="hint">Tasks that will skew your day plan</p></div></div>' +
-    row("amber", k.noEst, "Missing a time estimate", "Not counted in your daily target", "noest") +
+  var readM = (m.readList || []).filter(function (u) { return u.mention; }).length;
+  var rows = row("amber", k.noEst, "Missing a time estimate", "Not counted in your daily target", "noest") +
     row("amber", k.noDue, "Missing a due date", "Won’t show in any day / week view", "nodue") +
     row("red", k.overdue, "Overdue and not done", oldest, "overdue") +
     row("red", k.blocked, "Blocked / waiting", "Waiting on a teammate, another task, or its own subtasks", "blocked") +
-    row((m.unreadList || []).some(function (u) { return u.mention; }) ? "red" : "amber", (m.unreadList || []).length, "Comments you haven't read", (m.unreadList || []).some(function (u) { return u.mention; }) ? "Someone @mentioned you" : "Teammates wrote on your tasks", "unread") + "</div>";
+    row((m.unreadList || []).some(function (u) { return u.mention; }) ? "red" : "amber", (m.unreadList || []).length, "Comments you haven't read", (m.unreadList || []).some(function (u) { return u.mention; }) ? "Someone @mentioned you" : "Teammates wrote on your tasks", "unread") +
+    row("red", readM, "Mentions you read but didn’t answer", "Reply, or say no reply is needed", "readmention") +
+    row("amber", (m.noFileList || []).length, "Finished without a File link", "Add the deliverable link or a screenshot", "nofile") +
+    row("amber", (m.wnDiffList || []).length, "Differ from What’s Next", "ClickUp and the sheet’s row say different things", "wndiff") +
+    row("red", (m.lateDone || []).length, "Finished after the due week", "In the last 4 weeks", "late") +
+    row("amber", (m.dupeList || []).length, "Possible duplicates", "The same job in your lists twice", "dupe") +
+    row("amber", (m.holList || []).length, "Due on a holiday or your leave", "Move them to a working day", "holiday");
+  return '<div class="card ins-tidy"><div class="dash-h"><div><h3>Needs tidying</h3><p class="hint">Small things that throw off your day plan and your numbers</p></div></div>' +
+    (rows ? '<div class="hy-grid">' + rows + "</div>" : "") + (clear.length ? '<p class="hy-ok">✓ Nothing for: ' + clear.map(function (x) { return insEsc(x.charAt(0).toLowerCase() + x.slice(1)); }).join(", ") + "</p>" : "") + "</div>";
 }
 function insClientCard(m) {
   if (!m.clients.length) return "";
@@ -9288,7 +9420,7 @@ function insClientCard(m) {
       '<td class="num">' + hit(c.overdue, "red", "overdue", c.name, "overdue") + "</td>" +
       '<td class="num">' + hit(c.noEst, "amber", "noest", c.name, "without an estimate") + "</td>" +
       '<td class="num">' + hit(c.blocked, "red", "blocked", c.name, "blocked or waiting") + "</td>" +
-      '<td><div class="cell-bar"><i style="width:' + wpct + '%"></i></div></td></tr>';
+      '<td><div class="cell-wk"><div class="cell-bar"><i style="width:' + wpct + '%"></i></div><span>' + (c.weekEst ? insHrs(c.weekEst) : "–") + "</span></div></td></tr>";
   }
   var note = m.clients.length > 8 ? '<span class="hint">top 8 of ' + m.clients.length + "</span>" : '<span class="hint">sorted by overdue</span>';
   return '<div class="card" style="margin-top:18px"><div class="dash-h"><div><h3>By client</h3><p class="hint">Where the open work and overdue items are piling up — click a number to list just that client’s tasks</p></div><span class="spacer"></span>' + note + "</div>" +
@@ -9351,6 +9483,10 @@ function insDrillsHtml(m) {
   }), function (r) {
     return { badge: '<span class="badge red">📎 no link</span>', plain: "completed " + (r.doneAt ? insDateShort(r.doneAt) : "recently") + " · add the deliverable link or screenshot in File", action: "Open" };
   }) : "";
+  var wnOut = insDrill("wndiff", "Differ from What’s Next", m.wnDiffList || [], function (r) {
+    return { badge: '<span class="badge amber" title="Its row in the What’s Next tab">row ' + (Number(r.n) || "?") + "</span>",
+      plain: (r.done ? "finished · " : r.due ? "due " + insDateShort(r.due) + " · " : "") + r.what, action: "🔧 Fix", act: "wnfix" };
+  });
   var dupOut = insDrill("dupe", "Possible duplicates", m.dupeList || [], function (r) {
     return { badge: r.sameDay
         ? '<span class="badge red" title="Both copies are due the same day">same day</span>'
@@ -9379,6 +9515,7 @@ function insDrillsHtml(m) {
   out += cmtOut;
   out += readOut;
   out += noFileOut;
+  out += wnOut;
   out += lateOut;
   out += dupOut;
   // Archived in ClickUp: listed so it can't vanish without a trace. Who did it
@@ -9453,7 +9590,8 @@ if (typeof document !== "undefined") document.addEventListener("click", function
   var row = a.closest(".trow"), id = row && row.getAttribute("data-id");
   if (!id || a.closest('[data-drill="slackwait"], [data-drill="slackchan"]')) return; // a Slack message: opens in Slack
   e.preventDefault();
-  window.PcmTaskPanel.openIn(row, id);
+  // Differs from What's Next: straight to both sides (when open already: close).
+  window.PcmTaskPanel.openIn(row, id, !!a.closest('[data-drill="wndiff"]') && !(row.nextElementSibling && row.nextElementSibling.matches(".pcm-panel")));
 }, true);
 // Clients › Monthly reports: the reports found in each client's Slack channel and
 // saved to their files (background slackReportsCollect; storage clientReports).
@@ -9789,12 +9927,13 @@ function insDrill(id, label, listArr, fmt) {
         : '<a class="lnk" href="' + insEsc(r.url) + '" target="_blank" rel="noopener">' + f.action + "</a>") + "</div>";
   }
   if (id === "shared" && n > 1) body = '<div class="ins-bulkho"><button type="button" class="lnk" data-bulkho title="Every task shown below with ONE other person on it: they keep it, you come off, a comment tags them. Narrow it first with the client filter or search.">Hand over all shown</button> <span class="hint" data-bulkmsg>Tasks with several other people are skipped: pick one per row.</span></div>' + body;
+  if (id === "wndiff") body = '<div class="ins-bulkho"><span class="hint">' + (insWnDiff.at ? "Checked " + insEsc(new Date(insWnDiff.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })) : "Not checked yet") + ' · your open tasks and the last 14 days\' finished ones. </span><button type="button" class="lnk" data-wncheck>Check now</button></div>' + body;
   body += '<button type="button" class="det-more det-morebtn" data-more hidden></button>' +
     '<div class="det-more" data-none hidden>No task in this list matches the filter above.</div>';
   if (!n) body += '<div class="det-more">Nothing here — nice.</div>';
   // Shown as a card (a tone, an icon, the big number); opening one spreads it full width.
-  var tone = /^(late|overdue|blocked|wk-overdue)$/.test(id) ? "red" : /^(noest|nodue|holiday|nofile|dupe)$/.test(id) ? "amber" : /^(unread|readmention|readwait)$/.test(id) ? "blue" : "grey";
-  var ico = { shared: "\u21C4", late: "⏰", overdue: "🔥", blocked: "⛔", noest: "⏱", nodue: "📅", holiday: "🏖", nofile: "📎", dupe: "👯", unread: "💬", readmention: "@", readwait: "✉", archived: "🗄" }[id] || "•";
+  var tone = /^(late|overdue|blocked|wk-overdue)$/.test(id) ? "red" : /^(noest|nodue|holiday|nofile|dupe|wndiff)$/.test(id) ? "amber" : /^(unread|readmention|readwait)$/.test(id) ? "blue" : "grey";
+  var ico = { shared: "\u21C4", late: "⏰", overdue: "🔥", blocked: "⛔", noest: "⏱", nodue: "📅", holiday: "🏖", nofile: "📎", wndiff: "\u21C4", dupe: "👯", unread: "💬", readmention: "@", readwait: "✉", archived: "🗄" }[id] || "•";
   return '<details class="ins-det ins-card-' + tone + (n ? "" : " ins-zero") + '" data-drill="' + id + '"><summary><span class="ins-ico">' + ico + '</span><b class="ins-n" data-n>' + n + '</b><span class="caret">▸</span> <span class="ins-lab">' + label +
     '</span> <span class="count" data-count>(' + n + ')</span></summary>' +
     '<div class="det-body" data-total="' + n + '">' + body + "</div></details>";
@@ -9952,7 +10091,7 @@ function insShowBucket(key, toggle) {
   insWkShown = key;
   document.querySelectorAll("#insView .wk-click").forEach(function (d) { d.classList.toggle("on", d.getAttribute("data-wk") === key); });
   if (!key) { box.innerHTML = ""; return; }
-  var labs = { overdue: "Overdue", thisWeek: "Due this week", nextWeek: "Due next week", later: "Due later", noDate: "No due date" };
+  var labs = { overdue: "Overdue", thisWeek: "Due this week", nextWeek: "Due next week", later: "Due later", noDate: "No due date" }; Object.assign(labs, insWkModel.wkLabs || {});
   var list = ((insWkModel.bucketRows || {})[key] || []).slice().sort(function (a, z) { return ((a.due || 8.64e15) - (z.due || 8.64e15)) || String(a.name || "").localeCompare(String(z.name || "")); });
   box.innerHTML = insDrill("wk-" + key, labs[key] || key, list, function (r) {
     return { badge: r.due ? '<span class="badge' + (key === "overdue" ? " red" : "") + '">' + insDateShort(r.due) + "</span>" : '<span class="badge">no date</span>',
@@ -10011,6 +10150,19 @@ function insWire(view) {
   if (clr) clr.onclick = function () { insSetFilter("", "", ""); };
   view.querySelectorAll(".ins-act").forEach(function (b) { b.onclick = function (e) { e.preventDefault(); insRowAction(b); }; });
   // Hand over all shown (Shared with others): the visible rows with one other person, one after another.
+  view.querySelectorAll("[data-wncheck]").forEach(function (b) {
+    b.onclick = function () {
+      var from = Date.now(); b.disabled = true; b.textContent = "Reading the sheets\u2026";
+      var on = function (ch, area) { var y = area === "local" && ch.wnPlan && ch.wnPlan.newValue && ch.wnPlan.newValue.busy; if (y) b.textContent = "Reading the sheets " + y.done + " of " + y.total + "\u2026"; };
+      chrome.storage.onChanged.addListener(on);
+      send({ type: "WN_PLAN", force: true }, 300000).catch(function (e) { return { ok: false, error: String((e && e.message) || e) }; }).then(function (r) {
+        chrome.storage.onChanged.removeListener(on);
+        var bad = r && r.ok ? r.plan.clients.filter(function (c) { return c.error; }).map(function (c) { return c.name; }) : [];
+        b.disabled = false; b.textContent = "Check now";
+        b.after(" " + (!r || !r.ok ? "Couldn't check: " + ((r && r.error) || "no answer") : bad.length ? "No answer from: " + bad.join(", ") : insWnDiff.at < from ? "ClickUp didn\u2019t answer, try again in a minute" : "\u2713 Checked"));
+      });
+    };
+  });
   view.querySelectorAll("[data-bulkho]").forEach(function (b) {
     b.onclick = async function (e) {
       e.preventDefault();
@@ -10028,6 +10180,7 @@ function insWire(view) {
     };
   });
   insApplyFilter();
+  var nn = view.querySelector(".ins-none"); if (nn) nn.addEventListener("toggle", function (e) { if (e.target === nn) insNoneOpen = nn.open; });
   // A whole Needs tidying / By client row opens its list (not only its small link).
   view.querySelectorAll(".hy-row, tr").forEach(function (r) { var l = r.querySelector("[data-drill]"); if (!l || r.classList.contains("row-click")) return; r.classList.add("row-click"); r.addEventListener("click", function (e) { if (!e.target.closest("button, a, input, select")) l.click(); }); });
   if (insPendingDrill) { var p = insPendingDrill; insPendingDrill = ""; insOpenDrill(p, ""); }
@@ -10062,11 +10215,33 @@ function insPatchCache(id, patch) {
     if (t && String(t.id) === String(id)) { for (var k in patch) t[k] = patch[k]; }
   }
 }
+// Changed in a task's details: the lists know it at once, and its row says so.
+if (typeof window !== "undefined") window.addEventListener("pcm-task-patch", function (e) {
+  var x = e.detail || {}, p = x.patch;
+  if (!p) return;
+  if ("estimateMs" in p) p = Object.assign({ totalEstimateMs: p.estimateMs }, p);
+  insPatchCache(x.id, p);
+  document.querySelectorAll('#insView .trow[data-id="' + CSS.escape(String(x.id)) + '"] .ins-act').forEach(function (b) {
+    var a = b.getAttribute("data-act"), t = a === "est" && p.estimateMs > 0 ? "estimate " + fmtDurOpt(p.estimateMs) + " saved" : a === "due" && p.dueDateMs > 0 ? "due " + insDateShort(p.dueDateMs) + " saved" : "";
+    if (t) { var ok = document.createElement("span"); ok.className = "ins-ok"; ok.textContent = "✓ " + t; b.replaceWith(ok); }
+  });
+});
+// The lists are drawn again while a task's details are open: they stay open in the same list,
+// even when the task has just left it (its due date was added, and the start date is next).
+function insKeepOpen(view, panel, row, drill) {
+  var det = view.querySelector('details.ins-det[data-drill="' + drill + '"]'), id = row.getAttribute("data-id");
+  var now = det && det.querySelector('.trow[data-id="' + CSS.escape(id) + '"]');
+  if (!now) { now = row; ((det && det.querySelector(".det-body")) || view).prepend(row); }
+  now.after(panel);
+  for (var d = det; d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+}
+var insHeldT = 0;
 function insRowAction(btn) {
   var row = btn.closest(".trow");
   if (!row || row._busy) return;
   var id = row.getAttribute("data-id");
   if (!id) return;
+  if (btn.getAttribute("data-act") === "wnfix") { if (window.PcmTaskPanel) window.PcmTaskPanel.openIn(row, id, true); return; }
   if (btn.getAttribute("data-act") === "seen") {
     row._busy = true;
     (window.PcmComments ? window.PcmComments.markRead(id) : Promise.resolve()).then(function () { insRowDone(row, "marked read"); });
@@ -10191,6 +10366,7 @@ function insOpenDrill(drill, client) {
   insSetFilter(client || "", "");
   var d = document.querySelector('#insView details.ins-det[data-drill="' + drill + '"]');
   if (!d) return;
+  var up = d.parentElement && d.parentElement.closest("details"); if (up) up.open = true; // among the lists with nothing in them
   d.open = true;
   insOpenDrills[drill] = true;
   try { d.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) { d.scrollIntoView(); }
@@ -10366,6 +10542,7 @@ function scheduleClickupUiRefresh(delay) {
       if (st) {
         optClickup = st.clickup || {};
         try { cuStagedPruneAll(optClickup.state); } catch (e) {}
+        cuPaintRowTools();
         cuAutoPaint = true;
         try { renderClickupSettings(optClickup); } finally { cuAutoPaint = false; }
         try { renderDashStrip(); } catch (e) {} try { if (insTabActive()) renderInsights(); } catch (e) {}
@@ -10772,7 +10949,7 @@ function wpJudge(rec, latest) {
   const src = r.wpSrc === "wp" ? " (from WordPress Site Health)" : " (seen in the site's page)";
   if (!latest) return { k: "check", text: v, tip: "WordPress " + v + src + ". The newest release isn't known yet." };
   const n = (s) => String(s).split(".").map((x) => Number(x) || 0);
-  const [a, b, c] = n(v), [la, lb, lc] = n(latest);
+  const [a, b = 0, c = 0] = n(v), [la, lb = 0, lc = 0] = n(latest); // "7.2" is 7.2.0
   if (a > la || (a === la && (b > lb || (b === lb && c >= lc)))) return { k: "ok", text: v + " ✓", tip: "WordPress " + v + src + " - up to date (newest " + latest + ")." };
   if (a === la && b === lb) return { k: "check", text: v + " → " + latest, tip: "WordPress " + v + src + " - a small update is waiting: " + latest + " (usually security fixes)." };
   return { k: "bad", text: v + " → " + latest, tip: "WordPress " + v + src + " - out of date: " + latest + " is out." };
@@ -10874,6 +11051,11 @@ function smToast(msg) { let el = document.getElementById("smToast"); if (!el) { 
 // The table is the biggest thing on this page: drawn when Site monitor (or Teams, which opens the same site pages) is first shown.
 let smWaiting = false;
 const smNeeded = () => !document.body.classList.contains("tabbed") || !!document.querySelector('.panel.on[data-panel="sites"]') || (insSub === "teams" && !!document.querySelector('.panel.on[data-panel="insights"]'));
+// My clients (task-files.js, which loads after this file: the first paint waits for it a moment).
+async function smMineNames() {
+  for (let i = 0; i < 40 && !window.PcmMyClients; i++) await new Promise((r) => setTimeout(r, 50));
+  return window.PcmMyClients ? window.PcmMyClients().catch(() => []) : [];
+}
 function renderSiteMonitorStatus(cfg) {
   const el = $("siteMonitorStatus");
   if (!el) return;
@@ -10889,7 +11071,7 @@ function renderSiteMonitorStatus(cfg) {
   }
   // Background replies { ok, state } - read the state object, not the wrapper.
   Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["sitePlatformSet", "siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub", "gdataReader", "gdataCache", "hostProfile", "docsProfile"]).catch(() => ({})),
-    window.PcmMyClients ? window.PcmMyClients().catch(() => []) : Promise.resolve([])]).then(([resp, sg, mineNames]) => {
+    smMineNames()]).then(([resp, sg, mineNames]) => {
     // Only my clients (the Clients tab's list): just their sites are shown, counted
     // and checked (the background skips the rest too); the others stay saved.
     const smKey = (n) => String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -10969,10 +11151,11 @@ function renderSiteMonitorStatus(cfg) {
     const smF = (sg && sg.smFilter) || {};
     const fShow = String(smF.show || ""), fSort = String(smF.sort || ""), fRev = smF.dir === "rev";
     const SM_SHOW = [["", "All sites"], ["nogtm", "No GTM"], ["multigtm", "More than one GTM"], ["noga", "No GA"], ["noclarity", "No Clarity"], ["claritygtm", "Clarity via GTM"], ["wpold", "WordPress out of date"], ["wphidden", "WordPress version hidden"], ["phpbad", "PHP not patched / at risk"], ["slow", "Slow (over 2s)"], ["problem", "Down or a problem"], ["lowscore", "Page score under 80"], ["bigdom", "DOM over 1,500 elements"], ["unread", "Tags not read yet"]];
+    const shownBy = fShow;
     const psiMap = (sg && sg.sitePsi) || {};
     const psiOk = (url) => (psiMap[url] && psiMap[url].score != null ? psiMap[url] : null);
     const smTeam = (s) => (window.PcmTeams && window.PcmTeams.teamOfName ? window.PcmTeams.teamOfName(s.name, s.url) : null);
-    const showOk = (s) => {
+    const showOk = (s, fShow = shownBy) => {
       const st = state[s.url] || {}, rec = phpMap[s.url], x = tagsOf(rec, s.url);
       if (fShow.startsWith("team:")) { const tm = smTeam(s); return !!tm && tm.id === fShow.slice(5); }
       if (fShow && offMap[s.url]) return false; // monitoring off: nothing current to filter on
@@ -11007,12 +11190,16 @@ function renderSiteMonitorStatus(cfg) {
       : fSort === "tags" ? (a, b) => tagMiss(b) - tagMiss(a)
       : fSort === "host" ? (a, b) => hostOf(a).localeCompare(hostOf(b)) || 0
       : fSort === "checked" ? (a, b) => num((state[a.url] || {}).lastCheck) - num((state[b.url] || {}).lastCheck) : null;
-    const shownSites = vSites.filter(showOk);
+    const shownSites = vSites.filter((s) => showOk(s));
     if (smCmp) { shownSites.sort(smCmp); if (fRev) shownSites.reverse(); }
+    // As listed, everyone's sites: mine first, then the rest, each under its own heading.
+    const grouped = !smCmp && !mineOnly && mineCount > 0 && shownSites.some(isMineSite) && shownSites.some((s) => !isMineSite(s));
+    if (grouped) shownSites.sort((a, b) => isMineSite(b) - isMineSite(a));
+    const grpHead = (s, i) => (!grouped || (i && isMineSite(shownSites[i - 1]) === isMineSite(s)) ? "" : '<div class="sm-grph">' + (isMineSite(s) ? "My clients" : "Other sites") + " <span>" + shownSites.filter((x) => isMineSite(x) === isMineSite(s)).length + "</span></div>");
     const kbTxt = (kb) => (kb >= 1024 ? (kb / 1024).toFixed(1) + " MB" : kb + " KB");
     const smCtx = new Map(); // a site's detail view (site-detail.js) reads what its row knew
     window.pcmSmCtx = smCtx; // Insights › Teams opens the same site page
-    const rows = shownSites.map((s) => {
+    const rows = shownSites.map((s, i) => {
       const st = state[s.url] || { up: null, fails: 0, lastCheck: 0 };
       const isOff = !!offMap[s.url];
       // Watched, checked before, but not lately: say so, in amber, instead of
@@ -11056,7 +11243,7 @@ function renderSiteMonitorStatus(cfg) {
       // One row of the table: Site | Status | WordPress | Hosting | last check above Check + ⋯ (the rest).
       const wz = wpJudge(pRec, wpLatestV);
       const wpTip = wz.tip;
-      smCtx.set(s.url, { site: s, st, pz, wz, rec: pRec, ps: psiMap[s.url], hzName, tags: tagsOf(pRec, s.url), isOff });
+      smCtx.set(s.url, { site: s, st, pz, wz, rec: pRec, ps: psiMap[s.url], gsc: gdCache[s.url] && gdCache[s.url].gsc, hzName, tags: tagsOf(pRec, s.url), isOff });
       // PHP (PHP2Shell): the version the server / Site Health / the team sheet gave, patched or not.
       const phpTip = (pz.tip ? pz.tip + " " : "") + wpNo + " " + PHP2SHELL_TIP + (pRec && pRec.at ? (pRec.src === "sheet" ? " From the team sheet, " : pRec.src === "wp" ? " From WordPress Site Health, " : " Seen in the server's reply, ") + new Date(pRec.at).toLocaleString() + "." : " Not read yet - it's noted at the next check.");
       const phpShort = !pRec ? "not read yet" : pz.k === "na" ? "no PHP" : pz.k === "hidden" ? "hidden" : pz.text.replace(/^PHP /, "").replace(/ - NOT patched \(needs (.+)\)$/, " ✗ needs $1").replace(/ - patched$/, " ✓").replace(/ - at risk \(end of life\)$/, " ✗ end of life").replace(/ - patch level not shown$/, " ?");
@@ -11084,7 +11271,7 @@ function renderSiteMonitorStatus(cfg) {
       // Caching: the speed / cache plugins and host caches the last check saw in the page and its headers.
       const cz = pRec && pRec.cache;
       const cacheCell = isOff ? "" : !Array.isArray(cz) ? '<div class="sm-cacheln"><span class="hint">Cache</span> <span class="hint" title="Read from the page at the next check (every few minutes).">not read yet</span></div>' : '<div class="sm-cacheln"><span class="hint">Cache</span> ' + (cz.length ? cz.map((x) => '<span class="sm-cache" title="' + escapeHtml(x.n + (x.v ? " " + x.v : " - the version isn't shown publicly") + ", seen in the page or its headers at the last check") + '">' + escapeHtml(x.n + (x.v ? " " + x.v : "")) + "</span>").join(" ") : '<span class="hint" title="No caching plugin or host cache shows in the page or its headers (some hide themselves).">none seen</span>') + "</div>";
-      return '<div class="imp-row sm-tr' + (tmKind ? " sm-" + tmKind : "") + '" data-sm-row="' + u + '">'
+      return grpHead(s, i) + '<div class="imp-row sm-tr' + (tmKind ? " sm-" + tmKind : "") + '" data-sm-row="' + u + '">'
         + '<div class="imp-entry sm-c sm-site" title="Click for this site\'s detail: graphs, trend and what to fix next"><b>' + label + "</b>" + tmTag + '<span class="sm-open">Details ›</span><span class="sm-wn" data-sm-wn="' + escapeHtml(s.name || "") + '"></span></div>'
         + '<div class="sm-c sm-st" data-lbl="Status">' + stCell + "</div>"
         + '<div class="sm-c" data-lbl="WP / PHP"><div><span class="hint">WP</span> ' + wpCell + '</div><div><span class="hint">PHP</span> ' + phpCell + "</div></div>"
@@ -11155,6 +11342,13 @@ function renderSiteMonitorStatus(cfg) {
       + ((tl) => (tl.length ? grp("Team", "Which team looks after each site (Insights › Teams projects)", tl.map((tm) => chip("ok", watched.filter((s) => { const x = smTeam(s); return x && x.id === tm.id; }).length, tm.name, "team:" + tm.id, "Show " + tm.name + "'s sites"))) : ""))(window.PcmTeams && window.PcmTeams.teamList ? window.PcmTeams.teamList() : [])
       + (tc.unread ? grp("Pages", "Sites whose page couldn't be read yet", [chip("hidden", tc.unread, "not read yet", "unread", "The page couldn't be read yet - show these sites")]) : "")
       + "</div>" : "";
+    // The day at a glance; a number that names a problem filters the list to it.
+    const tile = (n, label, sub, f, k) => (f && !n && fShow !== f ? '<div class="sm-tile ok"><b>0</b><span>' + label + "</span><small>" + sub + "</small></div>"
+      : f ? '<button type="button" class="sm-tile ' + k + (fShow === f ? " on" : "") + '" data-sm-f="' + f + '" title="' + (fShow === f ? "Show every site again" : "Show only these sites") + '"><b>' + n + "</b><span>" + label + "</span><small>" + sub + "</small></button>" : '<div class="sm-tile ' + k + '"><b>' + n + "</b><span>" + label + "</span><small>" + sub + "</small></div>");
+    const cntOf = (f) => watched.filter((s) => showOk(s, f)).length, upN = watched.filter((s) => (state[s.url] || {}).up === true).length;
+    const tiles = watched.length ? '<div class="sm-tiles">' + tile(upN + "<i>/" + watched.length + "</i>", "sites up", "checked every 5 minutes", "", upN === watched.length ? "ok" : "check")
+      + tile(cntOf("problem"), "need a look", "down, or a check was refused", "problem", "bad") + tile(cntOf("slow"), "slow", "over 2 seconds to answer", "slow", "check")
+      + tile(cntOf("bigdom"), "heavy pages", "over 1,500 elements", "bigdom", "check") + tile(cntOf("wpold"), "WordPress to update", wpLatestV ? "newest is " + escapeHtml(wpLatestV) : "newest not known yet", "wpold", "check") + "</div>" : "";
     const psiKeySet = !!(sg && sg.psiKey);
     const gdAccs = (sg && Array.isArray(sg.gdataAccounts) ? sg.gdataAccounts : sg && sg.gdataAuth && sg.gdataAuth.email ? [sg.gdataAuth] : []).map((a) => a.email).filter(Boolean);
     const gdHub = (sg && sg.gdataHub) || null;
@@ -11199,7 +11393,7 @@ function renderSiteMonitorStatus(cfg) {
     const th = (key, label, tip) => '<div' + (tip ? ' title="' + tip + " · click to sort, again to reverse\"" : ' title="Click to sort, again to reverse"') + '><button type="button" class="sm-thsort' + (fSort === key ? " on" : "") + '" data-sm-thsort="' + key + '">' + label + (fSort === key ? (fRev ? " ▲" : " ▼") : "") + "</button></div>";
     const thead = '<div class="imp-row sm-tr sm-thead">' + th("name", "Site") + th("status", "Status") + th("wp", "WP / PHP", "WordPress version, and PHP (PHP2Shell: patched from 8.5.12, 8.4.27, 8.3.36, 8.2.35)") + th("score", "Page", "Google PageSpeed score (mobile, needs a key: Tools › PageSpeed key), DOM size and page size") + th("tags", "Tags", "Google Analytics, Google Tag Manager and Microsoft Clarity") + th("host", "Hosting") + th("checked", "Last check") + "</div>";
     const mineBox = mineCount || (sg && sg.smMineOnly) ? '<label class="sm-mine" title="Show, count and check only the sites of the clients on your Clients tab (from your tasks). The other ' + (cfg.sites.length - mineCount) + ' sites stay saved; untick to see and check them again."><input type="checkbox" data-sm-mine="1"' + (mineOnly ? " checked" : "") + " /> Only my clients (" + mineCount + ")</label> <button type=\"button\" class=\"lnk sm-mine-edit\" title=\"Your clients come from your ClickUp tasks: add or hide clients on the Clients tab\">Edit</button>" : "";
-    el.innerHTML = '<div class="sm-headrow"><div class="cu-subhead">Current status</div>' + mineBox + '<button type="button" class="sm-act" data-sm-add="1">+ Add site</button></div>' + banner + summary + '<div id="smBlankLine" class="hint"></div><div id="smAddSlot"></div>' +
+    el.innerHTML = '<div class="sm-headrow"><div class="cu-subhead">Current status</div>' + mineBox + '<button type="button" class="sm-act" data-sm-add="1">+ Add site</button></div>' + banner + tiles + summary + '<div id="smBlankLine" class="hint"></div><div id="smAddSlot"></div>' +
       '<div class="sm-filter"><label>Show <select data-sm-show>' + SM_SHOW.map(([v, l]) => '<option value="' + v + '"' + (v === fShow ? " selected" : "") + ">" + escapeHtml(l) + "</option>").join("") + "</select></label>" +
       '<label>Sort <select data-sm-sort>' + [["", "As listed"], ["name", "Name"], ["slow", "Slowest first"], ["size", "Largest page first"], ["score", "Lowest page score"], ["dom", "Largest DOM"]].map(([v, l]) => '<option value="' + v + '"' + (v === fSort ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" +
       '<span class="hint">' + shownSites.length + " of " + vSites.length + " sites" + (fShow ? ' <button type="button" class="sm-act" data-sm-fclear="1">Show all</button>' : "") + "</span>" + tools + "</div>" +
@@ -11814,6 +12008,23 @@ function clSetSub(s) {
   if (clSub === "reports" && v && window.PcmReports && document.querySelector('.panel[data-panel="files"].on')) { try { window.PcmReports.render(v); } catch (e) { v.textContent = "Couldn't show this: " + e.message; } }
 }
 document.querySelectorAll("#clSubNav [data-clsub]").forEach((b) => { b.onclick = () => { clSetSub(b.dataset.clsub); history.replaceState(null, "", "#files" + (clSub === "reports" ? "/reports" : "")); }; });
+// General and ClickUp setup have their own tabs: each part carries data-set, the open one is remembered.
+const setSub = { general: "app", clickup: "conn" };
+try { const v = JSON.parse(localStorage.getItem("setSub") || "{}"); for (const k in setSub) if (document.querySelector('[data-setgo="' + k + ":" + v[k] + '"]')) setSub[k] = v[k]; } catch (e) {}
+function setSetSub(panel, sub) {
+  if (sub) { setSub[panel] = sub; try { localStorage.setItem("setSub", JSON.stringify(setSub)); } catch (e) {} }
+  const box = document.querySelector('.panel[data-panel="' + panel + '"]'), on = setSub[panel];
+  if (!box || !on) return;
+  box.querySelectorAll("[data-set]").forEach((el) => { el.hidden = !el.dataset.set.split(" ").includes(on); });
+  const shown = box.classList.contains("on");
+  document.querySelectorAll('[data-setgo^="' + panel + ':"]').forEach((b) => { const y = shown && b.dataset.setgo === panel + ":" + on; b.classList.toggle("on", y); b.setAttribute("aria-selected", String(y)); });
+}
+// Opens the tab a setting sits in (Ctrl+K, "Show me where", links to a card).
+window.pcmShowSetting = (el) => {
+  const p = el && el.closest(".panel.setp"), part = p && el.closest(".set-grid[data-set]");
+  if (part && part.dataset.set !== setSub[p.dataset.panel]) setSetSub(p.dataset.panel, part.dataset.set);
+};
+document.querySelectorAll("[data-setgo]").forEach((b) => { b.onclick = () => { const [p, k] = b.dataset.setgo.split(":"); setSetSub(p, k); showOptTab(p); window.scrollTo({ top: 0 }); }; });
 function showOptTab(name) {
   name = String(name || "");
   if (name === "insights/reports") name = "files/reports"; // Reports moved from Insights to Clients
@@ -11836,6 +12047,7 @@ function showOptTab(name) {
   document.querySelectorAll("#sideNav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === lit));
   document.querySelectorAll(".pg-subnav [data-goto]").forEach((b) => { const on = b.dataset.goto === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
   document.querySelectorAll(".panel[data-panel]").forEach((p) => p.classList.toggle("on", p.dataset.panel === name));
+  setSetSub("general"); setSetSub("clickup");
   try { window.PcmStudio && window.PcmStudio.refresh(); } catch (e) {} // the top bar's title (General › Bulk edit keeps General lit)
   try { renderDashStrip(); } catch (e) {}
   if (name === "insights") { try { renderInsights(); } catch (e) {} }
@@ -12303,7 +12515,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "lib-render.js", "render-check.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png", "icons/install-more-info.png", "icons/install-run-anyway.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -12579,7 +12791,7 @@ function admWhoPaint() {
   // departments: on = all its people ticked, part = some
   depsBox.textContent = "";
   const deps = admWho.deps.filter((d) => !q || d.name.toLowerCase().includes(q) || d.users.some((u) => String(u.name).toLowerCase().includes(q)));
-  if (!admWho.deps.length) depsBox.appendChild(Object.assign(document.createElement("span"), { className: "hint", textContent: "No departments yet (ClickUp setup > Departments)." }));
+  if (!admWho.deps.length) depsBox.appendChild(Object.assign(document.createElement("span"), { className: "hint", textContent: "No departments yet (ClickUp setup > Connection > Department Creator)." }));
   for (const d of deps) {
     const ids = d.users.map((u) => u.id);
     const n = ids.filter((id) => admWho.picked.has(id)).length;
@@ -12789,7 +13001,7 @@ if ($("showPet")) {
     $("rkTest").onclick = () => msg({ type: "RANKY_SPEAK", text: "Hi, I'm Ranky! Your timer has two hours left on today's tasks.", with: { rankyVoiceName: $("rkVoiceName").value, rankyVoicePitch: Number($("rkPitch").value), rankyVoiceRate: Number($("rkRate").value) } });
     chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings && ch.settings.newValue) fill(ch.settings.newValue); }); // the tracker's menu or Ranky's Voice button
   }
-  // General › AI: Chrome's built-in AI or your own key (lib-ai.js). The key is kept in "aiOwn", outside settings, so it never syncs.
+  // General › AI and work › AI: Chrome's built-in AI or your own key (lib-ai.js). The key is kept in "aiOwn", outside settings, so it never syncs.
   if ($("aiCard")) {
     const PRESETS = [...$("aiProv").options].map((o) => o.value).filter((v) => v !== "custom");
     const msgAi = (t, kind) => { const m = $("aiMsg"); m.textContent = t; m.className = "hint" + (kind ? " " + kind : ""); };
@@ -13147,12 +13359,12 @@ function admCalRender() {
   if (!admCal) { box.textContent = "Loading…"; return; }
   if (!admCal.length) { box.textContent = "Nothing on the company calendar yet."; return; }
   const today = admYmd(Date.now());
-  const icon = (k) => k === "holiday" ? "\uD83C\uDF89" : k === "wfh" ? "\uD83C\uDFE0" : k === "festival" ? "\uD83E\uDE94" : "\uD83D\uDCCC";
+  const icon = (k) => k === "holiday" || k === "half" ? "\uD83C\uDF89" : k === "wfh" ? "\uD83C\uDFE0" : k === "festival" ? "\uD83E\uDE94" : "\uD83D\uDCCC";
   box.innerHTML = admCal.map((e, i) => {
     const d = (k) => new Date(k + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" });
     const when = d(e.from) + (e.to && e.to !== e.from ? " - " + d(e.to) : "") + (e.time ? " · " + new Date(e.from + "T" + e.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
     const rem = Array.isArray(e.remind) && e.remind.length ? " · reminds " + e.remind.map((m) => m === 0 ? "at the time" : m === 1440 ? "a day before" : m >= 60 ? (m / 60) + "h before" : m + "m before").join(", ") : "";
-    return '<div class="adm-cal-item' + ((e.to || e.from) < today ? " past" : "") + '"><span class="w">' + icon(e.kind) + " <b>" + escapeHtml(e.title) + "</b> - " + escapeHtml(when + rem) + (e.note ? '<br><span class="hint">' + escapeHtml(e.note) + "</span>" : "") +
+    return '<div class="adm-cal-item' + ((e.to || e.from) < today ? " past" : "") + '"><span class="w">' + icon(e.kind) + " <b>" + escapeHtml(e.title) + "</b> - " + escapeHtml(when + (e.kind === "half" ? " · half day" : "") + rem) + (e.note ? '<br><span class="hint">' + escapeHtml(e.note) + "</span>" : "") +
       '</span><button type="button" data-adm-cal-edit="' + i + '">Edit</button><button type="button" data-adm-cal-del="' + i + '">Remove</button></div>';
   }).join("");
 }
@@ -13258,8 +13470,8 @@ if ($("admCalCard")) {
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
 const DESK_TAG = "desktop-v0.7.1";
-const DESK_TAG_RUST = "light-v0.7.3"; // the Rust version on Windows
-const DESK_TAG_RUST_UNIX = "light-v0.7.3"; // and on Mac and Linux: set to an older tag when a release has no files for them
+const DESK_TAG_RUST = "light-v0.7.4"; // the Rust version on Windows
+const DESK_TAG_RUST_UNIX = "light-v0.7.4"; // and on Mac and Linux: set to an older tag when a release has no files for them
 const DESK_TAG_MAC = "desktop-v0.7.1"; // set to an older tag when a release has no Mac files
 const RUST_FILE = { win: "ClickUp-Tracker-Light-Setup.exe", mac: "ClickUp-Tracker-Light-mac.zip", linux: "ClickUp-Tracker-Light-linux.tar.gz" };
 const rustFile = (os) => RUST_FILE[os.replace(/-.*/, "")] || "";
@@ -13312,7 +13524,8 @@ async function deskDownload(rust) {
     "1. Double-click the .zip and move ClickUp Tracker Light into Applications.\n" +
     "2. Open it from Applications. If your Mac says it could not verify the app, click Done (not Move to Trash).\n" +
     "3. Open System Settings \u203A Privacy & Security, scroll down to Security and click Open Anyway. Enter your Mac password, then click Open.\n" +
-    "That's only needed the first time (the app isn't from the App Store). It then shows in the menu bar and signs in by itself within a minute.";
+    "That's only needed the first time (the app isn't from the App Store). It then shows in the menu bar and signs in by itself within a minute.\n" +
+    "Or, instead of 2 and 3, once it is in Applications, in Terminal:  xattr -cr \"/Applications/ClickUp Tracker Light.app\" && open \"/Applications/ClickUp Tracker Light.app\"";
   if (os === "linux") return "Downloading\u2026 Then, once:\n" + quit +
     "1. Make it runnable: right-click ClickUp-Tracker-linux.AppImage \u203A Properties \u203A Permissions \u203A Allow executing as a program (or in a terminal:  chmod +x ~/Downloads/ClickUp-Tracker-linux.AppImage ).\n" +
     "2. Double-click it. It shows as a small floating timer strip (Linux has no taskbar spot for it) and signs in by itself within a minute.\n" +
@@ -13366,8 +13579,9 @@ async function deskRefresh() {
   if ($("deskGetRust")) $("deskGetRust").textContent = label(true);
   if ($("deskOnRust")) $("deskOnRust").hidden = !have(true);
   if ($("deskOnFull")) $("deskOnFull").hidden = !have(false);
-  if ($("deskOptRust") && !win) { // no chat window there yet
-    $("deskRustWhere").textContent = os.startsWith("mac") ? "Timer strip and menu bar icon, with Stop and Done" : "Floating timer strip with Stop and Done";
+  if ($("deskOptRust") && os.startsWith("mac")) $("deskRustWhere").textContent = "Timer strip and menu bar icon, with Stop and Done";
+  if ($("deskOptRust") && os === "linux") { // no chat window there yet
+    $("deskRustWhere").textContent = "Floating timer strip with Stop and Done";
     $("deskRustRanky").textContent = "Ranky with your looks and notices"; $("deskRustTasks").textContent = "Client folders";
     $("deskRustNo").textContent = "No chat, Task or New task window yet, and no “Hi Ranky”, dances or glow";
     $("deskFullAll").textContent = "Everything in the Rust version, plus the chat, Task and New task";
@@ -13402,7 +13616,7 @@ if ($("deskTry")) {
     const msg = await deskGetClick($("deskTryGet"), $("deskTryMsg"), true);
     if (msg && !deskNotYet(msg)) $("deskTryGet").textContent = "Download again";
   };
-  $("deskTryPick").onclick = () => { showOptTab("general"); setTimeout(() => $("deskPick").scrollIntoView({ block: "center" }), 300); };
+  $("deskTryPick").onclick = () => { showOptTab("general"); window.pcmShowSetting($("deskPick")); setTimeout(() => $("deskPick").scrollIntoView({ block: "center" }), 300); };
   $("deskTryLater").onclick = async () => { await chrome.storage.local.set({ deskTryUntil: Date.now() + 3 * 86400000 }); renderDeskTry(); };
   $("deskTryNo").onclick = async () => { await send({ type: "SET_SETTINGS", patch: { timerPlace: "float", timerPlaceChosen: true } }).catch(() => {}); renderDeskTry(); if ($("timerPlace")) $("timerPlace").value = "float"; };
 }
@@ -13637,46 +13851,11 @@ if ($("admSitesPublish")) $("admSitesPublish").onclick = async () => {
 
 if ($("cuSplitWeeksOpt")) $("cuSplitWeeksOpt").addEventListener("change", (e) => { cuSplitWeeks = !!e.target.checked; chrome.storage.local.set({ cuSplitWeeks }).catch(() => {}); optRepaintCuPreview(); });
 
-// Two columns of cards that keep even heights (General): the cards stay in their
-// reading order - the first ones on the left, the rest on the right - split where
-// the two sides come out closest, and again whenever a card grows or shrinks or
-// the window changes size. (One column on a narrow window: the same order.)
-(function balanceColumns() {
-  const sets = [...document.querySelectorAll(".two-col.auto-balance")].map((g) => {
-    const cols = [...g.children].filter((c) => c.classList.contains("col"));
-    return cols.length === 2 ? { g, cols, cards: cols.flatMap((c) => [...c.children]) } : null;
-  }).filter(Boolean);
-  if (!sets.length) return;
-  let t = 0;
-  function balance() {
-    for (const { g, cols, cards } of sets) {
-      if (!g.offsetParent) continue; // its section is not on screen
-      const gap = parseFloat(getComputedStyle(cols[0]).rowGap) || 20;
-      const h = cards.map((c) => (c.offsetParent ? c.offsetHeight + gap : 0));
-      const total = h.reduce((x, y) => x + y, 0);
-      let best = 0, bestDiff = Infinity, run = 0;
-      for (let k = 0; k <= cards.length; k++) {
-        const d = Math.abs(run - (total - run));
-        if (d < bestDiff) { bestDiff = d; best = k; }
-        run += h[k] || 0;
-      }
-      const want = (i) => (i < best ? cols[0] : cols[1]);
-      if (cards.every((c, i) => c.parentElement === want(i))) continue; // already balanced
-      cards.forEach((c, i) => want(i).appendChild(c)); // in order, so each column keeps it
-    }
-  }
-  const soon = () => { clearTimeout(t); t = setTimeout(balance, 120); };
-  try { const ro = new ResizeObserver(soon); for (const st of sets) st.cards.forEach((c) => ro.observe(c)); } catch (e) {}
-  window.addEventListener("resize", soon);
-  document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("#sideNav")) setTimeout(balance, 60); });
-  setTimeout(balance, 300);
-  window.pcmBalanceColumns = balance;
-})();
 
 // A task coloured / a colour made or deleted (task-notes.js): the Colour filter and its list follow.
 chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local" || !(ch.taskColors || ch.taskColorLabels)) return; setTimeout(() => { try { optRenderCuFilterMenu(); } catch (e) {} if (Array.isArray(cuFilter.colors) && cuFilter.colors.length) { try { optRepaintCuPreview(); } catch (e) {} } }, 50); });
 
-// General › Report rules: added to the AI briefs of report tasks (task-panel.js).
+// General › AI and work › Report rules: added to the AI briefs of report tasks (task-panel.js).
 (() => {
   const ta = document.getElementById("reportRulesText"), msg = document.getElementById("reportRulesMsg");
   if (!ta) return;

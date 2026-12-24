@@ -2,7 +2,7 @@
 // The ClickUp sign-in is never sent here.
 "use strict";
 (() => {
-  if (window.top !== window || location.origin !== "https://tracker.localhost") return;
+  if (window.top !== window || location.hostname !== "tracker.localhost") return;
   const port = window.chrome.webview, open = new Map(), on = {}, isChat = location.pathname === "/chat.html";
   let n = 0;
   const post = (ch, ...args) => port.postMessage({ id: 0, ch, args });
@@ -31,7 +31,7 @@
       setVoice: (v) => call("voice", !!v), picking: () => call("picking"), tab: (t) => call("tab", String(t)), do: (a) => call("do", a), trkMenu: () => call("menu"),
     };
     document.addEventListener("DOMContentLoaded", () => {
-      css("#chat{inset:0;border-radius:8px;box-shadow:none;opacity:1}body.on #chat,body.off #chat{animation:none}"); // Windows draws the shadow and rounds the window
+      css("#chat{inset:0;border-radius:8px;box-shadow:none;opacity:1}body.on #chat,body.off #chat{animation:none}"); // the system draws the shadow and rounds the window
       document.getElementById("chi").addEventListener("input", keep);
       post("ready");
     });

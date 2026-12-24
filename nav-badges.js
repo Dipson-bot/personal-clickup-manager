@@ -2,7 +2,8 @@
 // haven't looked at yet - and a click on it takes you to that exact thing,
 // highlighted. Counts since you last had that tab open (navSeen, per tab):
 //   Site monitor  - sites that went down
-//   Insights      - tasks archived in ClickUp, comments that @mention you
+//   Insights      - tasks without a due date (until they have one), tasks archived in ClickUp, comments that @mention you
+//   What's Next   - my tasks that differ from the sheet (until fixed)
 //   Agent Router  - accounts that need you (their login failed or stopped)
 //   Help & issues - admin replies you haven't opened (hubUnread)
 //   Reminders     - reminders that went off while you were away (missedAt)
@@ -23,8 +24,8 @@
     @media (min-width: 881px) { .sidenav { max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; } }
   `;
   document.head.appendChild(css);
-  const TABS = ["sites", "insights", "agent", "hub", "reminders"];
-  const KEYS = ["navSeen", "siteMonitorConfig", "siteMonitorState", "siteOff", "cuArchived", "cuComments", "cuCommentSeen", "arAttention", "hubUnread", "reminders"];
+  const TABS = ["sites", "insights", "whatsnext", "agent", "hub", "reminders"];
+  const KEYS = ["navSeen", "siteMonitorConfig", "siteMonitorState", "siteOff", "cuArchived", "cuNoDue", "wnDiff", "warnDismissed", "cuComments", "cuCommentSeen", "arAttention", "hubUnread", "reminders"];
   let seen = null, counts = {};
 
   // What's new on each tab: { n, items: [{ key, label }] }.
@@ -53,7 +54,11 @@
       const hit = (c && c.list || []).find((x) => x.mention && x.at > (seen.insights || 0) && x.at > (Number(cseen[id]) || 0));
       if (hit) ment.push({ key: id, label: hit.who + " mentioned you on " + (c.name || "a task"), kind: "mention" });
     }
-    out.insights = { n: arch.length + ment.length, items: arch.map((t) => ({ key: t.id, label: "Archived: " + t.name, kind: "archived" })).concat(ment) };
+    const undated = (g.cuNoDue && g.cuNoDue.list) || []; // stays until each has a date: it shows in no day or week list
+    out.insights = { n: undated.length + arch.length + ment.length, items: undated.map((t) => ({ key: t.id, label: "Missing due date: " + t.name, kind: "nodue" })).concat(arch.map((t) => ({ key: t.id, label: "Archived: " + t.name, kind: "archived" })), ment) };
+    // What's Next: tasks whose row in the sheet says something else, as listed under Mismatches. Stays until they match.
+    const W = window.PcmWnSync, diff = W ? W.diffList(g.wnDiff, g.warnDismissed) : [];
+    out.whatsnext = { n: diff.length, items: diff.map((x) => ({ key: x.id, label: x.name + " differs from What's Next (row " + x.n + "): " + x.what })) };
     // Agent Router: accounts that need you (written by the background's badge).
     const ar = g.arAttention || {};
     out.agent = { n: ar.n > 0 && (ar.since || 0) > (seen.agent || 0) ? ar.n : 0, items: ar.n > 0 ? [{ key: "ar", label: ar.n + " account" + (ar.n === 1 ? "" : "s") + " need you" }] : [] };
@@ -105,9 +110,9 @@
   setTimeout(watchSeen, 800);
 
   // ---- a click on a counted tab: straight to the new thing ----
-  const flash = (el, label) => { if (window.PcmSearch && window.PcmSearch.flash) window.PcmSearch.flash(el, label); else if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); };
+  const flash = (el, label, refind) => { if (window.PcmSearch && window.PcmSearch.flash) window.PcmSearch.flash(el, label, refind); else if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); };
   const findText = (root, sel, text) => [...root.querySelectorAll(sel)].find((x) => String(x.textContent || "").toLowerCase().includes(String(text || "").toLowerCase()));
-  const FALLBACK = { sites: "#siteMonitorStatus", hub: "#hubPanel", insights: '.panel[data-panel="insights"] details[data-drill]', reminders: '.panel[data-panel="reminders"] .card' };
+  const FALLBACK = { sites: "#siteMonitorStatus", hub: "#hubPanel", insights: '.panel[data-panel="insights"] details[data-drill]', reminders: '.panel[data-panel="reminders"] .card', whatsnext: ".wn-mm" };
   function target(tab, c) {
     const panel = document.querySelector('.panel[data-panel="' + tab + '"]');
     if (!panel) return null;
@@ -118,12 +123,18 @@
     }
     if (tab === "insights") {
       try { if (typeof insSetSub === "function") insSetSub("health"); } catch (e) {}
-      const kind = first.kind === "mention" ? "unread" : "archived";
+      const kind = first.kind === "nodue" ? "nodue" : first.kind === "mention" ? "unread" : "archived";
       const det = panel.querySelector('details[data-drill="' + kind + '"]');
       if (!det) return null;
       det.open = true;
       const row = det.querySelector('.trow[data-id="' + CSS.escape(first.key) + '"]');
       return [row || det, first.label];
+    }
+    if (tab === "whatsnext") {
+      const sec = panel.querySelector('.wn-tabs [data-sec="diff"]'); if (!sec) return null;
+      if (!sec.classList.contains("on")) sec.click();
+      const r = panel.querySelector('.wn-mmr[data-id="' + CSS.escape(first.key) + '"]');
+      return r ? [r, first.label] : null;
     }
     if (tab === "agent") {
       const h = findText(panel, "h2", "account");
@@ -153,7 +164,7 @@
     let n = 0;
     const tryIt = () => {
       const hit = target(tab, c);
-      if (hit && hit[0] && (hit[0].offsetParent || ++n > 10)) { flash(hit[0], hit[1]); return; }
+      if (hit && hit[0] && (hit[0].offsetParent || ++n > 10)) { const id = hit[0].matches(".wn-mmr") && hit[0].dataset.id; flash(hit[0], hit[1], id ? () => document.querySelector('.wn-mmr[data-id="' + CSS.escape(id) + '"]') : null); return; }
       if (++n <= 10) { setTimeout(tryIt, 200); return; }
       // Not drawn as a row (yet): the section itself, still with what is new.
       const fb = document.querySelector(FALLBACK[tab] || "") || document.querySelector('.panel[data-panel="' + tab + '"] .card');

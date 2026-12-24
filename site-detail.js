@@ -771,33 +771,38 @@
   }
   // The page's section tabs: a click scrolls to the section; the one in view is lit. Sections that fill in
   // later (KPI targets) get their tab once they show.
-  function navInto(b) {
-    const panel = b.querySelector(".sd-panel"), nav = b.querySelector(".sd-nav"), topH = () => b.querySelector(".sd-top").offsetHeight;
-    const secs = () => [...b.querySelectorAll("[data-sec]")].filter((x) => !x.hidden);
-    let drawn = "";
+  // One tab at a time: Overview (how the site is, what to do next, its setup) and one tab per section.
+  let tabNow = { url: "", sec: "" };
+  function navInto(b, c) {
+    const panel = b.querySelector(".sd-panel"), nav = b.querySelector(".sd-nav"), body = b.querySelector(".sd-body"), main = b.querySelector(".sd-main"), over = b.querySelector(".sd-over");
+    if (tabNow.url !== c.site.url) tabNow = { url: c.site.url, sec: "" };
+    const secs = () => [...main.querySelectorAll(":scope > [data-sec]")];
+    const go = (sec) => { tabNow.sec = sec; draw(); panel.scrollTop = 0; };
+    const cards = () => {
+      const out = [], n = (k) => { const x = main.querySelector('.sd-ksum-b[data-kf="' + k + '"] b'); return x ? Number(x.textContent) || 0 : null; };
+      if (n("ok") != null) out.push(["KPI targets", n("ok") + " <small>on track</small>", [n("near") ? n("near") + " close" : "", n("behind") ? n("behind") + " behind" : "", n("na") ? n("na") + " not scored" : ""].filter(Boolean).join(" · ") || "all scored", n("behind") ? "bad" : n("near") ? "warn" : "ok"]);
+      const w = main.querySelector(".sd-winsdoc:not([hidden]) .sd-wsum b"); if (w) out.push(["SEO wins", esc(w.textContent) + " <small>wins</small>", "from the newest wins doc", "ok"]);
+      const p = c.ps; if (p && p.score != null) out.push(["Performance", p.score + (p.d && p.d.score != null ? " <small>mobile</small> " + p.d.score + " <small>desktop</small>" : " <small>mobile</small>"), "Google PageSpeed score", p.score >= 90 ? "ok" : p.score >= 50 ? "warn" : "bad"]);
+      const q = c.gsc; if (q && q.cur) { const was = q.prev && q.prev.clicks, now = Number(q.cur.clicks) || 0, d = was ? Math.round((now - was) / was * 100) : null; out.push(["Search & traffic", now.toLocaleString() + " <small>Google clicks</small>", "last 28 days" + (d == null ? "" : d > 0 ? " · ▲ " + d + "%" : d < 0 ? " · ▼ " + -d + "%" : " · same as before"), d == null || d >= 0 ? "ok" : "bad"]); }
+      return out;
+    };
+    let drawn = "", drawnCards = "";
     const draw = () => {
       if (!nav.isConnected) return;
-      const list = secs(), key = list.map((x) => x.dataset.sec).join("|");
-      if (key !== drawn) { drawn = key; nav.innerHTML = list.map((x, i) => '<button type="button" data-i="' + i + '">' + esc(x.dataset.sec) + "</button>").join(""); }
-      const line = panel.getBoundingClientRect().top + topH() + 40;
-      // Two columns: the side column's sections sit near the top, so scrolling lights only the main column's; a click lights any.
-      const lay = b.querySelector(".sd-layout"), two = lay && getComputedStyle(lay).gridTemplateColumns.split(" ").length > 1;
-      let on = -1; list.forEach((x, i) => { if ((!two || !x.closest(".sd-aside")) && x.getBoundingClientRect().top <= line) on = i; });
-      if (picked >= 0 && Date.now() - pickedAt < 1500) on = picked; else if (on < 0) on = 0;
-      nav.querySelectorAll("button").forEach((x, i) => x.classList.toggle("on", i === on));
+      const all = secs(), list = all.filter((x) => !x.hidden).map((x) => x.dataset.sec), on = list.includes(tabNow.sec) ? tabNow.sec : "";
+      if (list.join("|") !== drawn) { drawn = list.join("|"); nav.innerHTML = [""].concat(list).map((x) => '<button type="button" data-go="' + esc(x) + '">' + esc(x || "Overview") + "</button>").join(""); }
+      nav.querySelectorAll("button").forEach((x) => { const is = x.dataset.go === on; x.classList.toggle("on", is); x.setAttribute("aria-current", is ? "page" : "false"); });
+      body.classList.toggle("sd-isover", !on);
+      all.forEach((x) => x.classList.toggle("sd-tabon", x.dataset.sec === on));
+      const h = cards().map((x) => '<button type="button" class="sd-ov ' + x[3] + '" data-go="' + esc(x[0]) + '"><span>' + esc(x[0]) + " ›</span><b>" + x[1] + "</b><small>" + esc(x[2]) + "</small></button>").join("");
+      if (h !== drawnCards) { drawnCards = h; over.innerHTML = h; over.hidden = !h; }
     };
-    let picked = -1, pickedAt = 0;
-    nav.onclick = (e) => { const t = e.target.closest("button"); const x = t && secs()[Number(t.dataset.i)]; if (x) { picked = Number(t.dataset.i); pickedAt = Date.now(); t.parentNode.querySelectorAll("button").forEach((y) => y.classList.toggle("on", y === t)); } if (!x) return;
-      x.classList.remove("sd-flash"); void x.offsetWidth; x.classList.add("sd-flash"); // outline the section so it is clear where the tab went
-      // the side column stays in view with its own scroll (wide windows): scroll it, not the main column
-      const aside = x.closest(".sd-aside");
-      if (aside && getComputedStyle(aside).position === "sticky") { aside.scrollTo({ top: aside.scrollTop + x.getBoundingClientRect().top - aside.getBoundingClientRect().top, behavior: "smooth" }); return; }
-      panel.scrollTo({ top: panel.scrollTop + x.getBoundingClientRect().top - panel.getBoundingClientRect().top - topH() - 10, behavior: "smooth" }); };
-    panel.addEventListener("scroll", draw, { passive: true });
-    draw(); setTimeout(draw, 1500); setTimeout(draw, 5000);
+    b.addEventListener("click", (e) => { const t = e.target.closest(".sd-nav [data-go], .sd-over [data-go]"); if (t) go(t.dataset.go); });
+    // The KPI, wins and strategy sections arrive a moment later: their tabs and cards appear with them.
+    let t = 0; new MutationObserver(() => { clearTimeout(t); t = setTimeout(draw, 60); }).observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    draw();
   }
-  function close() { gen++; cur = null; if (box) { box.remove(); box = null; } document.removeEventListener("keydown", onKey, true); }
-  function onKey(e) { if (e.key === "Escape" && !document.querySelector(".lt-modal, .rp-view-back")) close(); } // Esc in the viewer closes only the viewer
+  function close() { gen++; cur = null; if (box) { box.remove(); box = null; } } // Esc: esc-back.js (what is open inside the page first, then the page with its ✕)
   // New PageSpeed results (or a test starting / ending) redraw an open panel in place.
   try {
     chrome.storage.onChanged.addListener((ch, area) => {
@@ -1083,18 +1088,7 @@
   // ---- KPI targets: the main number first, each measure's Now, this month's target, the next one and the final
   // one, how far off it is ("4 more to reach Dec"), and a role filter (Technical, On-page, ...) so each person
   // sees what is theirs to move. ----
-  const KPI_ROLES = [
-    ["technical", "Technical", /technical|tracking|speed|schema|page error|crawl|index|core web|site health/i],
-    ["onpage", "On-page", /on-?page|website pages|service pages|city pages|location pages|town pages/i],
-    ["content", "Content", /content|blog|posts?\b|article|writing/i],
-    ["offpage", "Off-page", /off-?page|links? from|backlinks?|local links|citations?/i],
-    ["local", "Local", /local|map|google profile|business profile|gbp|reviews?|listings?/i],
-  ];
-  const kpiRoleOf = (g, r) => {
-    const by = (t) => { for (const [k, , re] of KPI_ROLES) if (re.test(t || "")) return k; return ""; };
-    if (KPI_ROLES[2][2].test(r.label)) return "content"; // a "posts published" row is the writers' even under Website pages
-    return by(g.name) || by(r.label);
-  };
+  const { KPI_ROLES = [], kpiRoleOf } = window.PcmTeamDocs || {};
   function wireKpi(box) {
     const apply = () => {
       box.querySelectorAll("[data-kf]").forEach((x) => x.classList.toggle("on", x.dataset.kf === kpiStatus));
@@ -1128,17 +1122,9 @@
     }
     const sig = docSig(d) + "|" + new Date().getMonth(), key = "kpi|" + name;
     if (docMemo.has(key) && docMemo.get(key).sig === sig) return;
-    const mon = new Date().toLocaleString("en", { month: "short" }).toLowerCase();
-    const ci = Math.max(1, k.cols.findIndex((c, i) => i > 0 && c.toLowerCase().startsWith(mon))); // this month's column (else the first after Now)
+    const ci = T.kpiCol(k);
     const cur = k.cols[ci] || "", next = k.cols[ci + 1] || "", li = k.cols.length - 1, last = li > ci + 1 ? k.cols[li] : "";
-    // Each row: how far Now is towards this month's target. Targets that fall month to month = lower is better (position, errors).
-    const state = (r) => {
-      const now = T.kpiNum(r.vals[0]), want = T.kpiNum(r.vals[ci]);
-      if (now == null || want == null || !want) return { k: "na", p: null };
-      const nums = r.vals.slice(1).map(T.kpiNum).filter((x) => x != null), low = nums.length > 1 && nums[nums.length - 1] < nums[0];
-      const p = Math.max(0, Math.min(1, low ? (now ? want / now : 1) : now / want));
-      return { k: p >= 1 ? "ok" : p >= 0.8 ? "near" : "behind", p, now, want, low };
-    };
+    const state = (r) => T.kpiState(r, ci);
     const LAB = { ok: "On track", near: "Close", behind: "Behind", na: "Not scored" };
     const NA_TIP = "Not scored: this month's target is a task, a change (like +10%) or words, not a number the extension can compare with Now. Check it in the doc.";
     const rows = [], counts = { ok: 0, near: 0, behind: 0, na: 0 }, roleN = {};
@@ -1181,7 +1167,6 @@
     if (my !== gen) return; // closed (or redrawn again) while this one was reading
     const tuneWas = box && box.querySelector(".sd-tune:not([hidden])") ? box.querySelector(".sd-tune").dataset.dev || "mobile" : "";
     if (box) { box.remove(); box = null; }
-    document.removeEventListener("keydown", onKey, true);
     const pc = sg.psiCfg || {}, runs = { all: Number(pc.runs) || 1, site: Number(pc.site && pc.site[c.site.url] && pc.site[c.site.url].runs) || 0 };
     const hist = (sg.siteHist || {})[c.site.url] || [];
     const running = !!(sg.psiRunning && Array.isArray(sg.psiRunning.urls) && sg.psiRunning.urls[0] === c.site.url && Date.now() - (Number(sg.psiRunning.at) || 0) < 5 * 60000) || !!c._testing;
@@ -1200,10 +1185,11 @@
     box.className = "sd-back" + (wasOpen ? " sd-noanim" : "");
     box.innerHTML = '<div class="sd-panel" role="dialog" aria-label="' + esc(c.site.name || c.site.url) + '">' +
       '<div class="sd-top"><div class="sd-head"><button type="button" class="sd-backbtn" title="Back to Site monitor (Esc)">← Site monitor</button><div><h3>' + esc(c.site.name || c.site.url) + '</h3><a href="' + esc(c.site.url) + '" target="_blank" rel="noopener" class="hint">' + esc(c.site.url) + ' ↗</a></div><span class="sd-st ' + status[0] + '">' + status[1] + '</span><span class="sd-sp"></span><span class="sd-msg" aria-live="polite"></span>' +
-      '<span class="sd-sharewrap"><button type="button" class="sd-export" title="Technical checklist, technical stats and win reports, or the monthly leads report">📄 Export report ▾</button></span><span class="sd-sharewrap"><button type="button" class="sd-share" title="Share this site\'s report: open it as a page, save it as PDF or HTML, or copy it">🔗 Share ▾</button></span><button type="button" class="sd-check">Check now</button><button type="button" class="sd-x" title="Close (Esc)">✕</button></div>' +
+      '<span class="sd-sharewrap"><button type="button" class="sd-export" title="Technical checklist, technical stats and win reports, or the monthly leads report">📄 Export report ▾</button></span><span class="sd-sharewrap"><button type="button" class="sd-share" title="Share this site\'s report: open it as a page, save it as PDF or HTML, or copy it">🔗 Share ▾</button></span><button type="button" class="sd-check">Check now</button><button type="button" class="sd-x" data-close aria-label="Close" title="Close (Esc)">✕</button></div>' +
       '<nav class="sd-nav" aria-label="Sections"></nav></div><div class="sd-body">' +
       '<div class="sd-verdict ' + v.k + '">' + (v.k === "better" ? "📈 " : v.k === "worse" ? "📉 " : "➖ ") + esc(v.text) + "</div>" +
       '<div class="sd-teamlinks" hidden></div>' +
+      '<div class="sd-over" hidden></div>' +
       '<div class="sd-layout"><div class="sd-main">' +
       '<div class="sd-kpit" data-sec="KPI targets" hidden></div>' +
       '<div class="sd-kpit sd-winsdoc" data-sec="SEO wins" hidden></div>' +
@@ -1250,7 +1236,7 @@
     box.querySelector(".sd-x").onclick = close;
     box.querySelector(".sd-backbtn").onclick = close;
     { const sch = box.querySelector("[data-schema]"), mainCol = box.querySelector(".sd-main"); if (sch && mainCol) mainCol.appendChild(sch); } // the wide schema table belongs in the main column
-    navInto(box);
+    navInto(box, c);
     const chk = box.querySelector(".sd-check");
     chk.disabled = !!c.isOff;
     chk.onclick = () => { chk.disabled = true; chk.textContent = "Checking…"; if (c.onCheck) c.onCheck(); setTimeout(close, 600); };
@@ -1294,7 +1280,6 @@
       // No answer at all (the background restarted mid-test, or an old copy): say so instead of nothing.
       if (msgEl && (!r || !r.ok)) msgEl.textContent = (r && r.error) || "No answer from the extension - reload it (chrome://extensions › ↻) and try Test now again.";
     };
-    document.addEventListener("keydown", onKey, true);
   }
   window.PcmSiteDetail = { parseSchemaSrc, parseSchemaWide, schemaSrcLinks, clientWins, winPeriods, winsCopyText, reportHtml, bigChart, open, close, series, trend, todo, verdict, ring, perfCard, report, taskFor, lhScore };
 })();

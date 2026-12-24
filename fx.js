@@ -1,5 +1,5 @@
 // Visual effects shared by the popup, side panel and options page. Each one can
-// be switched off in Options > General > Animations and effects (settings
+// be switched off in Options > General > Look > Animations and effects (settings
 // fxLiquid / fxChart / fxCount; the toolbar ring fxIconRing lives in the
 // background). Off automatically when the computer asks for reduced motion.
 // Kept light: the moving parts are transform/opacity animations the browser

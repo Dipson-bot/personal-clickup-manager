@@ -530,11 +530,43 @@
   .opt-coll { }
   .opt-coll.collapsed { display: none; }
   /* ClickUp setup: grouped settings, one short line each. */
-  .set-sec { margin-top: 20px; }
-  .set-sec > h3 { margin: 0 0 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-  .set-box { border: 1px solid var(--border); border-radius: 10px; padding: 2px 14px; background: var(--card); }
+  /* General and ClickUp setup: tabs at the top, cards side by side where there is room, one setting per row */
+  .set-grid[hidden], [data-set][hidden] { display: none !important; }
+  .set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(430px, 100%), 1fr)); gap: 24px; align-items: start; }
+  .set-grid > .col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  .set-grid > .col:only-child { max-width: 860px; }
+  .setp { gap: 22px; }
+  .setp > .pg-subnav { display: flex; flex-wrap: wrap; margin: 0; }
+  .setp .card { padding: 20px 24px 22px; min-width: 0; }
+  .setp .card > h2 { margin: 0 0 6px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .setp .card > p.hint { margin: 10px 0 !important; line-height: 1.55; }
+  .setp .card > .checkbox, .setp .card > .set-line { margin: 0 !important; padding: 13px 0; border-top: 1px solid var(--border); font-size: 14px; }
+  .setp .card > h2 + .checkbox, .setp .card > h2 + .set-line, .setp .card > .set-line.indent { border-top: 0; }
+  .setp .card > .set-line.indent { padding-top: 0; padding-left: 21px; }
+  .setp .card > .checkbox:last-child, .setp .card > .set-line:last-child { padding-bottom: 0; }
+  .setp .set-line > input[type="checkbox"] + label { max-width: calc(100% - 24px); }
+  .setp .set-line > .tail { flex: 1 1 180px; min-width: 0; }
+  .setp .set-line .hint { flex-basis: 100%; }
+  .setp .set-line input[type="number"] { padding: 5px 8px; font: inherit; text-align: center; border: 1px solid var(--border); border-radius: 8px; background: var(--field, #fff); color: var(--text); }
+  .setp #cuTidyDaysRow > .grow { flex: none; min-width: 0; }
+  .setp #cuTidyCatsRow { gap: 8px 16px; } .setp #cuTidyCatsRow > .grow { flex: 1 0 100%; }
+  .setp #cuTidyCatsRow > label { display: inline-flex; align-items: center; gap: 6px; }
+  .setp .md-ex th { min-width: 0; }
+  .setp #myLeaveRow select { width: auto; } .setp #myLeaveList { margin: 10px 0 !important; }
+  .setp .ap-scene .ap-c .hint { display: block; margin-top: 2px; line-height: 1.45; }
+  .setp .rk-voice { margin: 12px 0 0; padding: 0; border: 0; } .setp .rk-voice .checkbox { margin: 12px 0 !important; align-items: flex-start; }
+  .setp .rk-voice .checkbox > label > .hint { display: block; margin-top: 3px; } .setp .rk-vrow { margin: 12px 0 !important; } .setp #rkVoiceName { flex: 1 1 calc(100% - 70px); max-width: none; }
+  .setp .drivesync-row { margin-bottom: 16px; } .setp input[type="file"] + .checkbox { border-top: 0; }
+  .setp .cu-subhead { margin-top: 18px !important; }
+  .setp .card > .checkbox { align-items: flex-start; gap: 11px; }
+  .setp .card > .checkbox > input[type="checkbox"] { margin-top: 3px; flex: none; }
+  .setp .card > .checkbox > label { flex: 1; min-width: 0; }
+  .setp .card > .checkbox > label > .hint { display: block; margin-top: 3px; line-height: 1.5; }
+  .setp .set-line > input[type="checkbox"] ~ p.hint { padding-left: 21px; margin-top: 0; line-height: 1.5; }
+  .setp .card > .btns { margin-top: 16px; }
+  .setp .card > h3 { margin: 22px 0 8px !important; padding-top: 16px; border-top: 1px solid var(--border); }
+  .set-save { position: sticky; bottom: 12px; z-index: 5; width: fit-content; max-width: 100%; margin-top: 22px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: 0 4px 16px rgba(0,0,0,.12); }
   .set-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 0; border-top: 1px solid var(--border); font-size: 13.5px; line-height: 1.4; }
-  .set-box > .set-line:first-child { border-top: 0; }
   .set-line > label { margin: 0; font-weight: 400; }
   .set-line input[type="checkbox"] { margin: 0; flex: none; }
   .set-line input[type="text"], .set-line input[type="time"] { width: 70px; padding: 5px 8px; text-align: center; }
@@ -993,6 +1025,8 @@
   .cu-tasklist .cu-task .estpairs:not(:has(.trk)):has(.est:not(.zero))::before { content: "0m /"; color: var(--muted); opacity: .7; }
   .cu-task .trk.over { color: var(--red); }
   .cu-task .trk.running::after { content: " \25CF"; color: var(--green); }
+  .cu-tasklist .cu-task .trk-all.tot { font-size: inherit; font-weight: 700; color: var(--green); } .cu-tasklist .cu-task .trk-all.tot.over { color: var(--red); }
+  .cu-tasklist .cu-task .trk.mine { font-size: 10.5px; font-weight: 400; color: var(--muted); } .cu-task .trk.mine::after { content: " yours"; } .cu-task .trk.mine.running::after { content: " yours \25CF"; }
   /* Narrower windows: keep room for the title - status chip becomes just the
      icon (hover for "Waiting on …") and the client column narrows. */
   @media (max-width: 1250px) {
@@ -1186,6 +1220,7 @@
   .wk-mode { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px; font-size: 11.5px; color: var(--muted); }
   .ins-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; }
   .ins-top .ins-subnav { margin: 0; }
+  .ins-top[hidden] { display: none; }
   .ins-refresh { font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); color: var(--text); cursor: pointer; }
   .ins-refresh:hover:not(:disabled) { border-color: var(--indigo, #6366f1); color: var(--indigo, #6366f1); }
   .ins-refresh:disabled { opacity: .6; cursor: default; }
@@ -1233,6 +1268,17 @@
   #insView .wk-day.od .wk-lab { color: var(--red); }
   #insView .wk-val { font-size: 11px; color: var(--muted); }
   #insView .wk-cnt { font-size: 10px; color: var(--muted); }
+  #insView .wk-tgt { position: absolute; left: -6px; right: -6px; border-top: 2px dashed color-mix(in srgb, var(--muted) 60%, transparent); }
+  #insView .wk-day .wk-cnt { font-size: 13px; font-weight: 700; color: var(--text); } #insView .wk-day .wk-bar.est { background: var(--indigo); } #insView .wk-day.on .wk-lab { color: var(--indigo); }
+  #insView .wk-say { margin: 0 0 14px; padding: 9px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--green) 11%, transparent); } #insView .wk-say.over { background: color-mix(in srgb, var(--amber) 16%, transparent); }
+  #insView .wk-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; } #insView .wk-chip { font: inherit; font-size: 12px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--text); cursor: pointer; box-shadow: none; } #insView .wk-chip:hover, #insView .wk-chip.on { border-color: var(--indigo); } #insView .wk-chip.od { color: var(--red); }
+  #insView .ins-nextc .trow { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); } #insView .ins-nextc .trow .badge { flex: 0 0 74px; text-align: center; background: color-mix(in srgb, var(--muted) 14%, transparent); margin-top: 1px; } #insView .ins-nextc .trow .badge.red { background: rgba(220,38,38,.13); } #insView .ins-nextc .trow .badge.amber { background: rgba(217,119,6,.14); }
+  #insView .ins-nextc .ttl b { font-size: 13.5px; } #insView .ins-nextc .ttl small { display: block; color: var(--muted); font-size: 12px; } #insView .ins-calm { color: var(--muted); margin: 8px 0; }
+  #insView .ins-nwk { display: block; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--amber) 13%, transparent); color: var(--text); font-size: 13px; font-weight: 600; text-decoration: none; } #insView .ins-nwk:hover { text-decoration: underline; }
+  #insView .ins-tidy { margin-top: 18px; } #insView .hy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; } #insView .hy-grid .hy-row, #insView .hy-grid .hy-row:first-child { border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px; } #insView .hy-ok { margin: 12px 0 0; font-size: 12.5px; color: var(--green); }
+  #insView .cell-wk { display: flex; align-items: center; gap: 10px; } #insView .cell-wk .cell-bar { flex: 1; } #insView .cell-wk span { min-width: 48px; font-size: 12px; font-weight: 600; text-align: right; }
+  #insView .ins-none { margin-top: 14px; } #insView .ins-none > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--green); padding: 8px 2px; } #insView .ins-none > summary .hint { font-weight: 400; }
+  #insView button.mini { font: inherit; font-size: 11.5px; font-weight: 600; border: 1px solid transparent; cursor: pointer; box-shadow: none; } #insView button.mini:hover { border-color: currentColor; } #insView .mini:not(.red):not(.amber):not(.blue) { background: color-mix(in srgb, var(--muted) 14%, transparent); }
   #insView .legend { display: flex; gap: 16px; margin-top: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
   #insView .legend i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; margin-right: 5px; vertical-align: middle; }
   #insView .hy-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); }
@@ -1555,7 +1601,7 @@
   .wn-ctbl td:nth-child(3), .wn-ctbl td:nth-child(4) { max-width: 320px; overflow-wrap: anywhere; }
   .wn-cbulk, .wn-capply { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; } .wn-cst, .wn-cast { white-space: nowrap; font-size: 12px; }
   .wn-owngrid { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr) minmax(220px, 2fr) auto; gap: 10px; align-items: end; margin: 8px 0 4px; }
-  .wn-owntbl { margin-top: 8px; border-collapse: collapse; font-size: 12px; } .wn-owntbl th, .wn-owntbl td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--border); } .wn-owntbl th { color: var(--muted); font-weight: 600; }
+  .wn-owntbl { width: 100%; border-collapse: collapse; font-size: 13px; } .wn-owntbl td small { display: block; color: var(--muted); font-size: 12px; } .wn-owntbl td:last-child { text-align: right; white-space: nowrap; } .wn-owntbl th, .wn-owntbl td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--border); } .wn-owntbl th { color: var(--muted); font-weight: 600; }
   @media (max-width: 1130px) { .wn-owngrid { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 760px) { .wn-owngrid { grid-template-columns: 1fr; } }
   .wn-master-box { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; } .wn-master-box summary { cursor: pointer; font-weight: 600; font-size: 13px; } .wn-master-box summary small { color: var(--muted); font-weight: 400; }
@@ -1576,9 +1622,68 @@
   .wn-flash { animation: wnFlash 1.6s ease-out; border-radius: 8px; } @keyframes wnFlash { 0%, 40% { box-shadow: 0 0 0 3px var(--indigo); } 100% { box-shadow: 0 0 0 3px transparent; } }
   .wn-sec { margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; padding: 0 14px; } .wn-sec[open] { padding-bottom: 14px; }
   .wn-sec > summary { cursor: pointer; padding: 12px 0; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 14px; list-style: none; } .wn-sec > summary::-webkit-details-marker { display: none; } .wn-sec > summary::before { content: "▸"; color: var(--muted); font-size: 12px; transition: transform .15s; } .wn-sec[open] > summary::before { transform: rotate(90deg); } .wn-sec > summary small { color: var(--muted); font-size: 12px; }
+  .wn-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 16px 0 4px; }
+  .wn-tabs button { font: inherit; text-align: left; display: grid; gap: 2px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card, #fff); color: var(--text); cursor: pointer; } .wn-tabs small { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .wn-tabs button:hover { border-color: var(--indigo); } .wn-tabs button.on { border-color: var(--indigo); box-shadow: inset 0 0 0 1px var(--indigo); background: color-mix(in srgb, var(--indigo) 7%, var(--card, #fff)); }
+  .wn-page .wn-sec { border: 0; padding: 0; margin-top: 12px; } .wn-page .wn-sec:not([open]), .wn-page .wn-sec > summary { display: none; }
+  .wn-addbox { margin: 0 0 12px; } .wn-addbox > summary { display: inline-block; list-style: none; cursor: pointer; padding: 7px 14px; border: 1px solid var(--indigo); border-radius: 9px; color: var(--indigo); font-weight: 600; font-size: 13px; } .wn-addbox > summary::-webkit-details-marker { display: none; }
+  .wn-addbox[open] { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; } .wn-obulk > summary { cursor: pointer; font-weight: 600; font-size: 13px; margin-top: 10px; }
+  .wn-badn { margin: 0 0 12px; padding: 12px 14px; border: 1px solid #f59e0b; border-radius: 12px; background: color-mix(in srgb, #f59e0b 9%, var(--card, #fff)); font-size: 13px; } .wn-badn span { display: block; margin: 3px 0; } .wn-badn ul { margin: 4px 0 10px; padding-left: 18px; color: var(--muted); font-size: 12px; }
+  .wn-ph { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; } .wn-ph .wn-psp { flex: 1; } .wn-ph label { display: flex; gap: 6px; align-items: center; }
+  .wn-pbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; } .wn-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px; background: var(--bg2, transparent); }
+  .wn-seg button { border: 0 !important; background: none !important; box-shadow: none !important; border-radius: 999px !important; padding: 5px 14px !important; font-size: 12.5px; color: var(--muted); } .wn-seg button.on { background: var(--card) !important; color: var(--text); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.16) !important; }
+  .wn-mine { margin-top: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--indigo) 4%, var(--card)); } .wn-mine p { margin: 2px 0 10px; }
+  .wn-mineg { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; margin-bottom: 12px; } .wn-mineg label { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); cursor: pointer; font-size: 13px; } .wn-mineg label:has(input:checked) { border-color: var(--indigo); } .wn-mineg input { width: auto; margin: 2px 0 0; flex: none; } .wn-mineg small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
+  .wn-omine { display: inline-flex; gap: 6px; align-items: center; margin: 0; font-size: 13px; font-weight: 600; } .wn-omine[hidden] { display: none; } .wn-omine input { width: auto; margin: 0; }
+  .wn-pks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 12px 0; } .wn-pk { display: grid; gap: 2px; padding: 12px 16px; border: 1px solid var(--border); border-left: 4px solid var(--green, #16a34a); border-radius: 12px; font-size: 13px; } .wn-pk.gap { border-left-color: #f59e0b; } .wn-pk b { font-size: 20px; }
+  .wn-ptw { overflow-x: auto; } .wn-ptbl { width: 100%; border-collapse: collapse; font-size: 13px; } .wn-ptbl th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--border); } .wn-ptbl th small { font-weight: 400; } .wn-ptbl td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; } .wn-ptbl td:last-child { text-align: right; white-space: nowrap; }
+  .wn-pws { display: flex; flex-wrap: wrap; gap: 6px; } .wn-ptbl .wn-pw { font: inherit; font-size: 12px; min-height: 0; display: inline-flex; flex-wrap: nowrap; white-space: nowrap; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card, #fff); color: var(--muted); cursor: pointer; } .wn-pw small { font-size: 11px; }
+  .wn-ptbl .wn-pw.ok { color: var(--green, #15803d); border-color: color-mix(in srgb, var(--green, #16a34a) 45%, var(--border)); background: color-mix(in srgb, var(--green, #16a34a) 8%, var(--card, #fff)); } .wn-ptbl .wn-pw.nobody { color: #b45309; border-color: #f59e0b; background: color-mix(in srgb, #f59e0b 9%, var(--card, #fff)); } .wn-ptbl .wn-pw.on { box-shadow: 0 0 0 2px var(--indigo); }
+  .wn-spin { display: inline-block; width: 11px; height: 11px; box-sizing: border-box; border: 2px solid var(--border); border-top-color: var(--indigo); border-radius: 50%; animation: cu-spin .8s linear infinite; margin-right: 6px; vertical-align: -1px; } .wn-lall { min-height: 0; font-size: 11.5px; padding: 3px 9px; margin-left: 6px; }
+  .wn-lp td { padding: 14px 16px !important; } .wn-lp h4 { margin: 16px 0 6px; font-size: 13.5px; } .wn-lp h4 span { font-size: 11.5px; padding: 1px 8px; border-radius: 99px; background: var(--card); border: 1px solid var(--border); } .wn-lp p.hint { margin: 0 0 6px; }
+  .wn-lh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; } .wn-lh .hint { flex: 1; min-width: 220px; margin: 0; } .wn-lp button:not(.primary) { min-height: 0; font-size: 12px; padding: 5px 10px; }
+  .wn-pd ul.wn-ls, .wn-pd ul.wn-ll { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; } .wn-pd ul.wn-ll { margin: 0; } .wn-ls li, .wn-ll li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); } .wn-ls li b { color: var(--green, #15803d); } .wn-ls li.bad b { color: #b45309; } .wn-lp small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; line-height: 1.45; } .wn-lp details small { display: inline; }
+  .wn-ll li label { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: flex-start; margin: 0; font-size: 13px; font-weight: 600; cursor: pointer; } .wn-ll input { width: auto; margin: 2px 0 0; flex: none; } .wn-ll li:has(input:checked) { border-color: var(--indigo); } .wn-lno { flex: none; color: var(--muted) !important; }
+  .wn-vtw { overflow-x: auto; margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); } .wn-vt { border-collapse: collapse; width: 100%; min-width: 1360px; font-size: 12.5px; } .wn-vt th { text-align: left; font-size: 11.5px; padding: 8px; background: var(--bg2, #f6f2ec); color: var(--muted); white-space: nowrap; } .wn-ptbl .wn-vt td { vertical-align: top; padding: 8px 5px !important; border-top: 1px solid var(--border); background: var(--card); } .wn-ptbl .wn-vt .wn-orow td { background: rgba(59, 130, 246, .1); }
+  .wn-vt input:not([type=checkbox]), .wn-vt select, .wn-vt textarea { width: 100%; box-sizing: border-box; margin: 0; padding: 6px 8px; font-size: 12.5px; line-height: 1.45; } .wn-vt textarea { field-sizing: content; min-height: 34px; max-height: 420px; resize: vertical; } .wn-ptbl .wn-vt .wn-vsep td { background: color-mix(in srgb, var(--brand, #fbbf24) 16%, var(--card)); } .wn-vwf { color: var(--muted); } .wn-vcd { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-weight: 400; } .wn-vcd input { width: auto; margin: 0; }
+  .wn-asgs { display: flex; flex-direction: column; gap: 4px; } .wn-asgs select { width: 100%; box-sizing: border-box; } .wn-ach { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 4px 4px 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; background: var(--card); } .wn-asgs .wn-arm { border: 0; background: none; padding: 2px 6px; font-size: 11px; color: var(--muted); cursor: pointer; } .wn-asgs .wn-arm:hover { color: #dc2626; }
+  .wn-vst { display: block; margin: 6px 0; font-size: 12px; font-weight: 600; } .wn-vok { color: #16a34a; } .wn-vgap { color: #d97706; } .wn-vwk, .wn-vdel { font-size: 12px; padding: 4px 8px; } .wn-ldone { margin: 10px 0 0; } .wn-dup { display: block; margin-top: 4px; } .wn-dupsay { margin: 8px 0; font-weight: 600; }
+  .wn-own .wn-ptbl { table-layout: fixed; width: 100%; min-width: 0; } .wn-own .wn-lp > td, .wn-ptbl .wn-lp > td { max-width: 0; } .wn-own { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin: 12px 0; } .wn-ownh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; } .wn-ownh label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; } .wn-ownh small { flex: 1; min-width: 240px; color: var(--muted); } .wn-ownc { width: auto; max-width: 320px; margin: 0; }
+  .wn-ok { display: grid; justify-items: start; gap: 6px; padding: 14px 16px; border: 1px solid color-mix(in srgb, #16a34a 45%, var(--border)); border-left: 4px solid #16a34a; border-radius: 10px; background: color-mix(in srgb, #16a34a 7%, var(--card)); font-size: 13px; color: var(--text); } .wn-ok.none { border-color: #d97706; background: var(--card); } .wn-okt { font-size: 17px; } .wn-oks { color: var(--muted); } .wn-okn { font-size: 12.5px; } .wn-okbox { margin-top: 12px; }
+  a.wn-okgo { display: inline-block; margin: 4px 0; padding: 9px 16px; border-radius: 9px; background: #15803d; color: #fff; font-weight: 700; text-decoration: none; } a.wn-okgo:hover { background: #166534; } .wn-clip { max-height: 150px; overflow: auto; } .wn-jf:has(.wn-ok) { flex-wrap: wrap; } .wn-jmsg:has(.wn-ok) { flex: 1 1 100%; order: -1; }
+  .wn-lp { scroll-margin-top: 80px; } .wn-vai { margin-top: 6px; }
+  .wn-ldep { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; } .wn-ldep .wn-seg { flex-wrap: wrap; } .wn-ldep .hint { margin: 0; } .wn-ldep b { font-size: 11px; opacity: .75; }
+  .wn-lsay { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text); opacity: .85; margin-top: 2px; } .wn-lwait { font-style: normal; font-weight: 600; font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid #d97706; }
+  .wn-ladd .wn-pick { margin: 0; } .wn-ladd, .wn-lgo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; } .wn-ladd input[type=url] { flex: 1; min-width: 200px; max-width: 460px; margin: 0; } .wn-lgo { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); } .wn-lgo label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; } .wn-lgo select { width: auto; margin: 0; } .wn-lgo input { width: 64px; margin: 0; } .wn-lp details { margin-top: 12px; } .wn-lwarn { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; border: 1px solid #f59e0b; background: color-mix(in srgb, #f59e0b 9%, var(--card, #fff)); }
+  /* What's Next rows drawn like the Google Sheet itself: always on white, as the sheet is */
+  .gs { color-scheme: light; border-collapse: separate !important; border-spacing: 0; table-layout: fixed; font: 13px/1.4 Arial, Helvetica, sans-serif !important; color: #202124; background: #fff; }
+  .gs th, .gs td, .wn-ptbl .gs th, .wn-ptbl .gs td { padding: 5px 7px !important; border: 0 !important; border-right: 1px solid #d5d8dc !important; border-bottom: 1px solid #d5d8dc !important; background: #fff; color: #202124; text-align: left !important; vertical-align: top !important; white-space: normal !important; overflow-wrap: anywhere; font-size: 13px; }
+  .gs thead .gl th { position: sticky; top: 0; z-index: 3; height: 22px; box-sizing: border-box; padding: 2px !important; background: #f8f9fa; color: #5f6368; font-size: 11px; font-weight: 400; text-align: center !important; text-transform: none; letter-spacing: 0; }
+  .gs thead .gh th { position: sticky; top: 22px; z-index: 3; background: #1a1a2e; color: #fff; font-size: 13px; font-weight: 700; text-align: center !important; vertical-align: middle !important; text-transform: none; letter-spacing: 0; } .gs .gh label { color: #fff; margin: 0; }
+  .gs th.gn, .gs td.gn, .wn-ptbl .gs .gn { position: sticky; left: 0; z-index: 2; background: #f8f9fa !important; color: #5f6368 !important; font-size: 11px; font-weight: 400; text-align: center !important; padding: 5px 2px !important; white-space: nowrap !important; } .gs thead th.gn { z-index: 4; }
+  .gs .gv { white-space: pre-wrap; max-height: 150px; overflow: hidden; } .gs td.ed { cursor: cell; } .gs td.ed:hover { box-shadow: inset 0 0 0 1px #1a73e8; } .gs td.ed:focus-visible, .gs td.on { outline: 2px solid #1a73e8; outline-offset: -2px; } .gs td.chg { background: #fef7e0 !important; }
+  .gs .gp { display: inline-block; max-width: 100%; box-sizing: border-box; margin: 0 4px 3px 0; padding: 1px 9px; border-radius: 99px; background: #e8eaed; color: #202124; font-size: 12px; } .gs .gp[data-v=""] { min-width: 54px; }
+  /* the sheet's chips: grey, with the value in its own colour */
+  .gs [data-v] { font-weight: 700 !important; } .gs [data-v="technical"] { color: #1565c0 !important; } .gs [data-v="developer"] { color: #c62828 !important; } .gs [data-v^="off-page"] { color: #6a1b9a !important; } .gs [data-v="on-page"] { color: #e65100 !important; } .gs [data-v="content"] { color: #f57f17 !important; } .gs [data-v="design"] { color: #0277bd !important; } .gs [data-v="analysis"] { color: #00695c !important; } .gs [data-v="normal"] { color: #4466ff !important; } .gs [data-v="high"] { color: #f9ab00 !important; } .gs [data-v="to do"] { color: #666 !important; } .gs [data-v="complete"] { color: #1e8e3e !important; } .gs [data-v="roadblock"] { color: #d93025 !important; }
+  .gs option { background: #fff; color: #202124; } .gs select[data-v] { cursor: pointer; }
+  .gs td input:not([type=checkbox]), .gs td select, .gs td textarea { width: 100% !important; box-sizing: border-box; margin: 0; padding: 3px 5px !important; border: 1px solid transparent !important; border-radius: 3px !important; background: transparent; color: #202124; font: inherit !important; } .gs td textarea { field-sizing: content; min-height: 30px !important; max-height: 420px; resize: vertical; }
+  .gs td input:not([type=checkbox]):hover, .gs td select:hover, .gs td textarea:hover { border-color: #dadce0 !important; } .gs td input:not([type=checkbox]):focus, .gs td select:focus, .gs td textarea:focus { outline: 2px solid #1a73e8 !important; outline-offset: 0; background: #fff; }
+  .gs td [data-v]:is(input, select) { border-radius: 99px !important; padding: 2px 9px !important; background-color: #e8eaed; font-size: 12px !important; } .gs td [data-v=""]:is(input, select) { background-color: transparent; border-color: #dadce0 !important; }
+  .gs .wn-ach { border: 0; border-radius: 99px; background: #e8eaed; color: #202124; font-size: 12px; padding: 1px 3px 1px 9px; } .gs label, .gs small, .gs .wn-vwf, .gs .wn-vcd { color: #5f6368; } .gs button:not(.wn-link):not(.wn-arm) { background: #fff; color: #202124; border-color: #dadce0; } .gs .wn-wkbtn { white-space: normal; border-color: transparent !important; }
+  .gs input[type=checkbox] { width: auto !important; margin: 0; flex: none; } .gs .wn-tt, .gs .wn-vcd { white-space: normal; } .gs .wn-ttall { justify-content: center; } .gs .wn-wk { font-weight: 400; } .gs .wn-wk small { white-space: nowrap; font-size: 11px; }
+  .gs td.wn-miss, .gs td.wn-soft { background: #fef7e0 !important; } .gs .wn-orow td { background: #f1f6fe !important; } .gs tr.wn-wkh td, .gs tr.wn-vsep td, .wn-ptbl .gs tr.wn-vsep td { background: #cfe2f3 !important; color: #202124 !important; } .gs tr.wn-wkh.wn-empty td { background: #fff4e5 !important; } .gs tr.wn-wkh.wn-spare td { background: #fff !important; color: #5f6368 !important; } .gs tr.wn-over td { box-shadow: inset 0 3px 0 #1a73e8; }
+  .wn-vt.gs, .wn-rt.gs, .wn-sp .gs { width: 1996px; min-width: 0; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(1) { width: 52px; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(2) { width: 170px; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(3) { width: 240px; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(4), :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(7) { width: 120px; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(5) { width: 104px; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(6) { width: 160px; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(8) { width: 280px; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(9) { width: 360px; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(10) { width: 130px; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(11) { width: 160px; } :is(.wn-vt, .wn-rt, .wn-sp table).gs th:nth-child(12) { width: 100px; } .wn-rt.gs { width: 2086px; } .wn-rt.gs th:nth-child(13) { width: 90px; }
+  .wn-tabs .wn-mmwarn small { color: #b45309; font-weight: 600; } .wn-mmh { margin: 18px 0 6px; font-size: 14px; } .wn-mmh span { font-size: 11.5px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--border); }
+  .wn-mmr { cursor: pointer; } .wn-mmr:hover { background: color-mix(in srgb, #f59e0b 6%, transparent); }
+  .wn-mmr { display: flex; align-items: center; gap: 8px 14px; padding: 10px 12px; margin-top: 6px; border: 1px solid var(--border); border-left: 3px solid #f59e0b; border-radius: 10px; font-size: 13px; } .wn-mmr.ok { border-left-color: var(--green, #16a34a); } .wn-mmn { flex: none; font-size: 11.5px; color: var(--muted); min-width: 48px; } .wn-mmt { flex: 1 1 40%; min-width: 0; } .wn-mmt button { text-align: left; white-space: normal; font: inherit; font-weight: 600; min-height: 0; } .wn-mmt small { display: block; padding: 2px 4px 0; color: var(--muted); } .wn-mmw { flex: 1 1 40%; min-width: 0; overflow-wrap: anywhere; } .wn-mmf { flex: none; } .wn-mm0 { font-weight: 600; } @media (max-width: 700px) { .wn-mmr { flex-wrap: wrap; } .wn-mmt, .wn-mmw { flex-basis: 100%; } }
+  .wn-pd > td { max-width: 0; } .wn-pgh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .wn-pgh > span:not(.wn-seg) { color: var(--muted); } .wn-pgh .wn-pgo2 { margin-left: auto; } .wn-pgrid { margin-top: 10px; } .wn-pgmine .gx { display: none; }
+  .gsw { overflow: auto; max-height: 62vh; border: 1px solid #d5d8dc; background: #fff; } .gsw .gs { width: max-content; } .gsb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; } .gsb .hint { margin: 0; } .gsb:not(.dirty) button { display: none; }
+  .wn-pd td { background: var(--bg2, #f6f2ec); text-align: left !important; white-space: normal !important; } .wn-pd ul { margin: 4px 0 0; padding-left: 18px; }
+  .wn-pskip, .wn-owntbl .wn-orm { border: 0 !important; background: none !important; color: var(--muted) !important; cursor: pointer; min-height: 0; padding: 3px 8px !important; } .wn-pskip:hover, .wn-owntbl .wn-orm:hover { color: var(--red) !important; }
+  .wn-pmore { margin-top: 8px; font-size: 13px; } .wn-pmore summary { cursor: pointer; } .wn-pmore ul { margin: 6px 0; padding-left: 20px; columns: 260px; } .wn-pmore small { color: var(--muted); } .wn-padd { margin-top: 6px; } .wn-pmore button { font-size: 12px; min-height: 0; padding: 2px 8px; }
   .wn-destd { margin-top: 12px; } .wn-destd > summary { cursor: pointer; font-size: 13px; } .wn-destd > summary b { font-weight: 600; } .wn-destd .wn-dest { margin-top: 8px; }
   .wn-otools { display: flex; gap: 8px; align-items: center; margin: 8px 0; } .wn-ofind { max-width: 240px; }
-  .wn-otw { max-height: 340px; overflow: auto; } .wn-owntbl tr.on td { background: var(--bg2); } .wn-owngrid[hidden], .wn-ofind[hidden] { display: none; } .wn-owntbl td { padding: 4px 8px; } .wn-owntbl button { padding: 3px 10px; font-size: 12px; min-height: 0; } .wn-owntbl .wn-orm { color: var(--muted); }
+  .wn-otw { overflow-x: auto; } .wn-owntbl tr.on td { background: var(--bg2); } .wn-owngrid[hidden], .wn-ofind[hidden] { display: none; }   .wn-owntbl td { padding: 9px 10px; } .wn-owntbl button { padding: 3px 10px; font-size: 12px; min-height: 0; } .wn-owntbl .wn-orm { color: var(--muted); }
   .wn-jh h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .wn-jtog { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
   .wn-chev { display: inline-block; transition: transform .15s; font-size: 12px; color: var(--muted); } .wn-jtog[aria-expanded="true"] .wn-chev { transform: rotate(90deg); }
   .wn-jstate { font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); } .wn-jstate.ok { color: var(--green); border-color: var(--green); } .wn-jstate.warn { color: var(--red); border-color: var(--red); }
@@ -1587,7 +1692,6 @@
   .wn-job { margin-bottom: 16px; } .wn-jh { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; } .wn-jh h3 { margin: 0 0 2px; font-size: 16px; } .wn-jh small { color: var(--muted); }
   .wn-jb { display: flex; gap: 6px; } .wn-notes { margin: 0 0 10px; font-size: 12.5px; } .wn-notes summary { cursor: pointer; color: var(--muted); } .wn-notes ul { margin: 2px 0 6px 18px; padding: 0; }
   .wn-tw { max-height: 62vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
-  .wn-rt th:nth-child(3) { min-width: 240px; } .wn-rt th:nth-child(4) { min-width: 320px; } .wn-rt th:nth-child(5) { min-width: 120px; } .wn-rt th:nth-child(8) { min-width: 130px; } .wn-rt th:nth-child(9) { min-width: 400px; } .wn-rt th:nth-child(10) { min-width: 140px; } .wn-rt th:nth-child(11) { min-width: 96px; }
   .wn-rt td.wn-long textarea { width: 100%; min-height: 64px; resize: vertical; } .wn-rt td.wn-long.wn-miss textarea { background: rgba(245, 158, 11, .12); } .wn-rt td.wn-long .wn-tid { display: block; margin-bottom: 2px; }
   /* each task's two long texts sit on their own line under it, side by side */
   .wn-rt tr[data-i] td { padding-top: 10px; padding-bottom: 10px; }
@@ -1599,7 +1703,7 @@
   .wn-rt pre { white-space: pre-wrap; font: inherit; font-size: 12px; max-width: 360px; margin: 6px 0 0; } .wn-rt details summary { cursor: pointer; color: var(--indigo); }
   .wn-bulk { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 12px; margin: 0 0 10px; border-radius: 10px; background: var(--bg2, #f6f2ec); font-size: 12.5px; }
   .wn-bulk .wn-bgrp { display: inline-flex; align-items: center; gap: 6px; } .wn-bulk input:not([type=checkbox]), .wn-bulk select { padding: 5px 8px; font-size: 12.5px; max-width: 150px; } .wn-bwho { min-width: 170px; }
-  .wn-bulk { flex-direction: column; align-items: stretch; gap: 8px; } .wn-brow { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; } .wn-brow2 { padding-top: 8px; border-top: 1px dashed var(--border); }
+  .wn-bulk { display: block; } .wn-brow { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; } .wn-brow2 { padding-top: 8px; border-top: 1px dashed var(--border); }
   .wn-bulk button { padding: 5px 10px; font-size: 12.5px; border-radius: 7px; } .wn-bv { display: inline-flex; } .wn-bv input, .wn-bv select { min-width: 120px; }
   .wn-link { border: 0 !important; background: none !important; color: var(--indigo); padding: 0 4px !important; cursor: pointer; text-decoration: underline; }
   .wn-danger { color: #b91c1c !important; border-color: #fca5a5 !important; } .wn-danger[data-sure] { background: #fee2e2 !important; font-weight: 600; }
@@ -1607,12 +1711,15 @@
   .wn-wkbtn { border: 1px dashed transparent; background: none; padding: 2px 4px; text-align: left; font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; color: inherit; } .wn-wkbtn:hover { border-color: var(--border); background: var(--bg2, #f6f2ec); }
   .wn-ract { white-space: nowrap; } .wn-ract button { border: 1px solid var(--border); background: transparent; border-radius: 6px; padding: 2px 6px; cursor: pointer; margin: 0 2px; font-size: 12px; }
   .wn-add { margin-top: 8px; border: 1px dashed var(--border); background: transparent; border-radius: 8px; padding: 6px 14px; cursor: pointer; color: var(--indigo); font-weight: 600; } .wn-add:hover { background: var(--bg2, #f6f2ec); }
-  .wn-rt th:nth-child(6) { min-width: 112px; } .wn-rt th:nth-child(7) { min-width: 110px; } .wn-rt th:nth-child(12) { width: 70px; }
-  .wn-rt th:first-child, .wn-rt td:first-child { width: 26px; text-align: center; } .wn-rt tr.wn-skip td { opacity: .45; } .wn-out { color: #b45309 !important; font-weight: 600; }
+  .wn-rt tr.wn-skip td { opacity: .45; } .wn-out { color: #b45309 !important; font-weight: 600; }
   .wn-rt { min-width: 2100px; } /* scrolls sideways (.wn-tw) instead of squeezing the columns; week heads stay put (.wn-wkhs sticky) */
   .wn-rt .wn-desc { min-width: 0; } .wn-tabnote { font-weight: 400; color: var(--muted); }
   .wn-dest { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; } .wn-dest > small { color: var(--muted); }
-  .wn-dept { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 2px; } .wn-deptl { font-weight: 600; margin-right: 4px; }
+  .wn-dept { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 2px; } .wn-dept .wn-deptl { font-weight: 600; margin-right: 4px; border: 0; padding: 0; }
+  .wn-stq { margin: 4px 0 8px; font-size: 15px; } .wn-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; } .wn-ways button { display: grid; gap: 4px; text-align: left; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; cursor: pointer; } .wn-ways b { font-size: 14px; } .wn-ways small { color: var(--muted); font-size: 12.5px; font-weight: 400; white-space: normal; } .wn-ways button:hover { border-color: var(--indigo); } .wn-ways button.on { border-color: var(--indigo); box-shadow: inset 0 0 0 1px var(--indigo); }
+  .wn-step { display: flex; align-items: center; gap: 8px; margin: 20px 0 8px; font-size: 14px; } .wn-step i { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--indigo); color: #fff; font-style: normal; font-size: 12px; } .wn-own[hidden], .wn-byfile[hidden] { display: none; } .wn-gon { color: var(--muted); font-size: 12.5px; }
+  .wn-lfiles { margin-top: 12px; } .wn-lfiles > summary { cursor: pointer; font-size: 13px; } .wn-lfiles > summary b { color: #b45309; }
+  .wn-bulk > summary { cursor: pointer; font-weight: 600; } .wn-bulk[open] > summary { margin-bottom: 8px; } .wn-bulk .wn-brow2 { margin-top: 8px; }
   .wn-dept label { cursor: pointer; } .wn-dept input { position: absolute; opacity: 0; pointer-events: none; }
   .wn-dept span { display: inline-block; padding: 5px 12px; border: 1px solid var(--border, rgba(0,0,0,.15)); border-radius: 999px; font-size: 12.5px; }
   .wn-dept input:checked + span { background: var(--accent, #f6c445); border-color: transparent; font-weight: 600; } .wn-dept input:focus-visible + span { outline: 2px solid var(--indigo, #6366f1); }
@@ -1632,7 +1739,7 @@
   .wn-sp td:first-child { white-space: nowrap; } .wn-sp-sep td { background: #cce5ff; height: 10px; padding: 0; } .wn-sp-old td { color: #80868b; font-style: italic; text-align: center; }
   .wn-exd { margin-top: 6px; } .wn-exd > summary { cursor: pointer; color: var(--indigo); font-size: 12.5px; width: max-content; } .wn-exd[open] > summary { margin-bottom: 4px; }
   .wn-stgrid { margin-top: 8px; } .wn-stopen { font-weight: 400; margin-left: 8px; font-size: 12px; } .wn-stnote { color: var(--muted); font-size: 12px; align-self: center; margin: 0; } p.wn-stnote { margin: 8px 0 0; }
-  .wn-rt tr.wn-wkh td:first-child { text-align: left; width: auto; } .wn-wkhs { position: sticky; left: 10px; }
+  .wn-wkhs { position: sticky; left: 60px; }
   .wn-wkh td { background: var(--bg2, #f6f2ec); font-size: 12.5px; padding: 6px 10px !important; border-top: 2px solid var(--border); } .wn-wkh small { color: var(--muted); } .wn-wkh.wn-empty td { color: #b45309; background: rgba(245, 158, 11, .08); } .wn-wkh.wn-spare td { color: var(--muted); font-style: italic; background: transparent; }
   .wn-orow td { background: #e8f0fe; color: #3c4043; font-size: 12px; } .wn-otag { font-size: 10.5px; font-weight: 700; color: #1a73e8; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; } .wn-okey { display: inline-block; width: 12px; height: 10px; background: #e8f0fe; border: 1px solid #aecbfa; vertical-align: middle; }
   .wn-drag { cursor: grab; color: var(--muted); padding: 0 4px 0 0; user-select: none; font-size: 14px; } .wn-rt td:first-child { white-space: nowrap; } tr.wn-dragging { opacity: .4; } tr.wn-over td { box-shadow: inset 0 3px 0 var(--indigo, #6366f1); }
@@ -1747,6 +1854,22 @@
   .sd-aside .sd-todo, .sd-aside .sd-facts { background: var(--card); }
   .sd-flash { animation: sdFlash 2.2s ease-out; border-radius: 12px; }
   /* A full-window view (site page, viewer, New task box) on top: the page behind keeps no scroll bar of its own */
+  /* One tab at a time: Overview = the numbers, site health, what to do next and setup; a section's tab = that section alone, full width. */
+  .sd-body:not(.sd-isover) > .sd-verdict, .sd-body:not(.sd-isover) > .sd-teamlinks, .sd-body:not(.sd-isover) > .sd-over, .sd-body:not(.sd-isover) .sd-aside, .sd-body.sd-isover .sd-main { display: none !important; }
+  .sd-body .sd-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  .sd-main > [data-sec]:not(.sd-tabon) { display: none !important; }
+  .sd-body.sd-isover .sd-aside { position: static; max-height: none; overflow: visible; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 16px; }
+  @media (max-width: 1000px) { .sd-body.sd-isover .sd-aside { grid-template-columns: minmax(0, 1fr); } }
+  .sd-isover .sd-aside .sd-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } .sd-isover .sd-aside .sd-charts { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .sd-over:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 12px 0 16px; }
+  .sd-ov { display: grid; gap: 4px; text-align: left; padding: 14px 16px; border: 1px solid var(--border); border-top: 4px solid var(--green); border-radius: 14px; background: var(--card); color: var(--text); cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.05); font: inherit; }
+  .sd-ov.warn { border-top-color: var(--amber, #d97706); } .sd-ov.bad { border-top-color: var(--red); } .sd-ov:hover { border-color: var(--indigo); }
+  .sd-ov > span { font-size: 12.5px; font-weight: 700; color: var(--muted); } .sd-ov b { font-size: 26px; line-height: 1.15; } .sd-ov b small { font-size: 12px; font-weight: 600; color: var(--muted); } .sd-ov > small { font-size: 12px; color: var(--muted); }
+  .sd-todo, .sd-facts { border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px !important; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+  .sd-perf-h > span:first-child { font-size: 14px; letter-spacing: .02em; color: var(--text); text-transform: none; }
+  .sd-kpit-t tr.g td { background: color-mix(in srgb, var(--indigo) 9%, transparent); color: var(--text); padding: 9px 10px; border-radius: 0; letter-spacing: .02em; text-transform: none; font-size: 13px; }
+  .sd-kpit-t td { padding: 10px; } .sd-kpit-t td:first-child { font-weight: 600; } .sd-kpit-t td:first-child small { font-weight: 400; margin-top: 2px; }
+  @media (max-width: 760px) { .sd-kpit { overflow-x: auto; } }
   html:has(.sd-back, .rp-view-back, .lt-modal), html:has(.sd-back, .rp-view-back, .lt-modal) body { overflow: hidden !important; }
   .ins-bulkho { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0 8px; }
   .ins-hopick { display: inline-flex; flex-wrap: wrap; gap: 8px; }
@@ -2107,6 +2230,8 @@
   .gd-os button.on { background: var(--accent, #6d5efc); color: #fff; }
   .gd-ospane { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
   .gd-ospane[hidden] { display: none; }
+  .gd-ospane > .gd-sac { grid-column: 1 / -1; order: 1; margin: 0; } .gd-sac .gd-steps { margin: 8px 0; }
+  :where(a[href]) { color: var(--indigo); }
   @media (max-width: 900px) { .gd-ospane { grid-template-columns: 1fr; } }
   .gd-cmd { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
   .gd-cmd code { flex: 1; padding: 6px 10px; border-radius: 8px; background: var(--bg2, #f3f3f5); font-size: 12.5px; overflow-x: auto; white-space: nowrap; }
@@ -2239,6 +2364,27 @@
 <style id="dashLayout">
   .dash-wnunsent { margin: 0 0 10px; padding: 8px 12px; border: 1px solid #f59e0b; border-radius: 10px; background: color-mix(in srgb, #f59e0b 10%, var(--card, #fff)); font-size: 13px; }
   .dash-wnunsent b { color: #b45309; } .dash-wnunsent ul { margin: 6px 0 0; padding-left: 18px; } .dash-wnunsent li { margin: 2px 0; }
+  .dash-wnnext { margin: 0 0 10px; padding: 8px 12px; border: 1px dashed var(--indigo, #6366f1); border-radius: 10px; font-size: 12.5px; }
+  .dash-wnnext[hidden] { display: none; }
+  .wnx-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .wnx-h .hint { flex: 1 1 160px; margin: 0; } .wnx-note { margin: 4px 0 0; }
+  .wnx-list { max-height: 60vh; } .wnx-list:has(.pcm-panel) { max-height: none; }
+  .wnx-list .nm { cursor: pointer; } .wnx-list .nm:hover { color: var(--indigo, #6366f1); }
+  .wnx-list .cu-task .estpairs { width: 96px; min-width: 0; } .wnx-list .est-input { width: 84px !important; }
+  .wnx-c.cu-who { background: none !important; border: 0; padding: 0; font: inherit; } button.wnx-c { cursor: pointer; } button.wnx-c:focus-visible, .wnx-list .nm:focus-visible { outline: 2px solid var(--indigo, #6366f1); outline-offset: 2px; border-radius: 6px; }
+  .cu-task button.cu-due:not(:disabled):hover, .cu-task button.cu-prio:hover { filter: brightness(.95); border-color: var(--indigo, #6366f1); }
+  .cu-task button.cu-due, .cu-task button.cu-prio { font-family: inherit; cursor: pointer; padding-top: 0; padding-bottom: 0; } .cu-task button.cu-prio { padding: 0; border: 0; } .cu-task button.cu-prio.p-none { visibility: visible; border: 1px dashed var(--muted); background: none; }
+  .cu-tasklist.wnx-list .cu-task .estpairs .est.est::before, .cu-tasklist.wnx-list .cu-task .estpairs.estpairs::before { content: none !important; } /* nothing is tracked before it's in ClickUp */
+  .wnx-list .is-saving { opacity: .55; } .wnx-list .is-saving::after { content: "…"; }
+  .wnx-list .cu-task > a.lt-btn { flex: 0 0 auto; padding: 2px 9px; font-size: 11.5px; text-decoration: none; white-space: nowrap; }
+  .wnx-facts { display: flex; flex-wrap: wrap; gap: 6px; } .wnx-facts button { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--text); cursor: pointer; } .wnx-facts button:hover:not(:disabled) { border-color: var(--indigo, #6366f1); } .wnx-facts button:disabled { opacity: .55; cursor: default; } .wnx-facts small { color: var(--muted); margin-right: 5px; }
+  .wnx-pop { position: fixed; z-index: 9999; width: 230px; max-height: 320px; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); color: var(--text); box-shadow: 0 10px 30px rgba(0,0,0,.18); font-size: 12.5px; }
+  .wnx-pop .l { overflow: auto; } .wnx-pop .l > * { display: flex; align-items: center; gap: 7px; width: 100%; box-sizing: border-box; padding: 5px 7px; margin: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .wnx-pop .l > *:hover, .wnx-pop .l > .on { background: color-mix(in srgb, var(--indigo, #6366f1) 12%, transparent); } .wnx-pop .l > .on { font-weight: 700; }
+  .wnx-pop input[type=text] { font: inherit; padding: 5px 8px; margin: 0; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--text); width: 100%; box-sizing: border-box; } .wnx-pop input[type=checkbox] { margin: 0; width: auto; }
+  .wnx-ed { display: flex; flex-direction: column; gap: 8px; }
+  .wnx-ed .hint { margin: 0; }
+  .wnx-f { display: flex; flex-direction: column; gap: 3px; } .wnx-f > span { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+  .wnx-f textarea, .wnx-f input { font: inherit; font-weight: 400; margin: 0; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--text); resize: vertical; } .wnx-f input { max-width: 160px; }
+  .wnx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .dash-wnunsent .hint { font-size: 12px; } .dash-wnunsent button { font: inherit; font-size: 12px; margin-left: 6px; }
   .cu-rate { margin-top: 10px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
   .cu-rate b { color: var(--text); }
@@ -2430,7 +2576,7 @@
         </div>
         <div class="cu-filter">
           <button type="button" class="cu-filter-btn" id="optCuPlanBtn" title="Copy every task shown here - under whatever filter, day, range, client or search is on - with what the AI needs to plan them: the order, what can be done now and what must wait (and for what), whether it fits the time, what to do together, the audit check and what to ask for first. Related tasks (finished ones too) come along.">&#129517; Plan with AI</button>
-          <button type="button" class="cu-filter-btn" id="optCuExportBtn" title="Export the tasks shown here (CSV, Excel, Google Sheets/Docs)">&#10515; Export</button>
+          <button type="button" class="cu-filter-btn" data-pcm-history title="Every change you made from the extension in the last 90 days, with how it was before - look at it and put it back">&#128344; History</button><button type="button" class="cu-filter-btn" id="optCuExportBtn" title="Export the tasks shown here (CSV, Excel, Google Sheets/Docs)">&#10515; Export</button>
           <button type="button" class="cu-filter-btn" id="optCuFilterBtn" aria-expanded="false" aria-haspopup="true" title="Filter today's estimate &amp; task list">&#9662; Filter</button>
           <div class="cu-filter-menu" id="optCuFilterMenu" hidden role="menu">
             <div class="cu-filter-bar">
@@ -2495,6 +2641,9 @@
       <div class="pcm-note pcm-chnote" id="optCuPlanNote" hidden style="margin:6px 0 8px"></div>
       <div id="cuNow" class="cu-now" hidden></div>
       <div id="dashWnUnsent" class="dash-wnunsent" hidden></div>
+      <div id="dashWnPlan" class="dash-wnunsent" hidden></div>
+      <div id="dashWnDiff" class="dash-wnunsent" hidden></div>
+      <div id="dashWnNext" class="dash-wnnext" hidden></div>
       <div id="dashTasks" class="dash-tasks"></div>
     </div>
 
@@ -2639,7 +2788,10 @@
   </section>
 
   <!-- ===================== ClickUp setup ===================== -->
-  <section class="panel" data-panel="clickup">
+  <section class="panel setp" data-panel="clickup">
+  <div class="ins-subnav pg-subnav" role="tablist" aria-label="ClickUp setup"><button type="button" role="tab" data-setgo="clickup:conn">Connection</button><button type="button" role="tab" data-setgo="clickup:day" class="cu-needs-config" style="display:none;">My day</button><button type="button" role="tab" data-setgo="clickup:reminders" class="cu-needs-config" style="display:none;">Reminders</button><button type="button" role="tab" data-setgo="clickup:tasks" class="cu-needs-config" style="display:none;">Tasks and clients</button><button type="button" role="tab" data-setgo="clickup:phone" class="cu-needs-config" style="display:none;">Phone timer</button></div>
+  <div class="set-grid" data-set="conn">
+  <div class="col">
   <div class="card" id="clickupCard">
     <h2>ClickUp connection</h2>
     <div id="cuAccountBar" class="cu-account-bar" style="display:none;">
@@ -2694,110 +2846,59 @@
     </div>
     </div>
   </div>
+  </div>
+  <div class="col">
+  <div class="card" id="deptCard" style="display:none;">
+    <h2>Department Creator</h2>
+    <p class="hint" style="margin:0 0 12px;line-height:1.5;">
+      Group teammates into departments, then pick a department in Filter tasks to see all their tasks at once.
+    </p>
+    <div class="row">
+      <div>
+        <label>Department</label>
+        <select id="deptSelect">
+          <option value="">＋ Create a new department…</option>
+        </select>
+      </div>
+      <div>
+        <label>Department name</label>
+        <input type="text" id="deptName" placeholder="e.g. Marketing" />
+      </div>
+    </div>
+    <div style="margin-top:10px;">
+      <label>Users in this department</label>
+      <div class="au-wrap" id="deptUserSearchWrap">
+        <input type="text" id="deptUserSearch" placeholder="Search ClickUp users… (e.g. 'Ja' for Jack)" autocomplete="off" spellcheck="false" />
+        <div class="au-suggest" id="deptUserSuggest"></div>
+      </div>
+      <div class="chips" id="deptUsersChips" style="margin-top:8px;"></div>
+      <p class="hint" style="margin-top:6px;line-height:1.4;" id="deptCount"></p>
+    </div>
+    <div class="btns" style="margin-top:10px;">
+      <button class="primary" id="deptSave">Save department</button>
+      <button class="danger" id="deptDelete" style="display:none;">Delete department</button>
+      <button id="deptRefreshUsers" type="button">Refresh user list</button>
+      <span class="saved" id="deptMsg" style="display:none;"></span>
+    </div>
+  </div>
+  </div>
+  </div>
 
-  <div class="card cu-needs-config" id="cuTrackCard" style="display:none;">
-    <h2>Tracking settings</h2>
+  <div class="cu-needs-config" id="cuTrackCard" style="display:none;" data-set="day reminders tasks" hidden>
     <div id="cuSettingsBody" style="display:none;">
-      <div class="opt-coll" id="cuAdvBody">
-
-      <div class="set-sec">
-        <h3>Daily goal</h3>
-        <div class="set-box">
-          <div class="set-line"><span class="grow">Daily target</span><input type="text" id="cuTarget" inputmode="decimal" placeholder="7" /> hours</div>
+  <div class="set-grid" data-set="day" hidden>
+  <div class="col">
+  <div class="card">
+    <h2>Daily goal</h2>
+    <div class="set-line"><span class="grow">Daily target</span><input type="text" id="cuTarget" inputmode="decimal" placeholder="7" /> hours</div>
           <div class="set-line"><span class="grow">Nudge me if I'm under target after</span><input type="text" id="cuNudge" inputmode="numeric" placeholder="15" /> o'clock</div>
           <div class="set-line"><span class="grow">My workday ends at</span><input type="text" id="cuWorkdayEnd" inputmode="numeric" placeholder="16" /> o'clock</div>
           <div class="set-line"><input type="checkbox" id="cuBadge" /><label for="cuBadge">Show my progress on the toolbar icon</label></div>
-        </div>
-      </div>
+  </div>
 
-      <div class="set-sec">
-        <h3>Reminders</h3>
-        <div class="set-box">
-          <div class="set-line"><input type="checkbox" id="cuNotify" /><label for="cuNotify">Desktop reminders when I'm behind, when I reach my target, and at the end of the day</label></div>
-          <div class="set-line indent"><input type="checkbox" id="cuHalfway" /><label for="cuHalfway">Also at halfway</label></div>
-          <div class="set-line indent"><input type="checkbox" id="cuAlmostThere" /><label for="cuAlmostThere">Also when almost there</label></div>
-          <div class="set-line" id="cuRunningThresholdRow"><input type="checkbox" id="cuRunningNotify" /><label for="cuRunningNotify">Warn me</label><input type="text" id="cuRunningThreshold" inputmode="numeric" placeholder="10" /><span>minutes before a running task reaches its estimate <span class="hint">(a short task: at most a quarter of its estimate - a 7m task warns 2 minutes before; 3 minutes or less: only when it's reached)</span></span></div>
-          <div class="set-line indent"><span class="grow">Keep reminding me while it's over the estimate, every</span><input type="number" id="cuOverRepeat" min="0" max="120" style="width:64px" /><span>min (0 = once)</span></div>
-          <div class="set-line"><input type="checkbox" id="cuIdleNotify" /><label for="cuIdleNotify">Remind me when no timer is running, every</label><input type="text" id="cuIdleRepeat" inputmode="numeric" placeholder="60" /><span>minutes</span></div>
-          <div class="set-line" id="cuIdleRow"><span class="grow">Office hours</span><input type="text" id="cuIdleStart" inputmode="numeric" placeholder="8" /><span>to</span><input type="text" id="cuIdleEnd" inputmode="numeric" placeholder="17" /><span>o'clock</span>
-            <p class="hint" id="officeHoursNote">All reminders stay quiet outside these hours and at weekends.</p></div>
-          <div class="set-line"><input type="checkbox" id="cuAwayNotify" /><label for="cuAwayNotify">Offer to remove time when I've been away for</label><input type="text" id="cuAwayMin" inputmode="numeric" placeholder="15" /><span>minutes or more</span></div>
-          <div class="set-line"><input type="checkbox" id="cuWrapUp" /><label for="cuWrapUp">End-of-day wrap-up at</label><input type="time" id="cuWrapUpTime" /><a href="wrapup.html" target="_blank" rel="noopener">Open now</a>
-            <p class="hint">Move leftover tasks to tomorrow and copy a standup for Slack.</p></div>
-          <div class="set-line"><input type="checkbox" id="cuExtraEven" /><label for="cuExtraEven">Split my Extra Task evenly over the week (7h = 1h 24m a day)</label>
-            <p class="hint">Off: it's a weekly budget, so the days left share what's left of it (a quiet week puts the rest on Friday).</p></div>
-          <div class="set-line"><input type="checkbox" id="cuExtraAutoClose" /><label for="cuExtraAutoClose">Close my weekly Extra Task at 5 PM on its due day (Friday) if it's still open</label>
-            <p class="hint">It's a recurring task: ClickUp only makes next week's one when this week's is closed. Waits if its timer is still running.</p></div>
-          <div class="set-line"><input type="checkbox" id="cuHolidayHeadsUp" /><label for="cuHolidayHeadsUp">Heads-up the working day before an office holiday or my leave</label>
-            <p class="hint">From 2 PM on the last working day before it: which of your tasks are due while you're away, so you can move them in time.</p></div>
-          <div class="set-line" id="myLeaveRow" style="display:block">
-            <b>My leave</b> <span class="hint">- sick, annual or any other days off</span>
-            <p class="hint">Leave days are days off for you: no work reminders, nudges or wrap-up, no target, and they don't count against your rating. A task due on a leave day counts as due on your first day back. Admin › Users shows you as on leave. Saved straight away.</p>
-            <div id="myLeaveList" style="display:grid;gap:6px;margin:6px 0"></div>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-              <select id="myLeaveKind" aria-label="Kind of leave"><option value="sick">Sick leave</option><option value="annual">Annual leave</option><option value="other">Other leave</option></select>
-              <span>from</span><input type="date" id="myLeaveFrom" aria-label="Leave from" />
-              <span>to</span><input type="date" id="myLeaveTo" aria-label="Leave to (empty = one day)" title="Leave empty for one day" />
-              <select id="myLeaveHalf" aria-label="Full or half day" title="A half day (one date): that day's target is half, and it never counts against your rating"><option value="">Full day</option><option value="am">First half off (morning)</option><option value="pm">Second half off (afternoon)</option></select>
-              <button type="button" class="primary" id="myLeaveAdd">Add leave</button>
-              <span class="hint" id="myLeaveMsg" role="status"></span>
-            </div>
-          </div>
-          <div class="set-line"><input type="checkbox" id="cuRelatedOn" /><label for="cuRelatedOn">AI briefs look up related tasks - finished ones too</label>
-            <p class="hint">Copy for AI, Ask with and Plan with AI add each task's dependencies, task links, parent, siblings and the tasks it mentions or shares an ID with (Q-8, AP-20, ACT-070.S2, EEAT-18, BLOG 4… - also written as cro02, TEC_6 or tec06, as long as the client's tasks use that prefix), with their status and last comments - so an answer already given in a closed task isn't missed. Only reads from ClickUp. Turn it off for one client in Clients.</p></div>
-          <div class="set-line indent"><span class="grow">At most</span><input type="number" id="cuRelatedCap" min="1" max="60" style="width:64px" /><span>related tasks per task</span></div>
-          <div class="set-line indent"><span class="grow">More ID patterns <small>(one per line, e.g. TKT-\d+)</small></span><textarea id="cuRelatedIds" rows="2" style="width:220px" placeholder="TKT-\d+"></textarea></div>
-          <div class="set-line"><span class="grow">Time tracking when ClickUp won't (Free plan limit): see <a href="#builtin" data-goto="builtin">Built-in tracking</a>.</span></div>
-          <div class="set-line"><input type="checkbox" id="cuWarnEmpty" /><label for="cuWarnEmpty">Ask before completing a task with nothing to show for it</label>
-            <p class="hint">No filled Description: "…" or File: "…" in its description and no comment yet. You can still complete it.</p></div>
-          <div class="set-line"><input type="checkbox" id="cuTidyNotify" /><label for="cuTidyNotify">Daily "needs tidying" summary at</label><input type="time" id="cuTidyTime" /></div>
-          <div class="set-line indent" id="cuTidyDaysRow"><span class="grow">On</span>
-            <select id="cuTidyDays">
-              <option value="weekdays">weekdays</option>
-              <option value="every">every day</option>
-              <option value="1,3,5">Mon, Wed, Fri</option>
-              <option value="0,6">weekends only</option>
-            </select>
-            <span>and name up to</span><input type="text" id="cuTidyMax" inputmode="numeric" placeholder="3" /><span>tasks per line</span></div>
-          <div class="set-line indent" id="cuTidyCatsRow">
-            <span class="grow">Mention</span>
-            <label><input type="checkbox" id="cuTidyCatOverdue" /> overdue</label>
-            <label><input type="checkbox" id="cuTidyCatNoEst" /> no estimate</label>
-            <label><input type="checkbox" id="cuTidyCatNoDue" /> no due date</label>
-            <label><input type="checkbox" id="cuTidyCatBlocked" /> blocked</label>
-            <label title="Due on a weekend or a company holiday (today or in the next 30 days) - so the date can be moved before the work is missed"><input type="checkbox" id="cuTidyCatOffDay" /> due on a day off</label>
-            <label title="Comments on your open tasks you haven't read, and @mentions you read but haven't answered"><input type="checkbox" id="cuTidyCatComments" /> unread comments</label>
-            <label title="Tasks completed in the last 14 days whose File: has no link"><input type="checkbox" id="cuTidyCatNoFile" /> completed without a File link</label>
-            <label><input type="checkbox" id="cuTidyResolved" /> a dependency that got resolved</label></div>
-          <div class="set-line indent"><p class="hint" style="margin:0">One short summary of what the <a href="#" id="cuTidyGoInsights">Insights tab</a> flags, and nothing at all when there's nothing to tidy.
-            <button type="button" class="lnk" id="cuTidyPreview">Preview now</button></p></div>
-        </div>
-      </div>
-
-      <div class="set-sec">
-        <h3>Celebrations</h3>
-        <div class="set-box">
-          <div class="set-line"><input type="checkbox" id="celebrations" /><label for="celebrations">Fireworks when I hit a milestone, a rain cloud when the day falls short</label></div>
-          <div class="set-line indent"><input type="checkbox" id="celebrationWindow" /><label for="celebrationWindow">Also as a small pop-up card when no extension page is open</label></div>
-          <div class="set-line indent"><span class="grow">Show for</span>
-            <select id="celebrationSeconds">
-              <option value="2">2 seconds</option>
-              <option value="3">3 seconds</option>
-              <option value="5">5 seconds</option>
-              <option value="8">8 seconds</option>
-              <option value="10">10 seconds</option>
-            </select></div>
-          <div class="set-line indent">
-            <button type="button" id="celebrateTryHappy" title="Plays the fireworks here, and shows the notification and the pop-up window">Preview: target reached</button>
-            <button type="button" id="celebrateTrySad" title="Plays the rain cloud here, and shows the notification and the pop-up window">Preview: target missed</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="set-sec">
-        <h3>Weeks and syncing</h3>
-        <div class="set-box">
-          <div class="set-line"><span class="grow">A week runs</span>
+  <div class="card">
+    <h2>Weeks and syncing</h2>
+    <div class="set-line"><span class="grow">A week runs</span>
             <select id="cuWeekMode">
               <option value="sun-sat">Sunday to Saturday</option>
               <option value="mon-sun">Monday to Sunday</option>
@@ -2819,13 +2920,100 @@
               <option value="30">30 minutes</option>
             </select>
             <p class="hint">Faster syncing uses more of ClickUp's request limit; 5 minutes suits most people.</p></div>
-        </div>
-      </div>
+  </div>
+  </div>
+  <div class="col">
+  <div class="card" id="myLeaveRow">
+    <h2>My leave</h2>
+    <p class="hint">Sick, annual or any other days off.</p>
+            <p class="hint">Leave days are days off for you: no work reminders, nudges or wrap-up, no target, and they don't count against your rating. A task due on a leave day counts as due on your first day back. Admin › Users shows you as on leave. Saved straight away.</p>
+            <div id="myLeaveList" style="display:grid;gap:6px;margin:6px 0"></div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+              <select id="myLeaveKind" aria-label="Kind of leave"><option value="sick">Sick leave</option><option value="annual">Annual leave</option><option value="other">Other leave</option></select>
+              <span>from</span><input type="date" id="myLeaveFrom" aria-label="Leave from" />
+              <span>to</span><input type="date" id="myLeaveTo" aria-label="Leave to (empty = one day)" title="Leave empty for one day" />
+              <select id="myLeaveHalf" aria-label="Full or half day" title="A half day (one date): that day's target is half, and it never counts against your rating"><option value="">Full day</option><option value="am">First half off (morning)</option><option value="pm">Second half off (afternoon)</option></select>
+              <button type="button" class="primary" id="myLeaveAdd">Add leave</button>
+              <span class="hint" id="myLeaveMsg" role="status"></span>
+            </div>
+  </div>
 
-      <div class="set-sec">
-        <h3>Tasks and clients</h3>
-        <div class="set-box">
-          <div class="set-line col"><label for="cuDeadlineUrls">Recurring or multi-day tasks <span class="hint">- ClickUp links, one per line</span></label>
+  <div class="card">
+    <h2>Celebrations</h2>
+    <div class="set-line"><input type="checkbox" id="celebrations" /><label for="celebrations">Fireworks when I hit a milestone, a rain cloud when the day falls short</label></div>
+          <div class="set-line indent"><input type="checkbox" id="celebrationWindow" /><label for="celebrationWindow">Also as a small pop-up card when no extension page is open</label></div>
+          <div class="set-line indent"><span class="grow">Show for</span>
+            <select id="celebrationSeconds">
+              <option value="2">2 seconds</option>
+              <option value="3">3 seconds</option>
+              <option value="5">5 seconds</option>
+              <option value="8">8 seconds</option>
+              <option value="10">10 seconds</option>
+            </select></div>
+          <div class="set-line indent">
+            <button type="button" id="celebrateTryHappy" title="Plays the fireworks here, and shows the notification and the pop-up window">Preview: target reached</button>
+            <button type="button" id="celebrateTrySad" title="Plays the rain cloud here, and shows the notification and the pop-up window">Preview: target missed</button>
+          </div>
+  </div>
+  </div>
+  </div>
+
+  <div class="set-grid" data-set="reminders" hidden>
+  <div class="col">
+  <div class="card">
+    <h2>While you work</h2>
+    <div class="set-line"><input type="checkbox" id="cuNotify" /><label for="cuNotify">Desktop reminders when I'm behind, when I reach my target, and at the end of the day</label></div>
+    <div class="set-line indent"><input type="checkbox" id="cuHalfway" /><label for="cuHalfway">Also at halfway</label></div>
+    <div class="set-line indent"><input type="checkbox" id="cuAlmostThere" /><label for="cuAlmostThere">Also when almost there</label></div>
+    <div class="set-line" id="cuRunningThresholdRow"><input type="checkbox" id="cuRunningNotify" /><label for="cuRunningNotify">Warn me</label><input type="text" id="cuRunningThreshold" inputmode="numeric" placeholder="10" /><span class="tail">minutes before a running task reaches its estimate</span><p class="hint">A short task: at most a quarter of its estimate - a 7m task warns 2 minutes before; 3 minutes or less: only when it's reached.</p></div>
+    <div class="set-line indent"><span class="grow">Keep reminding me while it's over the estimate, every</span><input type="number" id="cuOverRepeat" min="0" max="120" style="width:64px" /><span>min (0 = once)</span></div>
+    <div class="set-line"><input type="checkbox" id="cuIdleNotify" /><label for="cuIdleNotify">Remind me when no timer is running, every</label><input type="text" id="cuIdleRepeat" inputmode="numeric" placeholder="60" /><span>minutes</span></div>
+    <div class="set-line"><input type="checkbox" id="cuAwayNotify" /><label for="cuAwayNotify">Offer to remove time when I've been away for</label><input type="text" id="cuAwayMin" inputmode="numeric" placeholder="15" /><span>minutes or more</span></div>
+    <div class="set-line" id="cuIdleRow"><span class="grow">Office hours</span><input type="text" id="cuIdleStart" inputmode="numeric" placeholder="8" /><span>to</span><input type="text" id="cuIdleEnd" inputmode="numeric" placeholder="17" /><span>o'clock</span>
+            <p class="hint" id="officeHoursNote">All reminders stay quiet outside these hours and at weekends.</p></div>
+  </div>
+  </div>
+  <div class="col">
+  <div class="card">
+    <h2>End of the day and days off</h2>
+    <div class="set-line"><input type="checkbox" id="cuWrapUp" /><label for="cuWrapUp">End-of-day wrap-up at</label><input type="time" id="cuWrapUpTime" /><a href="wrapup.html" target="_blank" rel="noopener">Open now</a>
+            <p class="hint">Move leftover tasks to tomorrow and copy a standup for Slack.</p></div>
+    <div class="set-line"><input type="checkbox" id="cuHolidayHeadsUp" /><label for="cuHolidayHeadsUp">Heads-up the working day before an office holiday or my leave</label>
+            <p class="hint">From 2 PM on the last working day before it: which of your tasks are due while you're away, so you can move them in time.</p></div>
+  </div>
+
+  <div class="card">
+    <h2>Daily tidy-up summary</h2>
+    <div class="set-line"><input type="checkbox" id="cuTidyNotify" /><label for="cuTidyNotify">Daily "needs tidying" summary at</label><input type="time" id="cuTidyTime" /></div>
+    <div class="set-line indent" id="cuTidyDaysRow"><span class="grow">On</span>
+            <select id="cuTidyDays">
+              <option value="weekdays">weekdays</option>
+              <option value="every">every day</option>
+              <option value="1,3,5">Mon, Wed, Fri</option>
+              <option value="0,6">weekends only</option>
+            </select>
+            <span>and name up to</span><input type="text" id="cuTidyMax" inputmode="numeric" placeholder="3" /><span>tasks per line</span></div>
+    <div class="set-line indent" id="cuTidyCatsRow">
+            <span class="grow">Mention</span>
+            <label><input type="checkbox" id="cuTidyCatOverdue" /> overdue</label>
+            <label><input type="checkbox" id="cuTidyCatNoEst" /> no estimate</label>
+            <label><input type="checkbox" id="cuTidyCatNoDue" /> no due date</label>
+            <label><input type="checkbox" id="cuTidyCatBlocked" /> blocked</label>
+            <label title="Due on a weekend or a company holiday (today or in the next 30 days) - so the date can be moved before the work is missed"><input type="checkbox" id="cuTidyCatOffDay" /> due on a day off</label>
+            <label title="Comments on your open tasks you haven't read, and @mentions you read but haven't answered"><input type="checkbox" id="cuTidyCatComments" /> unread comments</label>
+            <label title="Tasks completed in the last 14 days whose File: has no link"><input type="checkbox" id="cuTidyCatNoFile" /> completed without a File link</label>
+            <label><input type="checkbox" id="cuTidyResolved" /> a dependency that got resolved</label></div>
+    <div class="set-line indent"><p class="hint" style="margin:0">One short summary of what the <a href="#" id="cuTidyGoInsights">Insights tab</a> flags, and nothing at all when there's nothing to tidy.
+            <button type="button" class="lnk" id="cuTidyPreview">Preview now</button></p></div>
+  </div>
+  </div>
+  </div>
+
+  <div class="set-grid" data-set="tasks" hidden>
+  <div class="col">
+  <div class="card">
+    <h2>Tasks and clients</h2>
+    <div class="set-line col"><label for="cuDeadlineUrls">Recurring or multi-day tasks <span class="hint">- ClickUp links, one per line</span></label>
             <textarea id="cuDeadlineUrls" rows="3" placeholder="https://app.clickup.com/t/..."></textarea>
             <details class="set-more"><summary>How are their estimates split across days?</summary><div>
               A recurring task with <b>no date range</b> (like the weekly Extra Task) counts a fifth of its estimate every weekday.
@@ -2862,18 +3050,44 @@
               <option value="list">List name</option>
             </select>
             <p class="hint">Auto-detect uses the task's List name, then the Client Name field, Folder or Space.</p></div>
-        </div>
-      </div>
+    <div class="set-line"><span class="grow">Time tracking when ClickUp won't (Free plan limit): see <a href="#builtin" data-goto="builtin">Built-in tracking</a>.</span></div>
+  </div>
+  </div>
+  <div class="col">
+  <div class="card">
+    <h2>Extra Task</h2>
+    <div class="set-line"><input type="checkbox" id="cuExtraEven" /><label for="cuExtraEven">Split my Extra Task evenly over the week (7h = 1h 24m a day)</label>
+            <p class="hint">Off: it's a weekly budget, so the days left share what's left of it (a quiet week puts the rest on Friday).</p></div>
+    <div class="set-line"><input type="checkbox" id="cuExtraAutoClose" /><label for="cuExtraAutoClose">Close my weekly Extra Task at 5 PM on its due day (Friday) if it's still open</label>
+            <p class="hint">It's a recurring task: ClickUp only makes next week's one when this week's is closed. Waits if its timer is still running.</p></div>
+  </div>
 
-      <div class="btns" style="margin-top:16px;">
+  <div class="card">
+    <h2>Completing a task</h2>
+    <div class="set-line"><input type="checkbox" id="cuWarnEmpty" /><label for="cuWarnEmpty">Ask before completing a task with nothing to show for it</label>
+            <p class="hint">No filled Description: "…" or File: "…" in its description and no comment yet. You can still complete it.</p></div>
+  </div>
+
+  <div class="card">
+    <h2>AI briefs</h2>
+    <div class="set-line"><input type="checkbox" id="cuRelatedOn" /><label for="cuRelatedOn">AI briefs look up related tasks - finished ones too</label>
+            <p class="hint">Copy for AI, Ask with and Plan with AI add each task's dependencies, task links, parent, siblings and the tasks it mentions or shares an ID with (Q-8, AP-20, ACT-070.S2, EEAT-18, BLOG 4… - also written as cro02, TEC_6 or tec06, as long as the client's tasks use that prefix), with their status and last comments - so an answer already given in a closed task isn't missed. Only reads from ClickUp. Turn it off for one client in Clients.</p></div>
+    <div class="set-line indent"><span class="grow">At most</span><input type="number" id="cuRelatedCap" min="1" max="60" style="width:64px" /><span>related tasks per task</span></div>
+    <div class="set-line indent"><span class="grow">More ID patterns <small>(one per line, e.g. TKT-\d+)</small></span><textarea id="cuRelatedIds" rows="2" style="width:220px" placeholder="TKT-\d+"></textarea></div>
+  </div>
+  </div>
+  </div>
+
+      <div class="btns set-save">
         <button class="primary" id="cuSave">Save settings</button>
         <button id="cuRefreshNow">Refresh now</button>
         <span class="saved" id="cuSaveMsg" style="display:none;">Saved ✓</span>
       </div>
-      </div><!-- /cuAdvBody: end collapsible Settings -->
     </div>
   </div>
 
+  <div class="set-grid" data-set="phone" hidden>
+  <div class="col">
   <div class="card cu-needs-config" id="ptCard" style="display:none;">
     <h2>Start or stop the timer from your phone</h2>
     <p class="hint" style="margin:0 0 14px;line-height:1.5;">
@@ -2911,39 +3125,7 @@
     </p>
     <details class="set-more" style="margin-top:12px;"><summary>What are the three requests?</summary><div id="ptMore"></div></details>
   </div>
-
-  <div class="card" id="deptCard" style="display:none;">
-    <h2>Department Creator</h2>
-    <p class="hint" style="margin:0 0 12px;line-height:1.5;">
-      Group teammates into departments, then pick a department in Filter tasks to see all their tasks at once.
-    </p>
-    <div class="row">
-      <div>
-        <label>Department</label>
-        <select id="deptSelect">
-          <option value="">＋ Create a new department…</option>
-        </select>
-      </div>
-      <div>
-        <label>Department name</label>
-        <input type="text" id="deptName" placeholder="e.g. Marketing" />
-      </div>
-    </div>
-    <div style="margin-top:10px;">
-      <label>Users in this department</label>
-      <div class="au-wrap" id="deptUserSearchWrap">
-        <input type="text" id="deptUserSearch" placeholder="Search ClickUp users… (e.g. 'Ja' for Jack)" autocomplete="off" spellcheck="false" />
-        <div class="au-suggest" id="deptUserSuggest"></div>
-      </div>
-      <div class="chips" id="deptUsersChips" style="margin-top:8px;"></div>
-      <p class="hint" style="margin-top:6px;line-height:1.4;" id="deptCount"></p>
-    </div>
-    <div class="btns" style="margin-top:10px;">
-      <button class="primary" id="deptSave">Save department</button>
-      <button class="danger" id="deptDelete" style="display:none;">Delete department</button>
-      <button id="deptRefreshUsers" type="button">Refresh user list</button>
-      <span class="saved" id="deptMsg" style="display:none;"></span>
-    </div>
+  </div>
   </div>
   </section>
 
@@ -3082,10 +3264,10 @@
     <div class="card">
       <h2>2. A few one-time steps</h2>
       <div class="gd-grid">
-        <div class="gd-tile"><b>☁ Drive sync</b><span>Keeps your settings, notes and client files safe and the same on every computer.</span><button type="button" data-goto="general">General › Drive sync</button></div>
-        <div class="gd-tile"><b>🔔 Notifications</b><span>Allow them so reminders, deadlines and site alerts can reach you.</span><button type="button" data-goto="general">General › Notifications</button></div>
+        <div class="gd-tile"><b>☁ Drive sync</b><span>Keeps your settings, notes and client files safe and the same on every computer.</span><button type="button" data-setgo="general:backup">General › Backup and sync › Drive Sync</button></div>
+        <div class="gd-tile"><b>🔔 Notifications</b><span>Allow them so reminders, deadlines and site alerts can reach you.</span><button type="button" data-setgo="general:timer">General › Timer and sound › Notifications</button></div>
         <div class="gd-tile"><b>📌 Pin the extension</b><span>Chrome's puzzle icon › pin Personal ClickUp Manager, for the popup in one click.</span></div>
-        <div class="gd-tile"><b>⏱ Taskbar timer</b><span>The ClickUp Tracker app shows the running task in your taskbar (Windows), menu bar (Mac) or a small strip (Linux).</span><button type="button" data-goto="general">General › Floating tracker</button></div>
+        <div class="gd-tile"><b>⏱ Taskbar timer</b><span>The ClickUp Tracker app shows the running task in your taskbar (Windows), menu bar (Mac) or a small strip (Linux).</span><button type="button" data-setgo="general:timer">General › Timer and sound › Floating tracker</button></div>
       </div>
     </div>
 
@@ -3117,8 +3299,10 @@
       </div>
       <div class="gd-ospane" data-gd-pane="mac" hidden>
         <ol class="gd-steps">
-          <li><b>Rust version</b> (recommended, the lightest, for every Mac): download <a data-desk-asset="ClickUp-Tracker-Light-mac.zip" href="#" target="_blank" rel="noopener"><b>ClickUp Tracker Light</b></a>, double-click the .zip, move the app into <b>Applications</b> and open it. If the Mac says it can't verify it, click <b>Done</b>, then System Settings › Privacy &amp; Security › <b>Open Anyway</b>. That's all: the steps below are for the other version.</li>
-          <li><b>Electron version</b> (adds the chat, Task and New task windows, voice, dances and glow; much heavier): download <a data-desk-asset="ClickUp-Tracker-arm64.dmg" href="#" target="_blank" rel="noopener"><b>Apple chip (M1 and newer)</b></a> or <a data-desk-asset="ClickUp-Tracker-x64.dmg" href="#" target="_blank" rel="noopener"><b>Intel</b></a> ( › About This Mac says which).</li>
+          <li><b>Rust version</b> (recommended, the lightest, for every Mac): download <a data-desk-asset="ClickUp-Tracker-Light-mac.zip" href="#" target="_blank" rel="noopener"><b>ClickUp Tracker Light</b></a>, double-click the .zip and move <b>ClickUp Tracker Light</b> from Downloads into <b>Applications</b>. The first time, the Mac says “Apple could not verify…”: click <b>Done</b>, not Move to Trash. Then open <b>Terminal</b> (Cmd+Space, type Terminal), paste this and press Enter. It allows the app and opens it:
+            <div class="gd-cmd"><code>xattr -cr "/Applications/ClickUp Tracker Light.app" &amp;&amp; open "/Applications/ClickUp Tracker Light.app"</code><button type="button" data-gd-copy='xattr -cr "/Applications/ClickUp Tracker Light.app" &amp;&amp; open "/Applications/ClickUp Tracker Light.app"'>Copy</button></div>
+            Without Terminal: System Settings › Privacy &amp; Security, scroll down to Security › <b>Open Anyway</b>. That's all: the steps below are for the other version.</li>
+          <li><b>Electron version</b> (adds “Hi Ranky”, dances and glow; much heavier): download <a data-desk-asset="ClickUp-Tracker-arm64.dmg" href="#" target="_blank" rel="noopener"><b>Apple chip (M1 and newer)</b></a> or <a data-desk-asset="ClickUp-Tracker-x64.dmg" href="#" target="_blank" rel="noopener"><b>Intel</b></a> ( › About This Mac says which).</li>
           <li>Open the .dmg and drag <b>ClickUp Tracker</b> into <b>Applications</b>.</li>
           <li>Open <b>Terminal</b> (Spotlight: Cmd+Space, type Terminal), paste this and press Enter - it removes the “downloaded from the internet” block that otherwise says the app “is damaged”:
             <div class="gd-cmd"><code>xattr -cr "/Applications/ClickUp Tracker.app"</code><button type="button" data-gd-copy='xattr -cr "/Applications/ClickUp Tracker.app"'>Copy</button></div></li>
@@ -3136,7 +3320,7 @@
           <li>.deb / .rpm: double-click to install with your software centre.</li>
         </ol>
       </div>
-      <p class="hint">After it's running, the extension finds it by itself (General › Floating tracker shows it as connected).</p>
+      <p class="hint">After it's running, the extension finds it by itself (General › Timer and sound › Floating tracker shows it as connected).</p>
     </div>
 
     <div class="card">
@@ -3222,7 +3406,7 @@
 
   <!-- ===================== Bulk edit ===================== -->
   <section class="panel" data-panel="bulk">
-  <div class="ins-subnav pg-subnav" role="tablist"><button type="button" role="tab" data-goto="general">General</button><button type="button" role="tab" data-goto="bulk">Bulk edit</button></div>
+  <div class="ins-subnav pg-subnav" role="tablist" aria-label="General"><button type="button" role="tab" data-setgo="general:app">App</button><button type="button" role="tab" data-setgo="general:look">Look</button><button type="button" role="tab" data-setgo="general:ranky">Ranky</button><button type="button" role="tab" data-setgo="general:timer">Timer and sound</button><button type="button" role="tab" data-setgo="general:ai">AI and work</button><button type="button" role="tab" data-setgo="general:backup">Backup and sync</button><button type="button" role="tab" data-goto="bulk">Bulk edit</button></div>
   <div class="card" id="bulkCard">
     <h2>Bulk edit tasks</h2>
     <p class="hint" style="margin:0 0 12px;line-height:1.5;">Pick the tasks, tick the ones to change, then change their due date, status, priority or estimate in one go. You can undo the last change.</p>
@@ -3629,6 +3813,24 @@
       #siteMonitorStatus .sm-tr .sm-acts { grid-column: 1 / -1; justify-content: flex-start; }
       #siteMonitorStatus .sm-tr .sm-when { flex-basis: auto; text-align: left; margin-right: 6px; }
     }
+    /* Each site is its own card, with air between; the numbers of the day on top. */
+    #siteMonitorStatus .sm-table { border: 0; border-radius: 0; margin-top: 10px; display: grid; gap: 10px; }
+    #siteMonitorStatus .imp-row.sm-tr { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+    #siteMonitorStatus .imp-row.sm-tr:not(.sm-thead) { padding-top: 14px; padding-bottom: 14px; }
+    #siteMonitorStatus .sm-tr:last-child { border-bottom: 1px solid var(--border); }
+    #siteMonitorStatus .imp-row.sm-tr:nth-child(even):not(.sm-thead) { background: var(--card); }
+    #siteMonitorStatus .imp-row.sm-tr:not(.sm-thead):hover { border-color: var(--indigo); background: var(--card); }
+    #siteMonitorStatus .imp-row.sm-tr.sm-thead { border-color: transparent; background: none; box-shadow: none; padding: 0 16px; }
+    #siteMonitorStatus .imp-row.sm-own { border-left: 4px solid #16a34a; box-shadow: 0 1px 3px rgba(0,0,0,.05); } #siteMonitorStatus .imp-row.sm-prev { border-left: 4px solid #f97316; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+    #siteMonitorStatus .sm-site b { font-size: 14px; } #siteMonitorStatus .sm-tr > .sm-c + .sm-c { border-left: 1px solid color-mix(in srgb, var(--border) 60%, transparent); padding-left: 12px; align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+    #siteMonitorStatus .sm-thead > .sm-c + .sm-c { border: 0; } #siteMonitorStatus .sm-tr > .sm-st { display: block !important; align-content: center; }
+    .sm-grph { font-size: 15px; font-weight: 700; margin-top: 10px; } .sm-grph span { font-size: 12px; font-weight: 700; color: var(--muted); padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 14%, transparent); margin-left: 4px; }
+    .sm-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
+    .sm-tile { display: grid; gap: 1px; text-align: left; font: inherit; padding: 12px 16px; border: 1px solid var(--border); border-top: 4px solid var(--green, #16a34a); border-radius: 12px; background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+    .sm-tile.check { border-top-color: var(--amber, #d97706); } .sm-tile.bad { border-top-color: var(--red, #dc2626); } button.sm-tile { cursor: pointer; } button.sm-tile:hover, .sm-tile.on { border-color: var(--indigo); } .sm-tile.on { box-shadow: 0 0 0 2px color-mix(in srgb, var(--indigo) 30%, transparent); }
+    .sm-tile b { font-size: 24px; line-height: 1.15; } .sm-tile b i { font-style: normal; font-size: 15px; color: var(--muted); } .sm-tile span { font-weight: 600; font-size: 13px; } .sm-tile small { font-size: 11.5px; color: var(--muted); }
+    .sm-topbtns { margin: 0 0 12px; } .sm-setup { border: 1px solid var(--border); border-radius: 12px; } .sm-setup > summary { cursor: pointer; padding: 11px 16px; font-size: 13px; } .sm-setupb { padding: 4px 16px 16px; }
+    #siteMonitorStatus .sm-mine { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 0 auto; padding: 7px 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); font-size: 13px; font-weight: 700; cursor: pointer; } #siteMonitorStatus .sm-mine:has(input:checked) { border-color: var(--indigo); background: color-mix(in srgb, var(--indigo) 12%, var(--card)); } #siteMonitorStatus .sm-mine input { width: auto; margin: 0; }
     .sm-phpsum { margin: 6px 0 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg2, transparent); font-size: 12.5px; line-height: 1.7; }
   </style>
   <section class="panel" data-panel="sites">
@@ -3645,6 +3847,11 @@
       </div>
       
       <div id="siteMonitorBody">
+        <div class="btns sm-topbtns">
+          <button id="siteMonitorCheckAll" title="Check every site right now instead of waiting for the next 5-minute check">Check all now</button>
+          <button id="siteMonitorBulk" title="Initial Technical Stats or Technical Win for many sites at once">Bulk reports</button>
+        </div>
+        <details class="sm-setup" id="smSetup"><summary><b>⚙ Set up the list of sites</b> <span class="hint">add many at once, auto-detect from ClickUp, update addresses</span></summary><div class="sm-setupb">
         <label style="margin-top: 8px;">Monitored sites <span class="hint">- one per line: <b>Client name | website</b> (or just the website). Paste a whole list at once; "Client, website" works too. Saved to Google Drive.</span></label>
         <textarea id="siteMonitorUrls" rows="6" placeholder="Acme Plumbing | https://acmeplumbing.com&#10;Example Co | example.com&#10;https://client3.com" style="font-family: ui-monospace, monospace; font-size: 12.5px;"></textarea>
         <p class="hint" style="margin-top: 6px; line-height: 1.4;">
@@ -3655,9 +3862,7 @@
         <div class="btns" style="margin-top: 12px;">
           <button class="primary" id="siteMonitorSave">Save sites</button>
           <button class="primary" id="siteMonitorDiscover" style="margin-left: 8px;">Auto-detect from ClickUp</button>
-          <button id="siteMonitorBulk" style="margin-left: 8px;" title="Initial Technical Stats or Technical Win for many sites at once">Bulk reports</button>
           <button id="siteMonitorLive" style="margin-left: 8px;" title="Open each listed site, follow its redirects and, where it now lives at another address (e.g. https://www. instead of https://), update the address in the list">Update from live</button>
-          <button id="siteMonitorCheckAll" style="margin-left: 8px;" title="Check every site right now instead of waiting for the next 5-minute check">Check all now</button>
           <button id="smSendTeam" class="adm-only" style="margin-left: 8px;" title="Admin: send this list to everyone's extension, or to chosen people">📣 Send sites to…</button>
           <span class="saved" id="siteMonitorSaved" style="display:none;">Saved ✓</span>
         </div>
@@ -3677,6 +3882,7 @@
           </div>
           <div class="btns"><button type="button" class="primary" id="smSendGo">Send</button><button type="button" id="smSendCancel">Cancel</button><span class="hint" id="smSendMsg"></span></div>
         </div>
+        </div></details>
         <div id="siteMonitorStatus" style="margin-top: 16px;" data-long="sites" data-long-rows=".imp-row" data-long-max="12"></div>
         <style>
           #siteMonitorStatus .imp-row { display: flex; align-items: center; gap: 10px; }
@@ -3736,7 +3942,7 @@
           #siteMonitorStatus .sm-checking-banner .sm-spin { color: var(--indigo, #4f46e5); }
           #siteMonitorStatus .sm-wpmsg { margin-top: 4px; }
           #siteMonitorStatus .sm-wpmsg button { margin-left: 4px; }
-          #siteMonitorStatus .sm-stale-banner { display: block; padding: 8px 12px !important; margin: 10px 0 0; border-radius: 8px; border: 1px solid var(--amber, #d97706); background: rgba(217,119,6,.12); color: var(--text) !important; font-weight: 600; line-height: 1.5; }
+          #siteMonitorStatus .sm-stale-banner { display: block; padding: 8px 12px !important; margin: 10px 0 0; border-radius: 8px; border: 1px solid #d97706; background: rgba(217,119,6,.12); color: var(--text) !important; font-weight: 600; line-height: 1.5; }
         </style>
       </div>
     </div>
@@ -3952,7 +4158,7 @@
       <div id="admCalList" class="hint" style="margin:0 0 12px;" data-long="adm-cal" data-long-rows=".adm-cal-item"></div>
       <div class="adm-cal-form">
         <div class="adm-cal-row">
-          <label>What<select id="admCalKind"><option value="event">Event / notice</option><option value="holiday">Holiday</option><option value="wfh">Work from home</option><option value="festival">Festival day (a name, not a day off)</option></select></label>
+          <label>What<select id="admCalKind"><option value="event">Event / notice</option><option value="holiday">Holiday</option><option value="half">Half day (morning worked)</option><option value="wfh">Work from home</option><option value="festival">Festival day (a name, not a day off)</option></select></label>
           <label style="flex:2 1 220px;">Title<input type="text" id="admCalTitle" maxlength="80" placeholder="e.g. Dashain program" /></label>
         </div>
         <div class="adm-cal-row">
@@ -4050,16 +4256,16 @@
     </div>
   </section>
 
-  <section class="panel" data-panel="general">
-  <div class="ins-subnav pg-subnav" role="tablist"><button type="button" role="tab" data-goto="general">General</button><button type="button" role="tab" data-goto="bulk">Bulk edit</button></div>
-  <div class="two-col auto-balance">
+  <section class="panel setp" data-panel="general">
+  <div class="ins-subnav pg-subnav" role="tablist" aria-label="General"><button type="button" role="tab" data-setgo="general:app">App</button><button type="button" role="tab" data-setgo="general:look">Look</button><button type="button" role="tab" data-setgo="general:ranky">Ranky</button><button type="button" role="tab" data-setgo="general:timer">Timer and sound</button><button type="button" role="tab" data-setgo="general:ai">AI and work</button><button type="button" role="tab" data-setgo="general:backup">Backup and sync</button><button type="button" role="tab" data-goto="bulk">Bulk edit</button></div>
+  <div class="set-grid" data-set="app">
   <div class="col">
   <div class="card" id="versionCard">
     <h2>Version and updates</h2>
     <p class="hint" id="versionLine" style="margin:0 0 10px;line-height:1.5;">Checking…</p>
     <div class="checkbox" style="margin:0 0 4px;">
       <input type="checkbox" id="autoUpdate" />
-      <label for="autoUpdate" style="margin:0;">Install updates automatically <span class="hint">- in the background, within a minute or two of a new version being published</span></label>
+      <label for="autoUpdate" style="margin:0;">Install updates automatically <span class="hint">In the background, within a minute or two of a new version being published</span></label>
     </div>
     <p class="hint" id="autoUpdateLine" style="margin:0 0 10px;line-height:1.5;"></p>
     <p class="hint" style="margin:0 0 10px;line-height:1.5;">New versions are published as GitHub Releases. When one is out, a copy that is set up for
@@ -4078,56 +4284,11 @@
     </div>
   </div>
 
-  <div class="card" id="featuresCard">
-    <h2>Features</h2>
-    <div class="checkbox" style="margin-top:0;">
-      <input type="checkbox" id="showPet" />
-      <label for="showPet" style="margin:0;font-weight:400;">Show <b>Ranky, the RankMeTop pet</b> <span class="hint">- the little mascot in the bottom corner: it nudges you about meetings, Slack replies, overdue tasks and the timer, and answers "how do I…" when you click it.</span></label>
-    </div>
-    <div class="checkbox">
-      <input type="checkbox" id="petDesktop" />
-      <label for="petDesktop" style="margin:0;font-weight:400;"><b>Show Ranky on the desktop</b> <span class="hint">- Ranky floats on your screen outside the browser, always on top: drag it anywhere, click it for today's time, right-click for more. Needs the ClickUp Tracker app (0.5.5 or newer) running</span></label>
-    </div>
-    <div class="checkbox">
-      <input type="checkbox" id="rankyOnly" />
-      <label for="rankyOnly" style="margin:0;font-weight:400;"><b>Ranky only (hide the taskbar strip)</b> <span class="hint">- on by default, on Windows, Mac and Linux: the ClickUp Tracker strip stays hidden and Ranky does its job. To see the strip too, untick this, or right-click Ranky (or the tray icon) and tick Show taskbar tracker. The timer shows under Ranky (Stop / Done on hover), and Ranky's window has Chat, Task (description, comments, dates, Stop / Complete) and New task tabs. Needs the ClickUp Tracker app.</span></label>
-    </div>
-    <div class="checkbox">
-      <input type="checkbox" id="petLogo" />
-      <label for="petLogo" style="margin:0;font-weight:400;"><b>RankMeTop logo on Ranky</b> <span class="hint">- the yellow logo on Ranky's chest, in the sidebar and on the desktop. Untick for a plain chest.</span></label>
-    </div>
-    <div class="checkbox">
-      <input type="checkbox" id="petCalm" />
-      <label for="petCalm" style="margin:0;font-weight:400;"><b>Light Ranky</b> <span class="hint">- one click for slow computers or if you just want it plain: Ranky stays still, with no animations, hello, waving or tricks on its own. Only in the extension: the desktop Ranky keeps moving. Chat, tasks, commands, reminders and notices work the same, and you can still play with it.</span></label>
-    </div>
-    <div class="checkbox">
-      <input type="checkbox" id="petNotify" />
-      <label for="petNotify" style="margin:0;font-weight:400;"><b>Desktop Ranky brings my notifications</b> <span class="hint">- while Ranky is on the desktop and the ClickUp Tracker is running, notifications show in Ranky's bubble instead of Chrome pop-ups (click the bubble to open the task). Reminders come in Ranky's bubble with Snooze 10 min and Done. Each one comes once: from Ranky or as a pop-up, never both; when the Tracker is closed or Ranky is hidden, pop-ups take over. Turning notifications off turns Ranky's off too.</span></label>
-    </div>
-    <style>.rk-voice { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; } .rk-vlist { margin-top: 10px; font-size: 12.5px; } .rk-vlist summary { cursor: pointer; color: var(--accent, #2563eb); } #rkVoices { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; margin-top: 8px; max-height: 320px; overflow: auto; }
-    .rk-v { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; } .rk-v.on { border-color: var(--accent, #2563eb); } .rk-v b { flex: 1; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rk-v small { color: var(--muted, #6b7280); white-space: nowrap; } .rk-v button { padding: 2px 8px; font-size: 12px; }
-    #rkStyles { display: inline-flex; flex-wrap: wrap; gap: 6px; } #rkStyles button { padding: 2px 10px; font-size: 12px; }
-    .rk-vrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; font-size: 12.5px; } .rk-vrow select { max-width: 230px; } .rk-vrow input[type=range] { width: 90px; }</style>
-    <div class="rk-voice" id="rkVoice">
-      <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="rankyWake" /><label for="rankyWake" style="margin:0;font-weight:400;"><b>Hi Ranky (hands-free)</b> <span class="hint">- say “Hi Ranky” and ask, without clicking: Ranky answers out loud, then listens a few seconds for a follow-up (“Bye Ranky” ends it). Works while Chrome is open, for the sidebar and the desktop Ranky. Waiting for “Hi Ranky” happens on this computer only: if Chrome can't do that here, it stays off. A question in a language Chrome can't hear on this computer (like Nepali) goes to Chrome's online speech service, only what you say after “Hi Ranky”.</span></label></div>
-      <div class="rk-vrow" style="margin:0 0 6px;"><label for="rankyLang" style="margin:0;font-weight:400;">Ranky's language</label><select id="rankyLang"><option value="">Same as Chrome</option><option value="en-US">English</option><option value="ne-NP">नेपाली (Nepali)</option><option value="hi-IN">हिन्दी (Hindi)</option></select><span class="hint">what you speak to Ranky (🎤 and Hi Ranky); it answers in the language you use</span></div>
-      <div class="hint" id="rankyWakeMsg" style="margin:0 0 8px;" aria-live="polite"></div>
-      <div class="checkbox" style="margin:0;"><input type="checkbox" id="rankyVoice" /><label for="rankyVoice" style="margin:0;font-weight:400;"><b>Ranky talks</b> <span class="hint">- reads its chat answers out loud, in the sidebar and on the desktop</span></label></div>
-      <div class="checkbox" style="margin:4px 0 0;"><input type="checkbox" id="rankyVoiceNotify" /><label for="rankyVoiceNotify" style="margin:0;font-weight:400;">… and says the notifications the desktop Ranky brings</label></div>
-      <div class="rk-vrow"><label for="rkVoiceName">Voice</label><select id="rkVoiceName"></select>
-        <label for="rkPitch">Pitch</label><input type="range" id="rkPitch" min="0.6" max="1.8" step="0.05" />
-        <label for="rkRate">Speed</label><input type="range" id="rkRate" min="0.7" max="1.4" step="0.05" />
-        <button type="button" class="secondary" id="rkTest">▶ Test</button></div>
-      <div class="rk-vrow"><span>Style</span><span id="rkStyles"></span></div>
-      <details class="rk-vlist"><summary>Browse all voices (<span id="rkCount">0</span>): play each one and pick the one you like</summary><div id="rkVoices"></div></details>
-    </div>
-    <div class="checkbox">
-      <input type="checkbox" id="rankySlack" />
-      <label for="rankySlack" style="margin:0;font-weight:400;"><b>Ranky watches Slack</b> <span class="hint">- reads your DMs, your team's channels and your client channels (with your own Slack sign-in, on this computer only), warns you when something comes in about the client you're working on, and answers "What did I miss on Slack?"</span></label>
-    </div>
+  <div class="card" id="extraSecCard">
+    <h2>Extra sections</h2>
     <div class="checkbox">
       <input type="checkbox" id="showAdmin" />
-      <label for="showAdmin" style="margin:0;font-weight:400;">Show <b>Admin tools</b> (publish new versions) <span class="hint">- for whoever maintains this extension. Off for everyone else; it only hides the section, so anyone can turn it on, but publishing still needs your GitHub token.</span></label>
+      <label for="showAdmin" style="margin:0;font-weight:400;">Show <b>Admin tools</b> (publish new versions) <span class="hint">For whoever maintains this extension. Off for everyone else; it only hides the section, so anyone can turn it on, but publishing still needs your GitHub token.</span></label>
     </div>
     <div class="checkbox" id="hubRoleColRow" hidden>
       <input type="checkbox" id="hubRoleCol" />
@@ -4139,45 +4300,216 @@
     </div>
     <div class="checkbox">
       <input type="checkbox" id="showAgentRouter" />
-      <label for="showAgentRouter" style="margin:0;font-weight:400;">Show <b>Agent Router</b> (optional daily-login helper) <span class="hint">- adds its section to the sidebar and the Accounts card to the popup. Turning it off only hides it.</span></label>
+      <label for="showAgentRouter" style="margin:0;font-weight:400;">Show <b>Agent Router</b> (optional daily-login helper) <span class="hint">Adds its section to the sidebar and the Accounts card to the popup. Turning it off only hides it.</span></label>
     </div>
-    <h3 style="margin:14px 0 2px;font-size:13px;">Animations and effects</h3>
+  </div>
+  </div>
+  <div class="col">
+  <div class="card" id="shortcutsCard">
+    <h2>Keyboard shortcuts</h2>
+    <p class="hint" style="margin:0 0 10px;line-height:1.5;">Work with the extension without opening it. Change any of these on your browser's shortcuts page.</p>
+    <div id="shortcutList" class="hint" style="line-height:1.9;"></div>
+    <p class="hint" style="margin:6px 0 0;line-height:1.5;"><b>Esc</b> closes the pop-up or menu on top (newest first), or goes back from a detail page.</p>
+    <div class="btns" style="margin-top:10px;">
+      <button type="button" id="shortcutsChange">Change shortcuts</button>
+    </div>
+  </div>
+
+  <div class="card" id="helpCard">
+    <h2>Help &amp; diagnostics</h2>
+    <p class="hint" style="margin:0 0 10px;line-height:1.5;">Something not working? Click <b>Copy diagnostics</b> and paste it in a message to whoever helps you with
+      the extension. It says what's set up and the last errors, without any passwords, tokens, emails, links or client names.</p>
+    <div class="btns">
+      <button type="button" class="primary" id="diagCopy">Copy diagnostics</button>
+      <button type="button" id="setupShow">Show setup checklist</button>
+    </div>
+    <p class="hint" id="diagMsg" style="margin-top:8px;display:none;"></p>
+  </div>
+  </div>
+  </div>
+
+  <div class="set-grid" data-set="look" hidden>
+  <div class="col">
+  <div class="card" id="appearanceCard">
+    <h2>Appearance</h2>
+    <p class="hint" style="margin:0 0 12px;line-height:1.5;">Light / dark and the ready-made palettes are in the <b>☀</b> button at the top of every page. Here you can make your own palette and choose the background: plain, Task weather (it follows your running task), or your own picture or video - and how solid the cards are over it.</p>
+    <h3 style="font-size:13px;margin:0 0 6px;">Your own palette</h3>
+    <div class="ap-row"><span class="ap-lab">Light</span>
+      <label class="ap-c">Background <input type="color" id="apC_light_bg" /></label>
+      <label class="ap-c">Cards <input type="color" id="apC_light_card" /></label>
+      <label class="ap-c">Accent <input type="color" id="apC_light_accent" /></label>
+      <button type="button" id="apUse_light">Use it</button><button type="button" class="ap-lnk" id="apReset_light">Reset</button></div>
+    <div class="ap-row"><span class="ap-lab">Dark</span>
+      <label class="ap-c">Background <input type="color" id="apC_dark_bg" /></label>
+      <label class="ap-c">Cards <input type="color" id="apC_dark_card" /></label>
+      <label class="ap-c">Accent <input type="color" id="apC_dark_accent" /></label>
+      <button type="button" id="apUse_dark">Use it</button><button type="button" class="ap-lnk" id="apReset_dark">Reset</button></div>
+    <p class="hint" style="margin:4px 0 14px;">Text, borders and lines are worked out from these so everything stays readable; an accent that's too light for white button text is darkened just enough.</p>
+    <h3 style="font-size:13px;margin:0 0 6px;">Background</h3>
+    <div class="ap-scene">
+      <label class="ap-c"><input type="radio" name="apScene" value="weather" /> <span>🌦 <b>Task weather</b> <span class="hint">Follows the running task: snow when it starts, the sun comes out as you near the estimate, perfect weather on it, then clouds, rain and storms past it (and a volcano when it's far past). It's animated, so it uses a little more of the computer.</span></span></label>
+      <label class="ap-c"><input type="radio" name="apScene" value="plain" /> <span><b>Plain</b> <span class="hint">Just the colours (the default)</span></span></label>
+      <label class="ap-c"><input type="radio" name="apScene" value="wall" /> <span>🖼 <b>Your wallpaper</b> <span class="hint">A picture, a moving GIF or a video (below)</span></span></label>
+    </div>
+    <div class="ap-row" data-scene-weather hidden><span class="ap-lab">Preview</span><button type="button" id="apWxPlay" aria-pressed="false" title="Play the whole cycle: the night, clouds rolling in, snow to sun to storms to the volcano, and back to the night">&#9654; Play</button><input type="range" id="apWxPrev" min="0" max="250" step="5" value="0" title="Drag to see each stage: 0% = just started, 100% = on the estimate, 250% = far past it" /><span class="hint" id="apWxPrevTxt">drag to see every stage</span><button type="button" class="ap-lnk" id="apWxLive">Back to the live timer</button></div>
+    <div class="ap-row" data-scene-weather hidden><span class="ap-lab">Strength</span><span class="hint">softer</span><input type="range" id="apWxStrength" min="0" max="100" step="5" value="70" aria-label="Weather strength" title="How strong the weather behind the cards is" /><span class="hint">stronger</span></div>
+    <div class="ap-row" data-scene-any hidden><span class="ap-lab">Cards</span><span class="hint">glassy</span><input type="range" id="apCardSolid" min="0" max="100" step="10" value="50" aria-label="Cards: glassy to solid" title="How see-through the cards are over the weather or your wallpaper" /><span class="hint">solid - slide right if any text is hard to read</span></div>
+    <h3 style="font-size:13px;margin:10px 0 6px;">Wallpaper</h3>
+    <div class="ap-row">
+      <div class="ap-thumb" id="apWallThumb" hidden></div>
+      <button type="button" id="apWallPick">Choose a picture or video…</button>
+      <button type="button" class="ap-lnk" id="apWallRemove" hidden>Remove</button>
+      <input type="file" id="apWallFile" accept="image/*,video/mp4,video/webm" hidden />
+    </div>
+    <div data-wall-on hidden>
+      <div class="ap-row"><span class="ap-lab">Fit</span>
+        <select id="apWallFit" style="width:auto;padding:3px 6px;"><option value="cover">Fill the screen (crops the edges)</option><option value="contain">Show the whole picture</option></select></div>
+      <div class="ap-row"><span class="ap-lab">Dim</span><input type="range" id="apWallDim" min="0" max="85" step="5" /><span class="hint">more = easier to read</span></div>
+      <div class="ap-row"><span class="ap-lab">Blur</span><input type="range" id="apWallBlur" min="0" max="20" step="1" /></div>
+      <div class="checkbox" style="margin:2px 0 4px;"><input type="checkbox" id="apWallGlass" /><label for="apWallGlass" style="margin:0;font-weight:400;">See-through cards</label></div>
+      <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="apWallPopup" /><label for="apWallPopup" style="margin:0;font-weight:400;">Also in the popup and side panel</label></div>
+    </div>
+    <p class="hint" style="margin:6px 0 0;">Any picture works, whatever its size or shape: it's shrunk to fit (at most 2560 px wide). A video (MP4, WebM) or a moving GIF plays muted on a loop (up to 200 MB). Both are kept only on this computer.</p>
+    <p class="hint" id="apMsg" style="margin:6px 0 0;"></p>
+  </div>
+  </div>
+  <div class="col">
+  <div class="card" id="fxCard">
+    <h2>Animations and effects</h2>
     <p class="hint" style="margin:0 0 6px;">Light, but on a slower computer you can turn any of them off. They also switch off when Windows is set to reduce motion.</p>
-    <div class="checkbox"><input type="checkbox" id="fxLiquid" /><label for="fxLiquid" style="margin:0;font-weight:400;">Flowing progress bars <span class="hint">- a soft light moves along the Estimated / Tracked bars (a little faster once a target is met)</span></label></div>
-    <div class="checkbox"><input type="checkbox" id="fxChart" /><label for="fxChart" style="margin:0;font-weight:400;">Animated week chart <span class="hint">- bars grow in, and a day lifts when you point at it</span></label></div>
-    <div class="checkbox"><input type="checkbox" id="fxCount" /><label for="fxCount" style="margin:0;font-weight:400;">Counting numbers <span class="hint">- totals roll up to their new value</span></label></div>
-    <div class="checkbox"><input type="checkbox" id="fxWeather" /><label for="fxWeather" style="margin:0;font-weight:400;">Moving weather <span class="hint">- the Task weather background's snow, rain and clouds move (off = a still picture that still changes with the timer)</span></label></div>
-    <div class="checkbox"><input type="checkbox" id="fxIconRing" /><label for="fxIconRing" style="margin:0;font-weight:400;">Progress ring on the toolbar icon <span class="hint">- fills with today's tracked time against your target; green when it's met</span></label></div>
+    <div class="checkbox"><input type="checkbox" id="fxLiquid" /><label for="fxLiquid" style="margin:0;font-weight:400;">Flowing progress bars <span class="hint">A soft light moves along the Estimated / Tracked bars (a little faster once a target is met)</span></label></div>
+    <div class="checkbox"><input type="checkbox" id="fxChart" /><label for="fxChart" style="margin:0;font-weight:400;">Animated week chart <span class="hint">Bars grow in, and a day lifts when you point at it</span></label></div>
+    <div class="checkbox"><input type="checkbox" id="fxCount" /><label for="fxCount" style="margin:0;font-weight:400;">Counting numbers <span class="hint">Totals roll up to their new value</span></label></div>
+    <div class="checkbox"><input type="checkbox" id="fxWeather" /><label for="fxWeather" style="margin:0;font-weight:400;">Moving weather <span class="hint">The Task weather background's snow, rain and clouds move (off = a still picture that still changes with the timer)</span></label></div>
+    <div class="checkbox"><input type="checkbox" id="fxIconRing" /><label for="fxIconRing" style="margin:0;font-weight:400;">Progress ring on the toolbar icon <span class="hint">Fills with today's tracked time against your target; green when it's met</span></label></div>
     <div class="btns" style="margin-top:6px;"><button type="button" id="fxAllOff">Turn all animations off</button><span class="saved" id="fxMsg" style="display:none;"></span></div>
   </div>
-
-  <div class="card" id="aiCard">
-    <h2>AI</h2>
-    <p class="hint" style="margin-top:0;">Ranky, Descriptions, What's Next, client notices and the task panel's Ask AI use Chrome's built-in AI. Use your own AI key instead for bigger, smarter models (NVIDIA, OpenRouter, Groq, OpenAI or any OpenAI-style service).</p>
-    <div class="ai-pick"><label><input type="radio" name="aiUse" value="chrome" /> Chrome's built-in AI <span class="hint" id="aiNative"></span></label>
-      <label><input type="radio" name="aiUse" value="own" /> My own AI key</label></div>
-    <div id="aiOwnBox" class="ai-own">
-      <div class="ai-row"><label for="aiProv">Provider</label><select id="aiProv"><option value="https://integrate.api.nvidia.com/v1">NVIDIA (build.nvidia.com)</option><option value="https://openrouter.ai/api/v1">OpenRouter</option><option value="https://api.groq.com/openai/v1">Groq</option><option value="https://api.openai.com/v1">OpenAI</option><option value="custom">Other (OpenAI-style URL)</option></select>
-        <input type="url" id="aiBase" placeholder="https://example.com/v1" spellcheck="false" /></div>
-      <div class="ai-row"><label for="aiKey">API key</label><input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="Paste your key" /><button type="button" class="secondary" id="aiKeyShow">Show</button></div>
-      <div class="ai-row"><span class="ai-lbl"></span><button type="button" class="secondary" id="aiLoad">Load models</button><button type="button" class="secondary" id="aiAuto" title="Picks a fast model for everyday work, a smarter one for writing and one that can see pictures, from the loaded list">✨ Pick for me</button></div>
-      <div class="ai-row"><label for="aiModel">Everyday</label><input type="text" id="aiModel" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Fast: Ranky's chat, notices, quick checks" /></div>
-      <div class="ai-row"><label for="aiModelWrite">Writing</label><input type="text" id="aiModelWrite" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Smarter: Descriptions, What's Next, Ask AI (empty = Everyday)" /></div>
-      <div class="ai-row"><label for="aiModelPic">Pictures</label><input type="text" id="aiModelPic" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Sees images: Ask AI with screenshots (empty = Writing)" /><datalist id="aiModels"></datalist></div>
-      <div class="ai-row"><button type="button" id="aiSave">Save</button><button type="button" class="secondary" id="aiTest">▶ Test</button><span class="hint" id="aiMsg" aria-live="polite"></span></div>
-      <p class="hint">Your key stays on this computer: it isn't synced to Drive and isn't in backups. What you ask the AI about (task names, descriptions, comments) is sent to this provider. If the provider fails, Chrome's built-in AI answers instead when this Chrome has it.</p>
-    </div>
-    <style>.ai-pick { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0; } .ai-pick label { font-weight: 400; display: inline-flex; gap: 6px; align-items: center; margin: 0; }
-      .ai-own { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; } .ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; font-size: 12.5px; }
-      .ai-row > label, .ai-lbl { min-width: 64px; margin: 0; } .ai-row select { flex: 1; width: auto; min-width: 200px; margin: 0; } .ai-row input[type=url], .ai-row input[type=password], .ai-row input[type=text] { flex: 1; min-width: 200px; } #aiMsg.err { color: var(--danger, #dc2626); } #aiMsg.ok { color: var(--ok, #16a34a); }
-      .ai-mdl { padding-right: 26px !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 10px center !important; cursor: pointer; }
-      .ai-mdlwrap { position: relative; flex: 1; min-width: 200px; display: flex; } .ai-mdlwrap .ai-mdl { flex: 1; min-width: 0; }
-      .ai-mdllist { position: absolute; z-index: 50; top: calc(100% + 2px); left: 0; right: 0; max-height: 260px; overflow-y: auto; background: var(--card, #fff); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 4px 0; }
-      .ai-mdllist button { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit; padding: 5px 10px; font-size: 12.5px; border-radius: 0; box-shadow: none; margin: 0; cursor: pointer; }
-      .ai-mdllist button:hover, .ai-mdllist button.on { background: var(--bg2, rgba(127,127,127,.15)); }
-      .ai-mdllist small { display: block; padding: 6px 10px; color: var(--muted); }</style>
+  </div>
   </div>
 
+  <div class="set-grid" data-set="ranky" hidden>
+  <div class="col">
+  <div class="card" id="featuresCard">
+    <h2>Ranky</h2>
+    <div class="checkbox" style="margin-top:0;">
+      <input type="checkbox" id="showPet" />
+      <label for="showPet" style="margin:0;font-weight:400;">Show <b>Ranky, the RankMeTop pet</b> <span class="hint">The little mascot in the bottom corner: it nudges you about meetings, Slack replies, overdue tasks and the timer, and answers "how do I…" when you click it.</span></label>
+    </div>
+    <div class="checkbox">
+      <input type="checkbox" id="petDesktop" />
+      <label for="petDesktop" style="margin:0;font-weight:400;"><b>Show Ranky on the desktop</b> <span class="hint">Ranky floats on your screen outside the browser, always on top: drag it anywhere, click it for today's time, right-click for more. Needs the ClickUp Tracker app (0.5.5 or newer) running</span></label>
+    </div>
+    <div class="checkbox">
+      <input type="checkbox" id="rankyOnly" />
+      <label for="rankyOnly" style="margin:0;font-weight:400;"><b>Ranky only (hide the taskbar strip)</b> <span class="hint">On by default, on Windows, Mac and Linux: the ClickUp Tracker strip stays hidden and Ranky does its job. To see the strip too, untick this, or right-click Ranky (or the tray icon) and tick Show taskbar tracker. The timer shows under Ranky (Stop / Done on hover), and Ranky's window has Chat, Task (description, comments, dates, Stop / Complete) and New task tabs. Needs the ClickUp Tracker app.</span></label>
+    </div>
+    <div class="checkbox">
+      <input type="checkbox" id="petLogo" />
+      <label for="petLogo" style="margin:0;font-weight:400;"><b>RankMeTop logo on Ranky</b> <span class="hint">The yellow logo on Ranky's chest, in the sidebar and on the desktop. Untick for a plain chest.</span></label>
+    </div>
+    <div class="checkbox">
+      <input type="checkbox" id="petCalm" />
+      <label for="petCalm" style="margin:0;font-weight:400;"><b>Light Ranky</b> <span class="hint">One click for slow computers or if you just want it plain: Ranky stays still, with no animations, hello, waving or tricks on its own. Only in the extension: the desktop Ranky keeps moving. Chat, tasks, commands, reminders and notices work the same, and you can still play with it.</span></label>
+    </div>
+    <div class="checkbox">
+      <input type="checkbox" id="petNotify" />
+      <label for="petNotify" style="margin:0;font-weight:400;"><b>Desktop Ranky brings my notifications</b> <span class="hint">While Ranky is on the desktop and the ClickUp Tracker is running, notifications show in Ranky's bubble instead of Chrome pop-ups (click the bubble to open the task). Reminders come in Ranky's bubble with Snooze 10 min and Done. Each one comes once: from Ranky or as a pop-up, never both; when the Tracker is closed or Ranky is hidden, pop-ups take over. Turning notifications off turns Ranky's off too.</span></label>
+    </div>
+    <div class="checkbox">
+      <input type="checkbox" id="rankySlack" />
+      <label for="rankySlack" style="margin:0;font-weight:400;"><b>Ranky watches Slack</b> <span class="hint">Reads your DMs, your team's channels and your client channels (with your own Slack sign-in, on this computer only), warns you when something comes in about the client you're working on, and answers "What did I miss on Slack?"</span></label>
+    </div>
+  </div>
+  </div>
+  <div class="col">
+  <div class="card" id="rankyVoiceCard">
+    <h2>Ranky's voice</h2>
+    <style>.rk-voice { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; } .rk-vlist { margin-top: 10px; font-size: 12.5px; } .rk-vlist summary { cursor: pointer; color: var(--accent, #2563eb); } #rkVoices { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; margin-top: 8px; max-height: 320px; overflow: auto; }
+    .rk-v { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; } .rk-v.on { border-color: var(--accent, #2563eb); } .rk-v b { flex: 1; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rk-v small { color: var(--muted, #6b7280); white-space: nowrap; } .rk-v button { padding: 2px 8px; font-size: 12px; }
+    #rkStyles { display: inline-flex; flex-wrap: wrap; gap: 6px; } #rkStyles button { padding: 2px 10px; font-size: 12px; }
+    .rk-vrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; font-size: 12.5px; } .rk-vrow select { max-width: 230px; } .rk-vrow input[type=range] { width: 90px; }</style>
+    <div class="rk-voice" id="rkVoice">
+      <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="rankyWake" /><label for="rankyWake" style="margin:0;font-weight:400;"><b>Hi Ranky (hands-free)</b> <span class="hint">Say “Hi Ranky” and ask, without clicking: Ranky answers out loud, then listens a few seconds for a follow-up (“Bye Ranky” ends it). Works while Chrome is open, for the sidebar and the desktop Ranky. Waiting for “Hi Ranky” happens on this computer only: if Chrome can't do that here, it stays off. A question in a language Chrome can't hear on this computer (like Nepali) goes to Chrome's online speech service, only what you say after “Hi Ranky”.</span></label></div>
+      <div class="rk-vrow" style="margin:0 0 6px;"><label for="rankyLang" style="margin:0;font-weight:400;">Ranky's language</label><select id="rankyLang"><option value="">Same as Chrome</option><option value="en-US">English</option><option value="ne-NP">नेपाली (Nepali)</option><option value="hi-IN">हिन्दी (Hindi)</option></select><span class="hint">what you speak to Ranky (🎤 and Hi Ranky); it answers in the language you use</span></div>
+      <div class="hint" id="rankyWakeMsg" style="margin:0 0 8px;" aria-live="polite"></div>
+      <div class="checkbox" style="margin:0;"><input type="checkbox" id="rankyVoice" /><label for="rankyVoice" style="margin:0;font-weight:400;"><b>Ranky talks</b> <span class="hint">Reads its chat answers out loud, in the sidebar and on the desktop</span></label></div>
+      <div class="checkbox" style="margin:4px 0 0;"><input type="checkbox" id="rankyVoiceNotify" /><label for="rankyVoiceNotify" style="margin:0;font-weight:400;">… and says the notifications the desktop Ranky brings</label></div>
+      <div class="rk-vrow"><label for="rkVoiceName">Voice</label><select id="rkVoiceName"></select>
+        <label for="rkPitch">Pitch</label><input type="range" id="rkPitch" min="0.6" max="1.8" step="0.05" />
+        <label for="rkRate">Speed</label><input type="range" id="rkRate" min="0.7" max="1.4" step="0.05" />
+        <button type="button" class="secondary" id="rkTest">▶ Test</button></div>
+      <div class="rk-vrow"><span>Style</span><span id="rkStyles"></span></div>
+      <details class="rk-vlist"><summary>Browse all voices (<span id="rkCount">0</span>): play each one and pick the one you like</summary><div id="rkVoices"></div></details>
+    </div>
+  </div>
+  </div>
+  </div>
+
+  <div class="set-grid" data-set="timer" hidden>
+  <div class="col">
+  <div class="card" id="floatCard">
+    <h2>Floating tracker</h2>
+    <div class="desk-place">
+      <label for="timerPlace" style="margin:0;font-weight:600;">Where the timer shows</label>
+      <select id="timerPlace" style="width:auto;padding:3px 6px;">
+        <option value="float">Floating window</option>
+        <option value="taskbar">Taskbar (the ClickUp Tracker app)</option>
+        <option value="both">Both</option>
+        <option value="off">Neither</option>
+      </select>
+    </div>
+    <p class="hint" id="deskStatus" style="margin:4px 0 8px;"></p>
+    <div class="desk-pick" id="deskPick">
+      <div class="desk-opt first" id="deskOptRust">
+        <div class="desk-opt-h"><b>Rust version</b><span class="desk-tag">Recommended</span><span class="desk-tag on" id="deskOnRust" hidden>You have this one</span></div>
+        <p>For every computer, slow ones too: uses the least memory and processor. A small download (1 to 4 MB).</p>
+        <ul><li id="deskRustWhere">Timer in the taskbar with Stop and Done</li><li id="deskRustRanky">Ranky with your looks, notices, voice and chat</li><li id="deskRustTasks">Task, New task and client folders</li><li>Updates itself</li><li class="no" id="deskRustNo">No “Hi Ranky”, dances or glow</li></ul>
+        <button type="button" class="primary" id="deskGetRust">Get the Rust version</button>
+      </div>
+      <div class="desk-opt" id="deskOptFull">
+        <div class="desk-opt-h"><b>Electron version</b><span class="desk-tag on" id="deskOnFull" hidden>You have this one</span></div>
+        <p id="deskFullTxt">For a fast computer, if you want every extra. Uses much more memory and processor. A download of about 90 MB.</p>
+        <ul><li id="deskFullAll">Everything in the Rust version</li><li>Say “Hi Ranky” and ask out loud</li><li>Dances, waves and glow</li><li id="deskFullUpd">Updates itself</li></ul>
+        <button type="button" id="deskGet">Get the Electron version</button>
+      </div>
+    </div>
+    <p class="hint" id="deskPickNote" style="margin:0 0 12px;"></p>
+    <details class="set-more" id="deskInstallHelp" style="margin:0 0 12px;"><summary>How to install it (Windows says &ldquo;Windows protected your PC&rdquo;?)</summary><div>
+      <ol style="margin:6px 0 0;padding-left:20px;line-height:1.55;">
+        <li>Open the downloaded file: <b>ClickUp-Tracker-Light-Setup.exe</b> (Rust) or <b>ClickUp-Tracker-Setup.exe</b> (Electron).</li>
+        <li>If Windows shows <b>Windows protected your PC</b>, click <b>More info</b>. The app is safe; it just isn&rsquo;t signed with a paid certificate.<br><img src="icons/install-more-info.png" alt="Windows protected your PC, with More info circled" width="531" height="488" style="max-width:360px;width:100%;height:auto;border-radius:8px;margin:6px 0;"></li>
+        <li>Click <b>Run anyway</b>. It installs by itself and the timer appears on your taskbar.<br><img src="icons/install-run-anyway.png" alt="The same window with Run anyway circled" width="527" height="492" style="max-width:360px;width:100%;height:auto;border-radius:8px;margin:6px 0;"></li>
+        <li>On a Mac: open the .zip (Rust) or .dmg (Electron), drag the app to Applications and open it. If the Mac stops it, click Done, then allow it once (System Settings &rsaquo; Privacy &amp; Security &rsaquo; <b>Open Anyway</b>).</li>
+      </ol></div></details>
+    <p class="hint" style="margin:0 0 10px;line-height:1.5;">A small window that stays on top of every app, showing the task you're tracking, how close it is to the
+      estimate, and a face that goes from sad to happy as you reach it (and grumpy once you go over). It opens by itself when you start a task
+      in the dashboard or the side panel, or with <b>&#10697; Float</b> in the Tracking now bar, or the button below. It stays open as long as the
+      page it was opened from (the dashboard tab or the side panel); from the toolbar popup it uses a small pinned tab instead.</p>
+    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatTracker" /><label for="floatTracker" style="margin:0;font-weight:400;">Show the Float button</label></div>
+    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatAutoOpen" /><label for="floatAutoOpen" style="margin:0;font-weight:400;">Open it by itself when I start a task in the dashboard or the side panel</label></div>
+    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatAutoAnywhere" /><label for="floatAutoAnywhere" style="margin:0;font-weight:400;">Also open it when a timer starts anywhere else <span class="hint">The toolbar popup, ClickUp itself or the keyboard shortcut. Chrome shows a "started debugging this browser" bar for a moment while it does, because that is the only way Chrome lets an extension open it without your click.</span></label></div>
+    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatHover" /><label for="floatHover" style="margin:0;font-weight:400;">Show the full view when I point at it <span class="hint">Off: click it to switch</span></label></div>
+    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatToday" /><label for="floatToday" style="margin:0;font-weight:400;">Show today's total</label></div>
+    <div class="checkbox" style="margin:6px 0 4px;align-items:center;"><label for="floatSize" style="margin:0;font-weight:400;">Size</label>
+      <select id="floatSize" style="width:auto;padding:3px 6px;"><option value="normal">Normal</option><option value="compact">Compact (covers less of the screen)</option><option value="slim">Slim strip - one line, to rest right on top of the taskbar</option></select>
+      <span class="hint">Takes effect the next time you open the tracker</span></div>
+    <div class="checkbox" style="margin:6px 0 4px;align-items:center;"><label for="floatStyle" style="margin:0;font-weight:400;">Strip style</label>
+      <select id="floatStyle" style="width:auto;padding:3px 6px;">
+        <option value="B">Battery - two cells with the time inside</option>
+        <option value="L">Task | Today - two halves, each a label over a bar</option>
+        <option value="F">Two thin bars, both times on the right</option>
+        <option value="H">Two small rings</option>
+        <option value="J">Lines along the top and bottom edges</option>
+      </select>
+      <span class="hint">The slim floating timer and the taskbar timer</span></div>
+    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatAnim" /><label for="floatAnim" style="margin:0;font-weight:400;">Animate the bars (a flowing shine, bubbles in the batteries)</label></div>
+    <div class="btns" style="margin-top:10px;">
+      <button type="button" id="floatNow">Float it now</button>
+    </div>
+    <p class="hint" id="floatUnsupported" style="margin:8px 0 0;display:none;">This browser can't show floating windows. Use Chrome or Edge 116 or newer.</p>
+  </div>
+  </div>
+  <div class="col">
   <div class="card" id="generalCard">
     <h2>Notifications and sound</h2>
     <div class="checkbox">
@@ -4250,41 +4582,67 @@
       <span class="saved" id="settingsSaved2" style="display:none;">Saved ✓</span>
     </div>
   </div>
+  </div>
+  </div>
 
-  <div class="card" id="backupCard">
-    <h2>Backup &amp; restore</h2>
-    <p class="hint" style="margin:0 0 10px;line-height:1.5;">
-      Move your accounts to another browser or computer without retyping them.
-      The backup file includes each account's <b>password and TOTP secret</b>, so
-      it is protected with a passphrase you choose. <b>The passphrase is never
-      stored</b> - if you forget it, the file can't be opened. Keep the file
-      somewhere safe.
-    </p>
-    <div class="row">
-      <div>
-        <label>Passphrase <span class="hint">- at least 6 characters</span></label>
-        <div class="pw-wrap">
-          <input type="password" id="backupPass" autocomplete="new-password" placeholder="Used to lock/unlock the file" />
-          <button type="button" class="pw-toggle" data-target="backupPass" aria-label="Show passphrase" title="Show / hide">👁</button>
-        </div>
-      </div>
+  <div class="set-grid" data-set="ai" hidden>
+  <div class="col">
+  <div class="card" id="aiCard">
+    <h2>AI</h2>
+    <p class="hint" style="margin-top:0;">Ranky, Descriptions, What's Next, client notices and the task panel's Ask AI use Chrome's built-in AI. Use your own AI key instead for bigger, smarter models (NVIDIA, OpenRouter, Groq, OpenAI or any OpenAI-style service).</p>
+    <div class="ai-pick"><label><input type="radio" name="aiUse" value="chrome" /> Chrome's built-in AI <span class="hint" id="aiNative"></span></label>
+      <label><input type="radio" name="aiUse" value="own" /> My own AI key</label></div>
+    <div id="aiOwnBox" class="ai-own">
+      <div class="ai-row"><label for="aiProv">Provider</label><select id="aiProv"><option value="https://integrate.api.nvidia.com/v1">NVIDIA (build.nvidia.com)</option><option value="https://openrouter.ai/api/v1">OpenRouter</option><option value="https://api.groq.com/openai/v1">Groq</option><option value="https://api.openai.com/v1">OpenAI</option><option value="custom">Other (OpenAI-style URL)</option></select>
+        <input type="url" id="aiBase" placeholder="https://example.com/v1" spellcheck="false" /></div>
+      <div class="ai-row"><label for="aiKey">API key</label><input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="Paste your key" /><button type="button" class="secondary" id="aiKeyShow">Show</button></div>
+      <div class="ai-row"><span class="ai-lbl"></span><button type="button" class="secondary" id="aiLoad">Load models</button><button type="button" class="secondary" id="aiAuto" title="Picks a fast model for everyday work, a smarter one for writing and one that can see pictures, from the loaded list">✨ Pick for me</button></div>
+      <div class="ai-row"><label for="aiModel">Everyday</label><input type="text" id="aiModel" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Fast: Ranky's chat, notices, quick checks" /></div>
+      <div class="ai-row"><label for="aiModelWrite">Writing</label><input type="text" id="aiModelWrite" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Smarter: Descriptions, What's Next, Ask AI (empty = Everyday)" /></div>
+      <div class="ai-row"><label for="aiModelPic">Pictures</label><input type="text" id="aiModelPic" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Sees images: Ask AI with screenshots (empty = Writing)" /><datalist id="aiModels"></datalist></div>
+      <div class="ai-row"><button type="button" id="aiSave">Save</button><button type="button" class="secondary" id="aiTest">▶ Test</button><span class="hint" id="aiMsg" aria-live="polite"></span></div>
+      <p class="hint">Your key stays on this computer: it isn't synced to Drive and isn't in backups. What you ask the AI about (task names, descriptions, comments) is sent to this provider. If the provider fails, Chrome's built-in AI answers instead when this Chrome has it.</p>
     </div>
-    <div class="btns">
-      <button class="primary" id="exportBtn">Export backup…</button>
-    </div>
+    <style>.ai-pick { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0; } .ai-pick label { font-weight: 400; display: inline-flex; gap: 6px; align-items: center; margin: 0; }
+      .ai-own { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; } .ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; font-size: 12.5px; }
+      .ai-row > label, .ai-lbl { min-width: 64px; margin: 0; } .ai-row select { flex: 1; width: auto; min-width: 200px; margin: 0; } .ai-row input[type=url], .ai-row input[type=password], .ai-row input[type=text] { flex: 1; min-width: 200px; } #aiMsg.err { color: var(--danger, #dc2626); } #aiMsg.ok { color: var(--ok, #16a34a); }
+      .ai-mdl { padding-right: 26px !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 10px center !important; cursor: pointer; }
+      .ai-mdlwrap { position: relative; flex: 1; min-width: 200px; display: flex; } .ai-mdlwrap .ai-mdl { flex: 1; min-width: 0; }
+      .ai-mdllist { position: absolute; z-index: 50; top: calc(100% + 2px); left: 0; right: 0; max-height: 260px; overflow-y: auto; background: var(--card, #fff); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 4px 0; }
+      .ai-mdllist button { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit; padding: 5px 10px; font-size: 12.5px; border-radius: 0; box-shadow: none; margin: 0; cursor: pointer; }
+      .ai-mdllist button:hover, .ai-mdllist button.on { background: var(--bg2, rgba(127,127,127,.15)); }
+      .ai-mdllist small { display: block; padding: 6px 10px; color: var(--muted); }</style>
+  </div>
 
-    <label style="margin-top:16px;">Restore from a backup file</label>
-    <input type="file" id="importFile" accept="application/json,.json" style="font-size:12.5px;" />
-    <div class="checkbox">
-      <input type="checkbox" id="importReplace" />
-      <label for="importReplace" style="margin:0;font-weight:400;">Replace all current accounts <span class="hint">- otherwise merge (add new, update matching)</span></label>
+  <div class="card" id="myPauseCard">
+    <h2>Paused clients</h2>
+    <p class="hint" style="margin:0 0 10px;line-height:1.55;">A client who has stopped working with us for now: their tasks are struck through with a <b>⏸ Paused</b> pill, ▶ Start asks before tracking, and their unfinished tasks are left out of your estimate totals. The team's list comes from the admin; you can resume any of them just for yourself, or pause a client yourself. (Clicking a ⏸ pill on a task also shows that client as usual again.)</p>
+    <div id="myPauseList" style="margin:0 0 12px;"></div>
+    <div class="adm-pause-form">
+      <input type="text" id="myPauseName" list="myPauseNames" placeholder="Client (type to find)" autocomplete="off" />
+      <datalist id="myPauseNames"></datalist>
+      <input type="text" id="myPauseNote" maxlength="140" placeholder="Note (optional)" />
+      <button type="button" id="myPauseAdd">Pause for me</button>
     </div>
-    <div class="btns">
-      <button id="importBtn">Restore backup</button>
-      <span class="saved" id="backupMsg" style="display:none;"></span>
+    <div class="hint" id="myPauseMsg" style="margin-top:6px;"></div>
+  </div>
+  </div>
+  <div class="col">
+  <div class="card" id="reportRulesCard">
+    <h2>Report rules</h2>
+    <p class="hint" style="margin:0 0 8px;line-height:1.5;">For a task whose name has "report" in it (Monthly Report, Monthly Reporting, Technical Monthly Report...), Copy for AI, Explain this task and Plan with AI add these rules under "Reporting rules". <code>&lt;Client&gt;</code> becomes the task's client. Paste your rules here (it starts empty; empty adds nothing). It's a copy of the rules in your reports folder - it doesn't update by itself, so change it here when the rules there change.</p>
+    <textarea id="reportRulesText" rows="8" spellcheck="false" placeholder="Paste your report rules here, e.g.&#10;- Show changes as counts, never percentages.&#10;- New client or missing data: ask, don't guess." style="width:100%;box-sizing:border-box;font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;"></textarea>
+    <div style="margin-top:6px;"><span class="hint" id="reportRulesMsg"></span></div>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px;"><input type="checkbox" id="reportSplitOn" style="margin-top:3px;"><span><b>Monthly report tasks: Make my own task</b><br><span class="hint">On a monthly report task you share with others, the task's details get a <b>✂ Make my own task</b> button: one click makes your own task in the same List (on you, due the Friday of that week, the main task's <code>File:</code> line), relates it to the main task, takes you off the main task and leaves the comment below there. Off: nobody sees it.</span></span></label>
+    <div id="reportSplitBox" style="display:none;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;margin-top:8px;font-size:12.5px;">
+      <span>Your task's name</span><input type="text" id="reportSplitName" maxlength="200" placeholder="Technical Monthly Report">
+      <span>Comment on the main task</span><input type="text" id="reportSplitComment" maxlength="500">
     </div>
   </div>
   </div>
+  </div>
+
+  <div class="set-grid" data-set="backup" hidden>
   <div class="col">
   <div class="card" id="driveSyncCard">
     <h2>Drive Sync</h2>
@@ -4306,7 +4664,7 @@
     <div class="hint" id="optLastSyncLine" style="margin-top:8px;display:none;"></div>
     <div class="checkbox" style="margin-top:12px;">
       <input type="checkbox" id="syncEverything" />
-      <label for="syncEverything" style="margin:0;"><b>Sync everything with my other computers</b> <span class="hint">- office and home laptop: turn it on on both (same Google account). Also keeps your history, the files saved here and your <b>client folders</b> the same on both, through <b>My Drive › Personal ClickUp Manager › Clients</b> (needs the ClickUp Tracker app on both). Deleting a file on one leaves it on the other; one changed on both is kept twice.</span></label>
+      <label for="syncEverything" style="margin:0;"><b>Sync everything with my other computers</b> <span class="hint">Office and home laptop: turn it on on both (same Google account). Also keeps your history, the files saved here and your <b>client folders</b> the same on both, through <b>My Drive › Personal ClickUp Manager › Clients</b> (needs the ClickUp Tracker app on both). Deleting a file on one leaves it on the other; one changed on both is kept twice.</span></label>
     </div>
     <div class="hint" id="syncAllLine" style="margin:4px 0 0 26px;"></div>
     <div class="drive2-alert" id="driveMovedNotice" style="display:none;"></div>
@@ -4339,156 +4697,40 @@
       </div>
     </details>
   </div>
-
-  <div class="card" id="myPauseCard">
-    <h2>Paused clients</h2>
-    <p class="hint" style="margin:0 0 10px;line-height:1.55;">A client who has stopped working with us for now: their tasks are struck through with a <b>⏸ Paused</b> pill, ▶ Start asks before tracking, and their unfinished tasks are left out of your estimate totals. The team's list comes from the admin; you can resume any of them just for yourself, or pause a client yourself. (Clicking a ⏸ pill on a task also shows that client as usual again.)</p>
-    <div id="myPauseList" style="margin:0 0 12px;"></div>
-    <div class="adm-pause-form">
-      <input type="text" id="myPauseName" list="myPauseNames" placeholder="Client (type to find)" autocomplete="off" />
-      <datalist id="myPauseNames"></datalist>
-      <input type="text" id="myPauseNote" maxlength="140" placeholder="Note (optional)" />
-      <button type="button" id="myPauseAdd">Pause for me</button>
-    </div>
-    <div class="hint" id="myPauseMsg" style="margin-top:6px;"></div>
   </div>
-
-  <div class="card" id="reportRulesCard">
-    <h2>Report rules</h2>
-    <p class="hint" style="margin:0 0 8px;line-height:1.5;">For a task whose name has "report" in it (Monthly Report, Monthly Reporting, Technical Monthly Report...), Copy for AI, Explain this task and Plan with AI add these rules under "Reporting rules". <code>&lt;Client&gt;</code> becomes the task's client. Paste your rules here (it starts empty; empty adds nothing). It's a copy of the rules in your reports folder - it doesn't update by itself, so change it here when the rules there change.</p>
-    <textarea id="reportRulesText" rows="8" spellcheck="false" placeholder="Paste your report rules here, e.g.&#10;- Show changes as counts, never percentages.&#10;- New client or missing data: ask, don't guess." style="width:100%;box-sizing:border-box;font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;"></textarea>
-    <div style="margin-top:6px;"><span class="hint" id="reportRulesMsg"></span></div>
-    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px;"><input type="checkbox" id="reportSplitOn" style="margin-top:3px;"><span><b>Monthly report tasks: Make my own task</b><br><span class="hint">On a monthly report task you share with others, the task's details get a <b>✂ Make my own task</b> button: one click makes your own task in the same List (on you, due the Friday of that week, the main task's <code>File:</code> line), relates it to the main task, takes you off the main task and leaves the comment below there. Off: nobody sees it.</span></span></label>
-    <div id="reportSplitBox" style="display:none;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;margin-top:8px;font-size:12.5px;">
-      <span>Your task's name</span><input type="text" id="reportSplitName" maxlength="200" placeholder="Technical Monthly Report">
-      <span>Comment on the main task</span><input type="text" id="reportSplitComment" maxlength="500">
-    </div>
-  </div>
-
-  <div class="card" id="appearanceCard">
-    <h2>Appearance</h2>
-    <p class="hint" style="margin:0 0 12px;line-height:1.5;">Light / dark and the ready-made palettes are in the <b>☀</b> button at the top of every page. Here you can make your own palette and choose the background: plain, Task weather (it follows your running task), or your own picture or video - and how solid the cards are over it.</p>
-    <h3 style="font-size:13px;margin:0 0 6px;">Your own palette</h3>
-    <div class="ap-row"><span class="ap-lab">Light</span>
-      <label class="ap-c">Background <input type="color" id="apC_light_bg" /></label>
-      <label class="ap-c">Cards <input type="color" id="apC_light_card" /></label>
-      <label class="ap-c">Accent <input type="color" id="apC_light_accent" /></label>
-      <button type="button" id="apUse_light">Use it</button><button type="button" class="ap-lnk" id="apReset_light">Reset</button></div>
-    <div class="ap-row"><span class="ap-lab">Dark</span>
-      <label class="ap-c">Background <input type="color" id="apC_dark_bg" /></label>
-      <label class="ap-c">Cards <input type="color" id="apC_dark_card" /></label>
-      <label class="ap-c">Accent <input type="color" id="apC_dark_accent" /></label>
-      <button type="button" id="apUse_dark">Use it</button><button type="button" class="ap-lnk" id="apReset_dark">Reset</button></div>
-    <p class="hint" style="margin:4px 0 14px;">Text, borders and lines are worked out from these so everything stays readable; an accent that's too light for white button text is darkened just enough.</p>
-    <h3 style="font-size:13px;margin:0 0 6px;">Background</h3>
-    <div class="ap-scene">
-      <label class="ap-c"><input type="radio" name="apScene" value="weather" /> <span>🌦 <b>Task weather</b> <span class="hint">- follows the running task: snow when it starts, the sun comes out as you near the estimate, perfect weather on it, then clouds, rain and storms past it (and a volcano when it's far past). It's animated, so it uses a little more of the computer.</span></span></label>
-      <label class="ap-c"><input type="radio" name="apScene" value="plain" /> <span><b>Plain</b> <span class="hint">- just the colours (the default)</span></span></label>
-      <label class="ap-c"><input type="radio" name="apScene" value="wall" /> <span>🖼 <b>Your wallpaper</b> <span class="hint">- a picture, a moving GIF or a video (below)</span></span></label>
-    </div>
-    <div class="ap-row" data-scene-weather hidden><span class="ap-lab">Preview</span><button type="button" id="apWxPlay" aria-pressed="false" title="Play the whole cycle: the night, clouds rolling in, snow to sun to storms to the volcano, and back to the night">&#9654; Play</button><input type="range" id="apWxPrev" min="0" max="250" step="5" value="0" title="Drag to see each stage: 0% = just started, 100% = on the estimate, 250% = far past it" /><span class="hint" id="apWxPrevTxt">drag to see every stage</span><button type="button" class="ap-lnk" id="apWxLive">Back to the live timer</button></div>
-    <div class="ap-row" data-scene-weather hidden><span class="ap-lab">Strength</span><span class="hint">softer</span><input type="range" id="apWxStrength" min="0" max="100" step="5" value="70" aria-label="Weather strength" title="How strong the weather behind the cards is" /><span class="hint">stronger</span></div>
-    <div class="ap-row" data-scene-any hidden><span class="ap-lab">Cards</span><span class="hint">glassy</span><input type="range" id="apCardSolid" min="0" max="100" step="10" value="50" aria-label="Cards: glassy to solid" title="How see-through the cards are over the weather or your wallpaper" /><span class="hint">solid - slide right if any text is hard to read</span></div>
-    <h3 style="font-size:13px;margin:10px 0 6px;">Wallpaper</h3>
-    <div class="ap-row">
-      <div class="ap-thumb" id="apWallThumb" hidden></div>
-      <button type="button" id="apWallPick">Choose a picture or video…</button>
-      <button type="button" class="ap-lnk" id="apWallRemove" hidden>Remove</button>
-      <input type="file" id="apWallFile" accept="image/*,video/mp4,video/webm" hidden />
-    </div>
-    <div data-wall-on hidden>
-      <div class="ap-row"><span class="ap-lab">Fit</span>
-        <select id="apWallFit" style="width:auto;padding:3px 6px;"><option value="cover">Fill the screen (crops the edges)</option><option value="contain">Show the whole picture</option></select></div>
-      <div class="ap-row"><span class="ap-lab">Dim</span><input type="range" id="apWallDim" min="0" max="85" step="5" /><span class="hint">more = easier to read</span></div>
-      <div class="ap-row"><span class="ap-lab">Blur</span><input type="range" id="apWallBlur" min="0" max="20" step="1" /></div>
-      <div class="checkbox" style="margin:2px 0 4px;"><input type="checkbox" id="apWallGlass" /><label for="apWallGlass" style="margin:0;font-weight:400;">See-through cards</label></div>
-      <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="apWallPopup" /><label for="apWallPopup" style="margin:0;font-weight:400;">Also in the popup and side panel</label></div>
-    </div>
-    <p class="hint" style="margin:6px 0 0;">Any picture works, whatever its size or shape: it's shrunk to fit (at most 2560 px wide). A video (MP4, WebM) or a moving GIF plays muted on a loop (up to 200 MB). Both are kept only on this computer.</p>
-    <p class="hint" id="apMsg" style="margin:6px 0 0;"></p>
-  </div>
-
-  <div class="card" id="floatCard">
-    <h2>Floating tracker</h2>
-    <div class="desk-place">
-      <label for="timerPlace" style="margin:0;font-weight:600;">Where the timer shows</label>
-      <select id="timerPlace" style="width:auto;padding:3px 6px;">
-        <option value="float">Floating window</option>
-        <option value="taskbar">Taskbar (the ClickUp Tracker app)</option>
-        <option value="both">Both</option>
-        <option value="off">Neither</option>
-      </select>
-    </div>
-    <p class="hint" id="deskStatus" style="margin:4px 0 8px;"></p>
-    <div class="desk-pick" id="deskPick">
-      <div class="desk-opt first" id="deskOptRust">
-        <div class="desk-opt-h"><b>Rust version</b><span class="desk-tag">Recommended</span><span class="desk-tag on" id="deskOnRust" hidden>You have this one</span></div>
-        <p>For every computer, slow ones too: uses the least memory and processor. A small download (1 to 4 MB).</p>
-        <ul><li id="deskRustWhere">Timer in the taskbar with Stop and Done</li><li id="deskRustRanky">Ranky with your looks, notices, voice and chat</li><li id="deskRustTasks">Task, New task and client folders</li><li>Updates itself</li><li class="no" id="deskRustNo">No “Hi Ranky”, dances or glow</li></ul>
-        <button type="button" class="primary" id="deskGetRust">Get the Rust version</button>
-      </div>
-      <div class="desk-opt" id="deskOptFull">
-        <div class="desk-opt-h"><b>Electron version</b><span class="desk-tag on" id="deskOnFull" hidden>You have this one</span></div>
-        <p id="deskFullTxt">For a fast computer, if you want every extra. Uses much more memory and processor. A download of about 90 MB.</p>
-        <ul><li id="deskFullAll">Everything in the Rust version</li><li>Say “Hi Ranky” and ask out loud</li><li>Dances, waves and glow</li><li id="deskFullUpd">Updates itself</li></ul>
-        <button type="button" id="deskGet">Get the Electron version</button>
+  <div class="col">
+  <div class="card" id="backupCard">
+    <h2>Backup &amp; restore</h2>
+    <p class="hint" style="margin:0 0 10px;line-height:1.5;">
+      Move your accounts to another browser or computer without retyping them.
+      The backup file includes each account's <b>password and TOTP secret</b>, so
+      it is protected with a passphrase you choose. <b>The passphrase is never
+      stored</b> - if you forget it, the file can't be opened. Keep the file
+      somewhere safe.
+    </p>
+    <div class="row">
+      <div>
+        <label>Passphrase <span class="hint">- at least 6 characters</span></label>
+        <div class="pw-wrap">
+          <input type="password" id="backupPass" autocomplete="new-password" placeholder="Used to lock/unlock the file" />
+          <button type="button" class="pw-toggle" data-target="backupPass" aria-label="Show passphrase" title="Show / hide">👁</button>
+        </div>
       </div>
     </div>
-    <p class="hint" id="deskPickNote" style="margin:0 0 12px;"></p>
-    <details class="set-more" id="deskInstallHelp" style="margin:0 0 12px;"><summary>How to install it (Windows says &ldquo;Windows protected your PC&rdquo;?)</summary><div>
-      <ol style="margin:6px 0 0;padding-left:20px;line-height:1.55;">
-        <li>Open the downloaded file: <b>ClickUp-Tracker-Light-Setup.exe</b> (Rust) or <b>ClickUp-Tracker-Setup.exe</b> (Electron).</li>
-        <li>If Windows shows <b>Windows protected your PC</b>, click <b>More info</b>. The app is safe; it just isn&rsquo;t signed with a paid certificate.<br><img src="icons/install-more-info.png" alt="Windows protected your PC, with More info circled" width="531" height="488" style="max-width:360px;width:100%;height:auto;border-radius:8px;margin:6px 0;"></li>
-        <li>Click <b>Run anyway</b>. It installs by itself and the timer appears on your taskbar.<br><img src="icons/install-run-anyway.png" alt="The same window with Run anyway circled" width="527" height="492" style="max-width:360px;width:100%;height:auto;border-radius:8px;margin:6px 0;"></li>
-        <li>On a Mac: open the .zip (Rust) or .dmg (Electron), drag the app to Applications and open it. If the Mac stops it, click Done, then allow it once (System Settings &rsaquo; Privacy &amp; Security &rsaquo; <b>Open Anyway</b>).</li>
-      </ol></div></details>
-    <p class="hint" style="margin:0 0 10px;line-height:1.5;">A small window that stays on top of every app, showing the task you're tracking, how close it is to the
-      estimate, and a face that goes from sad to happy as you reach it (and grumpy once you go over). It opens by itself when you start a task
-      in the dashboard or the side panel, or with <b>&#10697; Float</b> in the Tracking now bar, or the button below. It stays open as long as the
-      page it was opened from (the dashboard tab or the side panel); from the toolbar popup it uses a small pinned tab instead.</p>
-    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatTracker" /><label for="floatTracker" style="margin:0;font-weight:400;">Show the Float button</label></div>
-    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatAutoOpen" /><label for="floatAutoOpen" style="margin:0;font-weight:400;">Open it by itself when I start a task in the dashboard or the side panel</label></div>
-    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatAutoAnywhere" /><label for="floatAutoAnywhere" style="margin:0;font-weight:400;">Also open it when a timer starts anywhere else <span class="hint">- the toolbar popup, ClickUp itself or the keyboard shortcut. Chrome shows a "started debugging this browser" bar for a moment while it does, because that is the only way Chrome lets an extension open it without your click.</span></label></div>
-    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatHover" /><label for="floatHover" style="margin:0;font-weight:400;">Show the full view when I point at it <span class="hint">- off: click it to switch</span></label></div>
-    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatToday" /><label for="floatToday" style="margin:0;font-weight:400;">Show today's total</label></div>
-    <div class="checkbox" style="margin:6px 0 4px;align-items:center;"><label for="floatSize" style="margin:0;font-weight:400;">Size</label>
-      <select id="floatSize" style="width:auto;padding:3px 6px;"><option value="normal">Normal</option><option value="compact">Compact (covers less of the screen)</option><option value="slim">Slim strip - one line, to rest right on top of the taskbar</option></select>
-      <span class="hint">- takes effect the next time you open the tracker</span></div>
-    <div class="checkbox" style="margin:6px 0 4px;align-items:center;"><label for="floatStyle" style="margin:0;font-weight:400;">Strip style</label>
-      <select id="floatStyle" style="width:auto;padding:3px 6px;">
-        <option value="B">Battery - two cells with the time inside</option>
-        <option value="L">Task | Today - two halves, each a label over a bar</option>
-        <option value="F">Two thin bars, both times on the right</option>
-        <option value="H">Two small rings</option>
-        <option value="J">Lines along the top and bottom edges</option>
-      </select>
-      <span class="hint">- the slim floating timer and the taskbar timer</span></div>
-    <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="floatAnim" /><label for="floatAnim" style="margin:0;font-weight:400;">Animate the bars (a flowing shine, bubbles in the batteries)</label></div>
-    <div class="btns" style="margin-top:10px;">
-      <button type="button" id="floatNow">Float it now</button>
-    </div>
-    <p class="hint" id="floatUnsupported" style="margin:8px 0 0;display:none;">This browser can't show floating windows. Use Chrome or Edge 116 or newer.</p>
-  </div>
-
-  <div class="card" id="shortcutsCard">
-    <h2>Keyboard shortcuts</h2>
-    <p class="hint" style="margin:0 0 10px;line-height:1.5;">Work with the extension without opening it. Change any of these on your browser's shortcuts page.</p>
-    <div id="shortcutList" class="hint" style="line-height:1.9;"></div>
-    <p class="hint" style="margin:6px 0 0;line-height:1.5;"><b>Esc</b> closes the pop-up or menu on top (newest first), or goes back from a detail page.</p>
-    <div class="btns" style="margin-top:10px;">
-      <button type="button" id="shortcutsChange">Change shortcuts</button>
-    </div>
-  </div>
-
-  <div class="card" id="helpCard">
-    <h2>Help &amp; diagnostics</h2>
-    <p class="hint" style="margin:0 0 10px;line-height:1.5;">Something not working? Click <b>Copy diagnostics</b> and paste it in a message to whoever helps you with
-      the extension. It says what's set up and the last errors, without any passwords, tokens, emails, links or client names.</p>
     <div class="btns">
-      <button type="button" class="primary" id="diagCopy">Copy diagnostics</button>
-      <button type="button" id="setupShow">Show setup checklist</button>
+      <button class="primary" id="exportBtn">Export backup…</button>
     </div>
-    <p class="hint" id="diagMsg" style="margin-top:8px;display:none;"></p>
+
+    <label style="margin-top:16px;">Restore from a backup file</label>
+    <input type="file" id="importFile" accept="application/json,.json" style="font-size:12.5px;" />
+    <div class="checkbox">
+      <input type="checkbox" id="importReplace" />
+      <label for="importReplace" style="margin:0;font-weight:400;">Replace all current accounts <span class="hint">Otherwise merge (add new, update matching)</span></label>
+    </div>
+    <div class="btns">
+      <button id="importBtn">Restore backup</button>
+      <span class="saved" id="backupMsg" style="display:none;"></span>
+    </div>
   </div>
   </div>
   </div>
@@ -4501,6 +4743,7 @@
 <script src="export-tasks.js"></script>
 <script src="lib-zip.js"></script>
 <script src="wn-sync.js"></script>
+<script src="lib-fair.js"></script>
 <script src="lib-teamdocs.js"></script>
 <script src="lib-ai.js"></script>
 <script src="task-panel.js"></script>
@@ -4512,6 +4755,7 @@
 <script src="mention.js"></script>
 <script src="long-list.js"></script>
 <script src="task-notes.js"></script>
+<script src="history.js"></script>
 <script src="undo.js"></script>
 <script src="task-dupes.js"></script>
 <script src="rollup-help.js"></script>
@@ -4545,6 +4789,7 @@
 <script src="lib-render.js"></script>
 <script src="render-check.js"></script>
 <script src="whats-next.js"></script>
+<script src="wn-next.js"></script>
 <script src="options.js"></script>
 <script src="insights-plus.js"></script>
 <script src="lib-descfmt.js"></script>

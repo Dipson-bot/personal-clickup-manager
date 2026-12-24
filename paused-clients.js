@@ -13,7 +13,7 @@
   const key = (n) => String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
   // What this person sees: the team's list (Admin › Paused clients), minus the
   // ones they resumed for themselves (myResumedClients - keys), plus their own
-  // (myPausedClients) - General › Paused clients, or a click on a pill.
+  // (myPausedClients) - General › AI and work › Paused clients, or a click on a pill.
   let team = [], mine = [], resumed = [];
   let paused = []; // [{ name, key, since, note, own }]
   const norm = (list, own) => (Array.isArray(list) ? list : []).filter((p) => p && p.name).map((p) => ({ name: String(p.name), key: key(p.name), since: String(p.since || ""), note: String(p.note || ""), own })).filter((p) => p.key.length >= 3);
@@ -101,7 +101,7 @@
     e.preventDefault(); e.stopPropagation();
     const row = pill.closest(".cu-task");
     const p = row && pausedFor(row._cuTask);
-    if (p && confirm("Show " + p.name + "'s tasks as usual again? (Only for you - " + (p.own ? "you can pause them again" : "the team's list stays as it is") + " in General \u203A Paused clients.)")) resumeForMe(p.name);
+    if (p && confirm("Show " + p.name + "'s tasks as usual again? (Only for you - " + (p.own ? "you can pause them again" : "the team's list stays as it is") + " in General \u203A AI and work \u203A Paused clients.)")) resumeForMe(p.name);
   }, true);
   // ▶ Start on a paused client's task: ask first (captured before the row's own handler).
   document.addEventListener("click", (e) => {
@@ -148,7 +148,7 @@
       rebuild();
     });
   } catch (e) {}
-  // ---------- General › Paused clients (each person's own card) ----------
+  // ---------- General › AI and work › Paused clients (each person's own card) ----------
   const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   function paintCard() {
     const box = document.getElementById("myPauseList");

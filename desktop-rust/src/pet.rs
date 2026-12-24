@@ -495,7 +495,7 @@ pub fn set_shown(on: bool) {
     link::push(json!({ "type": "petDesktop", "on": on }));
     if on { win::put("petUp", json!(true)); up(hwnd); } else { hide(hwnd); }
 }
-fn up(hwnd: HWND) { pill::look(); if !win::hidden() { unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); } link::UP.store(true, Ordering::Relaxed); } }
+fn up(hwnd: HWND) { pill::look(); if !win::hidden() || std::env::var("PCM_HIDDEN").is_ok_and(|v| v == "here") { unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); } link::UP.store(true, Ordering::Relaxed); } }
 /// His place on the screen (px), his head's height, that screen's free part, its scaling.
 pub fn spot() -> (RECT, i32, RECT, f32) {
     PET.with_borrow(|p| p.as_ref().map(|p| {

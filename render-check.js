@@ -111,7 +111,7 @@
     await fillAi($(".rc-ai"), $(".rc-aihint")).catch(() => {});
     if (cur && cur.url) $(".rc-find").click();
   }
-  // The AI choice for this check: the usual one (General › AI), Chrome's built-in AI, your own provider's models
+  // The AI choice for this check: the usual one (General › AI and work › AI), Chrome's built-in AI, your own provider's models
   // (NVIDIA and the rest, any model it lists), or none. Remembered for next time.
   // The best model for this job (sorting a page list into JSON, then short factual summaries): a strong general
   // instruct model. Thinking / reasoning models are slow here and tend to wrap the JSON in their thoughts; small,
@@ -131,7 +131,7 @@
     return ok[0] || "";
   }
   // The AI choice for this check: the recommended model from your own key (NVIDIA and others: the full list of its
-  // models that can write text), Chrome's built-in AI, the usual General › AI choice, or none. A pick is remembered.
+  // models that can write text), Chrome's built-in AI, the usual General › AI and work › AI choice, or none. A pick is remembered.
   async function fillAi(sel, hint) {
     const opts = { expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }] };
     const c = window.PcmAi && window.PcmAi.choices ? await window.PcmAi.choices(opts).catch(() => ({ chrome: "unavailable", own: null })) : { chrome: "unavailable", own: null };
@@ -147,21 +147,21 @@
     let h = "";
     if (best) h += o("own:" + best, "★ Recommended for this: " + ownName + " · " + best);
     h += o("chrome", "Chrome's built-in AI" + (c.chrome === "available" ? (own ? "" : " (recommended: no key needed)") : chromeOk ? " (still downloading)" : " (not on this computer)"), !chromeOk);
-    h += o("auto", "Usual choice (General › AI): " + (own && own.on ? ownName + " · " + (own.models[0] || "") : "Chrome's built-in AI"));
+    h += o("auto", "Usual choice (General › AI and work › AI): " + (own && own.on ? ownName + " · " + (own.models[0] || "") : "Chrome's built-in AI"));
     if (models.length) h += '<optgroup label="All ' + esc(ownName) + " models that can write text (" + models.length + ')">' + models.filter((m) => m !== best).map((m) => o("own:" + m, m)).join("") + "</optgroup>";
     h += o("none", "No AI (pick by address; fixed wording only)");
     sel.innerHTML = h;
     const usable = (v) => [...sel.options].some((x) => x.value === v && !x.disabled);
     sel.value = saved && usable(saved) ? saved : best ? "own:" + best : chromeOk ? "chrome" : "none";
-    hint.textContent = own ? (listed ? "" : "Couldn't list " + ownName + "'s models just now; the ones set in General › AI are shown.")
-      : "To use another AI (NVIDIA, OpenRouter, Groq…), add its key in General › AI; its models then show here.";
+    hint.textContent = own ? (listed ? "" : "Couldn't list " + ownName + "'s models just now; the ones set in General › AI and work › AI are shown.")
+      : "To use another AI (NVIDIA, OpenRouter, Groq…), add its key in General › AI and work › AI; its models then show here.";
     sel.onchange = () => { chrome.storage.local.set({ renderAi: sel.value }).catch(() => {}); };
   }
   async function aiSession(choice, opts) {
     if (window.PcmAi && window.PcmAi.session) return window.PcmAi.session(choice, opts);
     return LanguageModel.create(opts);
   }
-  // AI (Chrome's built-in or the person's own key, General › AI) refines the groups and picks one page per group.
+  // AI (Chrome's built-in or the person's own key, General › AI and work › AI) refines the groups and picks one page per group.
   // It answers with list numbers only, so it can't name a page that isn't on the site.
   async function aiPick(pages, status, choice) {
     try {
@@ -231,7 +231,7 @@
     let ranked = [];
     try { ranked = rankModels(await window.PcmAi.models((await chrome.storage.local.get("aiOwn")).aiOwn)); } catch (e) {}
     const tries = [...new Set([first, ...ranked].filter(Boolean))].slice(0, 3);
-    if (!tries.length) tries.push(""); // the key's own model from General › AI
+    if (!tries.length) tries.push(""); // the key's own model from General › AI and work › AI
     const opts = { expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }], pcmTask: "write", pcmNoChrome: true };
     const sessions = {}, dead = new Set();
     const sess = async (m) => (sessions[m] = sessions[m] || (await aiSession("own:" + m, opts)));

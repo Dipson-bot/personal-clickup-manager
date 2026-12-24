@@ -4,7 +4,7 @@
 //! PCM_API = the port of a pretend ClickUp, PCM_SHOTS = a folder for pictures, PCM_SAY = yes to every question,
 //! PCM_UPDATE = seconds nobody was at the computer (looks for updates of itself, at PCM_API too).
 #![cfg_attr(windows, windows_subsystem = "windows")]
-// until the chat and the bigger view are there too
+// some of the shared code is only for Windows; Linux has no chat and no bigger view yet
 #![cfg_attr(not(windows), allow(dead_code))]
 mod art;
 mod ask;
@@ -17,7 +17,7 @@ mod link;
 mod extup;
 mod files;
 mod menu;
-#[cfg_attr(not(windows), path = "page_unix.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos")), path = "page_unix.rs")]
 mod page;
 mod pet;
 mod pc;

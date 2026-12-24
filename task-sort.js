@@ -75,7 +75,7 @@
   }
   function pickMe(rows) {
     const n = new Map();
-    for (const r of rows) for (const a of ((r._cuTask && r._cuTask.assignees) || [])) { const id = String(a && a.id); n.set(id, (n.get(id) || 0) + 1); }
+    for (const r of rows) for (const a of ((taskOf(r) || {}).assignees || [])) { const id = String(a && a.id); n.set(id, (n.get(id) || 0) + 1); }
     let best = "", c = 0;
     for (const [id, k] of n) if (k > c) { best = id; c = k; }
     return best;
@@ -98,8 +98,8 @@
     .pcs-sorthead { position: relative; height: 18px; margin: 8px 0 3px; padding-bottom: 3px; border-bottom: 1px solid var(--border); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); user-select: none; }
     .pcs-sorthead button { position: absolute; top: 0; background: none; border: 0; padding: 0 2px; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; white-space: nowrap; line-height: 18px; overflow: hidden; text-overflow: ellipsis; }
     .pcs-sorthead button:hover, .pcs-sorthead button.on { color: var(--indigo, #6366f1); }
-    .pcs-sorthead .pcs-back { position: absolute; top: 0; line-height: 16px; padding: 0 7px; border: 1px solid currentColor; border-radius: 999px; color: var(--indigo, #6366f1); text-transform: none; letter-spacing: 0; font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap; background: var(--card); }
-    .pcs-sorthead .pcs-back[hidden] { display: none; }
+    .pcs-sorthead .pcs-undo { position: absolute; top: 0; line-height: 16px; padding: 0 7px; border: 1px solid currentColor; border-radius: 999px; color: var(--indigo, #6366f1); text-transform: none; letter-spacing: 0; font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap; background: var(--card); }
+    .pcs-sorthead .pcs-undo[hidden] { display: none; }
     .pcs-sorthead .pcs-grip { position: absolute; top: 1px; width: 7px; height: 16px; cursor: col-resize; border-radius: 2px; }
     .pcs-sorthead .pcs-grip::after { content: ""; position: absolute; left: 3px; top: 3px; bottom: 3px; width: 1px; background: var(--border); }
     .pcs-sorthead .pcs-grip:hover::after, .pcs-sorthead .pcs-grip.drag::after { background: var(--indigo, #6366f1); width: 2px; left: 2px; }
@@ -110,6 +110,7 @@
   `;
   document.head.appendChild(css);
 
+  const taskOf = (row) => row._cuTask || row._sortTask; // _sortTask: a row that isn't a ClickUp task (wn-next.js)
   const isRow = (el) => !!(el && el.classList && el.classList.contains("cu-task"));
   const rowsOf = (list) => [...list.children].filter(isRow);
   let busy = false;
@@ -118,22 +119,23 @@
   // the subtasks right under it move together.
   function applySort(list) {
     const kids = [...list.children];
-    kids.forEach((el, i) => { if (isRow(el) && el._pcsOrd == null) el._pcsOrd = i; });
+    const isOpen = (el) => el.classList.contains("pcm-panel"); // a task's open details travel with its row
+    kids.forEach((el, i) => { if (isRow(el) && el._pcsOrd == null) el._pcsOrd = i; else if (isOpen(el) && i) el._pcsOrd = (kids[i - 1]._pcsOrd || 0) + 0.5; });
     const runs = [];
     let run = null;
     for (const el of kids) {
-      if (isRow(el)) { if (!run) runs.push((run = [])); run.push(el); } else run = null;
+      if (isRow(el)) { if (!run) runs.push((run = [])); run.push(el); } else if (run && isOpen(el)) run.push(el); else run = null;
     }
     listMe = pickMe(kids.filter(isRow));
     const state = stateOf(list);
     for (const r of runs) {
       const blocks = [];
       for (const el of r.slice().sort((a, b) => a._pcsOrd - b._pcsOrd)) {
-        if (el.classList.contains("cu-sub") && blocks.length) blocks[blocks.length - 1].push(el);
+        if ((el.classList.contains("cu-sub") || isOpen(el)) && blocks.length) blocks[blocks.length - 1].push(el);
         else blocks.push([el]);
       }
       // A day plan applied from Insights > Plan keeps its own order (plan-apply.js).
-      if (state.key && !document.documentElement.classList.contains("pcm-plan-on")) blocks.sort((x, y) => compare(x[0]._cuTask, y[0]._cuTask, state) || x[0]._pcsOrd - y[0]._pcsOrd);
+      if (state.key && !document.documentElement.classList.contains("pcm-plan-on")) blocks.sort((x, y) => compare(taskOf(x[0]), taskOf(y[0]), state) || x[0]._pcsOrd - y[0]._pcsOrd);
       // Only move rows when the order really changes (the lists redraw every
       // second while a timer runs; moving rows under the mouse loses clicks).
       const want = blocks.flat();
@@ -167,7 +169,7 @@
       }
     }
     // "↺ Your order" sits right after the Task label (free room up to Who).
-    const back = head.querySelector(".pcs-back"), tb = head.querySelector('button[data-key="name"]');
+    const back = head.querySelector(".pcs-undo"), tb = head.querySelector('button[data-key="name"]');
     if (back && !back.hidden && tb && !tb.hidden) { const l = Math.round((parseFloat(tb.style.left) || 0) + tb.scrollWidth + 10) + "px"; if (back.style.left !== l) back.style.left = l; }
     // A label never runs into the next one: it gets "…" instead.
     spots.sort((a, b) => a.left - b.left);
@@ -181,7 +183,7 @@
     place(head, list);
     const n = rowsOf(list).length;
     const state = stateOf(list);
-    const back = head.querySelector(".pcs-back");
+    const back = head.querySelector(".pcs-undo");
     if (back && back.hidden !== !state.key) back.hidden = !state.key; // written only when it changes: every write wakes the page's watchers
     for (const btn of head.querySelectorAll("button")) {
       const col = COLS.find((c) => c.key === btn.dataset.key);
@@ -215,7 +217,7 @@
     }
     // Back to the order you arranged (only shown while this list is sorted).
     const back = document.createElement("span");
-    back.className = "pcs-back";
+    back.className = "pcs-undo";
     back.textContent = "\u21BA Your order";
     back.title = "Back to the order you arranged (sorting only changed how this list is shown)";
     back.hidden = true;
