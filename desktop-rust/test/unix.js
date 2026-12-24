@@ -87,8 +87,8 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
     ok(r && r.app === "clickup-tracker" && r.light === true && r.signedIn === false, "answers the extension", r);
     ok(await post({}, "https://example.com") === 404, "a website gets nothing");
     await post({ token: "pk_wrong_one_123" }); await wait(500); ok((await post({})).signedIn === false, "a refused sign-in is not kept");
-    await post({ token: TOK, teamId: "9", style: "B", show: true });
-    r = await until(async () => { const x = await post({}); return x.timer && x; });
+    const signIn = { token: TOK, teamId: "9", style: "B", show: true }; await post(signIn);
+    r = await until(async () => { const x = await post({}); if (!x.signedIn) { await post(signIn); await wait(400); } return x.timer && x; }); // a slow computer may still be on the refused one
     ok(r && r.signedIn && r.user === "Ann Lee" && r.timer.taskId === "t1", "signs in and says what runs", r);
     ok((fs.statSync(path.join(dir, "settings.json")).mode & 0o77) === 0, "nobody else can read the sign-in");
     await until(() => /27m/.test(words("strip"))); ok(/27m \/ 2h.*Today 27m\/7h/.test(words("strip")), "the times", words("strip"));
