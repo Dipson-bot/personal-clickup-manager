@@ -72,7 +72,7 @@ impl Native {
         let (w, h) = ((p.width() as f32 / k).ceil() as i32, (p.height() as f32 / k).ceil() as i32);
         self.win.resize(w.max(1), h.max(1));
         // clicks go through wherever he is empty
-        self.win.input_shape_combine_region(gdk::cairo_region_create_from_surface(&s).as_ref());
+        self.win.input_shape_combine_region(gdk::prelude::GdkSurfaceExt::create_region(&*s).as_ref());
         *self.image.borrow_mut() = Some(s);
         self.place(x, y);
         self.win.queue_draw();
@@ -174,7 +174,7 @@ fn bar() -> Option<Bar> {
     let _ = std::fs::create_dir_all(crate::dir());
     std::fs::write(&f, &ico[22..]).ok()?;
     unsafe {
-        let lib = ["libayatana-appindicator3.so.1", "libappindicator3.so.1"].iter().find_map(|n| libloading::Library::new(n).ok())?;
+        let lib = ["libayatana-appindicator3.so.1", "libappindicator3.so.1"].iter().find_map(|n| libloading::Library::new(*n).ok())?;
         let lib: &'static libloading::Library = Box::leak(Box::new(lib)); // in use until the end
         let new: libloading::Symbol<unsafe extern "C" fn(*const c_char, *const c_char, c_int) -> *mut c_void> = lib.get(b"app_indicator_new\0").ok()?;
         let status: libloading::Symbol<unsafe extern "C" fn(*mut c_void, c_int)> = lib.get(b"app_indicator_set_status\0").ok()?;
