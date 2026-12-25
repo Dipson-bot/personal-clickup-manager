@@ -42,7 +42,7 @@
     let m = /^https:\/\/docs\.google\.com\/(?:a\/[^/]+\/)?document\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,80})/.exec(u);
     if (m) { const tab = (/[?&#]tab=(t\.[A-Za-z0-9_-]{1,40})/.exec(u) || [])[1] || "", qs = [tab && "tab=" + tab, au && "authuser=" + au].filter(Boolean).join("&"); return { kind: "doc", id: m[1], tab, au, label: "Google Docs", src: "https://docs.google.com/document/d/" + m[1] + "/preview" + (qs ? "?" + qs : "") }; }
     m = /^https:\/\/docs\.google\.com\/(?:a\/[^/]+\/)?spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,80})/.exec(u);
-    if (m) return { kind: "sheet", id: m[1], gid: (/[#&?]gid=(\d{1,12})/.exec(u) || [])[1] || "", row: Number((/[#&?]range=[A-Z]*(\d{1,7})/i.exec(u) || [])[1]) || 0, au, label: "Google Sheets" };
+    if (m) return { kind: "sheet", id: m[1], gid: (/[#&?]gid=(\d{1,12})/.exec(u) || [])[1] || "", row: Number((/[#&?]range=[A-Z]*(\d{1,7})/i.exec(u) || [])[1]) || 0, to: Number((/[#&?]range=[A-Z]*\d+:[A-Z]*(\d{1,7})/i.exec(u) || [])[1]) || 0, au, label: "Google Sheets" };
     m = /^https:\/\/docs\.google\.com\/(?:a\/[^/]+\/)?presentation\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,80})/.exec(u);
     if (m) return { kind: "frame", src: "https://docs.google.com/presentation/d/" + m[1] + "/preview" + (au ? "?authuser=" + au : ""), label: "Google Slides" };
     m = /^https:\/\/docs\.google\.com\/(?:a\/[^/]+\/)?forms\/(?:u\/\d+\/)?d\/(e\/)?([A-Za-z0-9_-]{20,120})/.exec(u);
@@ -97,7 +97,7 @@
       (used.length > SHEET_ROWS ? '<div class="more">Showing the first ' + SHEET_ROWS + " of " + used.length + " rows - open it in Google Sheets for the rest.</div>" : "");
   }
   // The real sheet, as in Google Sheets and editable with the person's own access, opening at that row.
-  const liveSheet = (f, gid, row) => "https://docs.google.com/spreadsheets/" + (f.au ? "u/" + f.au + "/" : "") + "d/" + f.id + "/edit?rm=minimal" + (gid ? "#gid=" + gid + (row ? "&range=" + row + ":" + row : "") : "");
+  const liveSheet = (f, gid, row, to) => "https://docs.google.com/spreadsheets/" + (f.au ? "u/" + f.au + "/" : "") + "d/" + f.id + "/edit?rm=minimal" + (gid ? "#gid=" + gid + (row ? "&range=" + row + ":" + (to || row) : "") : "");
   // The row a task is in, from the tab's page: by its ClickUp Task ID, else its name (last = the lowest one). 0 = not there.
   function rowIn(html, find) {
     const keys = [find.id && String(find.id).toLowerCase(), normTxt(find.name)].filter((k) => k && k.length >= 4), rows = [];
@@ -113,8 +113,8 @@
   const css = document.createElement("style");
   css.textContent = `
   .rp-view-tip { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2147483601; background: #18181b; color: #fff; padding: 8px 16px; border-radius: 999px; font: 13px system-ui, sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
-  .rp-view-back { position: fixed; inset: 0; z-index: 2147483600; background: rgba(15,15,20,.55); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; }
-  .rp-view { width: min(1200px, 100%); height: 100%; display: flex; flex-direction: column; background: var(--card, #fff); color: var(--text, #18181b); border-radius: 12px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+  .rp-view-back { position: fixed; inset: 0; z-index: 2147483600; background: rgba(15,15,20,.55); display: flex; align-items: center; justify-content: center; padding: 2vh 1.5vw; }
+  .rp-view { width: min(2000px, 100%); height: 100%; display: flex; flex-direction: column; background: var(--card, #fff); color: var(--text, #18181b); border-radius: 12px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
   .rp-view-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border, #e4e4e7); }
   .rp-zoom { display: inline-flex; } .rp-view-top .rp-zoom button { min-width: 30px; border-radius: 0; margin-left: -1px; } .rp-view-top .rp-zoom button:first-child { border-radius: 7px 0 0 7px; margin-left: 0; } .rp-view-top .rp-zoom button:last-child { border-radius: 0 7px 7px 0; } .rp-view-top .rp-zoom [data-z0] { min-width: 54px; }
   .rp-view-top .tt { flex: 1 1 160px; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -148,7 +148,7 @@
     back.querySelector("[data-prev]").hidden = back.querySelector("[data-next]").hidden = !many;
     let n = Math.max(0, Math.min(list.length - 1, at || 0)), token = 0;
     let sawSheet = false; // a live sheet was open: it may have been edited, so its task is compared again
-    const close = () => { back.remove(); if (sawSheet) document.dispatchEvent(new CustomEvent("pcm-sheet-closed")); document.removeEventListener("keydown", onKey, true); list.forEach((c) => { if (c.blob && c.href) URL.revokeObjectURL(c.href); }); };
+    const close = () => { back.remove(); if (sawSheet) document.dispatchEvent(new CustomEvent("pcm-sheet-closed")); document.removeEventListener("keydown", onKey, true); window.removeEventListener("message", onFrame); list.forEach((c) => { if (c.blob && c.href) URL.revokeObjectURL(c.href); }); };
     const onKey = (e) => {
       if (!back.isConnected) return document.removeEventListener("keydown", onKey, true);
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); }
@@ -156,6 +156,13 @@
       else if (many && e.key === "ArrowRight" && !e.target.closest("input,textarea,select")) { if (n < list.length - 1) show(n + 1); }
     };
     document.addEventListener("keydown", onKey, true);
+    // Esc pressed inside the shown file: that page has the keyboard, so it sends word (frame-esc.js in Google's pages, report-frame.js in a report).
+    const onFrame = (e) => {
+      if (!back.isConnected) return window.removeEventListener("message", onFrame);
+      const fr = view.querySelector("iframe"), d = e.data || {};
+      if ((d.pcmFrameEsc && /^https:\/\/(docs|drive)\.google\.com$/.test(e.origin)) || (d.reportFrame === "esc" && fr && e.source === fr.contentWindow)) close();
+    };
+    window.addEventListener("message", onFrame);
     back.addEventListener("click", (e) => { if (e.target === back) close(); });
     back.querySelector("[data-close]").onclick = close;
     back.querySelector("[data-prev]").onclick = () => show(n - 1);
@@ -246,7 +253,7 @@
       fr.src = SANDBOX;
       return fr;
     };
-    const safe = (html, title, find) => { if (SANDBOX && /<script\b/i.test(html)) return live(html, title); const fr = document.createElement("iframe"); fr.srcdoc = linkFix(html); fr.title = title; fr.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox" + (find ? " allow-same-origin" : "")); if (find) fr.onload = () => mark(fr, find); return fr; }; // no scripts (same origin only to find the task); its links open a tab
+    const safe = (html, title, find) => { if (SANDBOX && /<script\b/i.test(html)) return live(html, title); const fr = document.createElement("iframe"); fr.srcdoc = linkFix(html); fr.title = title; fr.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox allow-same-origin"); fr.onload = () => { try { fr.contentWindow.addEventListener("keydown", onKey, true); } catch (e) {} if (find) mark(fr, find); }; return fr; }; // no scripts (same origin only to find the task and to hear Esc); its links open a tab
     // Opened from a task: its row (What's Next: the ClickUp Task ID, else the name) or paragraph is scrolled to and lit up.
     const mark = (fr, find) => {
       let d; try { d = fr.contentDocument; } catch (e) { return; }
@@ -364,10 +371,10 @@
       const plainFirst = (() => { try { return localStorage.getItem("pcmSheetView") === "plain"; } catch (e) { return false; } })();
       const pickView = (v) => { try { localStorage.setItem("pcmSheetView", v); } catch (e) {} };
       const showLive = () => {
-        const my2 = ++token, fr = frame(liveSheet(f, f.gid, f.row), title); sawSheet = true; sel.hidden = true; put(fr);
-        const at = (n) => { if (/#gid=/.test(href)) op.href = href.replace(/&range=[^&]*/, "") + "&range=" + n + ":" + n; const s = document.createElement("small"); s.className = "rp-find"; s.textContent = "· row " + n; back.querySelectorAll(".tt .rp-find").forEach((x) => x.remove()); back.querySelector(".tt").appendChild(s); };
+        const my2 = ++token, fr = frame(liveSheet(f, f.gid, f.row, f.to), title); sawSheet = true; sel.hidden = true; put(fr);
+        const at = (n, to) => { if (/#gid=/.test(href)) op.href = href.replace(/&range=[^&]*/, "") + "&range=" + n + ":" + (to || n); const s = document.createElement("small"); s.className = "rp-find"; s.textContent = to > n ? "· rows " + n + "-" + to : "· row " + n; back.querySelectorAll(".tt .rp-find").forEach((x) => x.remove()); back.querySelector(".tt").appendChild(s); };
         mode.hidden = false; mode.textContent = "Plain table"; mode.title = "Lighter, read only. Use it if Google asks you to sign in or to request access"; mode.onclick = () => { pickView("plain"); showPlain(); };
-        if (f.row) return at(f.row);
+        if (f.row) return at(f.row, f.to);
         if (f.gid && c.find) send({ type: "REPORTS_FETCH", what: "sheet", id: f.id, gid: f.gid, au: f.au }, 180000).then((r) => {
           if (my2 !== token || !back.isConnected || !r.ok) return;
           const n = rowIn(r.text, c.find); if (n) { fr.src = liveSheet(f, f.gid, n); at(n); }

@@ -52,6 +52,22 @@
     if (mine < 0.5 * (Number(t.spentMs) || 0)) return { ...t, spentMs: 0, doneAt, shared: true, minor: true };
     return { ...t, spentMs: mine, doneAt, shared: true };
   }
+  // Teams, Planned against Tracked: on a finished task several people share, only your part of its estimate was your plan
+  // (5h, 1h of the 5h tracked yours = 1h; none of it yours = 0; two who both worked the full time keep it all; nobody
+  // tracked = all of it). tasks as Teams reads them (spent = everyone's time), spent { taskId: { uid: ms } } ->
+  // { uid: ms of the estimates that was others' work }.
+  function notMine(tasks, spent) {
+    const out = {}, seen = new Set(), parents = new Set((tasks || []).map((t) => t.parent).filter(Boolean));
+    for (const t of tasks || []) {
+      if (seen.has(t.id) || parents.has(t.id)) continue;
+      seen.add(t.id);
+      if (!t.done || !(t.est > 0) || t.who.length < 2) continue;
+      const by = spent[t.id] || {}, all = Math.max(Number(t.spent) || 0, Object.values(by).reduce((a, b) => a + b, 0));
+      if (!all) continue;
+      for (const u of t.who) { const mine = by[u] || 0, less = Math.round(t.est - Math.min(t.est, Math.max(mine, t.est * mine / all))); if (less > 0) out[u] = (out[u] || 0) + less; }
+    }
+    return out;
+  }
   // In-house sections are off for now: "In-house A" is part of Team A (its people and sites join the team). Every
   // place that stores the team list folds it, so all pages and the background agree. Set to true to split them again.
   const INHOUSE = false;
@@ -117,7 +133,7 @@
     if (same.length || me.length < 2) return one(same);
     return one(users.filter((u) => names(u).some((n) => n.length > 1 && n[0] === me[0] && n[n.length - 1] === me[me.length - 1])));
   }
-  const api = { presence, slackIdFor, periodRange, prevRange, freeDays, freeDaysOf, estScore, myPart, foldInhouse };
+  const api = { presence, slackIdFor, periodRange, prevRange, freeDays, freeDaysOf, estScore, myPart, notMine, foldInhouse };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.PcmFair = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -12503,7 +12503,7 @@ function arVisible(st) {
 // the browser. The GitHub token lives encrypted in the background, never here.
 const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
-  "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
+  "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "frame-esc.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
   "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png", "icons/install-more-info.png", "icons/install-run-anyway.png",
@@ -13460,8 +13460,8 @@ if ($("admCalCard")) {
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
 const DESK_TAG = "desktop-v0.7.1";
-const DESK_TAG_RUST = "light-v0.7.5"; // the Rust version on Windows
-const DESK_TAG_RUST_UNIX = "light-v0.7.5"; // and on Mac and Linux: set to an older tag when a release has no files for them
+const DESK_TAG_RUST = "light-v0.7.6"; // the Rust version on Windows
+const DESK_TAG_RUST_UNIX = "light-v0.7.6"; // and on Mac and Linux: set to an older tag when a release has no files for them
 const DESK_TAG_MAC = "desktop-v0.7.1"; // set to an older tag when a release has no Mac files
 const RUST_FILE = { win: "ClickUp-Tracker-Light-Setup.exe", mac: "ClickUp-Tracker-Light-mac.zip", linux: "ClickUp-Tracker-Light-linux.tar.gz" };
 const rustFile = (os) => RUST_FILE[os.replace(/-.*/, "")] || "";

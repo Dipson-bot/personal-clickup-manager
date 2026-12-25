@@ -14,6 +14,8 @@ const TRIES: i64 = 3;
 const MAX: usize = 40 * 1048576;
 /// GitHub answers 60 questions an hour per internet connection, shared by a whole office
 const EVERY: Duration = Duration::from_secs(2 * 3600);
+/// The extension has a new version, or the last look failed (no Wi-Fi yet at startup, GitHub's hour used up): sooner.
+fn every(asked: bool, failed: bool) -> Duration { if asked || failed { Duration::from_secs(600) } else { EVERY } }
 
 #[derive(Clone, Debug, PartialEq)]
 struct Up { version: String, url: String, sha: String, size: usize }
@@ -202,15 +204,16 @@ pub fn start() {
             for _ in 0..20 { clear(&old); if !old.exists() { break; } std::thread::sleep(Duration::from_millis(500)); }
         }
         if test().is_none() { std::thread::sleep(Duration::from_secs(20)); }
-        let (mut last, mut ver): (Option<Instant>, Option<String>) = (None, None);
+        let (mut last, mut ver, mut failed): (Option<Instant>, Option<String>, bool) = (None, None, false);
         loop {
             // the extension says it every minute: after a failure not more often than every 10 minutes
-            let every = if ver.is_some() { Duration::from_secs(600) } else { EVERY };
+            let every = every(ver.is_some(), failed);
             let new = ver.is_some() && win::get("updAsked") != json!(ver);
             if on() && (new || last.is_none_or(|t| t.elapsed() >= every)) {
                 last = Some(Instant::now());
                 if let Some(v) = &ver { win::put("updAsked", json!(v)); }
-                if look() { if let Some(v) = ver.take() { win::put("extVer", json!(v)); } }
+                failed = !look();
+                if !failed { if let Some(v) = ver.take() { win::put("extVer", json!(v)); } }
             }
             let wait = ready().is_some_and(|v| on() && tried(&v) < TRIES);
             if wait && idle_secs() >= 1 { page::on_main(|| if quiet() { let _ = run(); }); }
@@ -246,6 +249,10 @@ mod tests {
             assert_eq!(p("/private/var/folders/x/AppTranslocation/9/d/ClickUp Tracker Light.app/Contents/MacOS/clickup-tracker"), None);
             assert_eq!(p("/Users/ann/bin/target/release/clickup-tracker"), None, "never a folder that isn't an app");
         } else { assert_eq!(p("/home/ann/t").as_deref(), Some("/home/ann/t")); }
+    }
+    #[test]
+    fn asks_again_soon_after_a_failure() {
+        assert_eq!((every(false, false), every(false, true), every(true, false)), (EVERY, Duration::from_secs(600), Duration::from_secs(600)));
     }
     #[test]
     fn sha() { assert_eq!(sha256(b"abc").unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"); }

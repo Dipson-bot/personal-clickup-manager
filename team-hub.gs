@@ -116,8 +116,8 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
-const DATA_HUB_BASE = "2026-12-24b";
-const HUB_VERSION = "2026-12-25a";
+const DATA_HUB_BASE = "2026-12-25b";
+const HUB_VERSION = "2026-12-25b";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -1935,6 +1935,8 @@ function wnFillSheet(ss, sh, q, me) {
       const src = sh.getRange(tpl, 1, 1, lastCol), dst = sh.getRange(firstTask, 1, op.rows.length, lastCol);
       src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false); src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
     }
+    // As tall as the tab's other task rows, and enough for each assignee's line: a second name was hidden in a one-line row.
+    op.rows.forEach(function (x, i) { try { const who = String(x.cells.assignee || "").split(",").length, r1 = firstTask + i; sh.setRowHeight(r1, Math.max(tpl ? sh.getRowHeight(tpl) : 21, 21 * who)); } catch (e) {} });
     // Not in ClickUp yet: the Action chip is Send (the template row is usually a sent one, with Edit/Sync/Delete).
     if (sendRule) sh.getRange(firstTask, col.action + 1, op.rows.length, 1).setDataValidation(sendRule);
     if (p.sep && lab) sh.getRange(lab, 1, 1, lastCol).copyTo(sh.getRange(at1, 1, 1, lastCol), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);

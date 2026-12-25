@@ -2745,7 +2745,7 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
   const slim = (t) => ({
     id: String(t.id), name: t.name || "", url: taskUrlFor(t.id),
     due: Number(t.due_date) || 0, closed: Number(t.date_closed || t.date_done) || 0, done: isTaskDone(t),
-    est: Number(t.time_estimate) || 0, who: (t.assignees || []).map((a) => String(a.id)),
+    est: Number(t.time_estimate) || 0, spent: Number(t.time_spent) || 0, who: (t.assignees || []).map((a) => String(a.id)),
     people: (t.assignees || []).map((a) => a.username || a.email || "").filter(Boolean),
     where: [t.list && t.list.name, t.folder && t.folder.name].filter(Boolean),
     list: t.list && t.list.id != null ? String(t.list.id) : "", parent: t.parent ? String(t.parent) : "",
@@ -2788,7 +2788,7 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
   const tasks = known ? known.tasks.filter(inWin) : ids.length ? await read(ids.map((id) => ["assignees[]", id])) : [];
   // Projects: every task of the projects' own lists, whoever it's assigned to.
   const projTasks = known ? known.projTasks.filter(inWin) : lists.length ? await read(lists.map((id) => ["list_ids[]", id])) : [];
-  let tracked = null; const extra = {};
+  let tracked = null; const extra = {}, spent = {}; // spent: { taskId: { uid: ms } } in the window
   if (ids.length) {
     // A past period is read up to two weeks on: who still worked on a shared task after its week, and who had finished.
     const till = Math.max(toTs, Math.min(Date.now(), toTs + 14 * 864e5)), lastOn = {};
@@ -2805,13 +2805,14 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
         const at = Number(e.start) || 0, tid = e.task && e.task.id;
         if (at <= toTs) tracked[uid] = (tracked[uid] || 0) + dur;
         if (at <= toTs && EXTRA_TASK_NAME_RE.test((e.task && e.task.name) || "")) extra[uid] = (extra[uid] || 0) + dur;
+        if (tid && at <= toTs) { const m = spent[tid] = spent[tid] || {}; m[uid] = (m[uid] || 0) + dur; }
         if (tid) { const m = lastOn[tid] = lastOn[tid] || {}; m[uid] = Math.max(m[uid] || 0, at); }
       }
       // Closed after its due day by one of several people: each one's own last day on it (a person's "on time" uses it).
       for (const t of tasks.concat(projTasks)) if (t.done && t.who.length > 1 && t.due && t.closed > t.due && t.closed <= till && lastOn[t.id]) t.last = lastOn[t.id];
     }
   }
-  return { tasks, projTasks, tracked, extra, pics };
+  return { tasks, projTasks, tracked, extra, spent, pics };
 }
 
 // Insights > Teams, a person's Tracked card: their time entries in a window, one by one (a timer left running shows here).

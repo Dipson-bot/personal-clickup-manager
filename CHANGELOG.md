@@ -1,5 +1,18 @@
 # Changelog
 
+## v4.9.3
+
+- Files opened inside the extension (Google Sheets, Docs, reports, pictures): the window is much wider and taller.
+- Esc now closes that window also after you clicked into the sheet or document. While you edit a cell or have a Google menu open, the first Esc is for that, the next one closes the window.
+- What's Next › Left in files: the Preview button (your ticked tasks as sheet rows, to check before adding them to the staging or the client's tab) is now above the list, and on a wide window it stays in view while you scroll. It used to sit below every list.
+- What's Next › Left in files: tasks added to staging stay in the list, because the original doesn't have them yet. Add to the original too opens the same rows, with your changes, ready for the client's own tab.
+- What's Next › Left in files: Take them out again stays for a day after adding, also after a reload.
+- What's Next: rows added to a sheet are as tall as the rows around them, so a second assignee is no longer hidden (needs the updated team hub script).
+- What's Next: sheet links open at the task's row with the row highlighted, also when a task was in the tab already ("Open row 45 in the sheet"). The same for Open sheet, the similar tasks under Left in files, the rows in Compare with ClickUp, and Send to What's Next in a task's details. Rows in different places each have their own link.
+- What's Next › Left in files: a note in a strategy tab such as "Task from Loom [Probably Multiple]" is no longer listed as a task of its own; the row stays one task, with its real sub-task in the description.
+- Teams: equal scores are settled by the gap between planned and tracked, and a finished task shared by several people now counts there only with your own part. A 5h developer task you reviewed for 1h is 1h planned for you, not 5h; one you tracked nothing on is 0. The score itself is unchanged.
+- ClickUp Tracker 0.7.6 (Rust): when it can't reach GitHub to look for an update, for example because Wi-Fi isn't connected yet at startup, it tries again after 10 minutes instead of 2 hours.
+
 ## v4.9.2
 
 - Reminders: the "Check out? Rigo" reminder comes at 4:45 PM on Wednesday, the futsal day, and at 5:00 PM on every other day. Change the day or time with ⚽ Futsal on that reminder, or pick "no day".

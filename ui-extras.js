@@ -485,6 +485,7 @@
     if (!qOffSince) { qOffSince = Date.now(); setTimeout(paintBar, 20500); } // flips right when the 20 s are up
     return Date.now() - qOffSince >= 20000;
   }
+  const noBox = (sel) => { if (![...document.querySelectorAll(sel)].some((b) => b.offsetParent)) setNote("no task here can take a box: the tasks in view are done or are the Extra Task"); };
   function activeItems() {
     const out = [];
     const n = Object.keys(marked).length;
@@ -501,8 +502,8 @@
     // The boxes switch on and off right here (with the Automation tab on they are
     // always listed, so a Hide pressed by mistake is one click to undo). Only one
     // kind shows at a time, as with the console commands.
-    const showAr = async () => { await chrome.storage.local.set({ arBoxes: true, acBoxes: false }); arBoxes = true; boxes = false; paintRows(); };
-    const showAc = async () => { await chrome.storage.local.set({ acBoxes: true, arBoxes: false }); boxes = true; arBoxes = false; paintRows(); };
+    const showAr = async () => { await chrome.storage.local.set({ arBoxes: true, acBoxes: false }); arBoxes = true; boxes = false; paintRows(); noBox(".ar-box"); };
+    const showAc = async () => { await chrome.storage.local.set({ acBoxes: true, arBoxes: false }); boxes = true; arBoxes = false; paintRows(); noBox(".ac-box"); };
     if (arBoxes || autoTab) out.push({ key: "arboxes", text: "\u2460 Run boxes", btn: arBoxes ? "Hide" : "Show", run: arBoxes ? hideArBoxes : showAr, tip: arBoxes ? "Numbered boxes in the task list: click tasks in the order they should run (during a run: click a waiting one to take it out, another to add it at the end)" : "Show the numbered boxes in the task list, to pick tasks to run one after another" });
     if (boxes || autoTab) out.push({ key: "boxes", text: "\u2611 Tick boxes", btn: boxes ? "Hide" : "Show", run: boxes ? hideBoxes : showAc, tip: boxes ? "Tick a task to have it complete at its estimate" : "Show tick boxes in the task list, to mark tasks that complete at their estimate" });
     const ns = Object.keys(stops).length;
@@ -528,7 +529,7 @@
       const t = document.createElement("span"); t.textContent = it.text;
       if (!it.btn) { t.className = "xa-note"; p.append(t); bar.appendChild(p); continue; } // a message, nothing to switch off
       const b = document.createElement("button"); b.type = "button"; b.textContent = it.btn;
-      b.onclick = async (e) => { e.preventDefault(); e.stopPropagation(); b.disabled = true; await it.run(); };
+      b.onclick = async (e) => { e.preventDefault(); e.stopPropagation(); b.disabled = true; try { await it.run(); } catch (x) { b.disabled = false; setNote("didn't change - reload this page (F5) and try again"); } };
       p.append(t, b); bar.appendChild(p);
     }
     if (items.filter((i) => i.btn && i.btn !== "Show").length > 1) { const all = document.createElement("button"); all.type = "button"; all.className = "xa-all"; all.textContent = "All off"; all.title = "Turn every automation off (the running timer keeps going)"; all.onclick = async () => { all.disabled = true; await allOff(); }; bar.appendChild(all); }

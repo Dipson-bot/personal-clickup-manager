@@ -336,7 +336,21 @@
   const wnBare = (k) => k.replace(/seo$/, "").replace(/s$/, ""); // ClickUp lists are often "<Client> SEO"
   const wnWithGid = (u, gid) => String(u || "").replace(/#.*$/, "").replace(/([?&])gid=\d+&?/, "$1").replace(/[?&]$/, "") + "#gid=" + gid;
   // The tab's link, opening at that row.
-  const wnRowUrl = (url, n) => { const u = String(url || ""); return n > 0 && /#gid=\d+/.test(u) ? u.replace(/&range=[^&]*/, "") + "&range=" + n + ":" + n : u; };
+  // n = a row number, or "12-13" for rows next to each other.
+  const wnRowUrl = (url, n) => { const u = String(url || ""), m = /^([1-9]\d*)(?:-(\d+))?$/.exec(String(n)); return m && /#gid=\d+/.test(u) ? u.replace(/&range=[^&]*/, "") + "&range=" + m[1] + ":" + (m[2] || m[1]) : u; };
+  // Rows a fill left out because the tab has them: where they are (["45", "47-48"]), by ClickUp Task ID, else by name
+  // (the one in the task's own week first, else the lowest). added = the rows that fill just wrote.
+  function rowsThere(tab, rows, added) {
+    if (!tab || !tab.ok) return [];
+    const skip = new Set(), out = new Set(), low = (s) => String(s || "").trim().toLowerCase();
+    (added || []).forEach((x) => { const [a, b] = String(x).split("-").map(Number); for (let i = a; i <= (b || a); i++) skip.add(i); });
+    const old = tab.rows.filter((r) => !skip.has(r.n));
+    (rows || []).forEach((x) => {
+      const c = (x && x.cells) || {}, id = String(c["clickup task id"] || "").trim(), same = old.filter((r) => (id ? r.id === id : low(c.task) && low(r.task) === low(c.task)));
+      const hit = same.find((r) => rowWeek(r) === ((x.week && x.week.start) || "-")) || same[same.length - 1]; if (hit) out.add(hit.n);
+    });
+    return [...out].sort((a, b) => a - b).reduce((l, n) => { const p = l[l.length - 1]; if (p && p[1] === n - 1) p[1] = n; else l.push([n, n]); return l; }, []).map((p) => (p[0] === p[1] ? String(p[0]) : p[0] + "-" + p[1]));
+  }
   function wnPick(client, cfg, list) {
     const k0 = wnKey(client), b0 = wnBare(k0); if (!k0) return null;
     const ent = {};
@@ -391,11 +405,11 @@
     const P = planWeeksOf(now); if (!tab || !tab.ok) return { ok: false, error: (tab && tab.error) || "not a What's Next tab" };
     const count = {}; for (const r of tab.rows) if (isMine(r.get("assignee"), me)) { const c = r.get("category"); if (c) count[c] = (count[c] || 0) + 1; }
     const mineCat = Object.keys(count).sort((a, b) => count[b] - count[a])[0] || cat || "";
-    const weeks = P.weeks.map((w) => ({ ...w, all: 0, mine: 0, nobody: 0, tasks: [] })), by = {}; weeks.forEach((w) => { by[w.start] = w; });
+    const weeks = P.weeks.map((w) => ({ ...w, all: 0, mine: 0, nobody: 0, n: 0, tasks: [] })), by = {}; weeks.forEach((w) => { by[w.start] = w; });
     for (const r of tab.rows) {
       const w = by[rowWeek(r, now)]; if (!w) continue;
-      w.all++;
-      if (isMine(r.get("assignee"), me)) { w.mine++; if (w.tasks.length < 6) w.tasks.push(r.task.slice(0, 90)); }
+      w.all++; if (!w.n) w.n = r.n; // n = the row a link opens at: my first one, else the week's first
+      if (isMine(r.get("assignee"), me)) { if (!w.mine) w.n = r.n; w.mine++; if (w.tasks.length < 6) w.tasks.push(r.task.slice(0, 90)); }
       else if (!r.get("assignee") && mineCat && hkey(r.get("category")) === hkey(mineCat)) w.nobody++;
     }
     return { ok: true, cat: mineCat, weeks };
@@ -419,7 +433,7 @@
     return out;
   }
 
-  const api = { diffList, LISTS, choices, colLetter, rowsOfWeek, usualCat, findRow, rowDiff, diffText, applyCu, fixPlan, wnRowUrl, wnKey, wnWithGid, wnPick, wnIsWn, wnTabFor, clientNameOk, planWeeksOf, planTab, planState, planGaps, planRetryDue, planKept, planStages, weekStartOf, unsentRows, upcomingRows, rowEdit, pickValues, namesOf, cellParts, cellWith, shown, diffWords, MONTHS, ymd, msYmd, hkey, title, monday, weekLabel, weekFor, fmtEst, parseEst, parseDay, customVal, descParts, composeDesc, normTask, rowFor, readTab, diffRow, people };
+  const api = { diffList, LISTS, choices, colLetter, rowsOfWeek, usualCat, findRow, rowDiff, diffText, applyCu, fixPlan, wnRowUrl, rowsThere, wnKey, wnWithGid, wnPick, wnIsWn, wnTabFor, clientNameOk, planWeeksOf, planTab, planState, planGaps, planRetryDue, planKept, planStages, weekStartOf, unsentRows, upcomingRows, rowEdit, pickValues, namesOf, cellParts, cellWith, shown, diffWords, MONTHS, ymd, msYmd, hkey, title, monday, weekLabel, weekFor, fmtEst, parseEst, parseDay, customVal, descParts, composeDesc, normTask, rowFor, readTab, diffRow, people };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.PcmWnSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

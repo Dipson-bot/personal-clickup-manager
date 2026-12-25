@@ -1853,7 +1853,8 @@ const teamKey = (ids, projects, from, to) => "v10|" + ids.join(",") + "|" + proj
 // Tracked, the scores and "Why this order?" are the same for everyone.
 async function teamTimePut(out, ids, from, to) {
   if (!out.tracked || !ids.some((id) => id !== out.me)) return;
-  const l = {}; for (const t of out.tasks.concat(out.projTasks || [])) if (t.last) l[t.id] = t.last;
+  const l = { _less: out.less || {} }; // travels with the per-task days: the hub script keeps only the fields it knows
+  for (const t of out.tasks.concat(out.projTasks || [])) if (t.last) l[t.id] = t.last;
   const r = await hubCall("teamTimePut", { k: from + "|" + to, v: JSON.stringify({ at: Date.now(), ids, t: out.tracked, x: out.extra || {}, l }) }, true);
   if (r && !r.ok && r.error && !/admin/.test(r.error)) diagLog("teams", "sharing tracked time: " + r.error);
 }
@@ -1869,7 +1870,7 @@ async function teamTimeFill(v, from, to, peek) {
   }
   const e = (c.by || {})[from + "|" + to]; if (!e) return c.no ? { ...v, trackedNo: true } : v;
   const last = (t) => (e.l && e.l[t.id] && !t.last ? { ...t, last: e.l[t.id] } : t);
-  return { ...v, tracked: e.t || {}, extra: e.x || {}, trackedFor: e.ids || [], trackedAt: e.at, trackedBy: e.by || "", tasks: v.tasks.map(last), projTasks: (v.projTasks || []).map(last) };
+  return { ...v, tracked: e.t || {}, extra: e.x || {}, less: (e.l && e.l._less) || {}, trackedFor: e.ids || [], trackedAt: e.at, trackedBy: e.by || "", tasks: v.tasks.map(last), projTasks: (v.projTasks || []).map(last) };
 }
 const teamReads = new Map(); // one read of a window at a time: the page waits for the background's instead of asking twice
 async function teamProgressGet(msg) { return teamTimeFill(await teamProgressKept(msg), Number(msg.from) || 0, Number(msg.to) || 0, !!msg.peek); }
@@ -1901,7 +1902,7 @@ async function teamProgressRead(msg, cfg, ids, projects, from, to, key) {
   const projLists = {}, listNames = {};
   for (const p of projects) { const tg = projectListName(p), ls = lists || [], own = ls.filter((l) => projectMatchesName(tg, l.name, true)), got = own.length ? own : ls.filter((l) => teamProjectHas(tg, [l.name])); projLists[p] = got.map((l) => l.id); for (const l of got) listNames[l.id] = l.name; }
   const r = await fetchTeamProgress(tok, admin, cfg.teamId, ids, from, to, cfg.userId, Object.values(projLists).flat(), fileState, msg.known);
-  const out = { key, at: msg.known ? msg.known.at : Date.now(), tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, extra: r.extra, pics: r.pics, admin: !!admin, me: String(cfg.userId) };
+  const out = { key, at: msg.known ? msg.known.at : Date.now(), tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, extra: r.extra, less: r.tracked ? PcmFair.notMine(r.tasks.concat(r.projTasks), r.spent) : {}, pics: r.pics, admin: !!admin, me: String(cfg.userId) };
   await teamProgressSave(out);
   teamTimePut(out, ids, from, to).catch(() => {});
   return { ok: true, ...out };
@@ -11986,6 +11987,17 @@ function wnReadPlain(sheet, within) {
   wnReads.set(k, e); const drop = () => { if (wnReads.get(k) === e) wnReads.delete(k); }; e.p.then((r) => { if (!r || !r.ok) drop(); }, drop);
   return e.p;
 }
+// What a fill answers, with a link that opens at the rows: the new ones, else the ones the tab had already.
+async function wnFillAt(r, rows) {
+  if (!r || !r.ok || !r.url) return r;
+  const W = globalThis.PcmWnSync, added = r.rows || []; let there = [];
+  if (r.skipped) {
+    const v = await Promise.race([wnReadPlain(r.url).catch(() => null), new Promise((ok) => setTimeout(ok, 30000, null))]); // the fill is done: never held up long
+    if (v && v.ok) there = W.rowsThere(W.readTab(v.values), rows, added);
+  }
+  const at = added[0] || there[0];
+  return { ...r, there, url: at ? W.wnRowUrl(r.url, at) : r.url };
+}
 async function wnReadTab(w) {
   const W = globalThis.PcmWnSync; let url = w.orig, r = await wnReadPlain(url);
   if (r && r.ok && !w.pin && !W.wnIsWn(r.tab)) {
@@ -18232,7 +18244,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         break;
       }
       // Export report ▾ › What's Next: the tab is filled / a Drive audit file read by the data hub whose account can open it.
-      case "WN_FILL": { sendResponse(await hubCall("wnFill", { sheet: String(msg.sheet || ""), rows: Array.isArray(msg.rows) ? msg.rows.slice(0, 500) : [], out: ["write", "copy", "tabs"].includes(msg.out) ? msg.out : "tabs", staging: String(msg.staging || ""), copy: String(msg.copy || ""), client: String(msg.client || "").slice(0, 90), mine: !!msg.mine, fillId: String(msg.fillId || "").slice(0, 40) }, false, 330000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_FILL": { sendResponse(await hubCall("wnFill", { sheet: String(msg.sheet || ""), rows: Array.isArray(msg.rows) ? msg.rows.slice(0, 500) : [], out: ["write", "copy", "tabs"].includes(msg.out) ? msg.out : "tabs", staging: String(msg.staging || ""), copy: String(msg.copy || ""), client: String(msg.client || "").slice(0, 90), mine: !!msg.mine, fillId: String(msg.fillId || "").slice(0, 40) }, false, 330000).then((r) => wnFillAt(r, msg.rows)).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_UNFILL": { sendResponse(await hubCall("wnUnfill", { book: String(msg.book || ""), gid: msg.gid == null ? "" : String(msg.gid), fillId: String(msg.fillId || "") }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_STAGING": { sendResponse(await hubCall(msg.put ? "wnStagingPut" : "wnStaging", msg.put ? { ...(msg.link != null ? { link: String(msg.link) } : {}), ...(typeof msg.team === "boolean" ? { team: msg.team } : {}) } : {}, false, 30000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_FILE": { sendResponse(await hubCall("wnFile", { link: String(msg.link || "") }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
@@ -18247,7 +18259,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
       case "WN_NEXT": { sendResponse(await (msg.key ? wnNextOne(String(msg.key)) : wnPlan(!!msg.force).then(() => ({ ok: true }))).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_TABS": { sendResponse(await hubCall("wnClients", { sheet: String(msg.sheet || ""), tabsOnly: true }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_TASK_ROW": case "WN_CU_TASKS": { sendResponse(await wnCuTasks(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
-      case "WN_PUSH_ROWS": { sendResponse(await hubCall("wnFill", { sheet: String(msg.sheet || ""), out: "write", rows: Array.isArray(msg.rows) ? msg.rows.slice(0, 200) : [] }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
+      case "WN_PUSH_ROWS": { sendResponse(await hubCall("wnFill", { sheet: String(msg.sheet || ""), out: "write", rows: Array.isArray(msg.rows) ? msg.rows.slice(0, 200) : [] }, false, 120000).then((r) => wnFillAt(r, msg.rows)).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_CELLS": { sendResponse(await hubCall("wnCells", { sheet: String(msg.sheet || ""), edits: Array.isArray(msg.edits) ? msg.edits.slice(0, 500) : [] }, false, 120000).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "SCHEMA_SRC": { sendResponse(await schemaSrc(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
       case "WN_SHARED": { sendResponse(await wnShared(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }

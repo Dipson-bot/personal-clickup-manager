@@ -564,7 +564,7 @@
       wnTabCache.delete(w.orig); wnStatusMemo.clear();
       acts.textContent = "";
       if (r.added) { acts.appendChild(el("span", "why", "✓ Added to " + (r.tab || name) + (r.rows && r.rows.length ? ", row " + r.rows.join(", ") : "") + ". ")); if (safeUrl(r.url)) acts.appendChild(link(r.url, "Open it ↗")); }
-      else acts.appendChild(el("span", "why", "Already in " + (r.tab || name) + " - nothing added."));
+      else { acts.appendChild(el("span", "why", "Already in " + (r.tab || name) + (r.there && r.there.length ? ", row " + r.there.join(", ") : "") + " - nothing added. ")); if (safeUrl(r.url)) acts.appendChild(link(r.url, "Open it ↗")); }
     };
   }
   // Is this task in the client's What's Next tab, and does it match? Found by its ClickUp Task ID, else by
