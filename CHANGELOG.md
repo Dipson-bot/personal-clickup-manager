@@ -6,6 +6,7 @@
 - Special days: a greeting with the same fireworks as a reached target, once on the day (Christmas, New Year, Dashain, Tihar, Holi, Lhosar and more). Turn it off in ClickUp setup › My day › Celebrations.
 - ClickUp Tracker 0.7.5 (Rust): a new version installs itself right away while you work (it used to wait until nobody touched the computer for 2 minutes, so on a busy day it never came).
 - Dashboard: the "tasks differ from What's Next" box is gone from the Tasks card. The red number on What's Next in the sidebar still shows how many, and a click opens the list.
+- What's Next › Is it planned?: the Next week column shows its dates (for example Dec 28 - Jan 1), like the weeks after it.
 - Calendar: more named days until the Nepali New Year in April 2027.
 
 ## v4.9.1
