@@ -134,33 +134,9 @@
   const bsMonthLen = (y, m) => (BS_MONTHS[y - BS_START] || [])[m - 1] || 30;
 
   // ---- named days (festivals) ----
-  // What a day is, for everyone, whether or not the office closes (holidays come
-  // from the team calendar). Built in for 2083 (checked against the Nepali
-  // calendar); the team calendar file can add more years or correct a day with
-  // entries of kind "festival" ({ from, title, short, group, main }), which win.
-  // [full name, short label, group, main day (named in its box)]
-  const FESTIVALS_BUILTIN = {
-    "2026-08-28": ["Janai Purnima / Raksha Bandhan", "Janai Purnima", "", true],
-    "2026-10-11": ["Ghatasthapana (Dashain begins)", "Ghatasthapana", "Dashain", false],
-    "2026-10-17": ["Fulpati", "Fulpati", "Dashain", false],
-    "2026-10-18": ["Maha Ashtami", "Ashtami", "Dashain", false],
-    "2026-10-20": ["Maha Navami", "Navami", "Dashain", false],
-    "2026-10-21": ["Vijaya Dashami - Dashain Tika", "Tika", "Dashain", true],
-    "2026-10-22": ["Papankusha Ekadashi", "Ekadashi", "Dashain", false],
-    "2026-10-25": ["Kojagrat Purnima (Dashain ends)", "Purnima", "Dashain", false],
-    "2026-11-07": ["Kag Tihar (Tihar begins)", "Kag Tihar", "Tihar", false],
-    "2026-11-08": ["Kukur Tihar · Gai Tihar · Laxmi Puja", "Laxmi Puja", "Tihar", true],
-    "2026-11-10": ["Govardhan Puja · Mha Puja (Nepal Sambat new year)", "Govardhan", "Tihar", false],
-    "2026-11-11": ["Bhai Tika (Tihar ends)", "Bhai Tika", "Tihar", true],
-  };
-  function festivals() {
-    const out = { ...FESTIVALS_BUILTIN };
-    for (const e of company) {
-      if (!e || e.kind !== "festival" || !e.from) continue;
-      out[e.from] = [e.title || "Festival", e.short || e.title || "Festival", e.group || "", !!e.main];
-    }
-    return out;
-  }
+  // What a day is, for everyone, whether or not the office closes (holidays come from the team calendar): lib-days.js.
+  // date: [full name, short label, group, main day (named in its box)]
+  const festivals = () => window.PcmDays.festivals(company);
   const festivalOn = (ts) => festivals()[ymd(ts)] || null;
   // English or Nepali months (the switch in the calendar's head), every page.
   let calMode = "ad";
@@ -235,6 +211,7 @@
   // holidays, no cup reminder on holidays or work-from-home days.
   let reminders = [];
   const REM_SKIP = { "default-checkin": ["holiday"], "default-checkout": ["holiday"], "default-cups-noon": ["holiday", "wfh"] };
+  let mySet = {};
   function remindersOn(ts) {
     const day = new Date(ts); day.setHours(0, 0, 0, 0);
     const k = ymd(day.getTime()), dow = day.getDay();
@@ -254,6 +231,8 @@
       else if (rep === "dates") hit = (Array.isArray(r.dates) ? r.dates : []).map(Number).includes(day.getDate());
       if (!hit) continue;
       if ((REM_SKIP[r.id] || []).some((x) => (x === "holiday" ? isDayOff : isWfh)(day.getTime()))) continue;
+      const own = new Date(day.getFullYear(), day.getMonth(), day.getDate(), at.getHours(), at.getMinutes()).getTime();
+      at.setTime(window.PcmDays.ringAt(r, own, mySet)); // the futsal day's check-out rings earlier
       out.push({ id: r.id, time: at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), mins: at.getHours() * 60 + at.getMinutes(), text: String(r.text || "Reminder") });
     }
     return out.sort((a, b) => a.mins - b.mins);
@@ -1072,6 +1051,7 @@
       for (const x of (team.items || [])) if (x.movedFrom) for (const m of meetings) if (m.startTs === x.movedFrom && m.title.toLowerCase().includes(x.title.replace(/\s*\(.*$/, "").toLowerCase())) m.title += " - Slack says " + dayName(x.start);
       meetings = meetings.concat((team.items || []).filter((x) => x.google || !gStarts.has(x.start)).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end,
         time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0"), note: (x.movedFrom ? (dayName(x.movedFrom) === dayName(x.start) ? "was " + new Date(x.movedFrom).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "moved from " + dayName(x.movedFrom)) + " (Slack) · " : "") + (x.where ? x.where + " · " : "") + "reminder 5 min before", ...(x.link || (team.link && !x.google) ? { url: x.link || team.link } : {}) })));
+      mySet = g.settings || {};
       leave = g.settings && Array.isArray(g.settings.myLeave) ? g.settings.myLeave : [];
       openAll = g.insOpenCache && Array.isArray(g.insOpenCache.tasks) ? g.insOpenCache : openAll;
       // A time (or cancel) announced in Slack for a company event wins over the calendar's (meetMine.moved, background meetTick).

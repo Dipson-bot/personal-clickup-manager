@@ -1809,7 +1809,7 @@ async function checkUpdate() {
 }
 
 // ---------- updating itself (selfupdate.js) ----------
-// Downloaded as soon as it's out; installed when nobody has touched the computer for 2 minutes and nothing is open in
+// Downloaded as soon as it's out; installed at once (a second without a click or key, so never in the middle of one) when nothing is open in
 // Ranky's chat, or at once from the tray menu. settings.autoUpdate (default on), settings.updTry { v, n }.
 const selfupdate = require("./selfupdate");
 let updReady = null, updBusy = false; // { version, file, u }
@@ -1832,15 +1832,15 @@ async function selfUpdateRun() {
   try { await selfupdate.run(file, u); app.isQuitting = true; app.quit(); }
   catch (e) { console.log("[update] " + ((e && e.message) || e)); updReady = null; updBusy = false; buildTray(); }
 }
-// The extension was updated: the two belong together, so this looks at once, and installs without waiting for a break.
-let updAsked = false, updAskAt = 0;
+// The extension was updated: the two belong together, so this looks at once.
+let updAskAt = 0;
 function selfUpdateAsked(ver) {
   if (!/^\d+\.\d+\.\d+$/.test(ver) || !selfUpdateOk() || selfupdate.cmp(ver, settings.extVer || "0") <= 0 || Date.now() - updAskAt < 10 * 60000) return;
   updAskAt = Date.now();
-  checkUpdate().then((ok) => { if (!ok) return; settings.extVer = ver; saveSettings(); updAsked = !!updReady || updBusy; });
+  checkUpdate().then((ok) => { if (!ok) return; settings.extVer = ver; saveSettings(); });
 }
 function selfUpdateIdle(idleSecs) {
-  if (updReady && selfUpdateOk() && idleSecs >= (updAsked ? 5 : 120) && !petChatOpen && !pcCount && !expanded) selfUpdateRun();
+  if (updReady && selfUpdateOk() && idleSecs >= 1 && !petChatOpen && !pcCount && !expanded) selfUpdateRun();
 }
 
 // ---------- IPC ----------
@@ -2124,7 +2124,8 @@ app.whenReady().then(async () => {
   const awayTell = (w) => { if (w && !w.isDestroyed()) w.webContents.send("away", away); };
   const awaySet = (v) => { if (v !== away) { away = v; [win, petWin, chatWin].forEach(awayTell); } };
   const { powerMonitor } = require("electron");
-  setInterval(() => { try { const idle = powerMonitor.getSystemIdleTime(); awaySet(idle >= 120); selfUpdateIdle(idle); } catch (e) {} }, 5000);
+  setInterval(() => { try { const idle = powerMonitor.getSystemIdleTime(); awaySet(idle >= 120); } catch (e) {} }, 5000);
+  setInterval(() => { if (updReady) try { selfUpdateIdle(powerMonitor.getSystemIdleTime()); } catch (e) {} }, 1000);
   powerMonitor.on("lock-screen", () => awaySet(true)); powerMonitor.on("unlock-screen", () => awaySet(false));
   setInterval(syncSecsTimer, 2000);                  // seconds on: a 1 s repaint only while a timer runs
   screen.on("display-metrics-changed", () => { if (win && docked() && !expanded && !peekBase) placeStrip(dockBounds()); });

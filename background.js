@@ -52,6 +52,7 @@ import "./lib-dailyupdate.js"; // globalThis.PcmDailyUpdate - the Daily Tasks Up
 import "./wn-sync.js"; // globalThis.PcmWnSync - What's Next <-> ClickUp rows
 import "./lib-teamdocs.js"; // globalThis.PcmTeamDocs - KPI targets etc. sent in Slack, newest per client + kind
 import "./history.js"; // globalThis.PcmHist - every change you made, kept 90 days (the 🕘 History window)
+import "./lib-days.js"; // globalThis.PcmDays (special days, the futsal day's check-out)
 import "./lib-fair.js"; // globalThis.PcmFair - a week finished early expects no more hours
 import "./lib-descfmt.js"; // globalThis.PcmDescFmt - Insights > Descriptions (closing fields check)
 import { syncClientFolders } from "./lib-syncall.js"; // Drive Sync › Sync everything: client folders both ways
@@ -668,13 +669,13 @@ async function ensureDefaultReminders() {
   return added > 0;
 }
 async function scheduleReminders() {
-  const list = await remList();
+  const list = await remList(), s = await getSettings().catch(() => ({}));
   const now = Date.now();
   const alarms = await chrome.alarms.getAll().catch(() => []);
   for (const a of alarms) if (a.name.startsWith(REM_PREFIX)) await chrome.alarms.clear(a.name).catch(() => {});
   for (const r of list) {
     if (!r || r.done || r.active === false || r.paused || !(Number(r.at) > 0)) continue;
-    chrome.alarms.create(REM_PREFIX + r.id, { when: Math.max(Number(r.at), now + 1000) });
+    chrome.alarms.create(REM_PREFIX + r.id, { when: Math.max(PcmDays.ringAt(r, r.at, s), now + 1000) });
   }
 }
 // First attached image, shrunk to a small JPEG data URL for the notification.
@@ -735,7 +736,7 @@ async function showReminder(r, missed) {
 let remBusy = Promise.resolve();
 function fireDueReminders() {
   remBusy = remBusy.then(async () => {
-    const list = await remList();
+    const list = await remList(), st = await getSettings().catch(() => ({}));
     const now = Date.now();
     let shown = 0;
     const fired = new Map();
@@ -746,25 +747,27 @@ function fireDueReminders() {
     const { wpHelper } = await chrome.storage.local.get("wpHelper");
     const once = new Set();
     for (const r of list) {
-      if (!r || r.done || r.active === false || r.paused || !(Number(r.at) > 0) || Number(r.at) > now + 15000) continue;
-      const missed = now - Number(r.at) > 5 * 60000;
+      if (!r || r.done || r.active === false || r.paused || !(Number(r.at) > 0)) continue;
+      const due = PcmDays.ringAt(r, r.at, st); // the futsal day's check-out rings earlier than its own time
+      if (due > now + 15000) continue;
+      const missed = now - due > 5 * 60000;
       // My leave: none of the office reminders (check in / out, cups) either.
       const offToday = (REM_SKIP[r.id] || []).some((k) => (k === "holiday" ? isDayOff : isCompanyWfh)(Number(r.at)));
-      const sameKey = String(r.text || "").trim().toLowerCase() + "|" + Math.floor(Number(r.at) / 60000);
+      const sameKey = String(r.text || "").trim().toLowerCase() + "|" + Math.floor(due / 60000);
       const dupe = once.has(sameKey);
       const show = !offToday && !dupe && !wpHelper;
       if (show && shown >= 5) continue; // 5 at a time: the next minute's check brings the rest
       once.add(sameKey);
       const was = r.at;
       if (show) {
-        if (r.forMe !== false) await showReminder(r, missed);
+        if (r.forMe !== false) await showReminder(due < r.at ? { ...r, at: due } : r, missed);
         if (missed && r.forMe !== false) r.missedAt = now; // the sidebar counts it on Reminders
         if (Array.isArray(r.to) && r.to.length && !r.snoozed) await remSendToPeople(r).catch(() => {});
         shown++;
       }
       r.firedAt = now;
       if (r.repeat === "daily" || r.repeat === "weekdays" || r.repeat === "weekly" || r.repeat === "dates") r.at = remNext(Number(r.at), r.repeat, now, r.dates);
-      else if (r.repeat === "days" && remNextDay(r.at, r.days, now)) r.at = remNextDay(r.at, r.days, now); // the next picked day
+      else if (r.repeat === "days" && remNextDay(r.at, r.days, Math.max(now, Number(r.at)))) r.at = remNextDay(r.at, r.days, Math.max(now, Number(r.at))); // the next picked day
       else r.active = false; // one-time (or the last picked day): moves to "Past" in the list
       fired.set(r.id, { was, r });
     }
@@ -3483,6 +3486,8 @@ const DEFAULT_SETTINGS = {
   // pop-up window with them when no extension page is being looked at.
   celebrations: true,
   celebrationWindow: true,
+  specialDays: true, // a greeting with fireworks on Christmas, Dashain, New Year...
+  futsalDay: 3, futsalTime: "16:45", // the check-out reminder comes earlier on this day (0 = Sunday, "" = none)
   celebrationSeconds: 3, // how long the animation / pop-up card lasts (1-15)
   // Visual effects (Options > General > Look > Animations and effects).
   fxLiquid: true, fxChart: true, fxCount: true, fxIconRing: true,
@@ -4826,7 +4831,7 @@ function feelOf(id, title) {
   if (/^site-/.test(s)) return /^site-stalled-/.test(s) ? "worried" : /\b(up|back|recovered|ok)\b/.test(t) || /^site-up-/.test(s) ? "relax" : "anxious";
   if (/^clickup-running-over-/.test(s)) return "angry";
   if (/^clickup-running-near-|^clickup-spent-almost-/.test(s)) return "worried";
-  if (/^clickup-(spent-)?met-/.test(s)) return "party";
+  if (/^clickup-(spent-)?met-|^special-day-/.test(s)) return "party";
   if (/fail|^filegate-|^nofile-/.test(s) || /not posted|couldn't|failed/.test(t)) return "sad";
   if (/^clickup-spent-half-|^daily-update|^hcs-|^draft-sent-|-done-/.test(s)) return "happy";
   if (/^cu-holiday-|^company-ev-/.test(s)) return "relax";
@@ -8208,6 +8213,19 @@ async function maybeCompanyHeadsUp() {
     seen[key] = Date.now();
     await chrome.storage.local.set({ companyNotified: seen });
   }
+}
+// A special day (Christmas, Dashain Tika, New Year... lib-days.js): one greeting with the fireworks of a reached target,
+// the first time you are at the computer from 8 AM to 8 PM. Paused notifications: later the same day.
+async function maybeSpecialDay(now = new Date()) {
+  const s = await getSettings();
+  if (s.specialDays === false || s.notifyAll === false || Number(s.notifyPausedUntil) > Date.now() || now.getHours() < 8 || now.getHours() >= 20) return;
+  const day = calYmd(now.getTime()), hi = PcmDays.greetingOn(day, companyCal); if (!hi) return;
+  const g = await chrome.storage.local.get(["specialDaySeen", "wpHelper"]);
+  if (g.wpHelper || g.specialDaySeen === day || (await chrome.idle.queryState(300).catch(() => "active")) !== "active") return;
+  await chrome.storage.local.set({ specialDaySeen: day });
+  const sub = /\b(happy|merry)\b/i.test(hi.title) ? "Have a wonderful day!" : "Today";
+  await notify("special-day-" + day, hi.title, sub, "winner", undefined, { type: "image", imageUrl: chrome.runtime.getURL("icons/celebrate.png") });
+  celebrateMilestone({ kind: "specialDay", big: true, mood: "happy", title: hi.title, sub }).catch(() => {});
 }
 function insideOfficeHours(settings, when = new Date()) {
   const weekday = when.getDay() !== 0 && when.getDay() !== 6;
@@ -15417,6 +15435,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await slackMeetsCheck().catch(() => {}); // new meeting times in the Slack meetings channel, every 5 minutes
     await maybeCompanyHeadsUp().catch(() => {});
     await companyEventReminders().catch(() => {});
+    await maybeSpecialDay().catch((e) => diagLog("special day", String((e && e.message) || e)));
     // Someone at the computer this minute (keyboard / mouse in the last minute):
     // the hub calls below carry it, for the admin's "active now" dot.
     try { if ((await chrome.idle.queryState(60)) === "active") await chrome.storage.local.set({ userActiveAt: Date.now() }); } catch (e) {}
@@ -16937,6 +16956,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
       case "SET_SETTINGS": {
         const prevSettings = await getSettings();
         const next = await setSettings(msg.patch || {});
+        if (msg.patch && ("futsalDay" in msg.patch || "futsalTime" in msg.patch)) scheduleReminders().catch(() => {});
         if (msg.patch && ("rankyWake" in msg.patch || "rankyLang" in msg.patch)) wakeEnsure(next).catch(() => {});
         if (msg.patch && ("petLook" in msg.patch || "petDesktop" in msg.patch || "rankyOnly" in msg.patch || "petLogo" in msg.patch || "petOff" in msg.patch || "petMoveEvery" in msg.patch || "petMoveMs" in msg.patch || "petMoveDone" in msg.patch || "petMoveOver" in msg.patch || "petNotify" in msg.patch || "rankyVoice" in msg.patch || "rankyVoiceNotify" in msg.patch)) deskLink(true).catch(() => {}); // the desktop Ranky follows at once
         if (msg.patch && "syncEverything" in msg.patch && !prevSettings.syncEverything && next.syncEverything) {

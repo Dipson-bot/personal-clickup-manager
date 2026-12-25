@@ -8650,7 +8650,7 @@ function insWnDiffSet(g) {
 }
 function insWnDiffRead() {
   return chrome.storage.local.get(["wnDiff", "warnDismissed"]).then(function (g) {
-    insWnDiffSet(g); dashWnDiff(); if (window.PcmWhatsNext && window.PcmWhatsNext.paintDiff) window.PcmWhatsNext.paintDiff();
+    insWnDiffSet(g); if (window.PcmWhatsNext && window.PcmWhatsNext.paintDiff) window.PcmWhatsNext.paintDiff();
     if (insTabActive() && insSub === "health" && !document.querySelector("#insView .pcm-panel")) renderInsights();
   }).catch(function () {});
 }
@@ -8658,18 +8658,6 @@ try {
   insWnDiffRead();
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && (ch.wnDiff || ch.warnDismissed)) insWnDiffRead(); });
 } catch (e) {}
-// Dashboard: how many there are, with a way to the list. ✕ hides it until there is another one.
-function dashWnDiff() {
-  var box = document.getElementById("dashWnDiff"), l = insWnDiff.list; if (!box) return;
-  var hid = []; try { hid = JSON.parse(localStorage.getItem("wnDiffHid") || "[]"); } catch (e) {}
-  box.hidden = !l.length || l.every(function (x) { return hid.indexOf(x.id) >= 0; });
-  if (box.hidden) { box.innerHTML = ""; return; }
-  box.innerHTML = "<b>\u21C4 " + l.length + (l.length === 1 ? " task differs" : " tasks differ") + ' from What\u2019s Next</b> <span class="hint">' +
-    escapeHtml(l.slice(0, 3).map(function (x) { return x.name + " (row " + x.n + ")"; }).join(", ") + (l.length > 3 ? " and " + (l.length - 3) + " more" : "")) +
-    '</span><button type="button" data-wnd="open">Show</button><button type="button" data-wnd="hide" title="Hide until another task differs" aria-label="Hide">✕</button>';
-  box.querySelector('[data-wnd="open"]').onclick = function () { localStorage.setItem("wnTab", "diff"); location.hash = "whatsnext"; };
-  box.querySelector('[data-wnd="hide"]').onclick = function () { localStorage.setItem("wnDiffHid", JSON.stringify(l.map(function (x) { return x.id; }))); dashWnDiff(); };
-}
 try {
   chrome.storage.local.get("cuRecentDone").then(function (g) { insNoFile = ((g && g.cuRecentDone && g.cuRecentDone.tasks) || []).filter(function (t) { return t && t.noFile; }); }).catch(function () {});
   chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.cuRecentDone) insNoFile = ((ch.cuRecentDone.newValue && ch.cuRecentDone.newValue.tasks) || []).filter(function (t) { return t && t.noFile; }); });
@@ -12362,6 +12350,7 @@ renderAutoUpdate();
     const g = await chrome.storage.local.get("settings");
     const st = g.settings || {};
     if ($("celebrations")) $("celebrations").checked = st.celebrations !== false;
+    if ($("specialDays")) $("specialDays").checked = st.specialDays !== false;
     if ($("celebrationWindow")) { $("celebrationWindow").checked = st.celebrationWindow !== false; $("celebrationWindow").disabled = st.celebrations === false; }
     if ($("celebrationSeconds")) { $("celebrationSeconds").value = String([2, 3, 5, 8, 10].includes(Number(st.celebrationSeconds)) ? Number(st.celebrationSeconds) : 3); $("celebrationSeconds").disabled = st.celebrations === false; }
   } catch (e) {}
@@ -12371,6 +12360,7 @@ if ($("celebrations")) $("celebrations").onchange = () => {
   if ($("celebrationWindow")) $("celebrationWindow").disabled = !$("celebrations").checked;
   if ($("celebrationSeconds")) $("celebrationSeconds").disabled = !$("celebrations").checked;
 };
+if ($("specialDays")) $("specialDays").onchange = () => { send({ type: "SET_SETTINGS", patch: { specialDays: $("specialDays").checked } }).catch(() => {}); };
 if ($("celebrationSeconds")) $("celebrationSeconds").onchange = () => { send({ type: "SET_SETTINGS", patch: { celebrationSeconds: Number($("celebrationSeconds").value) || 3 } }).catch(() => {}); };
 if ($("celebrationWindow")) $("celebrationWindow").onchange = () => { send({ type: "SET_SETTINGS", patch: { celebrationWindow: $("celebrationWindow").checked } }).catch(() => {}); };
 // Preview: the animation on this page + the real notification with its picture
@@ -12515,7 +12505,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png", "icons/install-more-info.png", "icons/install-run-anyway.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -13470,8 +13460,8 @@ if ($("admCalCard")) {
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
 const DESK_TAG = "desktop-v0.7.1";
-const DESK_TAG_RUST = "light-v0.7.4"; // the Rust version on Windows
-const DESK_TAG_RUST_UNIX = "light-v0.7.4"; // and on Mac and Linux: set to an older tag when a release has no files for them
+const DESK_TAG_RUST = "light-v0.7.5"; // the Rust version on Windows
+const DESK_TAG_RUST_UNIX = "light-v0.7.5"; // and on Mac and Linux: set to an older tag when a release has no files for them
 const DESK_TAG_MAC = "desktop-v0.7.1"; // set to an older tag when a release has no Mac files
 const RUST_FILE = { win: "ClickUp-Tracker-Light-Setup.exe", mac: "ClickUp-Tracker-Light-mac.zip", linux: "ClickUp-Tracker-Light-linux.tar.gz" };
 const rustFile = (os) => RUST_FILE[os.replace(/-.*/, "")] || "";

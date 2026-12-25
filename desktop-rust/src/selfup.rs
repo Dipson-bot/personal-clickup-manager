@@ -1,9 +1,9 @@
 //! Updates itself: a newer version is fetched from this project's GitHub release, checked, and put in place of this
-//! program while nobody is at the computer. Same checks as desktop-tracker/src/selfupdate.js: only this project's file,
+//! program at once (a second without a click or key, so never in the middle of one). Same checks as desktop-tracker/src/selfupdate.js: only this project's file,
 //! only a newer version, exactly the size and SHA-256 GitHub lists - and here the new one must also run on this computer.
 use crate::{bubble, clickup, link, page, pc, strip, win, work};
 use serde_json::{json, Value};
-use std::{fs, path::{Path, PathBuf}, process::Command, sync::{atomic::{AtomicBool, Ordering}, mpsc::{channel, Sender}, Mutex, OnceLock}, time::{Duration, Instant}};
+use std::{fs, path::{Path, PathBuf}, process::Command, sync::{mpsc::{channel, Sender}, Mutex, OnceLock}, time::{Duration, Instant}};
 
 const REPO: &str = "Dipson-bot/personal-clickup-manager";
 /// This system's file in the release: on Windows the program itself, elsewhere the packed one people download too.
@@ -19,8 +19,6 @@ const EVERY: Duration = Duration::from_secs(2 * 3600);
 struct Up { version: String, url: String, sha: String, size: usize }
 static READY: Mutex<Option<(Up, PathBuf)>> = Mutex::new(None);
 static ASKED: OnceLock<Sender<String>> = OnceLock::new();
-/// the extension was updated just now: don't wait for a break
-static SOON: AtomicBool = AtomicBool::new(false);
 
 fn parts(v: &str) -> Option<[u32; 3]> {
     let mut n = v.split('.').map(|x| if x.bytes().all(|b| b.is_ascii_digit()) { x.parse().ok() } else { None });
@@ -208,15 +206,15 @@ pub fn start() {
         loop {
             // the extension says it every minute: after a failure not more often than every 10 minutes
             let every = if ver.is_some() { Duration::from_secs(600) } else { EVERY };
-            let new = ver.is_some() && !SOON.load(Ordering::Relaxed) && win::get("updAsked") != json!(ver);
+            let new = ver.is_some() && win::get("updAsked") != json!(ver);
             if on() && (new || last.is_none_or(|t| t.elapsed() >= every)) {
                 last = Some(Instant::now());
                 if let Some(v) = &ver { win::put("updAsked", json!(v)); }
-                if look() { if let Some(v) = ver.take() { win::put("extVer", json!(v)); SOON.store(ready().is_some(), Ordering::Relaxed); } }
+                if look() { if let Some(v) = ver.take() { win::put("extVer", json!(v)); } }
             }
             let wait = ready().is_some_and(|v| on() && tried(&v) < TRIES);
-            if wait && idle_secs() >= if SOON.load(Ordering::Relaxed) { 5 } else { 120 } { page::on_main(|| if quiet() { let _ = run(); }); }
-            let nap = if test().is_some() { Duration::from_millis(300) } else { Duration::from_secs(if !wait { 600 } else if SOON.load(Ordering::Relaxed) { 3 } else { 15 }) };
+            if wait && idle_secs() >= 1 { page::on_main(|| if quiet() { let _ = run(); }); }
+            let nap = if test().is_some() { Duration::from_millis(300) } else { Duration::from_secs(if wait { 1 } else { 600 }) };
             if let Ok(v) = rx.recv_timeout(nap) { if win::get("extVer") != json!(v) { ver = Some(v); } }
         }
     });

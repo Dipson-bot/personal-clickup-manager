@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.9.2
+
+- Reminders: the "Check out? Rigo" reminder comes at 4:45 PM on Wednesday, the futsal day, and at 5:00 PM on every other day. Change the day or time with ⚽ Futsal on that reminder, or pick "no day".
+- Special days: a greeting with the same fireworks as a reached target, once on the day (Christmas, New Year, Dashain, Tihar, Holi, Lhosar and more). Turn it off in ClickUp setup › My day › Celebrations.
+- ClickUp Tracker 0.7.5 (Rust): a new version installs itself right away while you work (it used to wait until nobody touched the computer for 2 minutes, so on a busy day it never came).
+- Dashboard: the "tasks differ from What's Next" box is gone from the Tasks card. The red number on What's Next in the sidebar still shows how many, and a click opens the list.
+- Calendar: more named days until the Nepali New Year in April 2027.
+
 ## v4.9.1
 
 - Esc goes back one step at a time everywhere: first what you opened last (a task's details, then the person's card), and only then the page. In Teams it used to jump straight back to all teams. It also closes a site's Share menu and the calendar in New task before the page behind them
