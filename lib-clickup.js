@@ -2818,7 +2818,7 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
 export async function fetchPersonTime(token, adminToken, teamId, userId, fromTs, toTs, selfId) {
   const uid = String(userId), self = uid === String(selfId);
   const j = await cuFetchTimeEntries(!self && adminToken ? adminToken : token, teamId, [["start_date", String(fromTs)], ["end_date", String(toTs)]], [uid]);
-  if (!j || !(j.__scoped || self)) throw new Error("other people's time needs the workspace Admin token");
+  if (!j || !(j.__scoped || self)) throw new Error("ClickUp shows another person's single time entries only to a workspace admin. Their total is in the Tracked card.");
   return (Array.isArray(j.data) ? j.data : []).filter((e) => String((e.user && e.user.id) != null ? e.user.id : "") === uid && Number(e.duration) > 0)
     .map((e) => ({ start: Number(e.start) || 0, end: Number(e.end) || (Number(e.start) || 0) + Number(e.duration), ms: Number(e.duration), taskId: e.task && e.task.id ? String(e.task.id) : "", name: String((e.task && e.task.name) || e.description || "") }));
 }

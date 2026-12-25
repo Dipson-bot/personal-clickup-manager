@@ -117,7 +117,7 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
 const DATA_HUB_BASE = "2026-12-24b";
-const HUB_VERSION = "2026-12-24c";
+const HUB_VERSION = "2026-12-25a";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -171,6 +171,7 @@ function doPost(e) {
       case "schemaSrc": return out(schemaSrcGet(q, meRow, owner));
       case "psiGet": return out(psiGet(q, meRow, owner));
       case "teams": return out(teamsGet(owner || (meRow && userState(meRow) === "ok")));
+      case "teamTime": return out(gdataAllowed(meRow, owner) ? { ok: true, by: js(bigPropGet("TEAM_TIME"), {}) } : { ok: false, error: "not allowed" });
       case "meets": return out(owner || (meRow && userState(meRow) === "ok") ? { ok: true, teams: js(bigPropGet("MEETS"), {}) } : { ok: false, error: "not allowed" });
       case "looksPack": return out(owner || (meRow && userState(meRow) === "ok") ? { ok: true, pack: js(setting("LOOKS_PACK", ""), null) } : { ok: false, error: "not allowed" });
       case "reports": return out(reportsGet(q, meRow, owner));
@@ -212,6 +213,7 @@ function doPost(e) {
         case "recipesSave": return out(recipesSave(q));
         case "techCfgSave": return out(techCfgSave(q));
         case "teamsPut": return out(teamsPut(q, meRow, owner));
+        case "teamTimePut": return out(teamTimePut(q, meRow, owner));
         case "looksPackPut": { const id = String(q.id || ""); if (id && !/^[\w-]{20,80}$/.test(id)) return out({ ok: false, error: "not a Drive file" });
           props().setProperty("LOOKS_PACK", id ? JSON.stringify({ id: id, name: String(q.name || "").slice(0, 80), at: now() }) : ""); return out({ ok: true }); }
         case "meetPut": return out(meetPut(q, meRow, owner));
@@ -1661,6 +1663,22 @@ function meetsPut(q, meRow) {
   });
   bigPropSet("MEETS", JSON.stringify(d));
   return { ok: true, kept: kept };
+}
+// Tracked hours per person for one Teams period, sent by an admin's copy (ClickUp shows other people's time only to
+// its admins) and read by every approved copy: TEAM_TIME { "from|to": { at, by, ids, t: { uid: ms }, x: { uid: ms on the
+// Extra Task }, l: { taskId: { uid: last day on it } } } }. Totals only: no entries, no task names.
+function teamTimePut(q, meRow, owner) {
+  const v = js(q.v, null), k = String(q.k || ""), id = /^[\w-]{1,20}$/;
+  if (!v || !/^\d{12,14}\|\d{12,14}$/.test(k)) return { ok: false, error: "not tracked time" };
+  const nums = function (o) { const r = {}; Object.keys(o || {}).slice(0, 300).forEach(function (u) { const n = Math.round(Number(o[u])); if (id.test(u) && n > 0) r[u] = n; }); return r; };
+  const l = {}; Object.keys(v.l || {}).slice(0, 600).forEach(function (t) { if (id.test(t)) l[t] = nums(v.l[t]); });
+  const d = js(bigPropGet("TEAM_TIME"), {});
+  d[k] = { at: Math.min(now(), Number(v.at) || now()), by: String((meRow && meRow.name) || (owner ? "admin" : "")).slice(0, 80), ids: (Array.isArray(v.ids) ? v.ids : []).map(String).filter(function (u) { return id.test(u); }).slice(0, 300), t: nums(v.t), x: nums(v.x), l: l };
+  // The newest periods only, and never so much that the script's storage (500 KB for everything) fills up.
+  const old = Object.keys(d).sort(function (a, b) { return d[a].at - d[b].at; });
+  while (old.length > 9 || (old.length > 1 && JSON.stringify(d).length > 60000)) delete d[old.shift()];
+  bigPropSet("TEAM_TIME", JSON.stringify(d));
+  return { ok: true };
 }
 function teamsPut(q, meRow, owner) {
   const list = js(q.teams, null);

@@ -1848,8 +1848,32 @@ function teamProgressMove() {
 // projects (their ClickUp lists). Kept per window. msg.peek = the last numbers kept, however old; msg.bg = behind
 // everything else; msg.known = tasks already read for a longer period, so only the tracked time is asked for.
 const teamKey = (ids, projects, from, to) => "v10|" + ids.join(",") + "|" + projects.join(",") + "|" + from + "|" + to;
+// ClickUp shows other people's tracked time only to its admins. A hub admin's copy that can read it sends the totals per
+// person to the team hub after each read (teamTimePut); every other copy fills them in from there (teamTimeFill), so
+// Tracked, the scores and "Why this order?" are the same for everyone.
+async function teamTimePut(out, ids, from, to) {
+  if (!out.tracked || !ids.some((id) => id !== out.me)) return;
+  const l = {}; for (const t of out.tasks.concat(out.projTasks || [])) if (t.last) l[t.id] = t.last;
+  const r = await hubCall("teamTimePut", { k: from + "|" + to, v: JSON.stringify({ at: Date.now(), ids, t: out.tracked, x: out.extra || {}, l }) }, true);
+  if (r && !r.ok && r.error && !/admin/.test(r.error)) diagLog("teams", "sharing tracked time: " + r.error);
+}
+let teamTimeAsk = null;
+async function teamTimeFill(v, from, to, peek) {
+  if (!v || !v.ok || v.tracked) return v;
+  let c = (await chrome.storage.local.get("teamTimeHub")).teamTimeHub || {};
+  if (!peek && Date.now() - (c.tryAt || 0) > 3 * 60000) {
+    c = await (teamTimeAsk = teamTimeAsk || (async () => {
+      const r = await hubCall("teamTime", {}).catch(() => null), n = r && r.ok && r.by ? { tryAt: Date.now(), by: r.by } : { ...c, tryAt: Date.now(), no: !!(r && r.error === "not allowed") };
+      await chrome.storage.local.set({ teamTimeHub: n }); return n;
+    })().finally(() => { teamTimeAsk = null; }));
+  }
+  const e = (c.by || {})[from + "|" + to]; if (!e) return c.no ? { ...v, trackedNo: true } : v;
+  const last = (t) => (e.l && e.l[t.id] && !t.last ? { ...t, last: e.l[t.id] } : t);
+  return { ...v, tracked: e.t || {}, extra: e.x || {}, trackedFor: e.ids || [], trackedAt: e.at, trackedBy: e.by || "", tasks: v.tasks.map(last), projTasks: (v.projTasks || []).map(last) };
+}
 const teamReads = new Map(); // one read of a window at a time: the page waits for the background's instead of asking twice
-async function teamProgressGet(msg) {
+async function teamProgressGet(msg) { return teamTimeFill(await teamProgressKept(msg), Number(msg.from) || 0, Number(msg.to) || 0, !!msg.peek); }
+async function teamProgressKept(msg) {
   const cfg = await getClickupConfig();
   if (!cfg || !cfg.token || !cfg.teamId || cfg.userId == null) return { ok: false, reason: "not-configured" };
   const ids = [...new Set((msg.userIds || []).map(String))].sort(), from = Number(msg.from) || 0, to = Number(msg.to) || 0;
@@ -1879,6 +1903,7 @@ async function teamProgressRead(msg, cfg, ids, projects, from, to, key) {
   const r = await fetchTeamProgress(tok, admin, cfg.teamId, ids, from, to, cfg.userId, Object.values(projLists).flat(), fileState, msg.known);
   const out = { key, at: msg.known ? msg.known.at : Date.now(), tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, extra: r.extra, pics: r.pics, admin: !!admin, me: String(cfg.userId) };
   await teamProgressSave(out);
+  teamTimePut(out, ids, from, to).catch(() => {});
   return { ok: true, ...out };
 }
 // The Teams periods are ready before the tab is opened. Only for people who opened Teams in the last two weeks, while

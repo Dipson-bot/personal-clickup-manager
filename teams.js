@@ -118,20 +118,22 @@
     // ClickUp's by-assignee search can skip some of a person's tasks that its by-list search returns, so the
     // project lists' tasks fill in the people's (each task once): counts match ClickUp, not one search of it.
     const merged = new Map(); for (const t of [].concat((data && data.tasks) || [], (data && data.projTasks) || [])) if (!merged.has(t.id)) merged.set(t.id, t);
-    const now = opt.now, tasks = cleanTasks([...merged.values()]), tracked = data && data.tracked;
+    const now = opt.now, tasks = cleanTasks([...merged.values()]), tracked = data && data.tracked, cover = data && data.trackedFor;
+    // Hours shared by an admin's copy a while ago: the target counts the days up to then, not the ones since.
+    const seenTo = data && data.trackedAt ? Math.min(now, data.trackedAt) : now;
     const projTasks = cleanTasks(data && data.projTasks), projLists = data && data.projLists;
     const perDay = opt.targetMs || 7 * H;
     // someone's own leave: a day off for them alone, half a day for a half-day leave
     const lvOn = (uid, d) => { const l = opt.leave && opt.leave[uid]; if (!l || !l.length) return null; const k = ymd(d); return l.find((e) => k >= e.f && k <= e.t) || null; };
     const person = (uid) => {
       const off = (d) => { const lv = lvOn(uid, d); return !!(opt.isOff && opt.isOff(d)) || !!(lv && !lv.h); }, half = (d) => !!(opt.isHalf && opt.isHalf(d)) || !!lvOn(uid, d);
-      const days = workdaysSoFar(opt.from, opt.to, now, off, half);
+      const days = workdaysSoFar(opt.from, opt.to, seenTo, off, half);
       const s = blank(), own = tasks.filter((t) => t.who.includes(uid));
       for (const t of own) addTask(s, t, now, uid);
       // all of a week's tasks done early: the rest of that week expects no hours
-      const free = PcmFair.freeDays(own), count = workdaysSoFar(opt.from, opt.to, now, (d) => off(d) || free(d), half);
+      const free = PcmFair.freeDays(own), count = workdaysSoFar(opt.from, opt.to, seenTo, (d) => off(d) || free(d), half);
       s.early = days - count;
-      s.trackedKnown = !!tracked;
+      s.trackedKnown = !!tracked && (!cover || cover.includes(String(uid)));
       s.tracked = tracked ? tracked[uid] || 0 : 0;
       s.extra = (tracked && data.extra && data.extra[uid]) || 0; // on the weekly Extra Task: no task here, but part of the week's work
       s.target = count * perDay;
@@ -174,9 +176,10 @@
       const skipped = [], take = (t) => { if (seen.has(t.id)) return; seen.add(t.id); if (!own(t)) return; if (!counted(t)) { skipped.push(t); return; } addTask(s, t, now); mine.push(t); };
       for (const t of tasks) if (t.who.some((u) => tm.members.includes(u))) take(t);
       for (const pj of projects) for (const t of pj.tasks.concat(pj.skipped)) take(t);
-      s.trackedKnown = !!tracked;
-      s.tracked = people.reduce((a, p) => a + p.tracked, 0);
-      s.target = people.reduce((a, p) => a + p.target, 0);
+      s.trackedKnown = !!tracked && (!people.length || people.some((p) => p.trackedKnown));
+      const seenPpl = s.trackedKnown ? people.filter((p) => p.trackedKnown) : people; // hours and target of the same people
+      s.tracked = seenPpl.reduce((a, p) => a + p.tracked, 0);
+      s.target = seenPpl.reduce((a, p) => a + p.target, 0);
       s.plan = people.reduce((a, p) => a + p.plan, 0);
       s.extra = people.reduce((a, p) => a + p.extra, 0);
       s.early = people.reduce((a, p) => a + p.early, 0);
@@ -430,7 +433,7 @@
     const pr = prevRange(period, Date.now());
     const pst = prevData && pr ? teamStats(E.teams, prevData, { from: pr.from, to: pr.to, now: Date.now(), targetMs: targetMs(), isOff, isHalf, leave: leaveMap(), outside: E.outside }) : null;
     const fmtD = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: period === "month" || period === "all" ? undefined : "short", month: "short", day: "numeric" });
-    // 6. Per-person numbers and tracked time: only for an Admin token holder or a hub admin.
+    // 6. Per-person numbers and tracked time, the same for everyone.
     const seePeople = canSeePeople();
     const trend = (now, before, has) => { if (!pst || !has) return ""; const d = now - before; return d === 0 ? '<span class="tm-tr" title="Same as the period before">=</span>' : '<span class="tm-tr ' + (d > 0 ? "up" : "dn") + '" title="' + (d > 0 ? "Up " : "Down ") + Math.abs(d) + ' points on the period before">' + (d > 0 ? "▲" : "▼") + Math.abs(d) + "</span>"; };
     teamsNow = st.teams;
@@ -468,7 +471,7 @@
       h += '<div class="tm-legend">' + visT.map((t) => '<span><i style="background:' + t.color + '"></i>' + esc(t.name) + " <b>" + hrs(t.est) + "</b> <em>" + pct(t.est, visEst) + "%</em></span>").join("") + "</div>";
     } else h += '<p class="ip-meta" style="margin:6px 0 0">' + (busy ? "Reading ClickUp…" : "No estimated tasks due in this period yet.") + "</p>";
     h += "</div>";
-    if (others && !data.admin && seePeople) h += '<div class="tm-note">Only tasks you can see are counted, and other people\'s tracked time needs the workspace Admin token: <b>ClickUp setup › Connection › Admin API token</b>.</div>';
+    if (others && data.tasks && !data.tracked) h += '<div class="tm-note">' + (data.trackedNo ? "Tracked time is shown once an admin approves you on the Team hub (Admin › Users › Approve)." : "Tracked time for this period hasn't been shared yet. It comes from an admin's computer through the Team hub.") + "</div>";
     if (teams.length > 1 && cardsView !== "wide" && cardsView !== "side") return h + '<div class="tm-all' + (!data ? " tm-wait" : "") + '">' + allHtml(cardsView, st.teams) + "</div>";
     h += '<div class="tm-grid' + (cardsView === "side" ? " side" : "") + (!data ? " tm-wait" : "") + '">' + (() => { const card = (t) => {
       const ihk = ihKid.get(t.id), extP = ihk ? t.extPeople.filter((pp) => !ihk.members.includes(pp.uid)) : t.extPeople;
@@ -481,7 +484,7 @@
         '<div class="tm-stats">' +
           '<button type="button" class="tm-st" data-drill="ontime" data-tid="' + esc(t.id) + '" title="Open the team page at Done late (why on time is what it is)"><span>On time ›</span><b class="c-' + (t.done ? tone(on) : "mut") + '">' + (t.done ? on + "%" : "—") + " " + trend(on, pt ? pct(pt.onTime, pt.done) : 0, pt && pt.done && t.done) + "</b></button>" +
           (t.late ? '<button type="button" class="tm-st" data-drill="late" data-tid="' + esc(t.id) + '" aria-expanded="' + dOpen("late") + '" title="Show the late tasks"><span>Late, still open ' + (dOpen("late") ? "▾" : "▸") + '</span><b class="c-bad">' + t.late + "</b></button>" : '<div><span>Late, still open</span><b class="c-good">0</b></div>') +
-          '<button type="button" class="tm-st" data-drill="person" data-tid="' + esc(t.id) + '" title="Open the team page at By person"><span>Tracked ›</span><b>' + (seePeople && t.trackedKnown ? hrs(t.tracked) : "—") + '</b><em>' + (!seePeople ? "admins only" : t.trackedKnown && t.target ? "of " + hrs(t.target) + " · " + tp + "%" : t.trackedKnown ? "" : "needs Admin token") + "</em></button>" +
+          '<button type="button" class="tm-st" data-drill="person" data-tid="' + esc(t.id) + '" title="Open the team page at By person"><span>Tracked ›</span><b>' + (seePeople && t.trackedKnown ? hrs(t.tracked) : "—") + '</b><em>' + (!seePeople ? "admins only" : t.trackedKnown && t.target ? "of " + hrs(t.target) + " · " + tp + "%" : t.trackedKnown ? "" : "not shared yet") + "</em></button>" +
           '<button type="button" class="tm-st" data-drill="todo" data-tid="' + esc(t.id) + '" title="Open the team page at Still to do"><span>Work done ›</span><b>' + hrs(t.estDone) + '</b><em>of ' + hrs(t.est) + " estimated</em></button>" +
         "</div>" +
         (dOpen("late") ? drillHtml(t.tasks.filter((x) => isLate(x, Date.now())), "No late tasks") : "") +
@@ -1286,7 +1289,7 @@
   }
 
   // 8. The tasks behind a number, each linked to ClickUp.
-  // everyone: names, tasks and counts come from each user's own key; only other people's tracked time needs the Admin token (trackedKnown)
+  // everyone: names, tasks and counts come from each user's own key; only other people's tracked time comes from an admin's copy, through the Team hub (trackedKnown)
   function canSeePeople() { return true; }
   // One person's tasks this period on the team page, grouped like the team's: status, list, due,
   // estimate and the start of the description, each opening in ClickUp.
@@ -1366,7 +1369,7 @@
     const kpis = '<div class="ov-kpis">' +
       kpi("On time", t.done ? h.on + "%" : "—", t.done ? t.onTime + " of " + t.done + " finished in their due week" : "nothing finished yet", h.on, tone2(h.on), (c, i) => go('data-jump="ontime"', c, "Show what was finished late", i)) +
       kpi("File link added", g.checked ? fp + "%" : "—", g.checked ? fOk + " of " + g.checked + " finished tasks" : "no finished task has a File line yet", g.checked ? fp : 0, tone2(fp), (c, i) => btn("f:", c, "Show the finished tasks without a link", i)) +
-      kpi("Tracked", T ? hrs(t.tracked) : "—", !seePeople ? "for admins" : !t.trackedKnown ? "needs the Admin token" : t.target ? "of " + hrs(t.target) + " expected by today" : t.early ? "all done early, no hours expected" : "no working day yet", T ? pct(t.tracked, t.target) : 0, "", (c, i) => go('data-jump="people"', c, "Show it per person", i)) +
+      kpi("Tracked", T ? hrs(t.tracked) : "—", !seePeople ? "for admins" : !t.trackedKnown ? "not shared yet" : t.target ? "of " + hrs(t.target) + " expected by today" : t.early ? "all done early, no hours expected" : "no working day yet", T ? pct(t.tracked, t.target) : 0, "", (c, i) => go('data-jump="people"', c, "Show it per person", i)) +
       kpi("Work done", hrs(t.estDone), "of " + hrs(t.est) + " estimated", pct(t.estDone, t.est), "", (c, i) => go('data-jump="proj"', c, "Show it per client", i)) + "</div>";
     // 2. what to work on
     const today = new Date(h.now).toDateString(), open = h.toDo.concat(h.lateOpen), dToday = h.toDo.filter((x) => x.due && new Date(x.due).toDateString() === today), noEst = open.filter((x) => !x.est), alone = open.filter((x) => !x.who.length);
@@ -1450,7 +1453,7 @@
       '<div class="pc-who"><b>' + esc(nm) + "</b><span>" + esc(where) + " · " + n + (n === 1 ? " task" : " tasks") + " this period</span>" + (n && done === n && !dl.length ? '<em>✓ Everything done, on time</em>' : lo.length ? '<em class="bad">' + lo.length + " late and still open</em>" : td.length ? "<em class=\"left\">" + td.length + " left, nothing late</em>" : "") + "</div>" +
       '<div class="pc-act">' + (inRank ? '<button type="button" class="ip-btn sm" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Open the team page at this person">Open in ' + esc(t.name) + " ›</button>" : "") + '<button type="button" class="ip-btn sm" ' + closeAttr + ' title="Close">✕ Close</button></div></div>' +
       '<div class="pc-sts">' + stat("Done", pct(done, n) + "%", done + " of " + n + " tasks", pct(done, n), "", "all", "Show all their tasks") + stat("On time", done ? onP + "%" : "—", done ? ok.length + " of " + done + " finished" : "nothing finished yet", done ? onP : 0, col(onP), dl.length ? "dl" : ok.length ? "ok" : "", dl.length ? "Show what was finished late" : "Show what was finished on time") +
-        stat("Tracked", pp.trackedKnown ? hrs(pp.tracked) : "—", pp.trackedKnown ? (pp.target ? "of " + hrs(pp.target) + " expected by today" : pp.early ? "no hours expected" : "this period") + (pp.early ? " · " + pp.early + (pp.early === 1 ? " day" : " days") + " after finishing early not counted" : "") : "needs the Admin token", pp.trackedKnown && pp.target ? pct(pp.tracked, pp.target) : 0, "", pp.trackedKnown ? "time" : "", "Time the ClickUp timer really ran. Click for every time entry, day by day") + 
+        stat("Tracked", pp.trackedKnown ? hrs(pp.tracked) : "—", pp.trackedKnown ? (pp.target ? "of " + hrs(pp.target) + " expected by today" : pp.early ? "no hours expected" : "this period") + (pp.early ? " · " + pp.early + (pp.early === 1 ? " day" : " days") + " after finishing early not counted" : "") : "not shared yet", pp.trackedKnown && pp.target ? pct(pp.tracked, pp.target) : 0, "", pp.trackedKnown ? "time" : "", "Time the ClickUp timer really ran. Click for every time entry, day by day") + 
         stat("Planned", hrs(est + (pp.extra || 0)), (pp.extra ? hrs(est) + " tasks + " + hrs(pp.extra) + " Extra Task" : "estimated for their tasks") + (pp.plan ? " · guide " + hrs(pp.plan) : ""), pp.plan ? pct(est + (pp.extra || 0), pp.plan) : null, "", estDone ? "est" : "", "The estimates of their tasks, plus the time spent on their Extra Task. Not part of the score, but its gap to tracked settles equal scores. Click for the finished tasks with an estimate") + stat("File link added", fl.length ? fp + "%" : "—", fl.length ? fl.length - miss.length + " of " + fl.length + " finished tasks" : "no File line yet", fl.length ? fp : 0, col(fp), miss.length ? "file" : fl.length ? "link" : "", miss.length ? "Show the finished tasks without a link" : "Show the tasks with a link") + "</div>" + (pcTime ? timeHtml(String(pp.uid)) : "") +
       (cs.length ? '<p class="td-cph">Works on</p><div class="pc-cs">' + cs.map(([k, l]) => { const real = t.projects.some((p) => p.found && p.name === k), dn = l.filter((x) => x.done).length; return '<button type="button" class="pc-c"' + (!real ? " disabled" : inRank ? ' data-clientp="' + esc(k) + '" data-tid="' + esc(t.id) + '"' : ' data-projtasks="' + esc(k) + '"') + ' title="' + esc(k + ": " + dn + " of " + l.length + " done" + (real ? ". Click to open the client" : "")) + '"><span>' + esc(k) + "</span><b>" + dn + "/" + l.length + '</b><i class="pc-m"><i style="width:' + pct(dn, l.length) + '%"></i></i></button>'; }).join("") + "</div>" : "") +
       '<div class="pc-tabs" role="tablist" aria-label="Tasks">' + tabs.filter((x) => (x[2].length && !["est", "link"].includes(x[0])) || x[0] === "all" || x === cur).map((x) => '<button type="button" role="tab" data-pctab="' + x[0] + '" class="' + (x === cur ? "on " : "") + "k-" + x[0] + '" aria-selected="' + (x === cur) + '">' + x[1] + " <b>" + x[2].length + "</b></button>").join("") + "</div>" +
@@ -1519,7 +1522,7 @@
     const keep = document.activeElement && host.contains(document.activeElement) && document.activeElement.dataset.k ? { i: document.activeElement.dataset.i, k: document.activeElement.dataset.k, s: document.activeElement.selectionStart } : null;
     const has = !edit && teams && teams.length;
     let h = '<div class="tm-hd"><div><h2>Teams</h2><p>Weeks run Monday to Friday' + (teams && teams.length ? " · " + (shared.source === "hub" ? "teams set for everyone" + (shared.by ? " by " + esc(shared.by) : "") : "teams kept in this browser") : "") + '</p></div><span class="sp"></span>' +
-      (has ? '<div class="tm-sync' + (busy ? " busy" : "") + '"><i aria-hidden="true"></i><span role="status">' + (busy ? (data && data.at ? "Numbers from " + ago(data.at) : "Reading ClickUp…") : data && data.at ? "Updated " + ago(data.at) : "Not read yet") + "</span>" +
+      (has ? '<div class="tm-sync' + (busy ? " busy" : "") + '"><i aria-hidden="true"></i><span role="status">' + (busy ? (data && data.at ? "Numbers from " + ago(data.at) : "Reading ClickUp…") : data && data.at ? "Updated " + ago(data.at) : "Not read yet") + "</span>" + (data && data.trackedAt ? '<span class="ip-meta" title="ClickUp shows other people\'s time only to its admins, so it comes from ' + esc(data.trackedBy || "an admin") + '\'s computer through the Team hub">· tracked time ' + ago(data.trackedAt) + "</span>" : "") +
         '<label class="tm-every" title="While this tab is open. Auto picks the pace itself (now every ' + Math.round(everyMs("auto", readMs) / 60000) + ' min): 10 minutes or more, longer when ClickUp answers slowly, so its request limit is left for your own work. 2 min, 10 min and 1 hour stay fixed. Refresh always reads at once.">Update every <select data-every>' +
         [["auto", "Auto"], ["2", "2 min"], ["10", "10 min"], ["60", "1 hour"]].map(([v, l]) => '<option value="' + v + '"' + (v === every ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" +
         '<button type="button" class="ip-btn tm-ref' + (busy ? " busy" : Date.now() - freshAt < 4000 ? " ok" : "") + '" data-refresh' + (busy ? ' disabled aria-busy="true"' : "") + ' title="Read the teams\' tasks and tracked time from ClickUp again">' + (busy ? '<i class="tm-spin" aria-hidden="true"></i>Refreshing…' : Date.now() - freshAt < 4000 ? "✓ Updated" : "↻ Refresh") + "</button></div>" : "") +

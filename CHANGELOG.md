@@ -7,6 +7,7 @@
 - ClickUp Tracker 0.7.5 (Rust): a new version installs itself right away while you work (it used to wait until nobody touched the computer for 2 minutes, so on a busy day it never came).
 - Dashboard: the "tasks differ from What's Next" box is gone from the Tasks card. The red number on What's Next in the sidebar still shows how many, and a click opens the list.
 - What's Next › Is it planned?: the Next week column shows its dates (for example Dec 28 - Jan 1), like the weeks after it.
+- Teams: everyone on the team now sees tracked time and the full "Why this order?", not only people with an Admin token. An admin's computer shares each person's total hours through the Team hub, and the page says how old they are. The Team hub script needs its update for this.
 - Calendar: more named days until the Nepali New Year in April 2027.
 
 ## v4.9.1
