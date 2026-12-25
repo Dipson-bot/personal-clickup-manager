@@ -132,7 +132,7 @@
       for (const t of own) addTask(s, t, now, uid);
       // all of a week's tasks done early: the rest of that week expects no hours
       const free = PcmFair.freeDays(own), count = workdaysSoFar(opt.from, opt.to, seenTo, (d) => off(d) || free(d), half);
-      s.early = days - count;
+      s.early = days - count; s.days = count;
       s.trackedKnown = !!tracked && (!cover || cover.includes(String(uid)));
       s.tracked = tracked ? tracked[uid] || 0 : 0;
       s.extra = (tracked && data.extra && data.extra[uid]) || 0; // on the weekly Extra Task: no task here, but part of the week's work
@@ -589,7 +589,7 @@
       return '<section class="td-sec td-projpanel" id="td-projpanel"><div class="td-sh"><h4>' + esc(po.name) + (pick ? " · " + esc(pick.name) : "") + " · " + L.length + (L.length === 1 ? " task" : " tasks") + " this period</h4>" +
         '<span class="ip-meta">' + (L.length - td.length - lo.length) + " done, " + lo.length + " late and still open, " + td.length + " still to do · on time " + (ok.length + dl.length ? pct(ok.length, ok.length + dl.length) + "% (" + ok.length + " of " + (ok.length + dl.length) + ")" : "—") + " · every task due this period in its ClickUp list" + (po.target !== po.name ? " (" + esc(po.target) + ")" : "") + ', whoever it\'s assigned to</span><span class="sp"></span><button type="button" class="ip-btn sm" data-traf="' + esc(po.name) + '" title="This client\'s site page with Search Console and Analytics">Site ↗</button><button type="button" class="ip-btn sm" data-projtasks="' + esc(po.name) + '" title="Close">✕ Close</button></div>' +
         (ppl.length ? '<p class="td-cph">People on this client · ' + (pick ? "showing <b>" + esc(pick.name) + "</b>'s tasks here only · click again for everyone" : "click one to see only their tasks here") + "</p>" + pbox : "") +
-        grp("Late, still open", lo, "Nothing overdue.") + grp("Still to do", td, "Nothing else due.") + grp("Done late", dl, "None - every finished task was on time.") + grp("Done on time", ok, "Nothing finished yet.", true) + "</section>";
+        grp("Late, still open", lo, "Nothing overdue.", false, "time", projPerson) + grp("Still to do", td, "Nothing else due.", false, "", projPerson) + grp("Done late", dl, "None - every finished task was on time.", false, "time", projPerson) + grp("Done on time", ok, "Nothing finished yet.", true, "", projPerson) + "</section>";
     })();
     const tasksOf = new Map(t.people.concat(t.extPeople).map((p) => [p, t.tasks.filter((x) => ofPerson(x, p.uid))]));
     const pLook = (p) => p.late > 0 || dlOf(tasksOf.get(p), p.uid).length > 0 || noFile(tasksOf.get(p)), pAll = t.people.concat(t.extPeople);
@@ -1302,8 +1302,22 @@
     // Teams already read (no ClickUp call); the column header (task-sort.js) sorts them by row._cuTask.
     const hue = (v) => { let n = 0; for (const c of String(v)) n = (n * 31 + c.charCodeAt(0)) % 360; return n; };
     const day = (ts) => new Date(ts).toDateString();
-    const prow = (x) => {
-      const late = isLate(x, now), ppl = x.people || [], client = h.projOf(x) || (x.where || [])[0] || "";
+    // Why a task counts the way it does, in words: { time, file, hours }
+    const facts = (x, uid) => {
+      const wd = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }), n = (d) => d + (d === 1 ? " day" : " days");
+      const until = x.due ? "Due " + h.dd(x.due) + ", so it had until " + wd(weekEnd(x.due) - 1) : "";
+      const mate = x.done && doneLateBy(x) && !doneLateBy(x, uid); // shared: a teammate closed it late, this person was in time
+      return {
+        time: !x.due ? "No due date, so it can't be late" + (x.done && x.closed ? ". Finished " + wd(x.closed) : "") :
+          !x.done ? until + (isLate(x, now) ? ". Still open, " + n(h.daysLate(x)) + " late" : ". Still open, not late yet") :
+          !x.closed ? until + ". Finished" : mate ? until + ". They last worked on it " + wd(x.last[uid]) + ", in time; someone else closed it " + wd(x.closed) :
+          until + ". Finished " + wd(x.closed) + (doneLateBy(x, uid) ? ", " + n(h.daysLate(x)) + " late" : ", in time"),
+        file: !x.done ? "Checked once the task is finished" : x.file === 2 ? "The File: line in the description has no link" : x.file === 1 ? "The File: line has a link" : "No File: line in the description, so it isn't counted",
+        hours: (x.est ? hrs(x.est) + " estimated" : "No estimate") + (x.spent ? ", " + hrs(x.spent) + " tracked in total" : ", nothing tracked"),
+      };
+    };
+    const prow = (x, why, uid) => {
+      const f = facts(x, uid), late = isLate(x, now), ppl = x.people || [], client = h.projOf(x) || (x.where || [])[0] || "";
       roTasks.set(String(x.id), { id: String(x.id), name: x.name, url: x.url, done: x.done, client, dueDateMs: x.due || 0, estimateMs: x.est || 0, status: x.status,
         assignees: (x.who || []).map((id, k) => ({ id, username: ppl[k] || "" })) });
       const av = ppl.slice(0, 2).map((n, k) => '<span class="av" title="' + esc(n) + '" style="background:hsl(' + hue(n) + ',45%,42%)">' + pic((x.who || [])[k], n) + "</span>").join("") +
@@ -1313,16 +1327,17 @@
         (x.done && x.closed ? " · done " + h.dd(x.closed) : late ? " · " + h.daysLate(x) + " days late" : "");
       const open = roOpen.has(String(x.id));
       return '<div class="cu-task cu-ro' + (open ? " ro-open" : "") + '" data-tk="' + esc(x.id) + '">' +
-        '<button type="button" class="pcm-chev" data-tdesc="' + esc(x.id) + '" aria-expanded="' + open + '" title="' + (x.desc ? "Show the description" : "No description") + '"' + (x.desc ? "" : ' style="visibility:hidden"') + ">▶</button>" +
+        '<button type="button" class="pcm-chev" data-tdesc="' + esc(x.id) + '" aria-expanded="' + open + '" title="Show the details and description">▶</button>' +
         '<span class="nmwrap">' + (x.done ? '<span class="ro-tick" title="Done">✓</span>' : "") + '<a class="nm" href="' + esc(x.url) + '" target="_blank" rel="noopener" title="' + esc(x.name + " - open in ClickUp") + '">' + esc(x.name) + "</a>" +
         (x.status ? '<span class="td-st">' + esc(x.status) + "</span>" : "") +
         '<span class="cu-who">' + av + "</span>" + '<span class="cu-client" title="' + esc(client) + '">' + esc(client) + "</span>" +
         '<span class="cu-due' + (!x.due ? " nodue" : !x.done && late ? " overdue" : !x.done && day(x.due) === day(now) ? " today" : "") + '" title="' + esc(dueTip) + '">' + esc(dueTxt) + "</span></span>" +
         '<span class="estpairs"><span class="est' + (x.est ? "" : " zero") + '" title="Estimate">' + (x.est ? hrs(x.est) : "no est") + "</span></span>" +
-        (x.desc ? '<div class="ro-desc">' + esc(x.desc) + "</div>" : "") + "</div>";
+        (why && !open ? '<div class="ro-why">' + esc(f[why]) + "</div>" : "") +
+        (open ? '<div class="ro-desc"><b>On time:</b> ' + esc(f.time) + "\n<b>File link:</b> " + esc(f.file) + "\n<b>Time:</b> " + esc(f.hours) + "\n\n" + (x.desc ? esc(x.desc) : "Nothing is filled in in the description.") + "</div>" : "") + "</div>";
     };
-    const listOf = (list, none) => (list.length ? '<div class="td-list td-rolist">' + list.slice().sort((a, b) => (a.due || 0) - (b.due || 0)).slice(0, 200).map(prow).join("") + "</div>" : '<p class="ip-meta">' + none + "</p>");
-    const grp = (title, list, none, closed) => '<details class="td-pg"' + (closed ? "" : " open") + "><summary><b>" + title + '</b> <span class="td-n">' + list.length + "</span></summary>" + listOf(list, none) + "</details>";
+    const listOf = (list, none, why, uid) => (list.length ? '<div class="td-list td-rolist">' + list.slice().sort((a, b) => (a.due || 0) - (b.due || 0)).slice(0, 200).map((x) => prow(x, why, uid)).join("") + "</div>" : '<p class="ip-meta">' + none + "</p>");
+    const grp = (title, list, none, closed, why, uid) => '<details class="td-pg"' + (closed ? "" : " open") + "><summary><b>" + title + '</b> <span class="td-n">' + list.length + "</span></summary>" + listOf(list, none, why, uid) + "</details>";
     return { grp, list: listOf };
   }
   // The period at a glance: work per day (by due date), by status, and finished tasks whose File has no link. A click lists the tasks.
@@ -1397,7 +1412,7 @@
     const find = (l, k, f) => { const x = l.find((y) => k + (y.uid || y[0]) === glance); return x ? f(x) : null; };
     const picked = ({ "w:late": ["Late and still open", h.lateOpen], "w:today": ["Due today, not done yet", dToday], "w:dl": ["Finished after their due week", h.doneLate], "w:est": ["Open without an estimate", noEst], "w:alone": ["Open with no one assigned", alone], "f:": ["Finished without a File link", g.miss] })[glance] ||
       (glance[0] === "d" ? find(g.days, "d:", (d) => [(g.weekly ? "Week of " : "Due ") + h.dd(d[0]), d[1]]) : glance[0] === "s" ? find(g.status, "s:", (s) => ["Status: " + s[0], s[1]]) : glance[0] === "f" ? find(g.file, "f:", (f) => [who(f.uid) + " · finished without a File link", f.miss]) : null);
-    const list = picked ? '<div class="ov-box ov-list" role="status">' + go('data-glance="' + esc(glance) + '"', "ov-x", "Close this list", "✕ Close") + roKit(h).grp(esc(picked[0]), picked[1], "No tasks.") + "</div>" : "";
+    const list = picked ? '<div class="ov-box ov-list" role="status">' + go('data-glance="' + esc(glance) + '"', "ov-x", "Close this list", "✕ Close") + roKit(h).grp(esc(picked[0]), picked[1], "No tasks.", false, glance[0] === "f" ? "file" : /^w:(late|dl)$/.test(glance) ? "time" : "") + "</div>" : "";
     // the list opens right under what was clicked
     const up = /^(w:|f:$)/.test(glance), mid = glance[0] === "d";
     return '<div class="ov">' + '<div class="ov-top">' + hero + kpis + "</div>" + work + (up ? list : "") + '<div class="ov-two' + (ppl ? "" : " one") + '">' + days + ppl + "</div>" + (mid ? list : "") + '<div class="ov-two">' + cli + st + "</div>" + (up || mid ? "" : list) + "</div>";
@@ -1414,7 +1429,7 @@
   }
   // One person: picture in a done ring, their numbers, clients, and one list of tasks at a time.
   // A number in a table -> the part of the person's card it opens.
-  const PCGO = { n: ["all", "all their tasks"], done: ["all", "all their tasks"], p: ["all", "all their tasks"], left: ["todo", "what is left"], late: ["late", "the late tasks"], on: ["dl", "what was finished late"], fl: ["file", "finished tasks without a File link"], tr: ["time", "every time entry"], est: ["all", "all their tasks with their estimates"] };
+  const PCGO = { n: ["all", "all their tasks"], done: ["all", "all their tasks"], p: ["all", "all their tasks"], left: ["todo", "what is left"], late: ["late", "the late tasks"], on: ["dl", "what was finished late"], fl: ["file", "finished tasks without a File link"], tr: ["time", "every time entry"], est: ["est", "their tasks with an estimate"] };
   const times = new Map(); // a person's time entries, read when asked for: "uid|from|to" -> { at, busy, error, entries }
   let pcTime = false; // the Tracked details are open in the person's card
   const LONG = 10 * H; // one entry longer than any working day: most likely a timer left running
@@ -1426,8 +1441,8 @@
     const r = await ask({ type: "TEAM_TIME", userId: uid, from: q.from, to: q.to }, 90000);
     times.set(q.k, r && r.ok ? { at: Date.now(), entries: r.entries || [] } : { at: Date.now(), error: (r && r.error) || "no answer from ClickUp" }); paint();
   }
-  function timeHtml(uid) {
-    const c = times.get(timeKey(uid).k), box = (x) => '<section class="pc-time" aria-label="Tracked time"><div class="pc-th">' + x + "</section>", x = '<span class="sp"></span><button type="button" class="ip-btn sm" data-pcgo="time">✕ Close</button></div>';
+  function timeHtml(uid, note) {
+    const c = times.get(timeKey(uid).k), box = (x) => '<section class="pc-time" aria-label="Tracked time">' + note + '<div class="pc-th">' + x + "</section>", x = '<span class="sp"></span><button type="button" class="ip-btn sm" data-pcgo="time">✕ Close</button></div>';
     if (!c || (c.busy && !c.entries)) return box("<b>Tracked time</b><span class=\"ip-meta\" role=\"status\">Reading the time entries from ClickUp…</span>" + x);
     if (c.error) return box("<b>Tracked time</b><span class=\"ip-meta\" role=\"status\">Couldn't read it: " + esc(c.error) + "</span>" + x);
     const E = c.entries.slice().sort((a, b) => b.start - a.start), sum = (l) => l.reduce((a, e) => a + e.ms, 0), long = E.filter((e) => e.ms > LONG).sort((a, b) => b.ms - a.ms);
@@ -1443,23 +1458,35 @@
   function personCard(t, pp, h, closeAttr, inRank) {
     const nm = pName(pp), L = t.tasks.filter((x) => ofPerson(x, pp.uid)), n = L.length, now = h.now;
     const dl = L.filter((x) => doneLateBy(x, pp.uid)), lo = L.filter((x) => isLate(x, now)), td = L.filter((x) => !x.done && !isLate(x, now)), ok = L.filter((x) => x.done && !dl.includes(x));
-    const est = L.reduce((a, x) => a + (x.est || 0), 0), estDone = L.reduce((a, x) => a + (x.done ? x.est || 0 : 0), 0), done = ok.length + dl.length, fl = L.filter((x) => x.file), miss = fl.filter((x) => x.file === 2);
-    const tabs = [["all", "All", L], ["late", "Late, open", lo], ["todo", "Still to do", td], ["dl", "Done late", dl], ["file", "No File link", miss], ["ok", "Done on time", ok], ["est", "Finished with an estimate", L.filter((x) => x.done && x.est)], ["link", "With a File link", fl.filter((x) => x.file !== 2)]];
+    const est = L.reduce((a, x) => a + (x.est || 0), 0), done = ok.length + dl.length, fl = L.filter((x) => x.file), miss = fl.filter((x) => x.file === 2);
+    const tabs = [["all", "All", L], ["late", "Late, open", lo], ["todo", "Still to do", td], ["dl", "Done late", dl], ["file", "No File link", miss], ["ok", "Done on time", ok], ["est", "With an estimate", L.filter((x) => x.est)], ["link", "With a File link", fl.filter((x) => x.file !== 2)]];
     // nothing late or missing behind the number clicked: the good ones instead
     const cur = tabs.find((x) => x[0] === pcTab && x[2].length) || tabs.find((x) => x[0] === { file: "link", dl: "ok" }[pcTab] && x[2].length) || tabs.find((x) => x[0] === "late" && x[2].length) || tabs.find((x) => x[0] === "todo" && x[2].length) || tabs[0];
     const stat = (label, big, sub, v, cls, to, tip) => '<button type="button" class="pc-st' + ((to === "time" ? pcTime : cur[0] === to && pcTab === to) ? " on" : "") + '"' + (to ? ' data-pcgo="' + to + '"' : " disabled") + ' title="' + tip + '"><span>' + label + (to ? " ›" : "") + "</span><b>" + big + "</b>" + (v == null ? "" : '<i class="pc-m"><i class="' + (cls || "") + '" style="width:' + Math.min(100, v) + '%"></i></i>') + "<small>" + sub + "</small></button>";
     const col = (v) => (v >= 90 ? "ok" : v >= 70 ? "dl" : "late"), onP = pct(ok.length, done), fp = pct(fl.length - miss.length, fl.length);
     const cs = [...L.reduce((m, x) => { const k = h.projOf(x) || "Other"; return m.set(k, (m.get(k) || []).concat(x)); }, new Map())].sort((a, b) => b[1].length - a[1].length);
+    // How the number clicked is worked out, in one line above its tasks.
+    const s = (k, w) => k + " " + w + (k === 1 ? "" : "s"), k = cur[2].length, noLine = done - fl.length, before = cur[2].filter((x) => x.done && x.due && x.due < periodRange(period, now).from).length;
+    const older = before ? " " + (before === k ? (k === 1 ? "It was" : "All were") : before + (before === 1 ? " was" : " were")) + " due before this period, but finished in it, so " + (before === 1 ? "it counts" : "they count") + " here." : "";
+    const onT = "On time " + onP + "% = " + ok.length + " of " + s(done, "finished task") + " done by the Friday of the week they were due. ";
+    const fileT = "File link " + fp + "% = " + (fl.length - miss.length) + " of " + s(fl.length, "finished task") + " with a link in the File: line of the description. ", fileN = noLine > 0 ? " " + s(noLine, "finished task") + (noLine === 1 ? " has" : " have") + " no File: line at all and " + (noLine === 1 ? "isn't" : "aren't") + " counted." : "";
+    const basis = !n ? "" : { all: "Done " + pct(done, n) + "% = " + done + " of " + s(n, "task") + " due or finished in this period." + older,
+      dl: onT + (k === 1 ? "This one was" : "These " + k + " were") + " finished later." + older, ok: onT + (k === 1 ? "This one was" : "These " + k + " were") + " in time." + older,
+      late: (k === 1 ? "This one is" : "These " + k + " are") + " still open after the Friday of the week they were due.", todo: "Still open, and the week they are due isn't over yet.",
+      file: fileT + (k === 1 ? "This one has" : "These " + k + " have") + " none." + fileN, link: fileT + (k === 1 ? "This is the one with a link." : "These " + k + " have one.") + fileN,
+      est: "Planned " + hrs(est + (pp.extra || 0)) + " = the estimates of " + (k === 1 ? "this task" : "these " + k + " tasks") + (pp.extra ? " (" + hrs(est) + ") + " + hrs(pp.extra) + " tracked on the Extra Task" : "") + "." + (n > k ? " " + s(n - k, "task") + (n - k === 1 ? " has" : " have") + " no estimate." : "") }[cur[0]];
+    const timeWhy = '<p class="pc-why">' + esc("Tracked " + hrs(pp.tracked) + " = every time entry below added together." + (pp.target ? " Expected " + hrs(pp.target) + " = " + s(pp.days, "working day") + " so far × " + hrs(pp.target / pp.days) + "; holidays, leave" + (pp.early ? " and " + s(pp.early, "day") + " after finishing early" : "") + " aren't counted." : "")) + "</p>";
     const where = pp.uid === NONE ? "in this team's clients' lists" : pp.ext ? (pp.home ? "on " + pp.home : "not on a team") + ", tasks for this team only" : t.name;
     return '<div class="pc"><div class="pc-top"><span class="pc-ring" style="--p:' + pct(done, n) + '" title="' + done + " of " + n + ' done">' + pic(pp.uid, nm) + "</span>" +
       '<div class="pc-who"><b>' + esc(nm) + "</b><span>" + esc(where) + " · " + n + (n === 1 ? " task" : " tasks") + " this period</span>" + (n && done === n && !dl.length ? '<em>✓ Everything done, on time</em>' : lo.length ? '<em class="bad">' + lo.length + " late and still open</em>" : td.length ? "<em class=\"left\">" + td.length + " left, nothing late</em>" : "") + "</div>" +
       '<div class="pc-act">' + (inRank ? '<button type="button" class="ip-btn sm" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Open the team page at this person">Open in ' + esc(t.name) + " ›</button>" : "") + '<button type="button" class="ip-btn sm" ' + closeAttr + ' title="Close">✕ Close</button></div></div>' +
       '<div class="pc-sts">' + stat("Done", pct(done, n) + "%", done + " of " + n + " tasks", pct(done, n), "", "all", "Show all their tasks") + stat("On time", done ? onP + "%" : "—", done ? ok.length + " of " + done + " finished" : "nothing finished yet", done ? onP : 0, col(onP), dl.length ? "dl" : ok.length ? "ok" : "", dl.length ? "Show what was finished late" : "Show what was finished on time") +
         stat("Tracked", pp.trackedKnown ? hrs(pp.tracked) : "—", pp.trackedKnown ? (pp.target ? "of " + hrs(pp.target) + " expected by today" : pp.early ? "no hours expected" : "this period") + (pp.early ? " · " + pp.early + (pp.early === 1 ? " day" : " days") + " after finishing early not counted" : "") : "not shared yet", pp.trackedKnown && pp.target ? pct(pp.tracked, pp.target) : 0, "", pp.trackedKnown ? "time" : "", "Time the ClickUp timer really ran. Click for every time entry, day by day") + 
-        stat("Planned", hrs(est + (pp.extra || 0)), (pp.extra ? hrs(est) + " tasks + " + hrs(pp.extra) + " Extra Task" : "estimated for their tasks") + (pp.plan ? " · guide " + hrs(pp.plan) : ""), pp.plan ? pct(est + (pp.extra || 0), pp.plan) : null, "", estDone ? "est" : "", "The estimates of their tasks, plus the time spent on their Extra Task. Not part of the score, but its gap to tracked settles equal scores: there, a finished task shared by several people counts only with their own part. Click for the finished tasks with an estimate") + stat("File link added", fl.length ? fp + "%" : "—", fl.length ? fl.length - miss.length + " of " + fl.length + " finished tasks" : "no File line yet", fl.length ? fp : 0, col(fp), miss.length ? "file" : fl.length ? "link" : "", miss.length ? "Show the finished tasks without a link" : "Show the tasks with a link") + "</div>" + (pcTime ? timeHtml(String(pp.uid)) : "") +
+        stat("Planned", hrs(est + (pp.extra || 0)), (pp.extra ? hrs(est) + " tasks + " + hrs(pp.extra) + " Extra Task" : "estimated for their tasks") + (pp.plan ? " · guide " + hrs(pp.plan) : ""), pp.plan ? pct(est + (pp.extra || 0), pp.plan) : null, "", est ? "est" : "", "The estimates of their tasks, plus the time spent on their Extra Task. Not part of the score, but its gap to tracked settles equal scores: there, a finished task shared by several people counts only with their own part. Click for the tasks behind it") + stat("File link added", fl.length ? fp + "%" : "—", fl.length ? fl.length - miss.length + " of " + fl.length + " finished tasks" : "no File line yet", fl.length ? fp : 0, col(fp), miss.length ? "file" : fl.length ? "link" : "", miss.length ? "Show the finished tasks without a link" : "Show the tasks with a link") + "</div>" + (pcTime ? timeHtml(String(pp.uid), timeWhy) : "") +
       (cs.length ? '<p class="td-cph">Works on</p><div class="pc-cs">' + cs.map(([k, l]) => { const real = t.projects.some((p) => p.found && p.name === k), dn = l.filter((x) => x.done).length; return '<button type="button" class="pc-c"' + (!real ? " disabled" : inRank ? ' data-clientp="' + esc(k) + '" data-tid="' + esc(t.id) + '"' : ' data-projtasks="' + esc(k) + '"') + ' title="' + esc(k + ": " + dn + " of " + l.length + " done" + (real ? ". Click to open the client" : "")) + '"><span>' + esc(k) + "</span><b>" + dn + "/" + l.length + '</b><i class="pc-m"><i style="width:' + pct(dn, l.length) + '%"></i></i></button>'; }).join("") + "</div>" : "") +
       '<div class="pc-tabs" role="tablist" aria-label="Tasks">' + tabs.filter((x) => (x[2].length && !["est", "link"].includes(x[0])) || x[0] === "all" || x === cur).map((x) => '<button type="button" role="tab" data-pctab="' + x[0] + '" class="' + (x === cur ? "on " : "") + "k-" + x[0] + '" aria-selected="' + (x === cur) + '">' + x[1] + " <b>" + x[2].length + "</b></button>").join("") + "</div>" +
-      roKit(h).list(cur[2], "No tasks in this period.") + "</div>";
+      (basis ? '<p class="pc-why">' + esc(basis) + "</p>" : "") +
+      roKit(h).list(cur[2], "No tasks in this period.", { dl: "time", ok: "time", late: "time", file: "file", link: "file" }[cur[0]], String(pp.uid)) + "</div>";
   }
   function drillHtml(list, none) {
     const now = Date.now(), dd = (ts) => (ts ? new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
@@ -1907,8 +1934,8 @@
   #insTeamView .td-rolist .nmwrap .nm { flex: 1 1 180px; min-width: 180px; }
   #insTeamView .cu-ro .td-st { flex: 0 0 auto; font-size: 10.5px; padding: 0 6px; border-radius: 999px; background: var(--bg2); color: var(--muted); text-transform: capitalize; white-space: nowrap; }
   #insTeamView .cu-ro .ro-tick { color: var(--green); font-weight: 700; margin-right: 4px; }
-  #insTeamView .cu-ro .ro-desc { display: none; flex-basis: 100%; white-space: pre-wrap; font-size: 12px; color: var(--muted); padding: 0 0 4px 22px; }
-  #insTeamView .cu-ro.ro-open .ro-desc { display: block; }
+  #insTeamView .cu-ro .ro-desc, #insTeamView .cu-ro .ro-why { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); padding: 0 0 4px 22px; } #insTeamView .cu-ro .ro-desc b { color: var(--text); }
+  #insTeamView .pc-why { margin: 0 0 10px; font-size: 12.5px; color: var(--text); }
   #insTeamView .td-row a { color: var(--text); text-decoration: none; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #insTeamView .td-row a:hover { color: var(--indigo); text-decoration: underline; }
   #insTeamView .td-meta { grid-column: 2; font-size: 11.5px; color: var(--muted); }

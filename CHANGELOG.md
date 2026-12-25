@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.9.4
+
+- What's Next › Left in files: looks like now also finds a task that is named another way, from what its description and work file say, and no longer names an unrelated task because of a page's address or the business's own words. Finished tasks show ✓ finished. Press Check again once.
+- Insights › Teams, a person's cards (Done, On time, Tracked, Planned, File link added): a click now says how the number is worked out, and each task behind it says why it is there, for example the day it was due and finished, or that its File: line has no link.
+- Insights › Teams: every task opens with ▶ and shows its on time, File link and time details above the description. Planned lists all the tasks its hours come from, not only the finished ones.
+- ClickUp Tracker 0.7.7 (Rust): the card above the taskbar strip opens only when you click the strip again, not when the pointer passes over it. Another click, or moving away, closes it.
+
 ## v4.9.3
 
 - Files opened inside the extension (Google Sheets, Docs, reports, pictures): the window is much wider and taller.

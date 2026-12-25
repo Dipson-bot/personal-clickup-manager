@@ -96,7 +96,8 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
     AT.x = 200; AT.y = 400;
     await wait(500); photo("screen-strip");
     pointer("move", AT.x + 110 * k, AT.y + 12 * k);
-    ok(await until(() => /Overall 27m \/ 2h/.test(words("card"))), "pointing at it opens the card"); await wait(300); photo("screen-card");
+    await wait(700); ok(!fs.existsSync(path.join(shots, "card.json")), "pointing at it opens nothing"); pointer("click", AT.x + 110 * k, AT.y + 12 * k);
+    ok(await until(() => /Overall 27m \/ 2h/.test(words("card"))), "a press on it opens the card"); await wait(300); photo("screen-card");
     const spot = (n, re) => read(n).spots.find((s) => re.test(s.hit));
     const press = async (n, re) => { const s = spot(n, re); if (!s) return false; const y = n === "card" ? AT.y - 4 * k - size("card")[1] : AT.y; pointer("click", AT.x + s.x, y + s.y); return true; };
     await press("card", /^Cal\(false\)/); ok(await until(() => /Due date ·/.test(words("card"))), "our own calendar opens"); await wait(300); photo("screen-calendar");
@@ -159,7 +160,7 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
       if (b) { run(swift, ["drag", String(b[0] + 330), String(b[1] + 18), String(b[0] + 390), String(b[1] + 48)]); await wait(600); const m = wins().find((x) => x[2] === 460 && x[3] === 640); ok(m && Math.abs(m[0] - b[0]) > 15, "it can be dragged by its top", [b, m]); b = m || b; click(b[0] + 185, b[1] + 20); await wait(1500); photo("new-task"); }
       if (b) { click(b[0] + 35, b[1] + 20); ok(await at(340, 540) && await none(460, 640), "and back to the chat", wins()); }
       await ranky(); await none(340, 540);
-      run(swift, ["move", String(sx + 110), String(sy + 12)]); // the ⤢ is on the strip's card
+      run(swift, ["click", String(sx + 110), String(sy + 12)]); // the ⤢ is on the strip's card
       const spot = (n, re) => read(n).spots.find((s) => re.test(s.hit));
       const big = await until(() => spot("card", /^Big/)), cs = size("card"), cw = big && await until(() => wins().find((b) => Math.abs(b[2] - cs[0] / k) < 2 && Math.abs(b[3] - cs[1] / k) < 2));
       if (cw) click(cw[0] + big.x / k, cw[1] + big.y / k); ok(await at(460, 640), "expand on the strip opens the bigger view", [big, wins()]); await wait(1200); photo("expand");

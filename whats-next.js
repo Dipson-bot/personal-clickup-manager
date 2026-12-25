@@ -442,7 +442,7 @@
   }
   // ---- What is left in a client's files: each item of a strategy / roadmap / audit against the tasks that exist (the
   // What's Next tab's rows and ClickUp's tasks, finished ones too). there = the same task; like = close enough to look at; left = none.
-  const LEFT_STOP = new Set("a an the and or of to for in on at by with from into your our their its it is are be as this that all each every new task tasks page pages site website seo update add fix create make set check".split(" "));
+  const LEFT_STOP = new Set("a an the and or of to for in on at by with from into your our their its it is are be as this that all each every new task tasks page pages site website seo update add fix create make set check no not yet now still already".split(" "));
   const leftStem = (w) => { // caching = cache = cached
     if (w.length < 4) return w;
     const x = w.length > 4 && !/(?:eed|ss)$/.test(w) ? w.replace(/(?:ations?|ions?|ings?|ed|es|s)$/, "") : w.replace(/([^s])s$/, "$1"); return (x.length < 3 ? w : x).replace(/e$/, "");
@@ -462,7 +462,9 @@
   }
   // A strategy item is often a topic with several steps, and its tasks are named after the steps. So each step is held
   // against every task name: the share of the task's words found in that one step, rare words counting more.
-  const leftSteps = (it) => (it.kpi ? [] : [it.title].concat(String(it.fix || "").split(/\n+|(?<=[.;])\s+/)).map((s) => leftWords(s.replace(/^- /, ""))).filter((w) => w.size > 1).slice(0, 60));
+  // A page's address in a step says where the work is, not what it is ("including /services/pipe-repair/" isn't about repairing pipes).
+  const leftNoUrl = (s) => String(s || "").replace(/https?:\/\/\S+|(^|[\s("'])\/[\w\-./]+/g, "$1 ");
+  const leftSteps = (it) => (it.kpi ? [] : [it.title].concat(leftNoUrl(it.fix).split(/\n+|(?<=[.;])\s+/)).map((s) => leftWords(s.replace(/^- /, ""))).filter((w) => w.size > 1).slice(0, 60));
   // items: [{ title, ev, fix, parent? }]; have: [{ task, desc, where, url }]. Returns [{ st, like: [up to 3] }] in the items' order.
   // name: the client's own name says nothing about which task it is ("GMB post - Acme Plumbing").
   function leftMatch(items, have, name) {
@@ -470,7 +472,8 @@
     const H = have.map((h) => ({ h, flat: leftFlat(h.task), w: words(h.task), d: leftFlat(h.desc), no: leftNo(h.task),
       // "www 2-hop redirect; mixed-case URL returns 200" is two jobs: each half is compared too
       half: String(h.task || "").split(/\s*;\s*|\s+\+\s+/).map(words).filter((w, i, a) => a.length > 1 && w.size > 1),
-      say: String(h.desc || "").split(/\n+|(?<=[.;])\s+/).map(words).filter((w) => w.size > 2) }));
+      all: leftWords(leftNoUrl(h.task + " " + (h.desc || ""))),
+      say: leftNoUrl(h.desc).split(/\n+|(?<=[.;])\s+/).map(words).filter((w) => w.size > 2) }));
     const proof = items.map((i) => [i.ev, i.fix].map((x) => leftFlat(x).slice(0, 160)).filter((x) => x.length >= 60)), uses = {};
     proof.flat().forEach((x) => { uses[x] = (uses[x] || 0) + 1; }); // a text several items share proves nothing about one of them
     const df = {}; H.forEach((x) => x.w.forEach((w) => { df[w] = (df[w] || 0) + 1; }));
@@ -488,7 +491,10 @@
       if (top >= 0.85) return { st: "there", like: [best] };
       const near = top >= 0.55 ? [{ h: best, s: 2 }] : [], steps = leftSteps(it);
       for (const x of H) {
-        let s = 0; for (const p of steps) { const c = [...x.w].filter((w) => p.has(w)); if (c.length > 1) s = Math.max(s, c.reduce((a, w) => a + rare(w), 0) / x.tot); }
+        // words in a tenth of all task names are what the business does ("pipe repair"), not what the task is: alone they match nothing
+        let s = 0; for (const p of steps) { const c = [...x.w].filter((w) => p.has(w)); if (c.length > 1 && c.some((q) => H.length < 20 || df[q] <= H.length / 10)) s = Math.max(s, c.reduce((a, w) => a + rare(w), 0) / x.tot); }
+        // named another way: nearly every word of the item is in the task's name and text, one of the name's telling words among them
+        if (w.size > 2) { const c = [...w].filter((q) => x.all.has(q)); if (c.length / w.size >= 0.75 && c.some((q) => x.w.has(q) && df[q] <= Math.max(2, H.length / 40))) s = Math.max(s, 1 + c.length / w.size); }
         if (s >= 0.5 && !near.some((n) => leftFlat(n.h.task) === x.flat)) near.push({ h: x.h, s });
       }
       return near.length ? { st: "like", like: near.sort((a, b) => b.s - a.s).slice(0, 3).map((n) => n.h) } : { st: "left", like: [] };
@@ -910,10 +916,10 @@
     const W = window.PcmWnSync;
     const sr = await send({ type: "WN_CLIENTS", sheet: url, plain: true }), tab = sr && sr.ok ? W.readTab(sr.values) : { ok: false, error: (sr && sr.error) || "no answer" };
     if (!tab.ok) throw new Error("the What's Next tab couldn't be read (" + tab.error + "), so nothing can be compared");
-    const have = tab.rows.map((r) => ({ task: r.task, desc: r.get("taskdescription"), where: "What's Next" + (r.week ? ", " + r.week : "") + ", row " + r.n, url: W.wnRowUrl(url, r.n) })), ids = tab.rows.filter((r) => r.id).map((r) => r.id);
+    const over = /^\W*(complete|done|closed)/i, have = tab.rows.map((r) => ({ task: r.task, desc: r.get("taskdescription") + "\n" + r.get("workfile"), done: over.test(r.get("statu")), where: "What's Next" + (r.week ? ", " + r.week : "") + ", row " + r.n, url: W.wnRowUrl(url, r.n) })), ids = tab.rows.filter((r) => r.id).map((r) => r.id);
     say2("Comparing with ClickUp…");
     const cr = ids.length ? await send({ type: "WN_CU_TASKS", ids: ids.slice(-8), others: true, all: true }) : null, cu = !!(cr && cr.ok), inTab = new Set(ids);
-    if (cu) Object.values(cr.tasks).concat(cr.others || []).forEach((n) => { const h = { task: n.name, desc: n.descRaw || "", where: "ClickUp" + (n.status ? ", " + n.status : ""), url: n.url || "" }; if (inTab.has(n.id)) { const r = have.find((x) => x.task === n.name); if (r) { r.url = h.url; return; } } have.push(h); });
+    if (cu) Object.values(cr.tasks).concat(cr.others || []).forEach((n) => { const h = { task: n.name, desc: n.descRaw || "", where: "ClickUp" + (n.status ? ", " + n.status : ""), url: n.url || "", done: n.closed || over.test(n.status || "") }; if (inTab.has(n.id)) { const r = have.find((x) => x.task === n.name); if (r) { r.url = h.url; r.done = r.done || h.done; return; } } have.push(h); });
     return { have, cu, more: !!(cr && cr.more), err: cu ? "" : !ids.length ? "no row of the tab has a ClickUp Task ID" : (cr && cr.error) || "no answer" };
   }
   async function leftCheck(c, cat, extra) {
@@ -951,7 +957,7 @@
       // Everything that exists already: every row of the tab, and the client's ClickUp list (closed tasks too).
       say2("Comparing with the What's Next tab…");
       const { have, cu, more: cuMore, err: cuErr } = await leftHave(c.url, say2);
-      const once = leftOnce(items.map((x) => ({ ...x, title: x.f.title }))), res = leftMatch(once.map((x) => x.f), have, c.name), short = (m) => ({ st: m.st, like: m.like.map((h) => ({ task: h.task.slice(0, 160), where: h.where, url: h.url })) });
+      const once = leftOnce(items.map((x) => ({ ...x, title: x.f.title }))), res = leftMatch(once.map((x) => x.f), have, c.name), short = (m) => ({ st: m.st, like: m.like.map((h) => ({ task: h.task.slice(0, 160), where: h.where, url: h.url, ...(h.done ? { done: true } : {}) })) });
       const out = once.map((x, i) => {
         const ps = x.f.kpi || x.f.plain || x.f.parent || res[i].st === "there" ? [] : leftParts(x.f).parts, pm = ps.length ? leftMatch(ps, have, c.name) : [];
         const { facts, ...f0 } = x.f; return { f: f0, src: x.src, ...short(res[i]), ...(ps.length ? { parts: ps.map((f, j) => ({ f, src: x.src, ...short(pm[j]) })) } : {}) };
@@ -1094,7 +1100,7 @@
     const src = l.srcs.map((s, i) => { const al = l.items.filter((x) => x.src === i), m = al.filter((x) => leftIn(x.f, dv)), oth = al.length - m.length, n = (st) => m.filter((x) => x.st === st).length;
       return '<li class="' + (s.err ? "bad" : "ok") + '"><b>' + (s.err ? "✕" : "✓") + "</b><span>" + (s.url ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.label) + " ↗</a>" : esc(s.label)) + "<small>" + esc([s.when ? "sent " + when(s.when) + (s.by ? " by " + s.by : "") : "", s.err ? "Not read: " + s.err : s.kpi ? m.length + (m.length === 1 ? " measure" : " measures") + (dv === "all" ? "" : " for " + DEPT_NAME(dv)) + " under this month's target" + (oth ? " · " + oth + " for other departments" : "") : s.n + (s.n === 1 ? " item" : " items") + " in the file" + (al.length > s.n ? ", " + al.length + " jobs when split" : "") + (dv === "all" ? "" : " · " + DEPT_NAME(dv) + ": " + m.length) + (m.length ? " (" + n("there") + " already a task, " + n("like") + " similar, " + n("left") + " with no task)" : "") + (oth ? " · " + oth + " for other departments" : "") + (al.length < s.n ? " · " + (s.n - al.length) + " also in another file" : "")].filter(Boolean).join(" · ")) + "</small></span></li>"; }).join("");
     const says = (f) => { const t = String(f.fix || f.ev || "").replace(/\n/g, " ").trim(); return !t || leftFlat(t) === leftFlat(f.title) ? "" : '<br><span class="wn-lsay" title="' + esc(t.slice(0, 1200)) + '">' + esc(t.slice(0, 400)) + "</span>"; };
-    const row = (x, on) => '<li><label><input type="checkbox" class="wn-lt" value="' + x.i + '"' + (on ? " checked" : "") + " /><span>" + esc(x.f.title) + "<small>" + (x.f.wait ? '<i class="wn-lwait">' + esc(x.f.wait) + "</i> " : "") + (dv === "all" ? esc(x.f.cats.map((d) => DEPT_NAME(d)).join(" + ")) + " · " : "") + esc(x.f.kpi ? x.f.ev : [x.f.parent ? "Part of: " + x.f.parent : "", (l.srcs[x.src] || {}).label].filter(Boolean).join(" · ")) + (x.f.kpi ? "" : says(x.f)) + (x.st === "like" ? x.like.map((h) => "<br>looks like: " + (h.url ? '<a href="' + esc(h.url) + '" target="_blank" rel="noopener">' + esc(h.task) + " ↗</a>" : "<b>" + esc(h.task) + "</b>") + " (" + esc(h.where) + ")").join("") : "") + '</small></span></label>' + (x.parts ? '<button type="button" class="wn-lsplit" data-i="' + x.i + '" title="' + esc(x.parts.map((q) => q.f.title).join("\n")) + '">Split into ' + x.parts.length + "</button>" : "") + '<button type="button" class="wn-lno" data-i="' + x.i + '" title="Not needed: don\'t list this one again">Not needed</button></li>';
+    const row = (x, on) => '<li><label><input type="checkbox" class="wn-lt" value="' + x.i + '"' + (on ? " checked" : "") + " /><span>" + esc(x.f.title) + "<small>" + (x.f.wait ? '<i class="wn-lwait">' + esc(x.f.wait) + "</i> " : "") + (dv === "all" ? esc(x.f.cats.map((d) => DEPT_NAME(d)).join(" + ")) + " · " : "") + esc(x.f.kpi ? x.f.ev : [x.f.parent ? "Part of: " + x.f.parent : "", (l.srcs[x.src] || {}).label].filter(Boolean).join(" · ")) + (x.f.kpi ? "" : says(x.f)) + (x.st === "like" ? x.like.map((h) => "<br>looks like: " + (h.url ? '<a href="' + esc(h.url) + '" target="_blank" rel="noopener">' + esc(h.task) + " ↗</a>" : "<b>" + esc(h.task) + "</b>") + " (" + esc(h.where) + ")" + (h.done ? ' <b class="wn-lok">✓ finished</b>' : "")).join("") : "") + '</small></span></label>' + (x.parts ? '<button type="button" class="wn-lsplit" data-i="' + x.i + '" title="' + esc(x.parts.map((q) => q.f.title).join("\n")) + '">Split into ' + x.parts.length + "</button>" : "") + '<button type="button" class="wn-lno" data-i="' + x.i + '" title="Not needed: don\'t list this one again">Not needed</button></li>';
     const sec = (t, hint, a, on) => (a.length ? "<h4>" + t + " <span>" + a.length + "</span></h4>" + (hint ? '<p class="hint">' + hint + "</p>" : "") + '<ul class="wn-ll">' + a.map((x) => row(x, on)).join("") + "</ul>" : "");
     const left = G("left", false), like = G("like", false), kpi = G("left", true).concat(G("like", true)), there = its.filter((x) => x.st === "there"), hold = its.filter((x) => x.f.wait && !x.f.kpi && x.st !== "there"), hid = (leftHide[k] || []).length;
     const wk = c.weeks.find((w) => !w.mine) || c.weeks[0], staged = leftStaged(c), lj = jobs[leftJob(c)] || {}, lf = lj.filled;
@@ -1105,9 +1111,9 @@
       (src ? '<ul class="wn-ls">' + src + "</ul>" : "<p>No strategy, roadmap, audit or KPI file found: none was sent in Slack in the last 60 days, and the workbook has no such tab. Add one below.</p>") +
       '<div class="wn-ladd"><input type="url" class="wn-llink" placeholder="Another file: its Drive link…" value="' + esc(l.link || "") + '" aria-label="Drive link of another file" /><button type="button" class="wn-llgo">Check it</button><label class="wn-pick">or choose a file<input type="file" class="wn-lfile" multiple accept=".html,.htm,.xlsx" hidden /></label></div></details>' +
       (left.length || like.length || kpi.length || hold.length ? '<div class="wn-lgo wn-ltop"><label>Start in <select class="wn-lweek">' + c.weeks.map((w) => '<option value="' + w.start + '"' + (w === wk ? " selected" : "") + ">" + esc(w.label) + (w.mine ? " (" + w.mine + " already)" : w.mine === 0 ? " (nothing for you yet)" : "") + '</option>').join("") + '</select></label><label>Tasks a week <input type="number" class="wn-lper" min="1" max="50" value="' + (Number($(".wn-per").value) || 3) + '" /></label><button type="button" class="primary wn-ladd2">Preview</button><span class="hint">You see every What\'s Next column first; nothing is written yet.' + (dv === l.dept ? "" : " Tasks for another department have no assignee: pick one there.") + '</span></div>' : "") +
-      sec("Left to add", "", left, true) + sec("Look at these first", "They read like tasks you have, or their steps do. Open those tasks: tick the item only if work is still left in it.", like, false) + sec("On hold or waiting", "The file says these wait for an answer or access. Tick one only when that has come.", hold, false) + sec("KPI targets not reached yet", "Not tasks from a file: measures under this month's target. Tick one to plan work for it, then write what to do in the review.", kpi, false) +
+      sec("Left to add", "", left, true) + sec("Look at these first", "They read like tasks you have, or their steps do. Open those tasks: tick the item only if work is still left in it. If a finished one covers it, press Not needed.", like, false) + sec("On hold or waiting", "The file says these wait for an answer or access. Tick one only when that has come.", hold, false) + sec("KPI targets not reached yet", "Not tasks from a file: measures under this month's target. Tick one to plan work for it, then write what to do in the review.", kpi, false) +
       (!left.length && !like.length && !hold.length && l.srcs.some((s) => !s.err && !s.kpi) ? "<p>✓ " + (there.length ? "Everything in the files that could be read is a task already." : "The files that could be read have nothing for this department.") + "</p>" : "") +
-      (there.length ? "<details><summary>Already a task <b>" + there.length + "</b></summary><ul>" + there.map((x) => "<li>" + esc(x.f.title) + " <small>= " + (x.like[0].url ? '<a href="' + esc(x.like[0].url) + '" target="_blank" rel="noopener">' + esc(x.like[0].task) + " ↗</a>" : esc(x.like[0].task)) + " (" + esc(x.like[0].where) + ")</small></li>").join("") + "</ul></details>" : "") +
+      (there.length ? "<details><summary>Already a task <b>" + there.length + "</b></summary><ul>" + there.map((x) => "<li>" + esc(x.f.title) + " <small>= " + (x.like[0].url ? '<a href="' + esc(x.like[0].url) + '" target="_blank" rel="noopener">' + esc(x.like[0].task) + " ↗</a>" : esc(x.like[0].task)) + " (" + esc(x.like[0].where) + ")" + (x.like[0].done ? ' <b class="wn-lok">✓ finished</b>' : "") + "</small></li>").join("") + "</ul></details>" : "") +
       (hid ? '<p class="hint">' + hid + ' marked not needed. <button type="button" class="wn-lback">Show them again</button></p>' : ""));
   }
   // 📥 Create tasks › From a client's own files: the same panel, for any client with a saved sheet.
