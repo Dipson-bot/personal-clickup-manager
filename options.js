@@ -2732,7 +2732,8 @@ function cuNotAppliedChip(wrap, t) {
   }
 }
 function appendNameCellOpt(row, nm, t) {
-  // ▸ opens the task details dropdown (task-panel.js).
+  // A click on the row presses this button: the task's details (task-panel.js).
+  if (nm && nm.target === "_blank") nm.title = (nm.title || nm.textContent) + "\nClick: its details here. Middle-click: open it in ClickUp.";
   if (window.PcmTaskPanel) row.appendChild(PcmTaskPanel.chevron(t));
   row.appendChild(prioBadge(t));
   // Every task row passes through here, so it's also where the row learns its
@@ -2755,7 +2756,7 @@ function appendNameCellOpt(row, nm, t) {
     const pa = document.createElement("span");
     pa.className = "cu-parent";
     pa.textContent = (t.parentName.length > 30 ? t.parentName.slice(0, 29) + "\u2026" : t.parentName) + " \u203A";
-    pa.title = "Subtask of: " + t.parentName + " (open \u25B8 for its parent and siblings)";
+    pa.title = "Subtask of: " + t.parentName + " (open the task for its parent and siblings)";
     wrap.appendChild(pa);
   }
   wrap.appendChild(nm);
@@ -2764,7 +2765,7 @@ function appendNameCellOpt(row, nm, t) {
     const k = document.createElement("span");
     k.className = "cu-kids";
     k.textContent = "\u25BE " + t.childCount;
-    k.title = "Parent task - " + t.childCount + " of its subtasks " + (t.childCount === 1 ? "is" : "are") + " in your lists (open \u25B8 to see all of them)";
+    k.title = "Parent task - " + t.childCount + " of its subtasks " + (t.childCount === 1 ? "is" : "are") + " in your lists (open the task to see all of them)";
     wrap.appendChild(k);
   }
   wrap.appendChild(whoSlot(t));
@@ -6865,12 +6866,13 @@ function renderDoneHistory() {
   for (const t of shown) {
     const row = document.createElement("div");
     row.className = "cu-task";
+    if (window.PcmTaskPanel) row.appendChild(PcmTaskPanel.chevron(t));
     const wrap = document.createElement("span");
     wrap.className = "nmwrap";
     const nm = document.createElement("a");
     nm.className = "nm";
     nm.textContent = t.name || "(untitled task)";
-    nm.title = nm.textContent;
+    nm.title = nm.textContent + (t.url ? "\nClick: its details here. Middle-click: open it in ClickUp." : "");
     if (t.url) { nm.href = t.url; nm.target = "_blank"; nm.rel = "noopener"; }
     wrap.appendChild(nm);
     if (t.client) {
@@ -8334,27 +8336,21 @@ const OPT_WEEKLY_NUDGE_MS = 5 * 60000;
 function optCuFilterBtnLabel() {
   const btn = $("optCuFilterBtn");
   if (!btn) return;
-  const n = cuActiveFilterCount(cuFilter) - (Array.isArray(cuFilter.clients) ? cuFilter.clients.length : 0);
-  btn.textContent = "▾ Filter" + (n ? " · " + n : "");
-  btn.classList.toggle("active", n > 0);
-  cuClientBtnLabel();
+  // One client picked: its name on the button; the rest is a number.
+  const cl = Array.isArray(cuFilter.clients) ? cuFilter.clients : [];
+  const one = cl.length === 1 ? String(cl[0]).replace(/^[^a-z0-9]+/i, "") : "";
+  const n = cuActiveFilterCount(cuFilter) - (one ? 1 : 0);
+  btn.textContent = "▾ Filter" + (one ? " · " + (one.length > 20 ? one.slice(0, 19) + "\u2026" : one) : "") + (n ? (one ? " +" : " · ") + n : "");
+  btn.title = cl.length ? "Showing " + cl.join(", ") + " - click to change" : "Choose which tasks the list shows: clients, dates, status and more";
+  btn.classList.toggle("active", !!(one || n));
 }
-// ---------- Tasks card › Client (its own dropdown, out of the Filter menu) ----------
+// ---------- Tasks card › Filter › clients (the menu's left column) ----------
 // Your clients (any date - see cuAvailableFacets), ticked like before (All, one,
 // several), plus a search box that also finds any other client in the workspace
 // (the list Explore uses, read once and kept a day). The ticks are cuFilter.clients,
 // as before, so the popup and the badge follow them.
-function cuClientBtnLabel() {
-  const b = $("optCuClientBtn");
-  if (!b) return;
-  const cl = Array.isArray(cuFilter.clients) ? cuFilter.clients : [];
-  const short = (s) => { s = String(s).replace(/^[^a-z0-9]+/i, ""); return s.length > 20 ? s.slice(0, 19) + "\u2026" : s; };
-  b.textContent = "\u25BE " + (cl.length === 1 ? "Client \u00b7 " + short(cl[0]) : cl.length > 1 ? "Clients \u00b7 " + cl.length : "Client");
-  b.title = cl.length ? "Showing " + cl.join(", ") + " - click to change" : "Show only some clients' tasks - your clients are listed; search to find any client in the workspace";
-  b.classList.toggle("active", cl.length > 0);
-}
 function cuClientPaintSearch() {
-  const menu = $("optCuClientMenu");
+  const menu = $("optCuClientCol");
   if (!menu) return;
   const q = String(($("optCuClientSearch") && $("optCuClientSearch").value) || "").trim().toLowerCase();
   const key = (n) => String(n).toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -8373,26 +8369,14 @@ function cuClientPaintSearch() {
   const note = $("optCuClientNote");
   if (note) note.textContent = q && !shown && !extra.length ? (optWorkspaceClientsP ? "No client matches \u201C" + q + "\u201D." : "") : (!q ? "Type to find a client you aren't on yet." : "");
 }
-(function wireCuClientMenu() {
-  const btn = $("optCuClientBtn"), menu = $("optCuClientMenu"), search = $("optCuClientSearch");
-  if (!btn || !menu) return;
-  const open = (on) => {
-    menu.hidden = !on;
-    btn.setAttribute("aria-expanded", on ? "true" : "false");
-    if (!on) return;
-    optOpenCuFilterMenu(false); // one menu at a time
-    if (search) search.value = "";
-    try { optRenderCuFilterMenu(); } catch (e) {} // draws "Your clients"
-    if (typeof insCache !== "undefined" && !insCache && typeof insFetchOpen === "function") { const p = insFetchOpen(false); if (p && p.then) p.then(() => { try { optRenderCuFilterMenu(); cuClientPaintSearch(); } catch (e) {} }).catch(() => {}); }
-    loadWorkspaceClients().then(() => cuClientPaintSearch());
-    cuClientPaintSearch();
-    if (search) setTimeout(() => search.focus(), 0);
-  };
-  btn.onclick = (e) => { e.stopPropagation(); open(menu.hidden); };
+(function wireCuClientCol() {
+  const menu = $("optCuClientCol"), search = $("optCuClientSearch");
+  if (!menu) return;
   if (search) search.addEventListener("input", cuClientPaintSearch);
   menu.addEventListener("click", (e) => e.stopPropagation());
   menu.addEventListener("change", (e) => {
     const el = e.target;
+    e.stopPropagation(); // the Filter menu around it has its own handler
     if (!el || el.tagName !== "INPUT" || el === search) return;
     if (el.hasAttribute("data-cf-client-all")) { cuFilter.clients = []; cuClientsCleared = !el.checked; cuFilter.clientsFlat = cuClientsCleared; } // All = no client filter, so a newly assigned client shows too (a saved list would leave it out)
     else if (el.hasAttribute("data-cf-client")) { cuSingleClearGroup(el); cuClientTick(el); }
@@ -8403,9 +8387,17 @@ function cuClientPaintSearch() {
     cuClientPaintSearch();
     optRepaintCuPreview();
   });
-  document.addEventListener("click", () => { if (!menu.hidden) open(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu.hidden) { e.preventDefault(); open(false); } });
-  cuClientBtnLabel();
+})();
+// Tasks card › More: Plan with AI, Tab group, Share, Export, History.
+(function wireCuMoreMenu() {
+  const btn = $("optCuMoreBtn"), menu = $("optCuMoreMenu");
+  if (!btn || !menu) return;
+  const open = (on) => { menu.hidden = !on; btn.setAttribute("aria-expanded", on ? "true" : "false"); if (on) optOpenCuFilterMenu(false); };
+  btn.onclick = (e) => { e.stopPropagation(); open(menu.hidden); };
+  // Export, History and Plan open their own window; Tab group and Share answer on their own button, so the menu stays.
+  menu.addEventListener("click", (e) => { if (e.target.closest(".cu-morebtn")) setTimeout(() => open(false), 0); }, true);
+  document.addEventListener("click", (e) => { if (!menu.hidden && !menu.contains(e.target)) open(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu.hidden) { e.preventDefault(); open(false); btn.focus(); } });
 })();
 function cuPrettyName(s) { s = String(s || ""); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function cuArrEq(a, b) { a = Array.isArray(a) ? a : []; b = Array.isArray(b) ? b : []; if (a.length !== b.length) return false; const s = new Set(a); return b.every((x) => s.has(x)); }
@@ -8626,10 +8618,14 @@ function optOpenCuFilterMenu(open) {
   const menu = $("optCuFilterMenu");
   const btn = $("optCuFilterBtn");
   if (!menu || !btn) return;
-  if (open && $("optCuClientMenu")) { $("optCuClientMenu").hidden = true; if ($("optCuClientBtn")) $("optCuClientBtn").setAttribute("aria-expanded", "false"); } // one menu at a time
+  if (open) {
+    if ($("optCuMoreMenu")) { $("optCuMoreMenu").hidden = true; $("optCuMoreBtn").setAttribute("aria-expanded", "false"); } // one menu at a time
+    if ($("optCuClientSearch")) $("optCuClientSearch").value = "";
+    loadWorkspaceClients().then(() => cuClientPaintSearch());
+  }
   // The Client list includes every client you have open tasks for: read that list
   // once if this page hasn't got it yet (the same one Insights uses, cached).
-  if (open) { try { optRenderCuFilterMenu(); } catch (e) {} } // the Client list as it is now
+  if (open) { try { optRenderCuFilterMenu(); cuClientPaintSearch(); } catch (e) {} } // the Client list as it is now
   if (open && typeof insCache !== "undefined" && !insCache && typeof insFetchOpen === "function") {
     const p = insFetchOpen(false);
     if (p && p.then) p.then(() => { try { optRenderCuFilterMenu(); } catch (e) {} }).catch(() => {});
@@ -11101,7 +11097,7 @@ function renderSiteMonitorStatus(cfg) {
     return;
   }
   // Background replies { ok, state } - read the state object, not the wrapper.
-  Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["sitePlatformSet", "siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub", "gdataReader", "gdataCache", "hostProfile", "docsProfile"]).catch(() => ({})),
+  Promise.all([send({ type: "GET_SITE_MONITOR_STATE" }), chrome.storage.local.get(["sitePlatformSet", "siteSnooze", "siteOff", "siteMonitorChecking", "sitePhp", "wpPhpRelay", "wpPhpProgress", "phpSheetUrl", "smMineOnly", "siteHosting", "wpLatest", "gtmScan", "smFilter", "sitePsi", "smMineLast", "psiKey", "psiKeyFrom", "siteTagManual", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "gdataProps", "gdataHub", "gdataReader", "gdataCache", "hostProfile", "docsProfile"]).catch(() => ({})),
     smMineNames()]).then(([resp, sg, mineNames]) => {
     // Only my clients (the Clients tab's list): just their sites are shown, counted
     // and checked (the background skips the rest too); the others stay saved.
@@ -11415,7 +11411,7 @@ function renderSiteMonitorStatus(cfg) {
       + '<div class="hint">Read-only. Connect every Google account that has some of your clients\' Search Console or Analytics (each client uses the account that can see its property). Each client\'s site is matched to its properties by its domain (change it on the client\'s page). Click a client\'s name to see its Google clicks, rankings and visits for the last 28 days against the 28 before; it\'s read again every 12 hours.</div>'
       + '<details class="sm-gdsetup"><summary>Google says the app isn\x27t allowed for you?</summary><div class="hint">The Google data connection is in testing, so each Google account has to be added once as a test user: ask the person who manages the extension\x27s Google Cloud project to add your Google account under Google Auth Platform › Audience › Test users. Google shows a "Google hasn\x27t verified this app" screen the first time: press Continue - it only reads your Search Console and Analytics.</div></details></div>';
     const psiC = (sg && sg.psiCfg) || {}, psiDays = Number(psiC.days) || 3, psiRuns = Number(psiC.runs) || 1;
-    const keyPanel = '<div class="sm-psipanel sm-panel"' + (smPsiPanelOpen ? "" : " hidden") + '><div class="sm-sheetrow"><input type="password" data-sm-psikeyin autocomplete="off" placeholder="' + (psiKeySet ? "A key is saved - paste a new one to replace it" : "PageSpeed Insights API key (several: separate with commas)") + '" /> <button type="button" class="sm-act" data-sm-psisave="1">Save</button>' + (psiKeySet ? ' <button type="button" class="sm-act" data-sm-psidel="1">Remove</button>' : "") + "</div>"
+    const keyPanel = '<div class="sm-psipanel sm-panel"' + (smPsiPanelOpen ? "" : " hidden") + '><div class="sm-sheetrow"><input type="password" data-sm-psikeyin autocomplete="off" placeholder="' + (psiKeySet ? "A key is saved - paste a new one to replace it" : "PageSpeed Insights API key (several: separate with commas)") + '" /> <button type="button" class="sm-act" data-sm-psisave="1">Save</button>' + (psiKeySet && sg.psiKeyFrom !== "team" ? ' <button type="button" class="sm-act" data-sm-psicopy="1" title="Copy your saved key">Copy</button>' : "") + (psiKeySet ? ' <button type="button" class="sm-act" data-sm-psidel="1">Remove</button>' : "") + "</div>"
       + '<div class="hint">Free from Google Cloud: enable "PageSpeed Insights API", then Credentials › Create API key.</div>'
       + '<div class="sm-sheetrow sm-psicfg">Test every site again every <select data-sm-psidays>' + [1, 2, 3, 5, 7, 14, 30].map((n) => '<option value="' + n + '"' + (n === psiDays ? " selected" : "") + ">" + n + " day" + (n === 1 ? "" : "s") + "</option>").join("") + "</select>"
       + ' and average <select data-sm-psiruns>' + [1, 2, 3, 4, 5].map((n) => '<option value="' + n + '"' + (n === psiRuns ? " selected" : "") + ">" + n + " run" + (n === 1 ? "" : "s") + "</option>").join("") + "</select> into one score (mobile and desktop)</div>"
@@ -11477,6 +11473,8 @@ function renderSiteMonitorStatus(cfg) {
     const psiCfgSave = async () => { const c = (await chrome.storage.local.get("psiCfg")).psiCfg || {}; await chrome.storage.local.set({ psiCfg: { ...c, days: Number(pdays.value) || 3, runs: Number(pruns.value) || 1 } }); };
     if (pdays) pdays.onchange = psiCfgSave;
     if (pruns) pruns.onchange = psiCfgSave;
+    const kcopy = el.querySelector("[data-sm-psicopy]");
+    if (kcopy) kcopy.onclick = async () => { const k = (await chrome.storage.local.get("psiKey")).psiKey || ""; try { await navigator.clipboard.writeText(k); kcopy.textContent = "Copied ✓"; } catch (e) { kcopy.textContent = "Couldn't copy"; } setTimeout(() => { kcopy.textContent = "Copy"; }, 2000); };
     const ksave = el.querySelector("[data-sm-psisave]"), kdel = el.querySelector("[data-sm-psidel]");
     if (ksave) ksave.onclick = async () => { const ks = kp.querySelector("input").value.split(/[\s,;]+/).filter(Boolean), v = ks.join(","); if (!ks.length || ks.some((k) => !/^[A-Za-z0-9_-]{20,60}$/.test(k))) { kp.querySelector(".hint").textContent = "That doesn't look like an API key (each starts with AIza...; separate several with commas)."; return; } await chrome.storage.local.set({ psiKey: v, psiKeyFrom: "", psiPauseUntil: 0, psiKeyPause: {} }); send({ type: "PSI_SCAN_NOW" }).catch(() => {}); renderSiteMonitorStatus(cfg); };
     if (kdel) kdel.onclick = async () => { await chrome.storage.local.remove(["psiKey", "psiKeyFrom", "psiPauseUntil", "psiKeyPause"]); await send({ type: "HUB_HELLO_NOW" }).catch(() => {}); renderSiteMonitorStatus(cfg); }; // the team key comes straight back
@@ -12559,7 +12557,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "frame-esc.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "lib-audit.js", "site-audit.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "lib-audit.js", "site-audit.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "dash-style.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png", "icons/install-more-info.png", "icons/install-run-anyway.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -13052,6 +13050,23 @@ if ($("showPet")) {
     const cur = () => ({ base: ($("aiProv").value === "custom" ? $("aiBase").value : $("aiProv").value).trim().replace(/\/+$/, ""), key: $("aiKey").value.trim(), model: $("aiModel").value.trim(), modelWrite: $("aiModelWrite").value.trim(), modelPic: $("aiModelPic").value.trim() });
     const paintUse = () => { const own = document.querySelector('input[name="aiUse"][value="own"]').checked; $("aiOwnBox").hidden = !own; };
     const paintProv = () => { $("aiBase").hidden = $("aiProv").value !== "custom"; };
+    // One key per provider is kept: the one saved last is used, the others are its backups.
+    let saved = {}, mainBase = "";
+    const provName = (b) => { const o = [...$("aiProv").options].find((x) => x.value === b); return o ? o.textContent.replace(/ \(.*/, "") : b.replace(/^https?:\/\//, "").split("/")[0]; };
+    const fillProv = (s) => { $("aiKey").value = s.key || ""; $("aiModel").value = s.model || ""; $("aiModelWrite").value = s.modelWrite || ""; $("aiModelPic").value = s.modelPic || ""; };
+    const paintBackup = async () => {
+      const box = $("aiBackup"), others = Object.keys(saved).filter((b) => b !== mainBase && saved[b].key && saved[b].model);
+      const bad = (await chrome.storage.local.get("aiOwnTrouble")).aiOwnTrouble;
+      box.hidden = !mainBase;
+      box.innerHTML = "In use: " + escapeHtml(provName(mainBase)) + ". If it fails or runs out of credit: " + others.map((b) => escapeHtml(provName(b)) + ' <button type="button" class="secondary" data-forget="' + escapeHtml(b) + '" title="Forget this key" aria-label="Forget the ' + escapeHtml(provName(b)) + ' key" style="padding:0 6px;">✕</button>, then ').join("") + "Chrome's built-in AI." + (others.length ? "" : " To add a backup, save a key for another provider too; the one you save last is the one in use.")
+        + (bad && bad.base === mainBase && Date.now() - bad.at < 86400000 ? "<br>Last problem, " + new Date(bad.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ": " + escapeHtml(bad.why) : "");
+    };
+    $("aiBackup").onclick = async (e) => {
+      const b = e.target.closest("[data-forget]"); if (!b) return;
+      delete saved[b.dataset.forget];
+      const g = (await chrome.storage.local.get("aiOwn")).aiOwn || {}; await chrome.storage.local.set({ aiOwn: { ...g, saved } });
+      paintBackup();
+    };
     const nat = window.PcmAi && window.PcmAi.native();
     if (nat) nat.availability({ expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }] }).then((a) => { $("aiNative").textContent = a === "unavailable" ? "- not available in this Chrome" : a === "available" ? "- ready" : "- downloads when first used"; }).catch(() => {});
     else $("aiNative").textContent = "- not available in this Chrome";
@@ -13060,23 +13075,38 @@ if ($("showPet")) {
       document.querySelector('input[name="aiUse"][value="' + (o.on ? "own" : "chrome") + '"]').checked = true;
       const b = o.base || PRESETS[0];
       if (PRESETS.includes(b)) $("aiProv").value = b; else { $("aiProv").value = "custom"; $("aiBase").value = b; }
-      $("aiKey").value = o.key || ""; $("aiModel").value = o.model || ""; $("aiModelWrite").value = o.modelWrite || ""; $("aiModelPic").value = o.modelPic || "";
-      paintUse(); paintProv();
+      fillProv(o);
+      saved = { ...(o.saved || {}) }; mainBase = o.key ? b : "";
+      if (o.key) saved[b] = { key: o.key, model: o.model, modelWrite: o.modelWrite, modelPic: o.modelPic };
+      paintUse(); paintProv(); paintBackup();
     });
     const save = async (on) => {
       const c = cur();
       if (on && !/^https:\/\/[^\s/]+/.test(c.base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(c.base + "/")) { msgAi("Enter the provider's https:// address.", "err"); return false; }
       if (on && !c.key) { msgAi("Paste your API key first.", "err"); return false; }
       if (on && !c.model) { msgAi("Pick the Everyday model first (Load models, then type to search, or ✨ Pick for me).", "err"); return false; }
-      await chrome.storage.local.set({ aiOwn: { on: !!on, ...c } });
+      const { base, ...own } = c;
+      saved[base] = own; mainBase = base;
+      await chrome.storage.local.set({ aiOwn: { on: !!on, ...c, saved } });
+      await chrome.storage.local.remove("aiOwnTrouble");
+      paintBackup();
       return true;
     };
     document.querySelectorAll('input[name="aiUse"]').forEach((r) => (r.onchange = async () => {
       paintUse();
       if (r.value === "chrome" && r.checked) { const g = (await chrome.storage.local.get("aiOwn")).aiOwn || {}; await chrome.storage.local.set({ aiOwn: { ...g, on: false } }); msgAi("Using Chrome's built-in AI."); }
     }));
-    $("aiProv").onchange = () => { paintProv(); $("aiModels").innerHTML = ""; };
+    $("aiProv").onchange = () => {
+      paintProv(); $("aiModels").innerHTML = "";
+      const v = $("aiProv").value, b = v === "custom" ? Object.keys(saved).find((x) => !PRESETS.includes(x)) || "" : v;
+      if (v === "custom") $("aiBase").value = b;
+      fillProv(saved[b] || {}); msgAi("");
+    };
     $("aiKeyShow").onclick = () => { const k = $("aiKey"); k.type = k.type === "password" ? "text" : "password"; $("aiKeyShow").textContent = k.type === "password" ? "Show" : "Hide"; };
+    $("aiKeyCopy").onclick = async () => {
+      const k = $("aiKey").value.trim(); if (!k) return msgAi("There's no key here to copy.", "err");
+      try { await navigator.clipboard.writeText(k); msgAi("Key copied. Keep it private.", "ok"); } catch (e) { msgAi("Couldn't copy it: press Show, then select it and press Ctrl+C.", "err"); }
+    };
     $("aiLoad").onclick = async () => {
       const c = cur(); if (!c.key) return msgAi("Paste your API key first.", "err");
       msgAi("Loading models…");
@@ -13123,6 +13153,18 @@ if ($("showPet")) {
       if (!ids.length) { await $("aiLoad").onclick(); ids = loaded(); }
       ids = ids.filter((id) => !SKIP.test(id));
       if (!ids.length) return msgAi("Load the models first.", "err");
+      if ($("aiProv").value === "https://api.openai.com/v1") { // its list also has speech, image and search models: only the plain chat ones, newest first; they all see pictures
+        const chat = ids.filter((id) => /^gpt-(4o|4\.1|[5-9][\d.]*)(-mini)?$/.test(id)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+        const mini = chat.find((id) => /-mini$/.test(id)) || chat[0] || "", big = chat.find((id) => !/-mini$/.test(id)) || mini;
+        if (!mini) return msgAi("No usual chat model in this list: pick one yourself.", "err");
+        $("aiModel").value = mini; $("aiModelWrite").value = big === mini ? "" : big; $("aiModelPic").value = "";
+        msgAi("Picked - check them, ▶ Test, then Save.", "ok"); return;
+      }
+      if (/^https:\/\/opencode\.ai\//.test($("aiProv").value)) { // cheap and quick for everyday; the writing one also sees pictures
+        const f = best(ids, [/^deepseek.*flash$/, /flash$/, /./]), w = best(ids, [/^mistral-large/, /^kimi.*pro$/, /^qwen.*max$/]);
+        $("aiModel").value = f; $("aiModelWrite").value = w; $("aiModelPic").value = "";
+        msgAi("Picked - check them, ▶ Test, then Save.", "ok"); return;
+      }
       const fast = best(ids, [/flash/i, /lightning/i, /mini|small|haiku|8b\b|12b/i, /./]);
       const write = best(ids, [/nemotron-3-ultra/i, /mistral-large|kimi.*pro|llama.*(405|70)b|qwen.*(72|235)b|deepseek.*v\d/i, /large|pro\b|ultra|super(?!-vl)|120b|405b|70b/i]) || fast;
       const pic = best(ids, [/super-vl|[-_]vl[-_]|vision|pixtral|llava/i, /gemma-3-(27|12)b/i, /gemma-3/i]);
@@ -13334,16 +13376,28 @@ if ($("floatNow")) {
 
 // ---- Admin: paused clients (update-policy.json "pausedClients") ----
 // Their tasks are struck through for everyone (paused-clients.js); Resume undoes it.
-let admPaused = null;
+let admPaused = null, admPauseAll = []; // admPauseAll: every client in the workspace
+const admPauseOn = new Set(), admPauseBack = new Set(); // ticked: to pause (names), to resume (keys)
+const admPauseKey = (n) => (window.PcmPaused ? window.PcmPaused.key(n) : String(n).toLowerCase());
 function admPauseRender() {
   const box = $("admPauseList");
   if (!box) return;
   if (!admPaused) { box.textContent = "Loading…"; return; }
   if (!admPaused.length) { box.textContent = "No paused clients - everyone's tasks show as usual."; return; }
-  box.innerHTML = admPaused.map((p, i) => '<div class="adm-pause-item"><span class="w">\u23F8 <b>' + escapeHtml(p.name) + "</b>" +
+  const many = admPaused.length > 1;
+  box.innerHTML = admPaused.map((p, i) => '<div class="adm-pause-item">' + (many ? '<input type="checkbox" data-adm-back="' + escapeHtml(admPauseKey(p.name)) + '"' + (admPauseBack.has(admPauseKey(p.name)) ? " checked" : "") + ' aria-label="Pick ' + escapeHtml(p.name) + '" />' : "") + '<span class="w">\u23F8 <b>' + escapeHtml(p.name) + "</b>" +
     (p.since ? ' <span class="hint">since ' + escapeHtml(new Date(p.since + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })) + "</span>" : "") +
     (p.note ? ' <span class="hint">- ' + escapeHtml(p.note) + "</span>" : "") +
-    '</span><button type="button" data-adm-resume="' + i + '" title="They are back: show their tasks as usual again for everyone">Resume</button></div>').join("");
+    '</span><button type="button" data-adm-resume="' + i + '" title="They are back: show their tasks as usual again for everyone">Resume</button></div>').join("") +
+    (admPauseBack.size ? '<div class="adm-pause-bulk"><button type="button" data-adm-resumeall>Resume ' + admPauseBack.size + " ticked</button></div>" : "");
+}
+// The clients to tick: what the box finds, not the ones already paused; ticked ones stay on top.
+function admPausePaint() {
+  const box = $("admPausePick"), q = admPauseKey($("admPauseName").value), off = new Set((admPaused || []).map((p) => admPauseKey(p.name)));
+  const all = admPauseAll.filter((n) => !off.has(admPauseKey(n))), rows = all.filter((n) => admPauseOn.has(n)).concat(all.filter((n) => !admPauseOn.has(n) && admPauseKey(n).includes(q)));
+  box.innerHTML = rows.map((n) => '<label><input type="checkbox" value="' + escapeHtml(n) + '"' + (admPauseOn.has(n) ? " checked" : "") + " /><span>" + escapeHtml(n) + "</span></label>").join("");
+  box.hidden = !rows.length;
+  $("admPauseAdd").textContent = admPauseOn.size > 1 ? "Pause " + admPauseOn.size + " clients" : "Pause client";
 }
 async function admPauseLoad() {
   const r = await send({ type: "ADMIN_POLICY_GET" }, 20000).catch(() => null);
@@ -13356,7 +13410,7 @@ async function admPausePublish(list, what) {
   $("admPauseMsg").textContent = "Publishing…";
   const r = await send({ type: "ADMIN_POLICY_SET", policy: { pausedClients: list } }, 30000).catch((e) => ({ ok: false, error: String(e && e.message ? e.message : e) }));
   if (!r || !r.ok) { $("admPauseMsg").textContent = "Couldn't publish: " + ((r && r.error) || "no reply"); return false; }
-  admPaused = list.slice();
+  admPaused = list.slice(); admPauseBack.clear();
   await chrome.storage.local.set({ pausedClients: list }).catch(() => {}); // this copy right away
   admPauseRender();
   $("admPauseMsg").textContent = what + " \u2713 Everyone has it within a few minutes.";
@@ -13364,27 +13418,31 @@ async function admPausePublish(list, what) {
 }
 if ($("admPauseCard")) {
   admPauseRender();
-  // The client box suggests every client in the workspace (and yours).
-  const fillNames = () => send({ type: "CLICKUP_CLIENT_NAMES" }, 30000).then((res) => {
-    const dl = $("admPauseNames");
-    if (dl && res && Array.isArray(res.names)) dl.innerHTML = res.names.map((n) => '<option value="' + escapeHtml(n) + '"></option>').join("");
-  }).catch(() => {});
-  $("admPauseName").addEventListener("focus", fillNames, { once: true });
+  // Every client in the workspace (and yours), asked once when the box is used.
+  $("admPauseName").addEventListener("focus", () => { send({ type: "CLICKUP_CLIENT_NAMES" }, 30000).then((res) => { if (res && Array.isArray(res.names)) { admPauseAll = res.names; admPausePaint(); } }).catch(() => {}); }, { once: true });
+  $("admPauseName").addEventListener("input", admPausePaint);
+  $("admPausePick").addEventListener("change", (e) => { if (e.target.checked) admPauseOn.add(e.target.value); else admPauseOn.delete(e.target.value); const y = $("admPausePick").scrollTop, v = e.target.value; admPausePaint(); $("admPausePick").scrollTop = y; const again = [...$("admPausePick").querySelectorAll("input")].find((x) => x.value === v); if (again) again.focus({ preventScroll: true }); });
   $("admPauseAdd").onclick = async () => {
-    const name = $("admPauseName").value.trim(), note = $("admPauseNote").value.trim();
-    if (!name) { $("admPauseMsg").textContent = "Type the client's name first."; return; }
+    const typed = $("admPauseName").value.trim(), note = $("admPauseNote").value.trim(), names = admPauseOn.size ? [...admPauseOn] : typed ? [typed] : [];
+    if (!names.length) { $("admPauseMsg").textContent = "Tick the clients, or type a name first."; return; }
     if (!admPaused) await admPauseLoad();
-    const k = window.PcmPaused ? window.PcmPaused.key(name) : name.toLowerCase();
-    if (admPaused.some((p) => (window.PcmPaused ? window.PcmPaused.key(p.name) : p.name.toLowerCase()) === k)) { $("admPauseMsg").textContent = name + " is already paused."; return; }
+    const add = names.filter((n) => !admPaused.some((p) => admPauseKey(p.name) === admPauseKey(n)));
+    if (!add.length) { $("admPauseMsg").textContent = names.join(", ") + (names.length > 1 ? " are" : " is") + " already paused."; return; }
     const today = new Date(); const ymd = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
-    if (await admPausePublish(admPaused.concat({ name, since: ymd, note }), "Paused " + name)) { $("admPauseName").value = ""; $("admPauseNote").value = ""; }
+    if (await admPausePublish(admPaused.concat(add.map((name) => ({ name, since: ymd, note }))), "Paused " + add.join(", "))) { $("admPauseName").value = ""; $("admPauseNote").value = ""; admPauseOn.clear(); admPausePaint(); }
   };
+  $("admPauseList").addEventListener("change", (e) => { const k = e.target.dataset.admBack; if (!k) return; if (e.target.checked) admPauseBack.add(k); else admPauseBack.delete(k); admPauseRender(); const again = $("admPauseList").querySelector('[data-adm-back="' + k + '"]'); if (again) again.focus(); });
   $("admPauseList").addEventListener("click", async (e) => {
+    if (e.target.closest("[data-adm-resumeall]") && admPaused) {
+      const back = admPaused.filter((p) => admPauseBack.has(admPauseKey(p.name)));
+      if (back.length && confirm("Resume " + back.map((p) => p.name).join(", ") + "? Their tasks show as usual again for everyone.") && await admPausePublish(admPaused.filter((p) => !back.includes(p)), "Resumed " + back.map((p) => p.name).join(", "))) admPausePaint();
+      return;
+    }
     const b = e.target.closest("[data-adm-resume]");
     if (!b || !admPaused) return;
     const p = admPaused[Number(b.dataset.admResume)];
     if (!p || !confirm("Resume " + p.name + "? Their tasks show as usual again for everyone.")) return;
-    await admPausePublish(admPaused.filter((x) => x !== p), "Resumed " + p.name);
+    if (await admPausePublish(admPaused.filter((x) => x !== p), "Resumed " + p.name)) admPausePaint();
   });
   admPauseLoad();
 }
@@ -13440,23 +13498,29 @@ async function admCalPublish(list, what) {
 // Admin › Team meetings: the schedule text in use, edited and saved for everyone (team hub).
 if ($("admMeetCard")) {
   const msgEl = $("admMeetMsg"), ta = $("admMeetText");
+  if (window.PcmCalendar) $("admMeetFrom").after(window.PcmCalendar.live(false)); // "Updated 2 min ago · checks Slack every 5 min"
+  const sayMeet = (x) => (x.cancel ? "cancelled: " : "") + new Date(x.start).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " to " + new Date(x.end).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ", " + (x.teams.length ? x.teams.map((t) => (t === "Global" ? t : "Team " + t)).join(" and ") : "no team named") + ": " + x.title;
   const load = async () => {
     const r = await send({ type: "MEET_EDIT" }).catch(() => null);
     if (!r || !r.ok) { $("admMeetFrom").textContent = "Couldn't read the schedule."; return; }
     ta.value = r.text || "";
     const when = r.at ? new Date(r.at).toLocaleString() : "";
-    $("admMeetFrom").textContent = r.from === "admin" ? "In use: saved here by " + (r.by || "an admin") + (when ? ", " + when : "") + "." : r.from === "slack" ? "In use: the schedule posted in Slack" + (when ? " on " + when : "") + "." : "In use: the built-in schedule (10 Dec) - nothing newer from Slack or here yet.";
+    $("admMeetFrom").textContent = r.from === "admin" ? "In use: saved here by " + (r.by || "an admin") + (when ? ", " + when : "") + "." : r.from === "slack" ? "In use: the schedule posted in Slack" + (when ? " on " + when : "") + "." : "In use: the built-in schedule (10 Dec), no newer full one yet.";
+    $("admMeetFrom").textContent += r.slackOn ? "" : " Slack isn't connected here, so meetings posted there aren't picked up: connect it in the Slack tab.";
     if ((r.google || []).length) $("admMeetFrom").textContent += " Not used for " + r.google.map((t) => (t === "Global" ? "Global" : "Team " + t)).join(", ") + ": their meetings come from Google Calendar.";
+    $("admMeetFound").replaceChildren(...(r.found || []).map((x) => { const li = document.createElement("li"); li.textContent = sayMeet(x); return li; }));
+    $("admMeetFoundBox").hidden = !(r.found || []).length;
   };
-  const save = async (text, btn) => {
-    btn.disabled = true; msgEl.textContent = "Saving…";
-    const r = await send({ type: "MEET_EDIT", put: true, text }).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+  const save = async (text, btn, slack) => {
+    btn.disabled = true; msgEl.textContent = slack ? "Reading Slack…" : "Saving…";
+    const r = await send({ type: "MEET_EDIT", put: true, text, slack }, 60000).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
     btn.disabled = false;
-    msgEl.textContent = r && r.ok ? (text ? "Saved ✓ Everyone's calendar updates within a few hours (at once on yours)." : "Done ✓ The Slack schedule is used again.") : (r && r.error) || "Couldn't save.";
+    const n = ((r && r.found) || []).length;
+    msgEl.textContent = r && r.ok && slack ? "Slack read ✓ " + (n ? n + " meeting" + (n > 1 ? "s" : "") + " found from today on, listed above." : "No meetings with a time found from today on.") + (r.sched ? " The newer schedule posted there is now everyone's." : "") : r && r.ok ? "Saved ✓ Everyone's calendar updates within a few hours (at once on yours)." : (r && r.error) || "Couldn't save.";
     if (r && r.ok) load();
   };
   $("admMeetSave").onclick = () => { const t = ta.value.trim(); if (!t) { msgEl.textContent = "Write the schedule first."; return; } save(t, $("admMeetSave")); };
-  $("admMeetReset").onclick = () => save("", $("admMeetReset"));
+  $("admMeetSlack").onclick = () => save("", $("admMeetSlack"), true);
   load();
 }
 if ($("admCalCard")) {

@@ -8,7 +8,7 @@
 // for everything, PcmHist.open({ taskId, name }) for one task.
 (() => {
   "use strict";
-  const DAYS = 90, MAX = 1500;
+  const DAYS = 90, MAX = 1500; // MAX for changes and, apart, for starts / stops / completions, so those never push a change out
   let dbP = null;
   const db = () => dbP || (dbP = new Promise((ok, no) => {
     const r = indexedDB.open("pcm-history", 1);
@@ -30,7 +30,8 @@
   const all = async (taskId) => ((await run("readonly", (s) => (taskId ? s.index("tasks").getAll(String(taskId)) : s.getAll()))) || []).sort((a, b) => b.at - a.at);
   async function mark(id, i) { const e = await get(id); if (e) { e.back = { ...(e.back || {}), [i]: Date.now() }; await run("readwrite", (s) => s.put(e)); } }
   async function trim() {
-    const l = await all(), old = l.filter((e, i) => i >= MAX || Date.now() - e.at > DAYS * 864e5);
+    const l = await all(), old = [], n = [0, 0];
+    for (const e of l) if (++n[e.ops[0].t === "did" ? 1 : 0] > MAX || Date.now() - e.at > DAYS * 864e5) old.push(e);
     if (old.length) await run("readwrite", (s) => { let r; for (const e of old) r = s.delete(e.id); return r; });
   }
 
@@ -59,9 +60,11 @@
     if (Array.isArray(v.notes)) out.push(words(v.notes));
     return out.join("\n");
   }
+  const DID = { start: "Timer started", stop: "Timer stopped", complete: "Completed" };
   // One change -> { before, after (undefined when not known) } as texts; now(v) -> the same for how it is now.
   function texts(op) {
     if (op.t === "made") return { before: op.name + "\n" + (op.client ? op.client + "\n" : "") + (op.dueDateMs ? "Due " + day(op.dueDateMs) : "Created with no due date, so it isn't in Today, This week or any other dated list until you give it one."), after: undefined, now: () => "" };
+    if (op.t === "did") return { before: op.name + (op.ms ? "\nTracked " + dur(op.ms) + " this time" : ""), after: undefined, now: () => "" };
     if (op.t === "desc") return { before: op.before || "", after: op.after, now: (v) => v.text || "" };
     if (op.t === "fields") {
       const line = (v) => (v ? op.fields.filter((f) => FIELD[f] && NEED[f] in v).map((f) => FIELD[f][0] + ": " + FIELD[f][1](v)).join("\n") : undefined);
@@ -73,11 +76,12 @@
     if (op.mode === "item") return { before: words((op.items || []).map((x) => x.old)), after: undefined, now: (v) => words((op.items || []).map((x) => (Array.isArray(v.val) ? v.val : []).find((y) => y && String(y.id) === String(x.id)))) };
     return { before: words(op.old), after: undefined, now: (v) => words(v.val) };
   }
-  const kindOf = (op) => (op.t === "made" ? "made" : op.t === "desc" ? "desc" : op.t === "time" ? "time" : op.t ? "field" : "own");
-  const ICON = { made: "➕", desc: "📝", field: "🗓", time: "⏱", own: "🗒" };
+  const kindOf = (op) => (op.t === "made" || op.t === "did" ? op.t : op.t === "desc" ? "desc" : op.t === "time" ? "time" : op.t ? "field" : "own");
+  const ICON = { made: "➕", did: "▶", desc: "📝", field: "🗓", time: "⏱", own: "🗒" };
   const taskOf = (op) => (op.t === "person" ? op.task : op.name) || "";
   function title(e, op) {
     if (op.t === "made") return "Task created" + (op.dueDateMs ? "" : " (no due date)");
+    if (op.t === "did") return DID[op.what] + (op.what === "stop" && op.ms ? " · " + dur(op.ms) : "");
     if (op.t === "desc") return "Description changed";
     if (op.t === "person") return (op.added ? "Added " : "Took off ") + op.name;
     if (op.t === "time") return { add: "Time added", change: "Tracked time changed", remove: "Tracked time removed", move: "Tracked time moved" }[op.act] || "Tracked time";
@@ -137,6 +141,7 @@
   .ph-box .ph-b.go { background: var(--indigo, #6366f1); border-color: var(--indigo, #6366f1); color: #fff; }
   .ph-box .ph-b:disabled { opacity: .5; cursor: default; }
   .ph-ok { color: var(--green, #16a34a); font-weight: 600; } .ph-err { color: var(--red, #dc2626); font-weight: 600; }
+  .ph-none { max-width: 460px; display: flex; flex-direction: column; gap: 10px; line-height: 1.55; } .ph-none ul { margin: 0; padding-left: 18px; }
   .ph-e { padding: 24px 18px; color: var(--muted); line-height: 1.55; }
   @media (max-width: 700px) { .ph-back { padding: 0; } .ph-box { height: 100%; border-radius: 0; } .ph-m { grid-template-columns: 1fr; grid-template-rows: minmax(120px, 38%) 1fr; } .ph-l { border-right: 0; border-bottom: 1px solid var(--border); } .ph-g { grid-template-columns: 1fr; } }`;
   let box = null, onKey = null;
@@ -151,7 +156,7 @@
     card.setAttribute("role", "dialog"); card.setAttribute("aria-modal", "true"); card.setAttribute("aria-label", "History of your changes");
     const q = el("input"); q.type = "search"; q.placeholder = "Search"; q.setAttribute("aria-label", "Search your changes");
     const k = el("select"); k.setAttribute("aria-label", "Kind of change");
-    for (const [v, t] of [["", "Everything"], ["made", "Tasks you created"], ["desc", "Descriptions"], ["field", "Dates, status, people"], ["time", "Tracked time"], ["own", "Notes, reminders, drafts"]]) { const x = el("option", "", t); x.value = v; k.appendChild(x); }
+    for (const [v, t] of [["", "Everything"], ["made", "Tasks you created"], ["desc", "Descriptions"], ["field", "Dates, status, people"], ["time", "Tracked time"], ["did", "Started, stopped, completed"], ["own", "Notes, reminders, drafts"]]) { const x = el("option", "", t); x.value = v; k.appendChild(x); }
     const shut = () => { close(); try { if (from) from.focus(); } catch (e) {} };
     const x = btn("ph-b", "✕", shut); x.title = "Close (Esc)"; x.setAttribute("aria-label", "Close");
     h.append(el("h3", "", o.taskId ? "🕘 History · " + (o.name || "task") : "🕘 History of your changes"), q, k, x);
@@ -173,15 +178,21 @@
       list.textContent = "";
       const f = q.value.trim().toLowerCase(), hit = rows.filter((r) => (!k.value || kindOf(r.op) === k.value) && (!f || (title(r.e, r.op) + " " + taskOf(r.op) + " " + (r.op.toName || "") + " " + texts(r.op).before).toLowerCase().includes(f)));
       if (!hit.length) {
-        list.appendChild(el("div", "ph-e", rows.length ? "Nothing matches." : "Nothing here yet. Changes you make from now on are kept for " + DAYS + " days on this computer: descriptions, dates, estimates, status, priority, people, tracked time, notes, reminders, drafts and the tasks you create."));
-        pane.textContent = ""; return;
+        pane.textContent = "";
+        if (rows.length) { list.appendChild(el("div", "ph-e", "Nothing matches.")); return; }
+        list.appendChild(el("div", "ph-e", o.taskId ? "Nothing done on this task from the extension yet." : "Nothing here yet."));
+        const w = el("div", "ph-none"), ul = el("ul");
+        for (const t of ["Starting, stopping and completing a task", "Changes to a description, date, estimate, status, priority, people or tracked time", "Notes, reminders, drafts and tasks you create"]) ul.appendChild(el("li", "", t));
+        w.append(el("h4", "", "What shows up here"), ul, el("div", "ph-w", "Only what you do in the extension, on this computer, from now on. Changes made in ClickUp itself aren't listed. Kept for " + DAYS + " days."));
+        if (!o.taskId && window.PcmSearch && window.PcmSearch.goGuide) { const a = el("div", "ph-a"); a.append(el("span", "", "Looking for tasks you finished?"), btn("ph-b", "Recently completed", () => { close(); window.PcmSearch.goGuide("donehistory"); })); w.appendChild(a); }
+        pane.appendChild(w); return;
       }
       let d = "";
       for (const r of hit.slice(0, 400)) {
         const dn = day(r.e.at); if (dn !== d) { d = dn; list.appendChild(el("div", "ph-d", dn === day(Date.now()) ? "Today" : dn)); }
         const b = btn("ph-i" + (r.id === sel ? " on" : ""), null, () => pick(r));
         b.dataset.id = r.id;
-        b.append(el("span", "", ICON[kindOf(r.op)]), el("b", "", title(r.e, r.op)), el("small", "", clock(r.e.at)));
+        b.append(el("span", "", r.op.what === "stop" ? "■" : r.op.what === "complete" ? "✓" : ICON[kindOf(r.op)]), el("b", "", title(r.e, r.op)), el("small", "", clock(r.e.at)));
         const nm = o.taskId ? (r.e.back && r.e.back[r.i] ? "put back" : "") : taskOf(r.op) + (r.e.back && r.e.back[r.i] ? " · put back" : "");
         if (nm) b.appendChild(el("small", "n", nm));
         list.appendChild(b);
@@ -200,7 +211,7 @@
       const t = texts(r.op), W = window.PcmWnSync && window.PcmWnSync.diffWords;
       pane.textContent = "";
       pane.append(el("h4", "", title(r.e, r.op)), el("div", "ph-w", (taskOf(r.op) ? taskOf(r.op) + " · " : "") + day(r.e.at) + ", " + clock(r.e.at)));
-      if (r.op.t === "made") { // nothing to put back: where it is
+      if (r.op.t === "made" || r.op.t === "did") { // nothing to put back: where it is
         const a = el("div", "ph-a"); a.appendChild(btn("ph-b go", "Open in ClickUp ↗", () => window.open(r.op.url, "_blank", "noopener")));
         pane.append(side("n", "The task", [{ t: t.before }]), a); return;
       }

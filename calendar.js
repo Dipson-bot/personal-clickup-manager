@@ -224,7 +224,9 @@
     if (lv) return "🌴 On leave" + (lv.to && lv.to !== ymd(now) ? " until " + fmtShort(parseYmd(lv.to)) : " today");
     const wfh = today.find((e) => e.kind === "wfh");
     // Today's next meeting (or the one on now) beats a company event further off.
-    const mt = meetings.filter((m) => !m.allDay && m.from === ymd(now) && m.endTs > now).sort((a, b) => a.startTs - b.startTs)[0];
+    // A room others booked comes after my own meetings, and only while it is taken.
+    const today1 = meetings.filter((m) => !m.allDay && m.from === ymd(now) && m.endTs > now).sort((a, b) => a.startTs - b.startTs), mt = today1.find((m) => !m.room), rm = today1.find((m) => m.room && m.startTs <= now);
+    if (!mt && rm) return (wfh ? icon("wfh") + " WFH \u00b7 " : "") + rm.title.replace("Room taken", "Room taken until " + new Date(rm.endTs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
     if (mt) return (wfh ? icon("wfh") + " WFH \u00b7 " : "") + icon("meet") + " " + (mt.startTs <= now ? "Now: " : new Date(mt.startTs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " ") + mt.title;
     const soon = company.filter((e) => e.kind !== "meet" && e.from > ymd(now) && parseYmd(e.from) - now < 14 * 86400000).sort((a, b) => a.from.localeCompare(b.from))[0];
     if (soon && (!wfh || soon.kind === "holiday")) return (wfh ? icon("wfh") + " WFH \u00b7 " : "") + icon(soon.kind) + " " + soon.title + (soon.kind === "event" ? " " + fmtShort(parseYmd(soon.from)) + evTime(soon) : " from " + fmtShort(parseYmd(soon.from)));
@@ -310,7 +312,10 @@
     .pcal-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
     .pcal-chip:hover { border-color: var(--indigo, #6366f1); }
     .pcal-chip .bs { color: var(--muted); font-weight: 500; }
-    .pcal-chip .ev { color: var(--indigo, #6366f1); font-weight: 600; }
+    .pcal-chip .ev { color: var(--indigo, #6366f1); font-weight: 600; min-width: 0; max-width: 44ch; overflow: hidden; text-overflow: ellipsis; }
+    .pcal-live { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; max-width: 100%; margin: 2px 0 8px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 13px; font-size: 11.5px; line-height: 18px; color: var(--muted); } .pcal-live[hidden] { display: none; }
+    .pcal-live i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green, #16a34a); } .pcal-live.old i { background: var(--amber, #d97706); } .pcal-live b { font-weight: 600; color: var(--text); }
+    .pcal-live button { margin: 0 -4px 0 0; padding: 0 5px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer; } .pcal-live button:hover { background: var(--bg2, rgba(99,102,241,.08)); } .pcal-live button:disabled { opacity: .5; cursor: default; }
     .pcal-line { margin: 0 0 8px; }
     /* box-sizing matters: without it the padding and border below are ADDED to
        the width, so "at most the viewport less 16px" came out 26px wider than
@@ -849,7 +854,7 @@
     if (!picker) {
       const main = el("div", "pcal-main"); main.append(...pop.childNodes);
       const side = el("div", "pcal-side"); pop.append(main, side);
-      side.appendChild(el("b", "pcal-sh", "Coming up"));
+      side.append(el("b", "pcal-sh", "Coming up"), live(true));
       const now = Date.now(), box = el("div", "pcal-ag");
       let next = true;
       for (const day of ahead) {
@@ -1116,6 +1121,33 @@
     openAt(anchor, o.value || Date.now());
   }
 
+  // ---- "Slack meetings: updated 2 min ago, checks every 5 min" (Coming up, and Admin › Team meetings) ----
+  let meetStatus = null;
+  function liveText(st, now) {
+    if (!st) return null;
+    if (st.off) return { old: true, main: "Slack isn't connected", more: "connect it in the Slack tab" };
+    const m = Math.max(0, Math.round((now - (st.okAt || 0)) / 60000));
+    return { old: m > 15, main: "Updated " + (m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago"), more: m > 15 ? "trying Slack again" : "checks Slack every 5 min" };
+  }
+  function paintLive(w) {
+    const t = liveText(meetStatus, Date.now()); w.hidden = !t; if (!t || w.dataset.busy) return;
+    w.classList.toggle("old", t.old); w.querySelector("b").textContent = t.main; w.querySelector("span").textContent = "\u00b7 " + t.more;
+    const b = w.querySelector("button"); if (b) b.hidden = !!(meetStatus && meetStatus.off);
+  }
+  function live(withButton) {
+    const w = el("div", "pcal-live"); w.append(el("i"), el("b"), el("span"));
+    w.title = "Meetings written in your Slack channels with \"meeting\" in the name are added, moved or removed here by themselves";
+    if (withButton) {
+      const b = el("button", "", "\u21BB"); b.type = "button"; b.title = "Check Slack now"; b.setAttribute("aria-label", b.title);
+      b.onclick = (e) => { e.stopPropagation(); b.disabled = true; w.dataset.busy = "1"; w.querySelector("b").textContent = "Checking Slack\u2026"; w.querySelector("span").textContent = "";
+        const end = (r) => { delete w.dataset.busy; b.disabled = false; paintLive(w); if (!r || !r.ok) w.querySelector("span").textContent = "\u00b7 Slack didn't answer, try again"; };
+        try { chrome.runtime.sendMessage({ type: "SLACK_MEETS_NOW" }, (r) => { void chrome.runtime.lastError; end(r); }); } catch (x) { end(null); } };
+      w.appendChild(b);
+    }
+    paintLive(w); return w;
+  }
+  const paintLives = () => document.querySelectorAll(".pcal-live").forEach(paintLive);
+
   // ---- the chip ----
   function paintChip() {
     let host = document.getElementById("pcmCalChip");
@@ -1135,11 +1167,12 @@
     if (bs) chip.appendChild(el("span", "bs", "\u00b7 " + bs));
     const hu = headsUp(now);
     if (hu) chip.appendChild(el("span", "ev", "\u00b7 " + hu));
-    chip.title = "Calendar: English and Nepali dates, company holidays, work-from-home days, your team meetings and tasks due. Click to open.";
+    chip.title = (hu ? hu + "\n" : "") + "Calendar: English and Nepali dates, company holidays, work-from-home days, your team meetings and tasks due. Click to open.";
   }
   async function load() {
     try {
-      const g = await chrome.storage.local.get(["companyCalendar", "clickupState", "reminders", "insOpenCache", "settings", "gcalAuth", "gcalEvents", "meetMine", "meetSched", "cuDoneHistory"]);
+      const g = await chrome.storage.local.get(["companyCalendar", "clickupState", "reminders", "insOpenCache", "settings", "gcalAuth", "gcalEvents", "meetMine", "meetSched", "cuDoneHistory", "meetStatus"]);
+      meetStatus = g.meetStatus || null;
       finished = new Map();
       for (const x of Array.isArray(g.cuDoneHistory) ? g.cuDoneHistory : []) if (x && x.exact && x.doneAt) { const k = ymd(x.doneAt); finished.set(k, (finished.get(k) || 0) + 1); }
       const ge = g.gcalEvents || {};
@@ -1156,6 +1189,7 @@
       for (const x of (team.items || [])) if (x.movedFrom) for (const m of meetings) if (m.startTs === x.movedFrom && m.title.toLowerCase().includes(x.title.replace(/\s*\(.*$/, "").toLowerCase())) m.title += " - Slack says " + dayName(x.start);
       meetings = meetings.concat((team.items || []).filter((x) => x.google || !gStarts.has(x.start)).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end,
         time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0"), note: (x.movedFrom ? (dayName(x.movedFrom) === dayName(x.start) ? "was " + new Date(x.movedFrom).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "moved from " + dayName(x.movedFrom)) + " (Slack) · " : "") + (x.where ? x.where + " · " : "") + "reminder 5 min before", ...(x.link || (team.link && !x.google) ? { url: x.link || team.link } : {}) })));
+      for (const x of team.rooms || []) meetings.push({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end, time: new Date(x.start).toTimeString().slice(0, 5), note: (x.topic ? x.topic + " \u00b7 " : "") + "from Slack", room: true, ...(x.link ? { url: x.link } : {}) });
       mySet = g.settings || {};
       leave = g.settings && Array.isArray(g.settings.myLeave) ? g.settings.myLeave : [];
       openAll = g.insOpenCache && Array.isArray(g.insOpenCache.tasks) ? g.insOpenCache : openAll;
@@ -1172,11 +1206,12 @@
     } catch (e) {}
     paintChip();
     if (pop) paintMonth();
-    repaintInline();
+    repaintInline(); paintLives();
   }
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.teamsShared || ch.pcmTeams)) meetNow(true); if (area === "local" && (ch.companyCalendar || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.clickupState || ch.reminders || ch.insOpenCache || ch.cuDoneHistory || (ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)))) load(); }); } catch (e) {}
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.calMode && (ch.calMode.newValue === "bs" || ch.calMode.newValue === "ad")) calMode = ch.calMode.newValue; }); } catch (e) {}
-  setInterval(paintChip, 60000); // the date rolls over at midnight
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.meetStatus) { meetStatus = ch.meetStatus.newValue || null; paintLives(); } }); } catch (e) {}
+  setInterval(() => { paintChip(); paintLives(); }, 60000); // the date rolls over at midnight
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load); else load();
   // ---- every date field on the page uses THIS calendar ----
   // A date (or date + time) field anywhere - filters, Bulk edit, Wrap up, Add
@@ -1288,5 +1323,5 @@
     return ib;
   }
   function repaintInline() { for (const ib of inlines) if (ib.box.isConnected) ib.paint(); }
-  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isHalfDay, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount, meetings: () => ({ list: meetings, gcal, team }) };
+  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isHalfDay, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount, live, liveText, meetings: () => ({ list: meetings, gcal, team }) };
 })();

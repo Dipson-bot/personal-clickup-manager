@@ -1,5 +1,31 @@
 # Changelog
 
+## v4.9.6
+
+- New: dashboard styles. Tasks › ⋯ More › Dashboard style (or the theme button): Default, Split (tasks on the left; click one and its details open beside the list, with this week's numbers there until you do; each client in a box of its own, each task with a bar for the time tracked out of its estimate and a ClickUp ↗ button), Cards (one card per task, with a line for the time tracked) or Table (compact, like a sheet). It changes at once, only for you, in every light and dark palette, and every button works the same.
+- Click a task to open its details, in every list, dashboard style, the popup and the side panel. The ▸ at the start of each row is gone. Open in ClickUp is inside the details; a middle-click on a task's name still opens it there straight away. Recently completed tasks open the same way.
+- A task's details: an open task is now one framed block, apart from the list around it. Its row becomes a filled title bar with the whole name, and the actions, its links and its tabs each have a surface of their own, with real buttons. A ✕ (or Esc) closes it. The same in every list, dashboard style and light or dark palette.
+- A task's details take less room: the name isn't repeated when the row above shows it whole, the dates and buttons share one line, and What's Next and Team docs sit side by side when they fit. The "Differs from What's Next" label is in line with its buttons.
+- A task's description is shown under its own headings (Pre Description, Description, File...), with Evidence, Impact, Fix and Done when in bold, and one line for what is not filled in. Copy and Edit keep the text as it is in ClickUp.
+- Dark palettes: the run boxes, the small buttons and the purple labels stay visible in every one of them; some used to disappear.
+- Dashboard › Tasks: a shorter toolbar. Clients are now inside Filter, on the left, and Plan with AI, Tab group, Share, Export and History are in More. One picked client is named on the Filter button.
+- Insights › Teams: the side by side cards have room to read. On time, Late, File link missing, Tracked and Work done are one line each, in the same columns on every card; projects are a tidy two-column list with the tasks left; people have more space. The Wide view is gone, since this one does its job.
+- Admin › Clients › Paused clients: tick several clients to pause or resume them together.
+- Insights › Teams: a client paused for everyone no longer shows on the team cards or in their numbers, and comes back to the same team on Resume. Edit teams marks it ⏸.
+- Insights › Teams: move a client to another team by dragging it onto that team's card.
+- Admin › Clients: the list of paused clients is now published locked to your ClickUp workspace, so nobody outside the team can read the names.
+- Meetings written in a Slack meeting channel in your own words, like "Meeting room will be occupied from 1:30 to 2:00 for Team C" or "Technical session from 2-3", now show in the calendar by themselves within about 5 minutes. A reply or a later message that moves or cancels one is followed. You get the 5-minute reminder when it is for your team, for everyone or tags you; the room booked by others only shows as Room taken, with what it is about when you point at it. Admin › Calendar › Team meetings lists what was found, and ↻ Update from Slack reads it at once. A line under Coming up in the calendar says when Slack was last read and that it is checked every 5 minutes, with a ↻ of its own.
+- The date button at the top of the page stays short: a long meeting name ends in … (point at it for all of it).
+- New: 🔔 › Recent. The notifications you got in the last 7 days, pop-ups and Ranky's bubbles alike, with their time; click one to open its task, message or page. A dot on the bell means there are new ones. Pause and the switches are under Settings next to it.
+- History also lists when you started, stopped and completed a task from the extension, and an empty History now says what shows up there and where your finished tasks are.
+- Fixed: a comment kept with "Send when I complete it" was only sent by the ✓ button. It now also goes when you complete the task from its status menu, Bulk edit or in ClickUp itself (within about 5 minutes); "Ask me first" ones ask in a notification with Send it now.
+- Fixed: editing a waiting comment switched it from Send it automatically back to Ask me first.
+- General › AI and work › AI: OpenCode Zen is a new provider for your own AI key. Load models shows only the ones that work here.
+- General › AI and work › AI keeps one key per provider. When the one in use fails or runs out of credit, the others answer, then Chrome's built-in AI.
+- General › AI and work › AI: Copy button next to your saved API key, for every provider. Site monitor › PageSpeed settings has one too for your own key.
+- Search (Ctrl+K) puts the best match first, whether it's a page, a setting or a how-to: "api" now opens with the API key setting.
+- General › AI and work › AI: an OpenAI key now works with OpenAI's newer models too, and Pick for me picks its chat models.
+
 ## v4.9.5
 
 - ⚠ on tasks: a task about a page (its schema, internal links to it) now warns while that page is still to be written or put up, even when that is someone else's task. It names the task, who has it and when it is due. Check with AI also reads the site's other open tasks, everyone's.

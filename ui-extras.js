@@ -359,7 +359,7 @@
   .ac-box { flex: none; width: 15px; height: 15px; margin: 0 6px 0 0; accent-color: #8b5cf6; cursor: pointer; }
   .ar-box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; margin: 0 6px 0 0; padding: 0; border: 1.5px solid #8b5cf6; border-radius: 5px; background: transparent; color: #7c3aed; font: inherit; font-size: 10px; font-weight: 800; line-height: 1; cursor: pointer; }
   .ar-box:hover:not(:disabled) { background: rgba(139,92,246,.18); }
-  .ar-box:disabled, .ac-box:disabled { opacity: .35; cursor: not-allowed; }
+  .ar-box:disabled, .ac-box:disabled { opacity: .5; cursor: not-allowed; }
   .xa-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0; font-size: 11.5px; color: var(--muted); }
   .xa-drop .xa-z { flex: 1 1 180px; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 4px 10px; border: 1.5px dashed rgba(139,92,246,.45); border-radius: 9px; color: #7c3aed; font-weight: 600; text-align: center; transition: background .12s, border-color .12s; }
   .xa-drop.dragging .xa-z { background: rgba(139,92,246,.06); border-color: #8b5cf6; }
@@ -368,6 +368,9 @@
   .xa-drop[hidden] { display: none; }
   .ar-box.on { background: #8b5cf6; color: #fff; }
   .xa-bar .xa-note { color: #7c3aed; font-weight: 600; }
+  /* Dark: a lighter purple, and the page's own dark buttons must not paint over the run boxes. */
+  html[data-theme="dark"] :is(.xa-now.on select, .xa-now .xa-apply:not(:hover), .xa-now .xa-msg, .xa-bar .xa-l, .xa-bar .xa-note, .xa-bar button:not(:hover), .xa-drop .xa-z, .ac-q.wait, .ac-chip) { color: #c4b5fd; }
+  html[data-theme="dark"] .ar-box { border-color: #a78bfa; color: #ddd6fe; } html[data-theme="dark"] .ar-box:not(.on, :hover) { background: transparent; } html[data-theme="dark"] .ar-box.on { background: #8b5cf6; color: #fff; }
   .ac-q { flex: none; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #8b5cf6; color: #fff; white-space: nowrap; }
   .ac-q.wait { background: rgba(139,92,246,.15); color: #7c3aed; }
   /* On a tight row the chips give way (clipped) before any column moves: Who, Client, Due and Time stay in line with the other rows. */

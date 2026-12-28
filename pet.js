@@ -528,7 +528,9 @@
   const nvMax = {}; // a model's prompt limit, learned from its first "too long" answer
   let nvLive = [], nvChecked = false, nvChecking = false; // NVIDIA picture models that answer this key (checked once per page)
   const NV_TRY = ["black-forest-labs/flux-3-image-klein", "black-forest-labs/flux.2-klein-4b", "black-forest-labs/flux.1-dev", "black-forest-labs/flux.1-schnell", "black-forest-labs/flux.1-kontext-dev", "stabilityai/stable-diffusion-3-medium", "stabilityai/stable-diffusion-xl"]; // shortcut: a fixed list of names to try; add new ones here when NVIDIA publishes them
-  async function nvCheck() { if (nvChecked || nvChecking) return; nvChecking = true; try { const o = (await chrome.storage.local.get("aiOwn")).aiOwn; if (!o || !o.key || !/nvidia/i.test(String(o.base || ""))) return;
+  // Your NVIDIA key, whether it is the AI in use or a saved backup.
+  const nvOwn = (o) => { const b = o && [o.base, ...Object.keys(o.saved || {})].find((x) => /nvidia/i.test(String(x || ""))); const s = b && (b === o.base ? o : o.saved[b]); return s && s.key ? s : null; };
+  async function nvCheck() { if (nvChecked || nvChecking) return; nvChecking = true; try { const o = nvOwn((await chrome.storage.local.get("aiOwn")).aiOwn); if (!o) return;
       const ok = await Promise.all(NV_TRY.map((m) => fetch("https://ai.api.nvidia.com/v1/genai/" + m, { method: "POST", headers: { Authorization: "Bearer " + o.key, "Content-Type": "application/json" }, body: "{}" }).then((r) => r.status === 422 || r.ok, () => false))); // an empty request: a live model answers "prompt missing", a retired one 410, an unknown one 404
       nvLive = NV_TRY.filter((m, k) => ok[k]); } finally { nvChecked = true; nvChecking = false; paintCard(); } }
   let pmBusy = false, ownMsgAt = "", pmTick = 0, ownMsgT = "", ownMsgTo = 0, lastSwitchAt = 0, teamPackAskAt = 0, pmOpen = false, pmSeries = "", pmChars = "", pmOut = [];
@@ -1872,7 +1874,7 @@
     of.querySelectorAll("[data-pmimg]").forEach((b) => { b.onclick = async () => { const i = Number(b.dataset.pmimg), model = String(of.querySelector('[data-pmmodel="' + i + '"]').value || "");
       if (!model) return om(nvChecked ? "None of NVIDIA\u2019s picture models answer your key right now. Copy the prompt into your image AI instead." : "Still checking NVIDIA\u2019s picture models, try again in a few seconds.");
       await chrome.storage.local.set({ rankyNvImgModel: model }); G.rankyNvImgModel = model;
-      const o = (await chrome.storage.local.get("aiOwn")).aiOwn; if (!o || !o.key || !/nvidia/i.test(String(o.base || ""))) return om("Save your NVIDIA key in General \u203a AI and work \u203a AI first.");
+      const o = nvOwn((await chrome.storage.local.get("aiOwn")).aiOwn); if (!o) return om("Save your NVIDIA key in General \u203a AI and work \u203a AI first.");
       b.disabled = true; om("Asking NVIDIA " + model + " for sheet " + (i + 1) + "\u2026 (up to a minute)");
       try { const t0 = Date.now(); let r, j;
         for (const [w, h] of [[1344, 1024], [1024, 1024]]) {

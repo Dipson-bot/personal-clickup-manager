@@ -1304,7 +1304,8 @@ function cuNotAppliedChip(wrap, t) {
   wrap.appendChild(sc);
 }
 function appendNameCell(row, nm, t, opts) {
-  // ▸ opens the task details dropdown (task-panel.js).
+  // A click on the row presses this button: the task's details (task-panel.js).
+  if (nm && nm.target === "_blank") nm.title = (nm.title || nm.textContent) + "\nClick: its details here. Middle-click: open it in ClickUp.";
   if (window.PcmTaskPanel) row.appendChild(PcmTaskPanel.chevron(t));
   row.appendChild(prioBadge(t));
   // Every task row passes through here, so it's also where the row learns its
@@ -1327,7 +1328,7 @@ function appendNameCell(row, nm, t, opts) {
     const pa = document.createElement("span");
     pa.className = "cu-parent";
     pa.textContent = (t.parentName.length > 30 ? t.parentName.slice(0, 29) + "\u2026" : t.parentName) + " \u203A";
-    pa.title = "Subtask of: " + t.parentName + " (open \u25B8 for its parent and siblings)";
+    pa.title = "Subtask of: " + t.parentName + " (open the task for its parent and siblings)";
     wrap.appendChild(pa);
     nm.title = (nm.title || t.name || "") + "\nSubtask of: " + t.parentName; // the prefix hides in narrow lists
   }
@@ -1337,7 +1338,7 @@ function appendNameCell(row, nm, t, opts) {
     const k = document.createElement("span");
     k.className = "cu-kids";
     k.textContent = "\u25BE " + t.childCount;
-    k.title = "Parent task - " + t.childCount + " of its subtasks " + (t.childCount === 1 ? "is" : "are") + " in your lists (open \u25B8 to see all of them)";
+    k.title = "Parent task - " + t.childCount + " of its subtasks " + (t.childCount === 1 ? "is" : "are") + " in your lists (open the task to see all of them)";
     wrap.appendChild(k);
   }
   wrap.appendChild(whoSlot(t));

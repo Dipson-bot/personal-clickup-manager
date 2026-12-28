@@ -172,7 +172,6 @@
     });
     const wrap = el("span", "nmwrap"); wrap.append(nm, who, pill, due); line.append(chev, prio, wrap, pair, go);
     line._sortTask = { name: r.task, client: c.name, dueDateMs: new Date(r.due + "T12:00:00").getTime(), estimateMs: r.ms, assignees: team(r.assignee) };
-    line.addEventListener("dblclick", (e) => { if (!isOpen && !e.target.closest("button, a, input, .est, .nm")) toggle(); });
     if (!isOpen) return [line];
     return [line, details(x)];
   }

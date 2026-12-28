@@ -271,7 +271,8 @@
         (scene === "weather" && window.PcmWeather ? '<label class="wxs" title="How strong the weather behind is - softer is calmer">Weather: softer<input type="range" min="0" max="100" step="5" data-wx-strength value="' + window.PcmWeather.strength + '" aria-label="Weather strength" />stronger</label>' : "") +
         "<h4>Your looks</h4><div class=\"lk-list\">" + defaultTile() + looks.map(lookTile).join("") + '<button type="button" class="lk-save" data-look-save="1" title="Keep the colours, light / dark and the wallpaper you have on now">\uFF0B Save current look\u2026</button></div>' +
         "<h4>Light palettes</h4><div class=\"sws\">" + sws("light") + "</div><h4>Dark palettes</h4><div class=\"sws\">" + sws("dark") + "</div>" +
-        '<button type="button" class="thm-more" data-edit="1">🎨 Custom colours &amp; wallpaper…</button>';
+        '<button type="button" class="thm-more" data-edit="1">🎨 Custom colours &amp; wallpaper…</button>' +
+        (window.PcmDashStyle ? '<button type="button" class="thm-more" data-dash-style>▦ Dashboard style…</button>' : "");
       menu.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => { closeMenu(); openAppearance(); }; });
       const sth = menu.querySelector("[data-st-hover]");
       if (sth) sth.onchange = () => { try { localStorage.setItem("pcmStHover", sth.checked ? "1" : ""); } catch (e) {} };

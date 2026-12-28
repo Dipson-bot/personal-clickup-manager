@@ -22,9 +22,37 @@
   .pcm-chev { flex: 0 0 auto; align-self: center; width: 18px; height: 18px; padding: 0; margin-right: 2px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: 10px; line-height: 18px; text-align: center; transition: transform .15s, background .15s, color .15s; }
   .pcm-chev:hover { background: var(--bg2); color: var(--indigo); }
   .pcm-chev[aria-expanded="true"] { transform: rotate(90deg); color: var(--indigo); }
-  .pcm-panel { margin: 2px 0 8px 22px; padding: 14px 18px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); font-size: 12.5px; color: var(--text); display: flex; flex-direction: column; gap: 12px; }
+  /* A click on a task opens its details (rowClick), so a row's own button is only there for the keyboard: it shows when Tab reaches it. */
+  .cu-task > .pcm-chev.pcm-chev { position: absolute; z-index: 2; margin: 0; background: var(--card); }
+  .cu-task > .pcm-chev.pcm-chev:not(:focus-visible) { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cu-task:has(> .pcm-chev[aria-expanded]) { cursor: pointer; }
+  .cu-task:has(> .pcm-chev[aria-expanded]) .nm:hover { text-decoration: none; }
+  /* The open task is one framed block, apart from the list: its row is the title bar (filled, whole name), its
+     details are under it, and each part inside has a surface of its own. Here, not in the pages or the dashboard
+     styles, so it is the same in every list, style and palette.
+     #_#_ matches nothing: it only makes these rules win over the ones that style rows by list. */
+  html { --pcm-acc: var(--indigo); --pcm-surf: var(--card); --pcm-floor: color-mix(in srgb, var(--indigo) 13%, var(--bg2, var(--card))); }
+  html[data-theme="dark"] { --pcm-acc: color-mix(in srgb, var(--text) 38%, var(--indigo)); --pcm-surf: color-mix(in srgb, var(--text) 9%, var(--card)); --pcm-floor: color-mix(in srgb, #000 38%, var(--bg)); }
+  .pcm-panel { --card: var(--pcm-surf); --indigo: var(--pcm-acc); --pcm-line: color-mix(in srgb, var(--text) 22%, var(--pcm-surf)); font-size: 13px; color: var(--text); display: flex; flex-direction: column; gap: 12px; }
+  :is(.pcm-panel, #_#_) { margin: 12px 0 20px !important; padding: 12px; box-sizing: border-box; border: 2px solid var(--indigo) !important; border-radius: 12px !important; background: var(--pcm-floor); box-shadow: 0 6px 20px rgba(0,0,0,.16); }
+  :is(.cu-task, #_#_):has(+ .pcm-panel) { margin: 14px 0 0 !important; padding-top: 10px !important; padding-bottom: 10px !important; border: 2px solid var(--pcm-acc) !important; border-bottom: 0 !important; border-radius: 12px 12px 0 0 !important; box-shadow: none !important; background-color: color-mix(in srgb, var(--indigo) 24%, var(--card)) !important; }
+  :is(.cu-task, #_#_):has(+ .pcm-panel) .nm { font-weight: 650; white-space: normal; opacity: 1; }
+  :is(.cu-task, #_#_) + .pcm-panel.pcm-panel { margin-top: 0 !important; border-radius: 0 0 12px 12px !important; }
+  .pcm-panel > :is(.pcm-head, .pcm-facts, .pcm-main) { border: 1px solid var(--pcm-line); border-radius: 10px; background: var(--card); }
+  .pcm-head { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .pcm-facts { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 5px 0; } /* side by side when both fit */
+  .pcm-facts > * { padding: 5px 14px; margin: 0; }
+  /* The row right above already shows the whole name: the dates and the buttons share one line. */
+  .pcm-head.same { flex-flow: row wrap; align-items: center; justify-content: space-between; }
+  .pcm-head.same > .pcm-title { order: 2; margin: 0; flex: 0 1 auto; } .pcm-head.same > .pcm-title > .t { display: none; }
+  .pcm-facts:not(:has(> :not([hidden]))) { display: none; }
+  .pcm-main > .pcm-pane { padding: 14px; }
+  .pcm-dfield { border-left: 3px solid color-mix(in srgb, var(--indigo) 55%, var(--card)); padding: 2px 0 2px 12px; }
+  .pcm-dfield + .pcm-dfield, .pcm-dplain + .pcm-dfield { margin-top: 14px; }
+  .pcm-dfield > b { display: block; margin-bottom: 3px; font-size: 13px; font-weight: 650; color: var(--indigo); }
+  .pcm-dmiss { margin-top: 14px; padding: 7px 12px; border-radius: 8px; background: var(--bg2); color: var(--text); font-size: 12.5px; }
   .pcm-panel a { color: var(--indigo); word-break: break-all; }
-  .pcm-sec-h { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+  .pcm-sec-h { font-size: 13px; font-weight: 650; color: var(--text); margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
   .pcm-sec-h .pcm-sp { flex: 1; }
   .pcm-title { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; margin: 0; }
   .pcm-title .t { flex: 1 1 260px; min-width: 0; font-size: 15px; font-weight: 600; color: var(--text); line-height: 1.35; overflow-wrap: anywhere; user-select: text; cursor: text; }
@@ -48,15 +76,17 @@
   .pcm-cmp-b.on { border-color: var(--indigo); box-shadow: 0 0 0 1px var(--indigo); }
   .pcm-wnacts { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
   .pcm-meta-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  /* What you can do with the task: one main button, the rest quiet until pointed at. */
-  .pcm-panel .pcm-meta-acts > a, .pcm-panel .pcm-meta-acts > button { display: inline-flex; align-items: center; margin: 0; padding: 4px 9px; min-height: 26px; box-sizing: border-box; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font-family: inherit; font-size: 12px !important; font-weight: 500; line-height: 1.3; text-decoration: none; white-space: nowrap; cursor: pointer; }
-  .pcm-panel .pcm-meta-acts > a:hover, .pcm-panel .pcm-meta-acts > button:hover:not(:disabled) { background: var(--bg2); color: var(--text); }
-  .pcm-panel .pcm-meta-acts > a.main { background: var(--indigo); color: #fff; margin-right: 4px; }
+  /* What you can do with the task: real buttons, the main one filled. */
+  .pcm-panel .pcm-meta-acts > a, .pcm-panel .pcm-meta-acts > button { display: inline-flex; align-items: center; margin: 0; padding: 4px 9px; min-height: 26px; box-sizing: border-box; border: 1px solid var(--pcm-line); border-radius: 8px; background: var(--card); color: var(--text); font-family: inherit; font-size: 12px !important; font-weight: 500; line-height: 1.3; text-decoration: none; white-space: nowrap; cursor: pointer; }
+  .pcm-panel .pcm-meta-acts > a:hover, .pcm-panel .pcm-meta-acts > button:hover:not(:disabled) { background: var(--bg2); border-color: var(--indigo); color: var(--text); }
+  .pcm-panel .pcm-meta-acts > a.main { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+  .pcm-panel .pcm-meta-acts > .pcm-x { justify-content: center; width: 30px; min-height: 28px; padding: 0; font-size: 14px; font-weight: 700; }
+  .pcm-panel .pcm-meta-acts > .pcm-x:hover { background: #dc2626; border-color: #dc2626; color: #fff; }
   .pcm-panel .pcm-meta-acts > a.main:hover { background: var(--indigo); color: #fff; filter: brightness(1.1); }
   html[data-theme="dark"] .pcm-panel .pcm-meta-acts > a.main { color: #17181d; }
-  .pcm-panel button.pcm-mchip { font-family: inherit; font-size: 12px !important; padding: 3px 9px; line-height: inherit; font-weight: 500; color: var(--indigo); border-color: transparent; background: none; cursor: pointer; }
-  .pcm-panel button.pcm-mchip.set { color: var(--muted); }
-  .pcm-panel button.pcm-mchip:hover { background: var(--bg2); border-color: transparent; }
+  .pcm-panel button.pcm-mchip { font-family: inherit; font-size: 12px !important; padding: 3px 9px; line-height: inherit; font-weight: 600; color: var(--indigo); border: 1px dashed color-mix(in srgb, var(--indigo) 60%, var(--card)); border-radius: 8px; background: none; cursor: pointer; }
+  .pcm-panel button.pcm-mchip.set { color: var(--muted); border: 1px solid var(--pcm-line); background: var(--card); }
+  .pcm-panel button.pcm-mchip:hover { background: var(--bg2); border-color: var(--indigo); }
   .pcm-fields, .pcm-field-est { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .pcm-panel .pcm-field-est input { width: 96px; padding: 2px 8px; font: inherit; font-size: 11.5px; border: 1px solid var(--indigo); border-radius: 999px; background: var(--card); color: var(--text); box-sizing: border-box; }
   .pcm-panel .pcm-field-est input.bad { border-color: var(--red, #dc2626); }
@@ -66,11 +96,10 @@
   /* The task's row in the What's Next sheet: a line of its own. */
   .pcm-wnline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; }
   .pcm-wnline[hidden] { display: none; }
-  .pcm-wnline > b, .pcm-teamdocs-h { flex: 0 0 82px; font-weight: 500; color: var(--muted); }
-  .pcm-wnline + .pcm-wnrow[hidden] + .pcm-teamdocs { margin-top: -6px; }
+  .pcm-wnline > b, .pcm-teamdocs-h { flex: 0 0 82px; font-weight: 650; color: var(--text); }
   .pcm-panel .pcm-wnline .pcm-wnstat.ok { padding: 0; border: 0; background: none; }
-  .pcm-wnline a, .pcm-wnline .pcm-link { font-size: 12px !important; font-family: inherit; font-weight: 500; text-decoration: none; }
-  .pcm-wnline a:hover, .pcm-wnline .pcm-link:hover { text-decoration: underline; }
+  .pcm-panel .pcm-facts :is(.pcm-wnline > a, .pcm-wnline > button, .pcm-teamdoc > a) { display: inline-flex; align-items: center; padding: 3px 9px; border: 1px solid var(--pcm-line); border-radius: 8px; background: var(--card); color: var(--indigo); font-size: 12px !important; font-family: inherit; font-weight: 600; line-height: 1.3; text-decoration: none; cursor: pointer; }
+  .pcm-panel .pcm-facts :is(.pcm-wnline > a, .pcm-wnline > button, .pcm-teamdoc > a):hover { background: var(--bg2); border-color: var(--indigo); }
   /* Status at a glance: red = stop (roadblock, blocked, on hold, waiting...), amber = review, blue = in progress, green = done. */
   .pcm-st { display: inline-flex; align-items: center; gap: 3px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 11px; font-weight: 700; text-transform: capitalize; color: var(--muted); white-space: nowrap; }
   .pcm-st.t-bad, .pcm-fam-st.t-bad, .pcm-fam-chip.t-bad { background: #dc2626; border-color: #dc2626; color: #fff; }
@@ -109,12 +138,13 @@
   .pcm-st-menu button:hover { background: var(--bg2, rgba(127,127,127,.1)); }
   .pcm-st-menu .msg { padding: 5px 8px; color: var(--muted); font-size: 11px; }
   /* One section at a time instead of one long page: Details / AI / My notes / Comments / Time. */
-  .pcm-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--border); margin: 4px 0 2px; }
-  .pcm-tabs button { font: inherit; font-size: 12.5px; font-weight: 500; padding: 7px 11px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--muted); cursor: pointer; border-radius: 6px 6px 0 0; }
-  html[data-theme="dark"] .pcm-tabs button:not(:hover) { background: none; } html[data-theme="dark"] .pcm-wnstat.ok { color: #4ade80; }
+  .pcm-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px 0; border-bottom: 1px solid var(--pcm-line, var(--border)); border-radius: 9px 9px 0 0; background: color-mix(in srgb, var(--bg2) 60%, var(--card)); }
+  .pcm-tabs button { font: inherit; font-size: 13px; font-weight: 600; padding: 8px 13px; border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px; background: none; color: var(--muted); cursor: pointer; border-radius: 6px 6px 0 0; }
+  html[data-theme="dark"] .pcm-tabs button:not(:hover, .on) { background: none; } html[data-theme="dark"] .pcm-wnstat.ok { color: #4ade80; }
+  html[data-theme="dark"] :is(.pcm-wnstat.diff, .pcm-wnstat.err, .pcm-warn-i b, .pcm-st.t-rev, .cu-warnb:not(:hover), .pcm-wncmp li.warn, .pcm-wncmp-warn) { color: #fbbf24; }
   .pcm-tabs button:hover { color: var(--text); background: rgba(127,127,127,.08); }
-  .pcm-tabs button.on { color: var(--indigo); border-bottom-color: var(--indigo); }
-  .pcm-tabs button[data-pt="warn"].on { border-bottom-color: #d97706; }
+  .pcm-panel .pcm-tabs button.on { color: var(--text); background: var(--card); border-color: var(--pcm-line, var(--border)); box-shadow: inset 0 3px 0 var(--indigo); }
+  .pcm-panel .pcm-tabs button[data-pt="warn"].on { box-shadow: inset 0 3px 0 #d97706; }
   .pcm-tlink { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
   .pcm-tlink:hover { color: var(--indigo, #6366f1); text-decoration-color: currentColor; }
   .pcm-tabs .n.w { background: rgba(217,119,6,.18); color: #b45309; }
@@ -209,7 +239,7 @@
   .pcm-teamdocs { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin: 0; font-size: 12px; }
     .pcm-teamdoc a { font-weight: 500; text-decoration: none; } .pcm-teamdoc a:hover { text-decoration: underline; }
     .pcm-teamdoc small { font-size: 11.5px; color: var(--muted, #888); }
-    .pcm-wnstat { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle; }
+    .pcm-wnstat { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; max-width: min(100%, 720px); overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle; }
   .pcm-grpbtn { padding: 1px 8px !important; font-size: 11px !important; font-weight: 600; border-color: transparent !important; background: color-mix(in srgb, var(--text, #222) 6%, transparent) !important; color: var(--muted) !important; transition: opacity .15s; }
   .cu-mgroup:not(:hover) .pcm-grpbtn { opacity: .45; } /* faded like Tab group / Share until the heading is hovered */
   .pcm-grpbtn:hover { color: var(--indigo, #4f46e5) !important; opacity: 1; }
@@ -217,7 +247,7 @@
   .pcm-wncmp li { margin: 2px 0; }
   .pcm-wncmp li.warn, .pcm-wncmp-warn { color: #b45309; }
   .pcm-wnstat.ok { color: #15803d; border-color: rgba(22,163,74,.35); background: rgba(22,163,74,.08); }
-  .pcm-wnstat.warn { color: #b45309; border-color: rgba(217,119,6,.4); background: rgba(217,119,6,.08); }
+  .pcm-wnstat.diff { color: #b45309; border-color: rgba(217,119,6,.4); background: rgba(217,119,6,.08); }
   .pcm-wnstat.click { cursor: pointer; } .pcm-wnstat.click:hover { background: rgba(217,119,6,.16); }
   .pcm-cmp h5 { margin: 10px 0 4px; font-size: 12px; } .pcm-cmp .why { margin-bottom: 4px; }
   .pcm-cmp-g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -751,14 +781,14 @@
       const st = el("span", "pcm-wnstat", "⏳ Checking What's Next…"); st.title = "Is this task in " + client + "'s What's Next tab, and does it match?"; add.splice(sendBtn ? add.indexOf(sendBtn) : add.length, 0, st);
       let up = null;
       check = () => { if (up) { up.remove(); up = null; } const seen = wnDiffs[String(d.id)]; // what the last check found: said at once, while the row is read again
-        st.className = "pcm-wnstat" + (seen ? " warn" : ""); st.textContent = seen ? "⏳ Reading row " + seen.n + "… Differs: " + seen.what : "⏳ Checking What's Next…";
+        st.className = "pcm-wnstat" + (seen ? " diff" : ""); st.textContent = seen ? "⏳ Reading row " + seen.n + "… Differs: " + seen.what : "⏳ Checking What's Next…";
         // Both sides are asked for (Fix, Mismatches): the wait is shown where they will be.
         let wait = null; if (wantFix === String(d.id)) { wait = el("div", "pcm-wnwait", ""); wait.setAttribute("role", "status"); wait.append(el("i", ""), el("span", "", "Reading " + (seen && seen.n ? "row " + seen.n + " of " : "") + client + "'s What's Next sheet to show both sides. The first task of a client can take a while.")); box.replaceChildren(wait); box.hidden = false; box.dataset.cmp = box.dataset.done = ""; }
         const waited = (say, retry) => { if (!wait || !wait.isConnected) return; if (!say) { box.replaceChildren(); box.hidden = true; return; } wait.classList.add("done"); wait.replaceChildren(el("span", "", say)); if (retry) { const b = el("button", "pcm-link", "Try again"); b.type = "button"; b.onclick = (e) => { e.stopPropagation(); wantFix = String(d.id); check(); }; wait.appendChild(b); } }; st.onclick = st.onkeydown = null; st.removeAttribute("role"); st.removeAttribute("tabindex"); wnStatus(d, w).then((r) => {
         const showFix = wantFix === String(d.id); if (showFix) wantFix = "";
         waited(r.k === "err" ? "Couldn't read the sheet: " + r.why + ". " : r.k === "only" ? "This task's row isn't in the sheet any more." : !r.diffs ? "Couldn't read this task from ClickUp to compare. " : !r.diffs.length ? "✓ This task matches its row now." : "", r.k === "err" || (r.k === "in" && !r.diffs));
         if (open && r.row) { open.href = window.PcmWnSync.wnRowUrl(w.orig, r.row.n); open.title = "Open this task's row (" + r.row.n + ") in " + client + "'s original What's Next tab"; }
-        st.className = "pcm-wnstat " + (r.k === "in" ? (r.diffs && r.diffs.length ? "warn" : "ok") : r.k === "only" ? "only" : "err");
+        st.className = "pcm-wnstat " + (r.k === "in" ? (r.diffs && r.diffs.length ? "diff" : "ok") : r.k === "only" ? "only" : "err");
         if (r.k === "err") { st.textContent = "What's Next: couldn't check"; st.title = r.why; if (sendBtn) sendBtn.hidden = false; return; }
         if (r.k === "only") { st.textContent = "ClickUp only · not in What's Next"; st.title = "No row in " + r.name + " has this task's ClickUp Task ID or name."; if (sendBtn) sendBtn.hidden = false; return; }
         const where = "row " + r.row.n + (r.row.week ? ", " + r.row.week : "") + (r.byName ? ", matched by name" : "");
@@ -2331,7 +2361,7 @@
         const mode = el("select", "pcm-held-mode");
         mode.innerHTML = '<option value="ask">Ask me first</option><option value="auto">Send it automatically</option>';
         mode.value = c.auto ? "auto" : "ask";
-        mode.title = "When you press Complete: ask before posting it, or post it without asking";
+        mode.title = "When the task is completed, here or in ClickUp: ask before posting it, or post it without asking";
         mode.onchange = async () => { const res = await send({ type: "HELD_COMMENTS", op: "auto", taskId: d.id, id: c.id, auto: mode.value === "auto" }); if (res && res.ok) paintHeld(res.list); };
         const now = el("button", "pcm-btn pri", "Send now"); now.type = "button";
         now.onclick = async () => {
@@ -2587,6 +2617,34 @@
     msg.className = "pcm-note"; msg.textContent = asLinks ? "Attached to the task ✓ - its link is in the comment." : "Uploaded ✓ Link added. Save to keep it.";
     if (onDone) onDone((res.files || []).map((f, i) => ({ ...f, local: list[i] })));
   }
+  // The description under its own headings (Pre Description, Description, File...) instead of one long text.
+  // Only how it's shown: Copy and Edit keep the text as it is in ClickUp.
+  function descBlocks(box, text) {
+    const F = window.PcmDescFmt, f = F && F.fieldsOf ? F.fieldsOf(text) : null;
+    if (!f || !f.lines.length) { renderRichText(box, text); return; }
+    const plain = (s) => { if (!s.replace(/[*_\s]/g, "")) return; const x = el("div", "pcm-dplain"); renderRichText(x, s.trim()); box.appendChild(x); };
+    const missing = [];
+    plain(f.src.slice(0, f.lines[0].start));
+    for (const l of f.lines) {
+      const seg = f.src.slice(l.valueStart, l.end), sp = F.spanOf(seg);
+      const val = sp.inner.replace(/["\u201C\u201D]\s*,\s*["\u201C\u201D]/g, ", ").trim();
+      if (val.replace(/[*_"\u201C\u201D\s]/g, "")) {
+        const x = el("div", "pcm-dfield"), v = el("div");
+        x.appendChild(el("b", "", l.label));
+        // "Impact:", "Fix:", "Done when:" at the start of a line stand out
+        renderRichText(v, val);
+        for (const n of [...v.childNodes]) {
+          if (n.nodeType !== 3) continue;
+          const first = !n.previousSibling, parts = n.nodeValue.split(/(^[A-Z][A-Za-z ]{1,24}:(?=\s|$))/m);
+          if (parts.length < 3) continue;
+          n.replaceWith(...parts.map((t, i) => (i % 2 && (first || i > 1 || parts[0]) ? el("strong", "", t) : document.createTextNode(t))));
+        }
+        x.appendChild(v); box.appendChild(x);
+      } else missing.push(l.label);
+      if (sp.quoted) plain(seg.slice(sp.to));
+    }
+    if (missing.length) box.appendChild(el("div", "pcm-dmiss", "Not filled in: " + missing.join(", ")));
+  }
   function buildDescription(ds, d) {
     ds.textContent = "";
     const h = el("div", "pcm-sec-h");
@@ -2596,14 +2654,14 @@
     edit.title = "Write in the description (e.g. fill in File: \"\" with links or notes). Double-clicking the text works too.";
     h.appendChild(edit);
     if (d.description) {
-      const cp = copyBtn("pcm-edit", "Copy the description", () => d.description, () => desc.innerHTML);
+      const cp = copyBtn("pcm-edit", "Copy the description", () => d.description, () => { const all = el("div"); renderRichText(all, d.description); return all.innerHTML; });
       cp.style.marginLeft = "6px";
       h.appendChild(cp);
     }
     ds.appendChild(h);
     const desc = el("div", "pcm-desc pcm-editable");
     desc.title = "Double-click to edit";
-    if (d.description) renderRichText(desc, d.description);
+    if (d.description) descBlocks(desc, d.description);
     else desc.appendChild(el("span", "pcm-empty", "No description in ClickUp."));
     ds.appendChild(desc);
     // Folded to about six lines when long. Measured once it can be seen: Details
@@ -2938,7 +2996,7 @@
       const txt = "\u26D4 " + String(t.status).toLowerCase();
       if (!c) { c = el("span", "cu-stopst"); const nm = wrap.querySelector(".nm"); if (nm) nm.after(c); else wrap.appendChild(c); }
       if (c.textContent !== txt) c.textContent = txt;
-      c.title = "Stopped in ClickUp (" + t.status + ") - check before working on it. Change it in the task's details (\u25B8, click its status).";
+      c.title = "Stopped in ClickUp (" + t.status + ") - check before working on it. Change it in the task's details (click the task, then its status).";
     }
   }
   let msT = 0;
@@ -3066,8 +3124,13 @@
       tl.appendChild(el("span", "t", d.name)); // selectable, to copy it by hand
       p.appendChild(tl);
     }
+    const head = el("div", "pcm-head"), tl0 = p.querySelector(":scope > .pcm-title");
+    if (tl0) head.appendChild(tl0);
+    const rowNm = p.previousElementSibling && p.previousElementSibling.querySelector(".nm");
+    if (tl0 && rowNm && rowNm.textContent.trim() === String(d.name).trim() && rowNm.scrollWidth <= rowNm.clientWidth + 1 && rowNm.scrollHeight <= rowNm.clientHeight + 4) head.classList.add("same");
+    p.appendChild(head);
     const macts = el("span", "pcm-meta-acts");
-    (p.querySelector(":scope > .pcm-title") || p).appendChild(macts);
+    (tl0 || head).appendChild(macts);
     const meta = el("div", "pcm-meta");
     if (d.status) {
       const sc = stChip(d.status, false);
@@ -3112,10 +3175,18 @@
       macts.appendChild(hb);
     }
     macts.appendChild(refresh);
-    p.appendChild(meta);
+    if (!sheet) { // the popup's full view has its own
+      const x = el("button", "pcm-x", "\u2715"); x.type = "button";
+      x.title = "Close (Esc)"; x.setAttribute("aria-label", "Close the task's details");
+      x.onclick = (e) => { e.stopPropagation(); close(); };
+      macts.appendChild(x);
+    }
+    head.appendChild(meta);
     // Opened under a row that isn't a Dashboard row (Insights): the Dashboard row's people, start / stop and complete come along.
     if (p.dataset.host && window.PcmRowTools) { try { p.appendChild(window.PcmRowTools(d, openClient)); } catch (e) {} }
-    { const wl = el("div", "pcm-wnline"), wb = el("div", "pcm-wnrow"); wl.hidden = wb.hidden = true; wl.appendChild(el("b", "", "What's Next")); p.append(wl, wb); wnLinksInto(wl, wb, d).catch(() => {}); }
+    const facts = el("div", "pcm-facts"); // What's Next and Team docs
+    p.appendChild(facts);
+    { const wl = el("div", "pcm-wnline"), wb = el("div", "pcm-wnrow"); wl.hidden = wb.hidden = true; wl.appendChild(el("b", "", "What's Next")); facts.append(wl, wb); wnLinksInto(wl, wb, d).catch(() => {}); }
     if (d._teamDocs && d._teamDocs.length) {
       const tr = el("div", "pcm-teamdocs");
       tr.appendChild(el("span", "pcm-teamdocs-h", "Team docs"));
@@ -3127,7 +3198,7 @@
         it.title = x.title + "\nSent " + when(x.at) + (x.byName ? " by " + x.byName : "") + ".\nThe newest " + x.label + " sent in Slack" + (x.conv ? " (" + x.conv + ")" : "") + ". Copy for AI includes its text." + (x.older ? "\nReplaces: " + x.older.title : "") + (x.err ? "\n" + x.err : "");
         tr.appendChild(it);
       }
-      p.appendChild(tr);
+      facts.appendChild(tr);
     }
     splitBar(p, d);
     // Something stops this task (itself, its parent, or a task it waits on, in a
@@ -3385,8 +3456,10 @@
       b.onclick = (e) => { e.stopPropagation(); show(k, true); };
       bar.appendChild(b);
     }
-    p.appendChild(bar);
-    for (const [k] of panes) p.appendChild(wraps[k]);
+    const main = el("div", "pcm-main");
+    main.appendChild(bar);
+    for (const [k] of panes) main.appendChild(wraps[k]);
+    p.appendChild(main);
     function show(k, remember) {
       // Simple view keeps every tab: AI (explain, copy for AI) and Time are things you DO.
       if (!wraps[k]) k = "det";
@@ -3993,6 +4066,22 @@
     setChevrons();
     load(panel, id, false);
   }
+
+  // A click anywhere on a task opens its details, in every list. Not on its buttons and
+  // fields, not with Ctrl / Shift (they pick tasks, or open the link), not twice for a double click.
+  const ROW_PARTS = "button, a:not(.nm), input, select, textarea, label, summary, [role=button], [contenteditable], .pcm-panel, .ro-desc, .cu-drag, .estpairs, .cu-who, .cu-due, .cu-client, .cu-prio, .cu-actions, .cu-rowconfirm, .cu-rowmsg";
+  function rowClick(e) {
+    if (e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const row = e.target && e.target.closest ? e.target.closest(".cu-task") : null;
+    const chev = row && row.querySelector(":scope > .pcm-chev[aria-expanded]");
+    if (!chev || e.target.closest(ROW_PARTS)) return;
+    e.preventDefault(); // the name is a link to ClickUp: a middle click still opens it there
+    if (e.detail > 1 || String(getSelection())) return;
+    chev.click();
+    const p = row.nextElementSibling; // beside the list (Split): it opens in view, so the page doesn't move
+    if (p && p.matches(".pcm-panel") && row.closest('html[data-dash="split"] #dashTasks')) p.dataset.scrolled = "1";
+  }
+  document.addEventListener("click", rowClick);
 
   // The lists re-render every few minutes (and on any change). Keep the open
   // panel - with a half-written comment or an answer still streaming - by moving

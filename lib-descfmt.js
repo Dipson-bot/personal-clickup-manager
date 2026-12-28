@@ -241,5 +241,5 @@
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return h.toString(16) + ":" + s.length;
   }
-  g.PcmDescFmt = { hash, check, apply, straight, unwrap, linksIn, fileState, fileValue, PROBLEM_LABEL, FORMAT1, FORMAT2 };
+  g.PcmDescFmt = { fieldsOf, spanOf, hash, check, apply, straight, unwrap, linksIn, fileState, fileValue, PROBLEM_LABEL, FORMAT1, FORMAT2 };
 })(globalThis);

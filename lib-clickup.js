@@ -2106,6 +2106,7 @@ export async function getTaskById(token, taskId) {
     startDateMs: t.start_date ? Number(t.start_date) : null,
     dueDateMs: t.due_date ? Number(t.due_date) : null,
     dueDateHasTime: t.due_date_time == null ? null : !!t.due_date_time,
+    doneAt: Number(t.date_done || t.date_closed) || 0,
     assignees,
     assigneeCount: assignees.length,
     listId: (t.list && t.list.id) || null,
@@ -2312,7 +2313,7 @@ async function finishLocalTimer(token, teamId, lt, endMs) {
       if (c && c.id === lt.id) await chrome.storage.local.remove("localTimer"); // not one started meanwhile
     } catch (e) { finishingTimer = ""; throw e; }
   }
-  return { id: lt.id, start: lt.startMs, end: endMs, duration: durationMs, local: true };
+  return { id: lt.id, start: lt.startMs, end: endMs, duration: durationMs, local: true, task: { id: lt.taskId, name: lt.taskName || "" } };
 }
 // Send the chosen kept entries to ClickUp as finished time entries, one by one. Each one is
 // marked sent the moment ClickUp takes it (so a retry never sends it twice); the first

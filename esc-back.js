@@ -96,7 +96,9 @@
   const add = (el, kind, at) => { const sel = selOf(el); steps = steps.filter((s) => s.el !== el && !(sel && s.sel === sel)); steps.push({ el, sel, kind, at }); if (steps.length > 30) steps.shift(); };
   window.addEventListener("click", (e) => {
     if (!e.isTrusted || !e.target || !e.target.closest) return;
-    const at = performance.now(), t = e.target.closest(TOGGLE), tog = t && !t.closest(KEEP) && !FOLD_TEXT.test(words(t)) && !isOpen(t) ? { el: t, sel: selOf(t), kind: "toggle" } : null;
+    const at = performance.now(), row = e.target.closest(".cu-task");
+    const t = e.target.closest(TOGGLE) || (row && row.querySelector(".pcm-chev[aria-expanded]")); // a click on the row can open it too
+    const tog = t && !t.closest(KEEP) && !FOLD_TEXT.test(words(t)) && !isOpen(t) ? { el: t, sel: selOf(t), kind: "toggle" } : null;
     const had = new Set(shuts(SHUT_TEXT)), hadLayers = new Set(layers());
     const look = () => {
       const now = tog && live(tog);

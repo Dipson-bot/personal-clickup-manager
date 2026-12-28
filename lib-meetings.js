@@ -210,13 +210,15 @@
     return wd ? day.setDate(day.getDate() + ((dow(wd[1]) - day.getDay() + 7) % 7)) : null;
   }
   // The times in a text: [{ h, m, min }]. "1:15 – 1:45pm", "11 am", "from 10:30 to 1:15" (moved: the second one).
-  function timesIn(text) {
+  // loose: "from 2-3", "session 2 to 3" too (only in the meetings channel).
+  function timesIn(text, loose) {
     const t = text.replace(DATE_RE, " "), out = [];
     const re = /(?<![\d:.$#])(\d{1,2})(?:[:.](\d{2}))?(?:\s*([ap])\.?m\b\.?)?(?:\s*(?:([–—-])|to)\s*(\d{1,2})(?:[:.](\d{2}))?(?:\s*([ap])\.?m\b\.?)?)?(?![\d%])/gi;
     const mins = (h, m, ap) => (ap ? (h % 12) + (/p/i.test(ap) ? 12 : 0) : h < 8 ? h + 12 : h) * 60 + m; // no am/pm: working hours
     for (const x of t.matchAll(re)) {
-      const h1 = +x[1], m1 = +(x[2] || 0), end = x[5] != null && (x[6] || x[7]) ? [+x[5], +(x[6] || 0)] : null;
-      if (!(x[2] || x[3] || (end && x[7])) || h1 > 23 || m1 > 59 || (end && (end[0] > 23 || end[1] > 59))) continue;
+      const h1 = +x[1], m1 = +(x[2] || 0), hours = !!loose && x[5] != null && !x[2] && !x[6] && h1 > 0 && h1 < 13 && +x[5] > 0 && +x[5] < 13 && /\b(from|between|sessions?|meetings?|class|occupied|today|tomorrow)\s*$/i.test(t.slice(0, x.index));
+      const end = x[5] != null && (x[6] || x[7] || hours) ? [+x[5], +(x[6] || 0)] : null;
+      if (!(x[2] || x[3] || (end && x[7]) || hours) || h1 > 23 || m1 > 59 || (end && (end[0] > 23 || end[1] > 59))) continue;
       const pre = t.slice(0, x.index);
       if (/\b(by|before|until|till|after|deadline:?)\s*$/i.test(pre)) continue;
       const e = end && mins(end[0], end[1], x[7]);
@@ -287,6 +289,59 @@
     const changes = [...now.entries()].map(([id, x]) => ({ ...x, was: list.find((y) => y.id === id).start })).filter((x) => x.gone || x.start !== x.was);
     return { list: list.map(cur).filter((x) => !x.gone).sort((a, b) => a.start - b.start), used: [...used], changes };
   }
+  // ---- Any other meeting written in the meetings channel ----
+  // People write these freely: "Meeting room will be occupied from 1:30 to 2:00 For Team C / Agenda: ...", "technical session
+  // from 2-3", "Meeting with <@U1> from 4:00 to 4:30". In this channel a time next to a meeting word is a meeting; minutes,
+  // recordings and messages without a time are left alone. A line per team ("• Team C: 10:00 AM") is a meeting per line.
+  const ROOM_RE = /\b(meetings?|meet|sessions?|class|stand-?ups?|catch[- ]?ups?|huddles?|sync|training|workshop|occupied|strategy|delivery|kpi|call)\b/i;
+  const teamsIn = (s) => [...new Set([...s.matchAll(/\bteam[\s-]+([a-z])\b(?!['’])|\bglobal\b/gi)].map((x) => (x[1] ? x[1].toUpperCase() : "Global")))];
+  const bare = (s) => !words(s).filter((w) => !["room", "having", "have", "lets", "let", "quick", "occupied", "scheduled", "today", "our", "this", "reminder"].includes(w)).length;
+  const tidy = (s) => { const x = s.replace(/\s+/g, " ").replace(/^[\s•·*–—:,.-]+|[\s•·–—:,.(-]+$/g, "").replace(/\s+(with|about|for|from|at|on|and|in|to)$/i, "").trim().slice(0, 80); return x && x[0].toUpperCase() + x.slice(1); };
+  // text -> [{ title, day: ms, h, m, min, teams, who: [Slack ids asked to come], room, cancel, moved }]
+  function parseRoom(text, postedAt) {
+    const ref = Number(postedAt) || Date.now(), today = new Date(ref).setHours(0, 0, 0, 0);
+    const rows = String(text || "").replace(/<!(channel|here|everyone)[^>]*>|@(channel|here|everyone)\b/gi, " ").split(/\r?\n/).map((r) => ({ who: /^\W*cc\b/i.test(r) ? [] : [...r.split(/\bcc\s*:/i)[0].matchAll(/<@(\w+)/g)].map((x) => x[1]), t: clean(r).replace(/\bcc\s*:.*$/i, "").replace(/\s+/g, " ").trim() })).filter((r) => r.t || r.who.length);
+    const all = rows.map((r) => r.t).join("\n");
+    if (!ROOM_RE.test(all) || /\bminutes?\b\s*(?:[:\n-]|of\b|$)|\b(?:materials?|recordings?)\s*(?:[:.]|$)/im.test(all.split("\n").slice(0, 2).join("\n"))) return [];
+    const who = [...new Set(rows.flatMap((r) => r.who))], cancel = /\b(cancel+ed|called off|won['’]?t happen)\b/i.test(all) && !/\bnot\s+cancel/i.test(all), moved = MOVED_RE.test(all), room = /\broom\b[^\n]*\boccupied\b/i.test(all);
+    const agenda = tidy(((/\bagenda\s*:[ \t]*(.+)/i.exec(all) || [])[1] || "")), head = rows.map((r) => r.t).find((t) => ROOM_RE.test(t)) || "";
+    const make = (t, title, teams, day) => ({ title: title || "Meeting", day: day == null ? today : day, h: t.h, m: t.m, min: t.min || +(/(\d+)\s*min/i.exec(all) || [])[1] || 60, teams, who, room, cancel, moved });
+    const cutTime = (s) => tidy(s.replace(DATE_RE, " ").replace(/\b(?:sun|mon|tues|wednes|thurs|fri|satur)day\b[\s,]*/gi, " ").replace(/⋅/g, " ").replace(/\b(?:today|tomorrow|this|next)?\s*(?:is\s+|are\s+|will\s+be\s+)?(?:scheduled\s+|occupied\s+|moved\s+|rescheduled\s+)?(?:at|from|between|on|for|to|time\s*:)?\s*\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\b|[-–—]|to\b|(?<=[:.]\d{2}\s*)).*$/i, "")
+      .replace(/^(?:hi|hello|good\s+\w+)\b[\s,!-]*/i, "").replace(/^.*?\b(?:we(?:['’]?ll| will| are)?|let['’]?s)\s+(?:be\s+)?(?:have|having|catch up for)\s+(?:an?\s+|the\s+|our\s+|this\s+)?/i, "").replace(/^meeting update\b\W*/i, "").replace(/^reminder\b\W*/i, "").replace(/\s*\b(?:today|tomorrow)\b\s*$/i, "").replace(/\s*\(\s*/g, " (").replace(/\s*\)/g, ")"));
+    const per = rows.map((r) => ({ t: r.t, ts: timesIn(r.t, true), teams: teamsIn(r.t) })).filter((r) => r.ts.length === 1 && r.teams.length === 1);
+    if (per.length > 1 && new Set(per.map((r) => r.teams[0])).size === per.length) {
+      const name = agenda || (/\b(strategy|weekly delivery|kpi check|team feedback|catch[- ]up|delivery|sync)\b/i.exec(all) || [])[1] || "Meeting";
+      return per.map((r) => make(r.ts[0], tidy(name), r.teams, dayIn(r.t, ref) ?? dayIn(all, ref)));
+    }
+    const us = rows.flatMap((r) => r.t.split(/(?<=[.!?])\s+(?=[A-Z@])/)).filter((s) => s && !/^note\b/i.test(s)), i = us.findIndex((s) => timesIn(s, true).length);
+    if (i < 0) return cancel ? [{ title: tidy(head), day: dayIn(all, ref), teams: teamsIn(all), who, cancel, bare: bare(head) }] : [];
+    const s = us[i], ts = timesIn(s, true), to = moved && (/\b(?:moved|shifted|rescheduled|preponed|postponed|changed|pushed)\b.*?\bto\b(.*)$/i.exec(s) || [])[1], t = (to && timesIn(to, true)[0]) || ts[0];
+    const why = room && tidy((/\bfor\s+(?!team\b|global\b|\d)(?:an?\s+|the\s+)?([^.]+)/i.exec(us.slice(i).join(" ").replace(/\b(?:today|tomorrow)\b/gi, "")) || [])[1] || "");
+    let title = agenda && (room || bare(cutTime(s))) ? agenda : why || cutTime(s);
+    if (!title || bare(title)) title = [us[i - 1], us[i + 1], head].filter(Boolean).map(cutTime).find((x) => x && x.length > 3 && !bare(x) && !/^(agenda|please|members|involved|from every)\b/i.test(x)) || "Meeting";
+    return [make(t, title, teamsIn(all), dayIn(to || s, ref) ?? [us[i - 1], us[i + 1]].filter((u) => u && !/\bupdated? from\b|\btoday\b.*\btomorrow\b/i.test(u)).map((u) => dayIn(u, ref)).find((d) => d != null))];
+  }
+  // The channel's messages [{ raw, ts, link, p: the message it replies to }] -> the meetings from today on, each once: a reply or a
+  // later message about the same one (same day, same teams and a word or the time in common) moves or cancels it.
+  function roomMeets(items, now) {
+    const out = [], t0 = new Date(Number(now) || Date.now()).setHours(0, 0, 0, 0);
+    for (const x of (items || []).filter((x) => x && x.raw).sort((a, b) => parseFloat(a.ts) - parseFloat(b.ts))) {
+      const at = parseFloat(x.ts) * 1000;
+      if (parse(x.raw, at)) continue;
+      const parent = x.p && out.filter((o) => o.ts === String(x.p));
+      // A reply never starts a meeting of its own ("I'll join at 2:30"): it only changes the one above it.
+      if (x.p && !(parent.length === 1 && (MOVED_RE.test(x.raw) || /\bcancel|called off/i.test(x.raw)))) continue;
+      const got = parseRoom(x.p ? "Meeting: " + x.raw : x.raw, at).map((o) => ({ ...o, by: x.by || "", everyone: /<!(channel|here|everyone)|@(channel|here|everyone)\b/i.test(x.raw) }));
+      for (const o of got) {
+        const w = words(o.title), sameTeams = (y) => y.teams.join() === o.teams.join() || !o.teams.length || !y.teams.length;
+        const old = parent ? parent[0] : out.find((y) => (o.day == null || y.day === o.day) && sameTeams(y) && (words(y.title).some((k) => w.includes(k)) || (y.h === o.h && y.m === o.m && o.h != null) || (o.cancel && o.bare && y.at > at - DAY)));
+        if (o.h == null) { if (old && o.cancel) old.cancel = true; continue; }
+        if (old) { Object.assign(old, { h: o.h, m: o.m, min: x.p ? old.min : o.min, cancel: o.cancel, at, link: x.link || old.link, ...(x.p ? (/\btomorrow\b|day\b/i.test(x.raw) ? { day: o.day } : {}) : { day: o.day }) }); continue; }
+        out.push({ ...o, at, ts: String(x.ts), link: x.link || "" });
+      }
+    }
+    return out.filter((o) => o.day >= t0).map(({ h, m, day, ...o }) => { const s = new Date(day); s.setHours(h, m, 0, 0); return { ...o, start: s.getTime(), end: s.getTime() + o.min * 60000 }; }).sort((a, b) => a.start - b.start);
+  }
   // Google Calendar first: a regular team meeting that is also in Google Calendar is left to Google, so a time
   // changed or a week cancelled there never shows (or reminds) next to the old one. A repeating Google event
   // covers the whole series; a single one covers that week's meeting. One moved in Slack stays (said on both).
@@ -353,5 +408,5 @@
     "KPI check (every 2 weeks on Wednesday from 23 Dec, 45 min)", "• Team A 10:30, Team B 11:15, Team C 14:00, Global 14:45",
     "Team feedback (every 2 weeks on Monday from 21 Dec, 30 min)", "• Team A lead 11:00, Team B lead 11:30, Team C lead 14:00, Global team 14:30"].join("\n") };
   const builtIn = () => { const p = parse(BUILT_IN.text, BUILT_IN.at); return { ts: "0", at: BUILT_IN.at, link: "", meetings: p.meetings }; };
-  globalThis.PcmMeetings = { parseDayMove, moveDays, teamMoves, slackMoves, googleFirst, teamEvent, shareable, markLeads, dropTyped, parseOneOff, oneOffs, matchEvent, evKey, parse, dates, mine, occurrences, teamOf, builtIn, builtInText: () => BUILT_IN.text };
+  globalThis.PcmMeetings = { parseRoom, roomMeets, parseDayMove, moveDays, teamMoves, slackMoves, googleFirst, teamEvent, shareable, markLeads, dropTyped, parseOneOff, oneOffs, matchEvent, evKey, parse, dates, mine, occurrences, teamOf, builtIn, builtInText: () => BUILT_IN.text };
 })();

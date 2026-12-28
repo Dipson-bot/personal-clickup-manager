@@ -147,6 +147,14 @@
   .adm-pause-form input { flex: 1 1 200px; min-width: 0; width: auto; }
   .adm-pause-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--border); }
   .adm-pause-item:first-child { border-top: 0; }
+  .adm-pause-pick { max-height: 260px; overflow-y: auto; margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; }
+  .adm-pause-pick[hidden] { display: none; }
+  .adm-pause-pick label { display: flex; align-items: center; gap: 9px; margin: 0; padding: 7px 12px; font-size: 13px; font-weight: 400; color: var(--text); cursor: pointer; }
+  .adm-pause-pick label + label { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+  .adm-pause-pick label:hover { background: color-mix(in srgb, var(--indigo) 8%, transparent); }
+  .adm-pause-pick span { font-weight: 400; }
+  .adm-pause-pick input, .adm-pause-item input[type=checkbox] { flex: none; width: 16px; height: 16px; margin: 0; }
+  .adm-pause-bulk { display: flex; justify-content: flex-end; padding-top: 8px; }
   .adm-pause-item .w { flex: 1 1 220px; min-width: 0; color: var(--text); }
   /* A row with a dropdown (Size, Strip style…): wraps instead of squeezing its
      hint into a thin column when the page is zoomed in or narrow. */
@@ -422,7 +430,7 @@
   .cu-client.cu-own-pill { background: color-mix(in srgb, #16a34a 16%, transparent); border-color: color-mix(in srgb, #16a34a 55%, transparent); color: var(--text); cursor: help; }
   .cu-task.cu-done .nm { opacity: .62; }
   .cu-task.cu-done .nm .tick { display: none; }
-  .cu-done-cell { position: relative; }
+  .cu-done-cell { position: relative; align-self: center; }
   .cu-done-cell .cu-iconbtn { visibility: hidden; }
   .cu-done-pill { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: #15803d; color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; }
   /* Task lists stretch from their bottom-right corner (makeListResizable). */
@@ -549,7 +557,7 @@
   .adm-preview { margin-top: 12px; padding: 12px; border: 1px solid var(--indigo); border-radius: 10px; font-size: 13px; }
   .panel[data-panel="admin"] input:not([type=checkbox], [type=radio]) { padding: 9px 12px; font-size: 14px; box-sizing: border-box; min-width: 0; } .panel[data-panel="admin"] label > input:not([type=checkbox], [type=radio]) { width: 100%; }
   .panel[data-panel="admin"] .checkbox { align-items: flex-start; } .panel[data-panel="admin"] .checkbox label { margin: 0; } .panel[data-panel="admin"] .checkbox input { margin: 3px 0 0; } .panel[data-panel="admin"] input + .checkbox { margin-top: 12px; border-top: 0; }
-  .panel[data-panel="admin"] .card.hub-gd { margin-top: 0; } #admPauseList, #admMeetFrom { margin: 0 0 12px; } .adm-unit input { max-width: 90px; }
+  .panel[data-panel="admin"] .card.hub-gd { margin-top: 0; } #admPauseList, #admMeetFrom, #admMeetFoundBox { margin: 0 0 12px; } #admMeetFound { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; } .adm-unit input { max-width: 90px; }
   .panel[data-panel="admin"] .card > textarea + .checkbox { margin-top: 12px !important; border-top: 0; } .panel[data-panel="admin"] label { font-weight: 500; } .panel[data-panel="admin"] #admCalList { margin: 0; }
   .setp > .pg-subnav { display: flex; flex-wrap: wrap; margin: 0; }
   .setp .card { padding: 20px 24px 22px; min-width: 0; }
@@ -810,6 +818,20 @@
   .flt-people-menu .foot button { width: auto; font-size: 12px; padding: 4px 10px; }
   .cu-filter-menu[hidden] { display: none; }
   .cu-client-menu { min-width: 240px; }
+  /* Tasks card: one Filter (clients on the left, the rest on the right) and one More menu */
+  .cu-filter-menu.cu-filter-wide { width: min(580px, 88vw); max-width: none; max-height: none; overflow: visible; padding: 10px; }
+  .cu-filter-wide:not([hidden]) { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 12px; }
+  .cu-fcol { min-width: 0; max-height: min(460px, 60vh); overflow: hidden auto; padding-right: 4px; }
+  .cu-filter-wide .cu-fcol :is(.cu-filter-bar, .cu-filter-sep) { margin-left: 0; margin-right: 0; }
+  .cu-filter-wide .cu-basis > span { flex: none; }
+  .cu-fcol + .cu-fcol { border-left: 1px solid var(--border); padding-left: 12px; }
+  .cu-filter-wide input.cu-client-search { display: block; width: 100%; }
+  @media (max-width: 720px) { .cu-filter-wide:not([hidden]) { grid-template-columns: 1fr; max-height: 70vh; overflow-y: auto; } .cu-fcol { max-height: none; overflow: visible; } .cu-fcol + .cu-fcol { border-left: 0; padding-left: 0; } }
+  .cu-more:not([hidden]) { display: flex; flex-direction: column; min-width: 190px; }
+  .cu-more #dashTasksGroup, .cu-more .cu-tgwrap { display: contents !important; }
+  .cu-more .cu-sharemenu { display: flex; flex-direction: column; padding-left: 14px; }
+  #dashTasksCard .cu-more :is(.cu-morebtn, .cu-tgbtn:not(.cu-tgwrap)) { display: block; width: 100%; height: auto; margin: 0; padding: 7px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; line-height: 1.3; text-align: left; white-space: nowrap; cursor: pointer; }
+  #dashTasksCard .cu-more :is(.cu-morebtn, .cu-tgbtn:not(.cu-tgwrap)):hover { background: var(--bg2); }
   #exClientMenu { left: 0; right: auto; }
   #exClientMenu label { margin: 0; }
   #exClientMenu label .n { margin-left: auto; padding-left: 8px; color: var(--muted); font-size: 11px; font-weight: 600; }
@@ -879,8 +901,9 @@
   html[data-theme="dark"] .opt-toggle button { background: #0f1115; }
   html[data-theme="dark"] .au-suggest { background: #181b21; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4); }
   html[data-theme="dark"] .au-suggest .au-item:hover, html[data-theme="dark"] .au-suggest .au-item.sel { background: #22262e; }
-  html[data-theme="dark"] button { background: #22262e; color: var(--text); border-color: var(--border); }
-  html[data-theme="dark"] button:hover { background: #2b303a; }
+  /* shades of the palette in use: a fixed grey vanished in some of them */
+  html[data-theme="dark"] button { background: color-mix(in srgb, var(--text) 9%, var(--card)); color: var(--text); border-color: color-mix(in srgb, var(--text) 22%, var(--card)); }
+  html[data-theme="dark"] button:hover { background: color-mix(in srgb, var(--text) 15%, var(--card)); }
   html[data-theme="dark"] button.primary { background: var(--indigo); color: #fff; border: none; }
   html[data-theme="dark"] button.primary:hover { background: var(--indigo-dark); }
   html[data-theme="dark"] button.ghost, html[data-theme="dark"] .pw-toggle { background: none; }
@@ -925,6 +948,7 @@
   .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
   .two-col > .col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   /* Dashboard: Today + This week side by side, full-width task list below. */
+  .dash-side { display: contents; } /* only a box in the Split style (dash-style.js) */
   .dash-top { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
   .dash-h { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
   .dash-h h3 { margin: 0; font-size: 16px; }
@@ -2534,7 +2558,7 @@
       </div>
     </div>
 
-    <div class="dash-top">
+    <div class="dash-side"><div class="dash-top">
       <div class="card dash-card" id="cuTodayWrap" style="display:none;">
         <div class="dash-h"><h3 id="dashTodayTitle" class="dash-click" title="Show these tasks in the Tasks list">Today</h3><span class="spacer"></span><span class="dash-chip" id="dashTodayChip" style="display:none;"></span></div>
         <div id="cuPreview" class="cu-preview"></div>
@@ -2577,16 +2601,16 @@
         <div class="wk-mode" id="optWeekMode"></div>
         <div class="wk-chart" id="optWeekChart" hidden></div>
       </div>
-    </div>
+    </div></div>
 
     <div class="card cu-needs-config" id="dashTasksCard" style="display:none;">
       <div class="dash-h"><h3>Tasks</h3><span class="hint" id="dashTasksScope"></span><span class="spacer"></span>
         <input type="search" id="dashSearch" class="dash-search" placeholder="Search these tasks" title="Narrows the lists below to the tasks whose name, client, status or assignee matches. It only filters what is already loaded - it never asks ClickUp for anything, so it costs none of your rate limit. Esc clears it." autocomplete="off" />
         <button type="button" class="icon-btn" id="dashRefresh" title="Refresh from ClickUp now">↻</button>
-        <span id="dashTasksGroup"></span>
-        <div class="cu-filter" id="optCuClientWrap">
-          <button type="button" class="cu-filter-btn" id="optCuClientBtn" aria-expanded="false" aria-haspopup="true" title="Show only some clients' tasks - your clients are listed; search to find any client in the workspace">&#9662; Client</button>
-          <div class="cu-filter-menu cu-client-menu" id="optCuClientMenu" hidden role="menu">
+        <div class="cu-filter">
+          <button type="button" class="cu-filter-btn" id="optCuFilterBtn" aria-expanded="false" aria-haspopup="true" title="Choose which tasks the list shows: clients, dates, status and more">&#9662; Filter</button>
+          <div class="cu-filter-menu cu-filter-wide" id="optCuFilterMenu" hidden role="menu">
+            <div class="cu-fcol" id="optCuClientCol">
             <input type="search" id="optCuClientSearch" class="cu-client-search" placeholder="Search clients…" autocomplete="off" aria-label="Search clients" />
             <div class="cu-filter-group" id="optCuFilterClientGroup">
               <div class="cu-filter-h">Your clients</div>
@@ -2597,13 +2621,8 @@
               <div id="optCuClientMore"></div>
             </div>
             <div class="cu-client-note" id="optCuClientNote"></div>
-          </div>
-        </div>
-        <div class="cu-filter">
-          <button type="button" class="cu-filter-btn" id="optCuPlanBtn" title="Copy every task shown here - under whatever filter, day, range, client or search is on - with what the AI needs to plan them: the order, what can be done now and what must wait (and for what), whether it fits the time, what to do together, the audit check and what to ask for first. Related tasks (finished ones too) come along.">&#129517; Plan with AI</button>
-          <button type="button" class="cu-filter-btn" data-pcm-history title="Every change you made from the extension in the last 90 days, with how it was before - look at it and put it back">&#128344; History</button><button type="button" class="cu-filter-btn" id="optCuExportBtn" title="Export the tasks shown here (CSV, Excel, Google Sheets/Docs)">&#10515; Export</button>
-          <button type="button" class="cu-filter-btn" id="optCuFilterBtn" aria-expanded="false" aria-haspopup="true" title="Filter today's estimate &amp; task list">&#9662; Filter</button>
-          <div class="cu-filter-menu" id="optCuFilterMenu" hidden role="menu">
+            </div>
+            <div class="cu-fcol">
             <div class="cu-filter-bar">
               <div class="cu-filter-clear cu-filter-defaults"><button type="button" data-fclear title="Untick every filter at once">Clear all</button>
                 <button type="button" data-fsavedef title="Remember these filters (and the One at a time / Multiple mode) as your starting point">Save default</button>
@@ -2660,6 +2679,17 @@
               <label title="Tasks where your part is done but a subtask assigned to someone else is still open (or overdue)."><input type="checkbox" data-cf="waitingOthers" /> <span>Waiting on others</span></label>
               <label title="Show each parent task with its own subtasks underneath, indented. Only rearranges the tasks already listed here."><input type="checkbox" data-cf="groupSubtasks" /> <span>Group subtasks under their parent</span></label>
             </div>
+            </div>
+          </div>
+        </div>
+        <div class="cu-filter">
+          <button type="button" class="cu-filter-btn" id="optCuMoreBtn" aria-expanded="false" aria-haspopup="true" title="Plan with AI, tab group, share, export and history">&#8943; More</button>
+          <div class="cu-filter-menu cu-more" id="optCuMoreMenu" hidden role="menu">
+            <button type="button" class="cu-morebtn" id="optCuPlanBtn" title="Copy every task shown here - under whatever filter, day, range, client or search is on - with what the AI needs to plan them: the order, what can be done now and what must wait (and for what), whether it fits the time, what to do together, the audit check and what to ask for first. Related tasks (finished ones too) come along.">&#129517; Plan with AI</button>
+            <span id="dashTasksGroup"></span>
+            <button type="button" class="cu-morebtn" id="optCuExportBtn" title="Export the tasks shown here (CSV, Excel, Google Sheets/Docs)">&#10515; Export</button>
+            <button type="button" class="cu-morebtn" data-dash-style title="Default, Split, Cards or Table: how your dashboard looks">&#9638; Dashboard style</button>
+            <button type="button" class="cu-morebtn" data-pcm-history title="Every change you made from the extension in the last 90 days, with how it was before - look at it and put it back">&#128344; History</button>
           </div>
         </div>
       </div>
@@ -3359,7 +3389,7 @@
     <div class="card">
       <h2>3. Your day with it</h2>
       <div class="gd-grid">
-        <div class="gd-tile"><b>Dashboard</b><span>Today's estimate vs your target, this week, and your tasks. ▶ starts a ClickUp timer, ✓ completes, ▸ opens the task with its notes, comments and AI help.</span><button type="button" data-goto="dashboard">Open Dashboard</button></div>
+        <div class="gd-tile"><b>Dashboard</b><span>Today's estimate vs your target, this week, and your tasks. ▶ starts a ClickUp timer, ✓ completes, and a click on a task opens it with its notes, comments and AI help.</span><button type="button" data-goto="dashboard">Open Dashboard</button></div>
         <div class="gd-tile"><b>Insights</b><span>Overdue, missing estimates, blocked tasks, unread comments, your plan and performance, and the Description check.</span><button type="button" data-goto="insights">Open Insights</button></div>
         <div class="gd-tile"><b>Slack</b><span>Messages that tag you and still wait for a reply, and your clients' channels.</span><button type="button" data-goto="slack">Open Slack</button></div>
         <div class="gd-tile"><b>Site monitor</b><span>Every client site checked every 5 minutes: up or down, WordPress and PHP, GA / GTM / Clarity, page speed.</span><button type="button" data-goto="sites">Open Site monitor</button></div>
@@ -4141,17 +4171,17 @@
   <div class="col">
     <div class="card" id="admPauseCard">
       <h2>Paused clients</h2>
-      <p class="hint">Clients who have stopped working with us for now.</p>
+      <p class="hint">Clients who have stopped working with us for now. Tick several to pause or resume them together.</p>
       <div id="admPauseList" class="hint"></div>
       <div class="adm-pause-form">
-        <input type="text" id="admPauseName" list="admPauseNames" placeholder="Client (type to find, e.g. Acme Roofing)" autocomplete="off" />
-        <datalist id="admPauseNames"></datalist>
+        <input type="text" id="admPauseName" placeholder="Find clients to pause (e.g. Acme)" autocomplete="off" aria-label="Find clients to pause" />
         <input type="text" id="admPauseNote" maxlength="140" placeholder="Note (optional, e.g. on hold until January)" />
         <button type="button" id="admPauseAdd" class="primary">Pause client</button>
       </div>
+      <div id="admPausePick" class="adm-pause-pick" hidden></div>
       <div class="hint" id="admPauseMsg" style="margin-top:6px;"></div>
       <details class="adm-how"><summary>What it does</summary>
-      <p>For everyone, their tasks are struck through with a <b>⏸ Client paused</b> pill in every list, and ▶ Start asks before tracking. Nothing changes in ClickUp. When they come back, press <b>Resume</b>.</p>
+      <p>For everyone, their tasks are struck through with a <b>⏸ Client paused</b> pill in every list, and ▶ Start asks before tracking. They also leave the Teams cards; the client stays on its team in ✎ Edit teams. Nothing changes in ClickUp. When they come back, press <b>Resume</b> and everything is as before.</p>
 </details>
     </div>
   </div>
@@ -4194,15 +4224,16 @@
       <h2>Team meetings</h2>
       <p class="hint">The meeting times in everyone's calendar. Keep the format: a heading line, then the teams and times.</p>
       <div class="hint" id="admMeetFrom"></div>
+      <div id="admMeetFoundBox" hidden><strong>From Slack, today and later</strong><ul id="admMeetFound"></ul></div>
       <textarea id="admMeetText" class="adm-mono" rows="14" spellcheck="false"></textarea>
       <div class="btns">
         <button type="button" class="btn primary" id="admMeetSave">Save for everyone</button>
-        <button type="button" class="btn" id="admMeetReset" title="Drop the saved text: the newest Slack schedule (else the built-in one) is used again">Use Slack's schedule</button>
+        <button type="button" class="btn" id="admMeetSlack" title="Read the meeting channels in Slack now: new meetings, moved ones and cancellations.">↻ Update from Slack</button>
         <span class="hint" id="admMeetMsg" role="status"></span>
       </div>
       <details class="adm-how"><summary>Which times are used</summary>
       <p>A team whose meetings a teammate shares from Google Calendar ("Team A – KPI check") follows Google. These typed times are for teams without that.</p>
-      <p>A newer schedule posted in Slack (@channel) replaces this one, and a newer save here replaces Slack's.</p>
+      <p>A newer schedule posted in Slack (@channel, or in a channel with "meeting" in its name) replaces this one by itself for everyone who connected Slack, and a newer save here replaces Slack's. Single meetings written in those channels in any words ("Meeting room will be occupied from 1:30 to 2:00 for Team C") are added on their day, for everyone who connected Slack. <b>Update from Slack</b> reads it all now; a newer full schedule also reaches people without Slack.</p>
 </details>
     </div>
   </div>
@@ -4646,19 +4677,20 @@
   <div class="col">
   <div class="card" id="aiCard">
     <h2>AI</h2>
-    <p class="hint" style="margin-top:0;">Ranky, Descriptions, What's Next, client notices and the task panel's Ask AI use Chrome's built-in AI. Use your own AI key instead for bigger, smarter models (NVIDIA, OpenRouter, Groq, OpenAI or any OpenAI-style service).</p>
+    <p class="hint" style="margin-top:0;">Ranky, Descriptions, What's Next, client notices and the task panel's Ask AI use Chrome's built-in AI. Use your own AI key instead for bigger, smarter models (NVIDIA, OpenRouter, Groq, OpenAI, OpenCode or any OpenAI-style service).</p>
     <div class="ai-pick"><label><input type="radio" name="aiUse" value="chrome" /> Chrome's built-in AI <span class="hint" id="aiNative"></span></label>
       <label><input type="radio" name="aiUse" value="own" /> My own AI key</label></div>
     <div id="aiOwnBox" class="ai-own">
-      <div class="ai-row"><label for="aiProv">Provider</label><select id="aiProv"><option value="https://integrate.api.nvidia.com/v1">NVIDIA (build.nvidia.com)</option><option value="https://openrouter.ai/api/v1">OpenRouter</option><option value="https://api.groq.com/openai/v1">Groq</option><option value="https://api.openai.com/v1">OpenAI</option><option value="custom">Other (OpenAI-style URL)</option></select>
+      <div class="ai-row"><label for="aiProv">Provider</label><select id="aiProv"><option value="https://integrate.api.nvidia.com/v1">NVIDIA (build.nvidia.com)</option><option value="https://openrouter.ai/api/v1">OpenRouter</option><option value="https://api.groq.com/openai/v1">Groq</option><option value="https://api.openai.com/v1">OpenAI</option><option value="https://opencode.ai/inference/openai/v1">OpenCode Zen (opencode.ai)</option><option value="custom">Other (OpenAI-style URL)</option></select>
         <input type="url" id="aiBase" placeholder="https://example.com/v1" spellcheck="false" /></div>
-      <div class="ai-row"><label for="aiKey">API key</label><input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="Paste your key" /><button type="button" class="secondary" id="aiKeyShow">Show</button></div>
+      <div class="ai-row"><label for="aiKey">API key</label><input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="Paste your key" /><button type="button" class="secondary" id="aiKeyShow">Show</button><button type="button" class="secondary" id="aiKeyCopy">Copy</button></div>
       <div class="ai-row"><span class="ai-lbl"></span><button type="button" class="secondary" id="aiLoad">Load models</button><button type="button" class="secondary" id="aiAuto" title="Picks a fast model for everyday work, a smarter one for writing and one that can see pictures, from the loaded list">✨ Pick for me</button></div>
       <div class="ai-row"><label for="aiModel">Everyday</label><input type="text" id="aiModel" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Fast: Ranky's chat, notices, quick checks" /></div>
       <div class="ai-row"><label for="aiModelWrite">Writing</label><input type="text" id="aiModelWrite" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Smarter: Descriptions, What's Next, Ask AI (empty = Everyday)" /></div>
       <div class="ai-row"><label for="aiModelPic">Pictures</label><input type="text" id="aiModelPic" class="ai-mdl" autocomplete="off" spellcheck="false" placeholder="Sees images: Ask AI with screenshots (empty = Writing)" /><datalist id="aiModels"></datalist></div>
       <div class="ai-row"><button type="button" id="aiSave">Save</button><button type="button" class="secondary" id="aiTest">▶ Test</button><span class="hint" id="aiMsg" aria-live="polite"></span></div>
-      <p class="hint">Your key stays on this computer: it isn't synced to Drive and isn't in backups. What you ask the AI about (task names, descriptions, comments) is sent to this provider. If the provider fails, Chrome's built-in AI answers instead when this Chrome has it.</p>
+      <p class="hint" id="aiBackup" hidden></p>
+      <p class="hint">Your key stays on this computer: it isn't synced to Drive and isn't in backups. What you ask the AI about (task names, descriptions, comments) is sent to this provider, or to a backup when it fails. If they all fail, Chrome's built-in AI answers instead when this Chrome has it.</p>
     </div>
     <style>.ai-pick { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0; } .ai-pick label { font-weight: 400; display: inline-flex; gap: 6px; align-items: center; margin: 0; }
       .ai-own { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; } .ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; font-size: 12.5px; }
@@ -4867,6 +4899,7 @@
 <script src="client-notices.js"></script>
 <script src="plain-timer.js"></script>
 <script src="builtin-tracking.js"></script>
+<script src="dash-style.js"></script>
 <script src="header-ui.js"></script>
 <script src="studio.js"></script>
 <script src="guide-demo.js"></script>
