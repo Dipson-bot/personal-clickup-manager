@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import "./lib-render.js"; // globalThis.PcmRender (Rendering check: page groups, section reader, issue rules)
+import "./lib-audit.js"; // globalThis.PcmAudit (SEO audit: page reader, checks, score)
 import "./lib-meetings.js"; // globalThis.PcmMeetings (team meetings from Slack)
 import "./lib-slackwatch.js"; // globalThis.PcmSlackWatch (Ranky watching Slack)
 import "./ranky-cmd.js"; // globalThis.PcmRankyCmd (Ranky's plain-word commands: the desktop chat and Hi Ranky)
@@ -43,7 +44,7 @@ import {
 import { driveFree, newMoveJob, moveStep, remapSyncState, readMoved, writeMoved } from "./lib-drivemove.js"; // two Google accounts in Drive Sync
 import { runAllAccounts, runAccountLogin, readAgentRouterLogin, URLS, GITHUB_KEEP_COOKIES } from "./lib-automation.js";
 import { runTechChecks, bestGscProperty, accountForSite, normUrl as techNormUrl } from "./lib-techcheck.js";
-import { getMembersActive, EXTRA_TASK_NAME_RE, getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, fetchTeamProgress, fetchPersonTime, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, taskHandover, taskTeamOwn, projectMatchesName, projectListName, setPausedClients, setExtraEvenSplit, fileFieldLinks, isDoneStatusName } from "./lib-clickup.js";
+import { deleteTask, getMembersActive, EXTRA_TASK_NAME_RE, getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, getListOpenTasks, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer, stopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, fetchTeamProgress, fetchPersonTime, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, taskHandover, taskTeamOwn, projectMatchesName, projectListName, setPausedClients, setExtraEvenSplit, fileFieldLinks, isDoneStatusName } from "./lib-clickup.js";
 import { resolveRelayKey, pickProbeModel, probeRelay } from "./lib-availability.js";
 import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly, gdataMoves, gcalConnect, gcalDisconnect, gcalRefresh, gcalAnswer, gcalDue } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
 import { tidyCollect, tidyLines, tidyResolved, tidyDayOk, tidyUrgent, tidyDateShort, tidyComments, tidyClip } from "./lib-tidy.js";
@@ -1112,7 +1113,10 @@ async function shortcutToggleTimer() {
     task = await getTaskById(cfg.token, lastStoppedTask.id).catch(() => null);
     if (task && isTaskDone(task)) task = null; // finished since: don't reopen it
   }
-  if (!task && st.extraTask && st.extraTask.id) task = { id: st.extraTask.id, name: st.extraTask.name || "Extra Task" };
+  if (!task && st.extraTask && st.extraTask.id) {
+    try { task = { id: await extraForStart(cfg, st.extraTask.id, st), name: st.extraTask.name || "Extra Task" }; }
+    catch (e) { await notify("cu-shortcut", "Nothing started", String(e && e.message ? e.message : e), null); return; }
+  }
   if (!task) {
     await notify("cu-shortcut", "Nothing to start", "Start a task once from the popup; after that the shortcut starts and stops it.", null);
     return;
@@ -1817,11 +1821,13 @@ let teamSaving = Promise.resolve(); // two periods can finish together: one save
 function teamProgressSave(out) {
   return (teamSaving = teamSaving.catch(() => {}).then(async () => {
     const L = chrome.storage.local, g = await L.get(["teamProgIdx", "teamListNames"]);
-    const idx = { ...(g.teamProgIdx || {}), [out.key]: out.at }, names = { ...(g.teamListNames || {}) };
+    const idx = { ...(g.teamProgIdx || {}), [out.key]: out.at }, names = { ...(g.teamListNames || {}) }, full = {};
     for (const p of Object.keys(out.projLists || {})) { const n = out.projLists[p].map((id) => out.listNames[id]).filter(Boolean); if (n.length) names[p] = n; }
     const old = Object.keys(idx).sort((a, b) => idx[a] - idx[b]).slice(0, Math.max(0, Object.keys(idx).length - 9)); // the Teams periods and the ones before them
     for (const k of old) delete idx[k];
-    await L.set({ [TP + out.key]: out, teamProgIdx: idx, teamListNames: names });
+    const was = { ...((await L.get("teamProgFull")).teamProgFull || {}), [out.key]: out.fullAt || out.at }; // when each was last read completely
+    for (const k of Object.keys(was)) if (idx[k]) full[k] = was[k];
+    await L.set({ [TP + out.key]: out, teamProgIdx: idx, teamListNames: names, teamProgFull: full });
     if (old.length) await L.remove(old.map((k) => TP + k));
   }));
 }
@@ -1886,55 +1892,69 @@ async function teamProgressKept(msg) {
   // Someone uses the Teams tab: teamWarm keeps its periods ready from now on.
   if (!msg.warm) await chrome.storage.local.set({ teamWatch: { at: Date.now(), ids, projects } });
   if (!msg.force && hit && hit.pics && Date.now() - hit.at < Math.min(3600000, Math.max(60000, Number(msg.maxAge) || 600000))) return { ok: true, ...hit };
-  // Pressing Refresh or opening the tab during a background read: that one is in the slow lane, but it is already under way.
-  const run = teamReads.get(key); if (run) return run;
-  const p = teamProgressRead(msg, cfg, ids, projects, from, to, key).catch((e) => ({ ok: false, error: String((e && e.message) || e) })).finally(() => teamReads.delete(key));
-  teamReads.set(key, p); return p;
+  // Numbers kept from before: only what changed since is asked for, so a refresh takes seconds and ends. The complete
+  // read (a hundred requests or more) is the background's, every 6 hours, and the page never waits for it.
+  const base = !msg.known && hit && hit.pics && Date.now() - hit.at < 3 * 864e5 ? hit : null;
+  const full = !base || (!!msg.warm && Date.now() - (base.fullAt || base.at) > TEAM_FULL_MS);
+  const rk = key + (full ? "" : "|changes"), run = teamReads.get(rk); if (run) return run;
+  const alive = setInterval(() => { chrome.runtime.getPlatformInfo(() => {}); }, 20000); // Chrome stops a worker that only waits
+  const read = (b) => teamProgressRead(msg, cfg, ids, projects, from, to, key, b), fail = (e) => ({ ok: false, error: String((e && e.message) || e) });
+  // The complete read didn't make it: at least what changed (part: it is still due).
+  const p = read(full ? null : base).catch((e) => (full && base ? read(base).then((v) => ({ ...v, part: fail(e).error })) : Promise.reject(e))).catch(fail).finally(() => { clearInterval(alive); teamReads.delete(rk); });
+  teamReads.set(rk, p); return p;
 }
-async function teamProgressRead(msg, cfg, ids, projects, from, to, key) {
+const TEAM_FULL_MS = 6 * 3600000;
+async function teamProgressRead(msg, cfg, ids, projects, from, to, key, base) {
   // A full Teams read is more than a minute's worth of requests: it waits its turn (patient lane) instead of
   // failing after 20 s, and the period-before read for the trends goes behind everything else (background lane).
-  const lane = msg.bg ? bgToken : patientToken, admin0 = cfg.adminToken && String(cfg.adminToken).trim(), admin = admin0 ? lane(admin0) : admin0, tok = lane(cfg.token);
+  // Reading only the changes is a handful of requests: never the background lane.
+  const started = Date.now(), lane = msg.bg && !base ? bgToken : patientToken, admin0 = cfg.adminToken && String(cfg.adminToken).trim(), admin = admin0 ? lane(admin0) : admin0, tok = lane(cfg.token);
   // The workspace's lists (kept a day) -> each project's list ids, by name.
   const g = await chrome.storage.local.get("teamLists");
   let lists = g.teamLists && Date.now() - g.teamLists.at < 864e5 ? g.teamLists.lists : null;
   if (projects.length && !lists) { lists = await listAllLists(admin || tok, cfg.teamId); await chrome.storage.local.set({ teamLists: { at: Date.now(), lists } }); }
   const projLists = {}, listNames = {};
   for (const p of projects) { const tg = projectListName(p), ls = lists || [], own = ls.filter((l) => projectMatchesName(tg, l.name, true)), got = own.length ? own : ls.filter((l) => teamProjectHas(tg, [l.name])); projLists[p] = got.map((l) => l.id); for (const l of got) listNames[l.id] = l.name; }
-  const r = await fetchTeamProgress(tok, admin, cfg.teamId, ids, from, to, cfg.userId, Object.values(projLists).flat(), fileState, msg.known);
-  const out = { key, at: msg.known ? msg.known.at : Date.now(), tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, extra: r.extra, less: r.tracked ? PcmFair.notMine(r.tasks.concat(r.projTasks), r.spent) : {}, pics: r.pics, admin: !!admin, me: String(cfg.userId) };
+  const listIds = Object.values(projLists).flat(), had = base && new Set(Object.values(base.projLists || {}).flat());
+  if (base && listIds.some((id) => !had.has(id))) base = null; // a list that wasn't counted before: all of its tasks are needed
+  const get = (known, since) => fetchTeamProgress(tok, admin, cfg.teamId, ids, from, to, cfg.userId, listIds, fileState, known, since);
+  let r = await (base ? get(base, (base.since || base.at - 30 * 60000) - 120000) : get(msg.known)), since = started;
+  // A complete read can take many minutes: what changed while it ran is added at the end.
+  if (!base && !msg.known && Date.now() - started > 60000) { since = Date.now(); r = await get(r, started - 120000).catch(() => { since = started; return r; }); }
+  const kept = msg.known || base;
+  const out = { key, at: msg.known ? msg.known.at : Date.now(), since: msg.known ? msg.known.since : since, fullAt: kept ? kept.fullAt || kept.at : started, tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, extra: r.extra, less: r.tracked ? PcmFair.notMine(r.tasks.concat(r.projTasks), r.spent) : {}, pics: r.pics, admin: !!admin, me: String(cfg.userId) };
   await teamProgressSave(out);
   teamTimePut(out, ids, from, to).catch(() => {});
   return { ok: true, ...out };
 }
 // The Teams periods are ready before the tab is opened. Only for people who opened Teams in the last two weeks, while
 // they are at the computer, and behind everything else that asks ClickUp. This week is read every 20 minutes. The three
-// months of Overall every 2 hours, and Last week, This month and the periods before them are cut out of that same read
+// months of Overall every hour, and Last week, This month and the periods before them are cut out of that same read
 // (one request each, for the tracked time) instead of being read again.
 let teamWarmRun = null;
 function teamWarm() { return (teamWarmRun = teamWarmRun || teamWarmNow().finally(() => { teamWarmRun = null; })); }
 async function teamWarmNow() {
-  const g = await chrome.storage.local.get(["teamWatch", "teamsShared", "pcmTeams", "teamWarmWait", "teamProgIdx"]), w = g.teamWatch, now = Date.now(), R = PcmFair.periodRange;
+  const g = await chrome.storage.local.get(["teamWatch", "teamsShared", "pcmTeams", "teamWarmWait", "teamProgIdx", "teamProgFull"]), w = g.teamWatch, now = Date.now(), R = PcmFair.periodRange;
   if (!w || now - w.at > 14 * 864e5 || now < (Number(g.teamWarmWait) || 0)) return;
   if ((await chrome.idle.queryState(300).catch(() => "active")) !== "active") return;
   const teams = g.teamsShared && Array.isArray(g.teamsShared.teams) && g.teamsShared.teams.length ? g.teamsShared.teams : (g.pcmTeams && g.pcmTeams.teams) || [];
   if (!teams.length) return;
   // The page's own list (it adds ClickUp's groups) plus anyone put on a team since; the projects as the teams have them now.
   const ids = [...new Set(w.ids.concat(teams.flatMap((t) => (t.members || []).map(String))))].sort(), projects = [...new Set(teams.flatMap((t) => (t.projects || []).map((p) => String(p).trim())).filter(Boolean))].sort();
-  const old = (r, min) => now - ((g.teamProgIdx || {})[teamKey(ids, projects, r.from, r.to)] || 0) > min * 60000;
-  const ask = async (r, known) => { const v = await teamProgressGet({ userIds: ids, projects, from: r.from, to: r.to, bg: true, warm: true, force: true, known }); if (!v || !v.ok) throw new Error((v && v.error) || "no answer"); return v; };
+  const at = (o, r) => (o || {})[teamKey(ids, projects, r.from, r.to)] || 0;
+  const old = (r, min) => now - at(g.teamProgIdx, r) > min * 60000, due = (r, min) => old(r, min) || now - (at(g.teamProgFull, r) || at(g.teamProgIdx, r)) > TEAM_FULL_MS;
+  const ask = async (r, known) => { const v = await teamProgressGet({ userIds: ids, projects, from: r.from, to: r.to, bg: true, warm: true, force: true, known }); if (!v || !v.ok || v.part) throw new Error((v && (v.error || v.part)) || "no answer"); return v; };
   const all = R("all", now), week = R("week", now), cut = [R("month", now), R("last", now), PcmFair.prevRange("month", now), PcmFair.prevRange("last", now)].filter((r) => r.from >= all.from && r.to <= all.to);
-  const alive = setInterval(() => { chrome.runtime.getPlatformInfo(() => {}); }, 20000); // Chrome stops a worker that only waits
   try {
-    if (old(week, 20)) await ask(week);
-    const stale = old(all, 120), rest = stale ? cut : cut.filter((r) => old(r, 150));
+    if (due(week, 20)) await ask(week);
+    const stale = due(all, 60), rest = stale ? cut : cut.filter((r) => old(r, 150));
     if (!stale && !rest.length) return;
     const big = stale ? await ask(all) : (await chrome.storage.local.get(TP + teamKey(ids, projects, all.from, all.to)))[TP + teamKey(ids, projects, all.from, all.to)];
     if (big) for (const r of rest) await ask(r, big);
   } catch (e) {
     diagLog("teams", "background read: " + ((e && e.message) || e));
     await chrome.storage.local.set({ teamWarmWait: Date.now() + 15 * 60000 }); // ClickUp busy or refusing: not again at once
-  } finally { clearInterval(alive); }
+  }
 }
 async function myTeamClientNames() {
   const cfg = await getClickupConfig().catch(() => null), me = cfg && cfg.userId != null ? String(cfg.userId) : "";
@@ -5394,8 +5414,7 @@ async function extraClash() {
   extraTaskCache.clear();
   const have = await discoverExtraTaskFor(cfg, cfg.userId, cfg.username || cfg.email || "", { fromTs: mon.getTime() - 7 * 86400000, toTs: fri.getTime() });
   if (!have || !have.id) return null;
-  const { extraTaskMemo: memo } = await chrome.storage.local.get("extraTaskMemo").catch(() => ({}));
-  if (memo && Array.isArray(memo.madeIds) && memo.madeIds.includes(String(have.id))) return null;
+  if ((await extraMadeIds()).includes(String(have.id))) return null;
   return { name: have.name || "Extra Tasks", url: have.url || taskUrlFor(have.id), done: !!have.done };
 }
 // ---------- held up? (Insights) ----------
@@ -5412,7 +5431,7 @@ function holdFinished(st, done) { return !!done || /\b(complete|completed|done|c
 // A plan / container parent (a month, a week, a schedule, "Client - SEO - 2026-10"):
 // its subtasks don't wait on it.
 const HOLD_CONTAINER_RE = /\b20\d\d-\d\d\b|\bweeks?\s*\d|\bweek of\b|\bweekly\b|\bmonthly\b|\bschedule\b|\bproduction\b|\bsprint\b|\bretainer\b|\bbacklog\b|\broadmap\b|\bq[1-4]\b|\s-\s*seo\s*-|\[(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+20\d\d\b/i;
-const HOLD_RULES = 5; // bump when holdReason learns something new: every task is checked again
+const HOLD_RULES = 6; // bump when holdReason learns something new: every task is checked again
 // A container parent: a schedule / plan / month or week list (by its name), or one
 // holding 6+ subtasks none of which is a numbered step - a list of separate tasks,
 // not one job in steps. Its subtasks don't wait on it or on each other.
@@ -5444,6 +5463,31 @@ function holdEarlierSteps(t, sibs) {
     return o && o.n < me.n && o.base === me.base;
   }).sort((a, b) => holdStep(a.name).n - holdStep(b.name).n);
 }
+// The order page work goes in: 1 plan it, 2 write it, 3 put it up, 4 everything that needs
+// the page to be there (its schema, links to it, indexing, checks). A name is as far
+// along as the latest stage it mentions ("Schema ... implementation" = 4). 0 = can't tell.
+const HOLD_STAGES = [[4, /\b(schema|structured data|alternate names?|(internal|inter)[- ]?link\w*|link(ing)? the|index(ing|ation)?|sitemap|gbp|backlinks?|redirects?|meta (titles?|descriptions?)|alt text|speed|lcp|test(ing)?|review|qa|track(ing)?)\b/i],
+  [3, /\b(implement\w*|implemetation|build(ing)?|develop\w*|design\w*|publish\w*|upload\w*|page creation|launch)\b/i], [2, /\b(writ(e|ing)|content|copy|creat(e|ion)|draft\w*|images?)\b/i], [1, /\b(outlines?|briefs?|research|plan(ning)?)\b/i]];
+function holdStage(name) {
+  const n = String(name || "");
+  if (HOLD_STAGES[0][1].test(n)) return 4;
+  if (HOLD_STAGES[3][1].test(n)) return 1; // "Content outline"
+  return HOLD_STAGES[1][1].test(n) ? 3 : HOLD_STAGES[2][1].test(n) ? 2 : 0;
+}
+// What the work is about: the name without the words for the work itself ("Content
+// Implementation for page: Emergency HVAC" -> emergency, hvac).
+const HOLD_WORK_RE = /^(a|an|and|or|the|of|for|to|in|on|at|by|with|from|into|as|is|its|new|newly|all|each|every|relevant|related|existing|optimi[sz]ed?|update[ds]?|add|adding|fix|section|sections|sitewide|site|website|wide|home|homepage|page|pages|service|services|location|locations|blog|blogs|post|posts|landing|seo|content|outlines?|briefs?|research|plan|planning|keywords?|writ(e|ing)|copy|create|creation|draft|drafting|images?|implement\w*|implemetation|build|building|develop\w*|design\w*|publish\w*|upload\w*|launch|live|schema|markup|structured|data|alternate|names?|internal|inter|links?|linking|index|indexing|indexation|meta|titles?|descriptions?|test|testing|review|qa|check|final|task|part|step|phase|\d+)$/;
+const holdSubject = (name) => [...new Set(String(name || "").toLowerCase().normalize("NFKD").match(/[a-z0-9]+/g) || [])].filter((w) => !HOLD_WORK_RE.test(w));
+// Open tasks of the same list that come first: about the same thing, at an earlier stage.
+function holdPagesFirst(t, open) {
+  const at = holdStage(t.name), mine = new Set(holdSubject(t.name));
+  if (at < 2 || !mine.size) return [];
+  return (Array.isArray(open) ? open : []).filter((o) => {
+    if (!o || o.id === t.id || o.id === t.parentId || o.parentId === t.id || holdFinished(o.status, o.done)) return false;
+    const s = holdStage(o.name), about = holdSubject(o.name);
+    return s > 0 && s < at && about.length > 0 && about.every((w) => mine.has(w));
+  }).sort((a, b) => holdStage(b.name) - holdStage(a.name));
+}
 // The task the last reason is about ({ id, name }), so the Warnings tab can link it.
 let holdRef = null;
 function holdReason(t, p, me, deps, more) {
@@ -5467,6 +5511,8 @@ function holdReason(t, p, me, deps, more) {
   const ref = (Array.isArray(more.refs) ? more.refs : []).find((x) => x && !holdFinished(x.status, x.done));
   if (ref) about(ref);
   if (ref) return "its description points to " + q(ref.name) + ", still " + (ref.status || "open") + (who(ref) ? " with " + who(ref) : "");
+  const pg = Array.isArray(more.pages) ? more.pages : [];
+  if (pg.length) { const e = pg[0]; about(e); return q(e.name) + " has to be done first, it is still " + (e.status || "open") + (who(e) ? " with " + who(e) : "") + (e.dueDateMs ? " (due " + dd(e.dueDateMs) + ")" : "") + (pg.length > 1 ? ", and so is " + q(pg[1].name) + (pg.length > 2 ? " + " + (pg.length - 2) + " more" : "") : ""); }
   if (p && !p.done && holdStopped(p.status)) about(p);
   if (p && !p.done && holdStopped(p.status)) return "its parent task is " + p.status + " (" + q(p.name) + ")";
   if (p && HOLD_NAME_RE.test(p.name || "") && !p.done) about(p);
@@ -5488,6 +5534,17 @@ function holdReason(t, p, me, deps, more) {
   }
   return "";
 }
+// A list's open tasks, everyone's: kept 30 minutes, so a warning goes soon after the other task is finished.
+const HOLD_LIST_TTL = 30 * 60000;
+async function holdListOpen(token, listId) {
+  if (!listId) return [];
+  const { holdLists } = await chrome.storage.local.get("holdLists"), all = holdLists && typeof holdLists === "object" ? holdLists : {};
+  if (all[listId] && Date.now() - all[listId].at < HOLD_LIST_TTL) return all[listId].v;
+  const v = await getListOpenTasks(token, listId);
+  const next = Object.entries({ ...all, [listId]: { at: Date.now(), v } }).sort((a, b) => b[1].at - a[1].at).slice(0, 25);
+  await chrome.storage.local.set({ holdLists: Object.fromEntries(next) }).catch(() => {});
+  return v;
+}
 async function holdHints(ids) {
   const out = {};
   if (!ids.length) return out;
@@ -5501,7 +5558,7 @@ async function holdHints(ids) {
   const info = async (id, subs) => {
     const key = (subs ? "s" : "i") + id;
     const c = cache[key];
-    if (c && now - c.at < HOLD_TTL && (!c.v || Array.isArray(c.v.assignees))) return c.v;
+    if (c && now - c.at < HOLD_TTL && (!c.v || (Array.isArray(c.v.assignees) && c.v.listId != null))) return c.v;
     if (busy) return undefined;
     const v = await getTaskHoldInfo(cfg.token, id, { subs: !!subs }).catch((e) => { if (e && e.status === 429) throw e; return null; });
     cache[key] = { at: now, v };
@@ -5530,7 +5587,8 @@ async function holdHints(ids) {
         if (hit && hit !== String(t.id) && hit !== String(t.parentId || "")) refIds.add(hit);
       }
       for (const rid of [...refIds].slice(0, 3)) { const x = await info(rid); if (x) refs.push(x); }
-      const why = holdReason(t, p, cfg.userId, deps, { earlier, refs });
+      const pages = holdStage(t.name) > 1 && !busy ? holdPagesFirst(t, await holdListOpen(cfg.token, t.listId).catch((e) => { if (e && e.status === 429) throw e; return []; })) : [];
+      const why = holdReason(t, p, cfg.userId, deps, { earlier, refs, pages });
       if (why) { out[id] = why; if (holdRef) refOf[id] = holdRef; }
     }
   } catch (e) { /* ClickUp busy: what we have so far */ }
@@ -5631,11 +5689,10 @@ async function rulesDoAction(rule, a, ctx, cfg) {
         return !!due && Math.min(st, due) <= fri.getTime() && due >= mon.getTime();
       };
       extraTaskCache.clear();
-      const { extraTaskMemo: memo0 } = await chrome.storage.local.get("extraTaskMemo").catch(() => ({}));
       const have = await discoverExtraTaskFor(cfg, cfg.userId, hint, { fromTs: mon.getTime(), toTs: fri.getTime() });
       if (have === undefined) throw new Error("ClickUp didn't answer - it tries again next time");
       if (covers(have)) {
-        const mine = !!(memo0 && Array.isArray(memo0.madeIds) && memo0.madeIds.includes(String(have.id)));
+        const mine = (await extraMadeIds()).includes(String(have.id));
         return { did: "this week's Extra Task is already there (" + (have.name || "Extra Tasks") + (mine ? ", made by this rule" : " - made in ClickUp: if it repeats there, this rule isn't needed") + ")" };
       }
       // An earlier one still open: if it repeats in ClickUp, closing it makes this
@@ -5660,10 +5717,7 @@ async function rulesDoAction(rule, a, ctx, cfg) {
       if (!name) name = "Extra Tasks - " + (cfg.username || "me");
       const hours = Math.max(1, Math.min(60, Number(p.hours) || 7));
       const made = await createTask(cfg.token, listId, { name, startDateMs: mon.getTime() + 9 * 3600000, dueDateMs: new Date(fri).setHours(17, 0, 0, 0), estimateMs: hours * 3600000, assignees: cfg.userId != null ? [cfg.userId] : [] });
-      const madeIds = ((memo && Array.isArray(memo.madeIds)) ? memo.madeIds : []).concat(String(made && made.id || "")).filter(Boolean).slice(-12);
-      await chrome.storage.local.set({ extraTaskMemo: { listId, name, at: Date.now(), madeIds } }).catch(() => {});
-      extraTaskCache.clear();
-      clearFilterCache();
+      await extraWasMade(made, listId, name);
       refreshClickup({ includeTasks: true, forceWeeks: true }).catch(() => {});
       return { did: "created " + name + " for " + label + " (" + hours + "h, " + RULES.fmtMin(Math.round(hours * 60 / 5)) + " a day)", changed: true, url: made && made.url };
     }
@@ -6426,11 +6480,11 @@ async function discoverExtraTaskFor(cfg, userId, hint, range) {
   const to = (range && Number(range.toTs)) || from;
   const key = extraRangeKey(userId, from, to);
   const hit = extraTaskCache.get(key);
-  // A FINISHED occurrence due before the range asked about is "the next one
-  // isn't there yet" (ClickUp creates it a moment after the close): check again
-  // after 5 minutes instead of keeping that answer for an hour, or Due next week
-  // went on missing the new Extra Task that already existed.
-  const stale = hit && hit.value && hit.value.done && Number(hit.value.dueDateMs) && Number(hit.value.dueDateMs) < from;
+  // An occurrence due before the range asked about is "the next one isn't there
+  // yet" (ClickUp creates it a moment after the close): check again after 5
+  // minutes instead of keeping that answer for an hour, or Due next week went on
+  // missing the new Extra Task that already existed.
+  const stale = hit && hit.value && Number(hit.value.dueDateMs) && Number(hit.value.dueDateMs) < from;
   if (hit && Date.now() - hit.at < (stale ? 5 * 60000 : EXTRA_TASK_CACHE_MS)) return hit.value;
   let value = null;
   try {
@@ -7961,7 +8015,8 @@ async function refreshClickupImpl({ includeTasks = false, viaAlarm = false, forc
       // auto-detected "Extra(s) Task(s)"; datesFix = the Mon-Fri it should have when its dates are off
       // The Extra Task is remembered for up to an hour; its estimate comes from this refresh's own read of it,
       // so changing it in ClickUp shows at once ("7h 30m of 7h used" after it was set to 12h).
-      extraTask: extraTask ? { ...extraTask, ...extraFresh(extraTask, data.deadlineTasks), datesFix: (extraWeekDates(extraTask) || {}).label || "" } : null,
+      // old = last week's finished one: this week's isn't in ClickUp yet
+      extraTask: extraTask ? { ...extraTask, ...extraFresh(extraTask, data.deadlineTasks), old: extraIsOld(extraTask, Date.now()), twin: settings.clickupExtraAutoClose === false || (await isHelperOnly()) ? null : await extraTwin(extraTask, Date.now()), datesFix: ((await extraFix(cfg, extraTask, Date.now()).catch(() => null)) || {}).label || "" } : null,
       extraLookup, // "failed" = couldn't check this time (the dashboard says so instead of "not found")
       running: running || null, // live timer (taskId/taskName/startMs) or null
       at: data.at,
@@ -9119,7 +9174,8 @@ async function maybeCloseExtraTask() {
     try { await setTaskStartDate(cfg.token, fresh.id, fixDates.startMs); startFixed = new Date(fixDates.startMs).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); }
     catch (e) { diagLog("extra", "start date fix: " + String(e && e.message ? e.message : e)); } // still closes: a wrong start date isn't worth leaving it open
   }
-  try { await setTaskStatus(cfg.token, fresh.id, "complete"); }
+  // false: it keeps its Friday. Closed late (Monday), a due date of today would make it look like this week's.
+  try { await setTaskStatus(cfg.token, fresh.id, "complete", false); }
   catch (e) { await chrome.storage.local.set({ extraCloseTry: { id: fresh.id, at: now, failed: String(e && e.message ? e.message : e).slice(0, 200) } }); return; }
   done[fresh.id] = now;
   const keep = Object.entries(done).sort((a, b) => b[1] - a[1]).slice(0, 20);
@@ -9133,8 +9189,143 @@ async function maybeCloseExtraTask() {
   setTimeout(() => { extraTaskCache.clear(); clearFilterCache(); refreshClickup({ includeTasks: true, forceWeeks: true, forceWeekly: true }).catch(() => {}); }, 90000);
   await notify("cu-extra-closed-" + now, skip ? "Week off: Extra Task skipped" : "Extra Task closed for this week",
     skip ? (ex.name || "Your Extra Task") + " was for a week of office holidays or your leave, so it was closed straight away. ClickUp now creates the one for the next working week."
-      : (ex.name || "Your Extra Task") + " was still open after 5 PM on its due day, so it was marked complete" + (startFixed ? " (its start date was set back to " + startFixed + ", the Monday of that week)" : "") + ". ClickUp now creates next week's one.",
+      : (ex.name || "Your Extra Task") + " was still open after 5 PM on its due day, so it was marked complete" + (startFixed ? " (its start date was set back to " + startFixed + ", the Monday of that week)" : "") + ". Next week's one comes from ClickUp, or is made here on Monday if it isn't there.",
     undefined, t.url || ex.url || null);
+}
+// ---------- this week's Extra Task, when ClickUp's repeat didn't make it ----------
+// Without one for this week the lookup answers with last week's finished one,
+// and starting that reopened it (Dec 28, 2026).
+function extraWeekMon(now) { // this work week's Monday 00:00; 0 on a weekend
+  const d = new Date(now); d.setHours(0, 0, 0, 0);
+  const dow = d.getDay();
+  if (dow === 0 || dow === 6) return 0;
+  d.setDate(d.getDate() - (dow - 1));
+  return d.getTime();
+}
+// One that runs for about a week: a daily or monthly Extra Task is never made or moved by itself.
+function extraIsWeekly(t) {
+  const days = (Number(t && t.dueDateMs) - Number(t && t.startDateMs)) / 86400000;
+  return Number(t && t.startDateMs) > 0 && days > 2.5 && days < 10;
+}
+// Finished, weekly, and of an earlier week (finished late, its due date can be in this one).
+function extraIsOld(t, now) {
+  const mon = extraWeekMon(now);
+  return !!(mon && t && t.id && t.done && extraIsWeekly(t) && (Number(t.dueDateMs) < mon || Number(t.startDateMs) < mon - 4 * 86400000)); // (from last week's Monday to Wednesday)
+}
+// The ones made here. Their own key: every lookup writes extraTaskMemo anew.
+async function extraMadeIds() {
+  const { extraMadeIds: l } = await chrome.storage.local.get("extraMadeIds").catch(() => ({}));
+  return Array.isArray(l) ? l : [];
+}
+async function extraWasMade(made, listId, name) {
+  await chrome.storage.local.set({ extraTaskMemo: { listId, name, at: Date.now() }, extraMadeIds: (await extraMadeIds()).concat(String(made && made.id || "")).filter(Boolean).slice(-12) }).catch(() => {});
+  extraTaskCache.clear();
+  clearFilterCache();
+}
+// This week's Extra Task: always a fresh look; made from last week's when there is
+// none. Returns { id, name, url, made } or null (nothing to copy, a week off, setting off).
+let extraMaking = null;
+function ensureWeekExtra(cfg, now = Date.now()) {
+  if (!extraMaking) extraMaking = ensureWeekExtraRun(cfg, now).finally(() => { extraMaking = null; });
+  return extraMaking;
+}
+async function ensureWeekExtraRun(cfg, now) {
+  extraTaskCache.clear();
+  const have = await discoverExtraTask(cfg);
+  if (have === undefined) throw new Error("ClickUp didn't answer, so this week's Extra Task couldn't be looked up. Try again in a minute.");
+  if (!have) return null;
+  if (!extraIsOld(have, now)) return { id: String(have.id), name: have.name, url: have.url, made: false };
+  const mon = extraWeekMon(now), s = await getSettings();
+  if (s.clickupExtraAutoClose === false || !have.listId || extraWeekAllHoliday({ id: "x", dueDateMs: mon })) return null;
+  const fri = new Date(mon); fri.setDate(fri.getDate() + 4); fri.setHours(17, 0, 0, 0);
+  // Its client too: a dropdown is read as the option's place in the list, but set by the option's id.
+  const raw = await getTaskRaw(cfg.token, have.id).catch(() => null);
+  const customFields = ((raw && raw.custom_fields) || []).filter((c) => c && c.type === "drop_down" && c.value != null).map((c) => {
+    const o = ((c.type_config && c.type_config.options) || []).find((x) => String(x.id) === String(c.value) || String(x.orderindex) === String(c.value));
+    return o ? { id: c.id, value: o.id } : null;
+  }).filter(Boolean);
+  const made = await createTask(cfg.token, have.listId, { name: have.name, startDateMs: mon + 9 * 3600000, dueDateMs: fri.getTime(), estimateMs: have.estimateMs, assignees: cfg.userId != null ? [cfg.userId] : [], customFields });
+  await extraWasMade(made, have.listId, have.name);
+  return { id: String(made.id), name: made.name, url: made.url, made: true };
+}
+// The task to start instead of `id`: this week's Extra Task when id is last week's finished one.
+async function extraForStart(cfg, id, st) {
+  const ex = st && st.extraTask;
+  if (!ex || String(ex.id) !== String(id) || !extraIsOld(ex, Date.now())) return id;
+  const wk = await ensureWeekExtra(cfg);
+  if (!wk) throw new Error("There is no Extra Task for this week in ClickUp yet, and last week's is finished. Make this week's one, then press Refresh.");
+  return wk.id;
+}
+// From Monday: the missing one is made. Not on Friday, when the old one closes: a repeat set to
+// Mondays would then make a second one. Two computers: each waits its own few minutes and looks again.
+async function maybeMakeWeekExtra(now = Date.now()) {
+  const st = await getClickupState().catch(() => null), ex = st && st.extraTask, mon = extraWeekMon(now);
+  if (!extraIsOld(ex, now) || extraWeekAllHoliday({ id: "x", dueDateMs: mon })) return;
+  if ((await getSettings()).clickupExtraAutoClose === false || (await isHelperOnly())) return;
+  const { extraMakeAt: w } = await chrome.storage.local.get("extraMakeAt");
+  if (!w || w.mon !== mon) { await chrome.storage.local.set({ extraMakeAt: { mon, at: now + 60000 + Math.round(Math.random() * 240000) } }); return; }
+  if (now < w.at) return;
+  await chrome.storage.local.set({ extraMakeAt: { mon, at: now + 15 * 60000 } }); // if this try fails
+  const cfg = await getClickupConfig().catch(() => null);
+  if (!cfg || !cfg.token || !cfg.teamId) return;
+  const wk = await ensureWeekExtra(cfg, now);
+  if (!wk) return;
+  refreshClickup({ includeTasks: true, forceWeeks: true }).catch(() => {});
+  if (wk.made) await notify("cu-extra-made-" + now, "This week's Extra Task was missing", "ClickUp hadn't made " + (wk.name || "your Extra Task") + " for this week, so it was made here: Monday to Friday, same List and estimate as last week's.", undefined, wk.url || null);
+}
+// ---------- two Extra Tasks for this week ----------
+// ClickUp's repeat made its one after this week's was made here (or both were made by hand).
+// { id, name, url, drop } of the other one; drop = the id made here, which Keep one may delete ("" = only tell).
+async function extraTwin(ex, now) {
+  const mon = extraWeekMon(now), in7 = (t) => !t.done && extraIsWeekly(t) && Number(t.dueDateMs) >= mon && Number(t.startDateMs) < mon + 5 * 86400000;
+  if (!mon || !ex || !in7(ex)) return null;
+  const tw = (ex.twins || []).find(in7);
+  if (!tw) return null;
+  const made = await extraMadeIds(), here = [ex, tw].filter((t) => made.includes(String(t.id)));
+  return { id: String(tw.id), name: tw.name, url: tw.url, drop: here.length === 1 ? String(here[0].id) : "" };
+}
+async function maybeWarnExtraTwin(now = Date.now()) {
+  const st = await getClickupState().catch(() => null), ex = st && st.extraTask, tw = ex && ex.twin;
+  if (!tw) return;
+  const key = [String(ex.id), tw.id].sort().join("+"), { extraTwinWarned } = await chrome.storage.local.get("extraTwinWarned");
+  if (extraTwinWarned === key) return;
+  await chrome.storage.local.set({ extraTwinWarned: key });
+  await notify("cu-extratwin-" + now, "Two Extra Tasks for this week", "\u201c" + ex.name + "\u201d is in ClickUp twice this week. " +
+    (tw.drop ? "Keep one: the time tracked on the one made here moves to ClickUp's, then the one made here is deleted." : "Neither, or both, were made here, so nothing is deleted for you: open both and delete the one you don't need."),
+    undefined, null, { buttons: [{ title: tw.drop ? "Keep one" : "Open both" }], requireInteraction: true });
+}
+// Everything is looked up again first: another computer may have done it already.
+let extraKeeping = null;
+function extraKeepOne() {
+  if (!extraKeeping) extraKeeping = extraKeepOneRun().finally(() => { extraKeeping = null; });
+  return extraKeeping;
+}
+async function extraKeepOneRun() {
+  const cfg = await getClickupConfig();
+  if (!cfg || !cfg.token || !cfg.teamId) return { ok: false, error: "ClickUp isn't connected" };
+  extraTaskCache.clear();
+  const ex = await discoverExtraTask(cfg);
+  if (ex === undefined) return { ok: false, error: "ClickUp didn't answer, try again in a minute" };
+  const tw = await extraTwin(ex, Date.now()), done = (r) => { extraTaskCache.clear(); clearFilterCache(); refreshClickup({ includeTasks: true, forceWeeks: true }).catch(() => {}); return r; };
+  if (!tw) return done({ ok: true, already: true });
+  if (!tw.drop) return { ok: false, error: "it can't tell which one to keep. Open both and delete the one you don't need" };
+  const drop = tw.drop, keep = drop === String(ex.id) ? tw.id : String(ex.id);
+  const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId), list = await getTaskTimeEntries(cfg.token, cfg.teamId, drop);
+  if ((cur && String(cur.taskId) === drop) || list.some((e) => e.running)) return { ok: false, error: "its timer is running. Stop it first" };
+  for (const e of list) await updateTimeEntry(cfg.token, cfg.teamId, e.id, { start: e.startMs, end: e.startMs + e.durationMs, duration: e.durationMs, tid: keep, description: e.description });
+  // Deleted only when ClickUp itself says no time is left on it, and nobody wrote or attached anything there.
+  let raw = null;
+  for (let i = 0; i < 4; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1500));
+    raw = await getTaskRaw(cfg.token, drop);
+    if (!(Number(raw.time_spent) > 0) && !(await getTaskTimeEntries(cfg.token, cfg.teamId, drop)).length) break;
+    raw = null;
+  }
+  const url = taskUrlFor(drop);
+  if (!raw) return done({ ok: false, url, error: "some time is still on it (maybe someone else's), so it wasn't deleted" });
+  if (String(raw.description || raw.text_content || "").trim() || (raw.attachments || []).length || (await getTaskCommentsLite(cfg.token, drop)).length) return done({ ok: false, url, error: "your time was moved, but it has a description, comments or files, so it wasn't deleted" });
+  await deleteTask(cfg.token, drop);
+  return done({ ok: true, moved: list.reduce((a, e) => a + e.durationMs, 0) });
 }
 // ---------- the Extra Task's dates: Monday to Friday of one week ----------
 // A recurring Extra Task whose repeat rule is off comes out e.g. "Fri -> Mon".
@@ -9144,9 +9335,10 @@ function extraFresh(ex, rows) {
   const r = (rows || []).find((x) => x && String(x.id) === String(ex && ex.id));
   return r && Number(r.totalEstimateMs) > 0 ? { estimateMs: Number(r.totalEstimateMs) } : {};
 }
-function extraWeekDates(ex) {
+function extraWeekDates(ex, inWeekOf) { // inWeekOf: a day of the week it should be, instead of the week it's due in
   if (!ex || ex.done || !Number(ex.dueDateMs)) return null;
   const due = new Date(Number(ex.dueDateMs));
+  if (inWeekOf) { const w = new Date(inWeekOf); due.setFullYear(w.getFullYear(), w.getMonth(), w.getDate()); }
   const d0 = new Date(due); d0.setHours(0, 0, 0, 0);
   const dow = d0.getDay();
   const mon = new Date(d0);
@@ -9154,22 +9346,39 @@ function extraWeekDates(ex) {
   const fri = new Date(mon); fri.setDate(mon.getDate() + 4);
   const s = Number(ex.startDateMs) ? new Date(Number(ex.startDateMs)) : null;
   const okStart = !!s && new Date(s).setHours(0, 0, 0, 0) === mon.getTime();
-  if (okStart && d0.getTime() === fri.getTime()) return null;
+  if (!inWeekOf && okStart && d0.getTime() === fri.getTime()) return null;
   const st = new Date(mon); if (s) st.setHours(s.getHours(), s.getMinutes(), 0, 0); else st.setHours(9, 0, 0, 0);
   const du = new Date(fri); du.setHours(due.getHours(), due.getMinutes(), 0, 0);
   const f = (d) => d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   return { startMs: st.getTime(), dueMs: du.getTime(), label: f(mon) + " \u2013 " + f(fri) };
 }
-// Once per occurrence and its dates: say so, with a one-click fix.
-async function maybeCheckExtraDates() {
+// The dates it should have. "Thu -> next Mon" starting this week belongs to this week
+// when no other Extra Task is due in it; else to the week it's due in.
+async function extraFix(cfg, ex, now) {
+  const fix = extraWeekDates(ex), mon = extraWeekMon(now);
+  if (!fix || !mon) return fix;
+  const fri = new Date(mon); fri.setDate(fri.getDate() + 4); fri.setHours(23, 59, 59, 999);
+  if (!(Number(ex.dueDateMs) > fri.getTime() && Number(ex.startDateMs) > 0 && Number(ex.startDateMs) <= fri.getTime())) return fix;
+  const wk = await discoverExtraTaskFor(cfg, cfg.userId, cfg.username || cfg.email || "", { fromTs: mon, toTs: fri.getTime() });
+  if (!wk) return null; // couldn't look: not a guess at the week
+  return String(wk.id) === String(ex.id) || extraIsOld(wk, now) ? extraWeekDates(ex, fri.getTime()) : fix;
+}
+// Once per occurrence and its dates: a weekly one is set right by itself; for any other, a notice with a one-click fix.
+async function maybeCheckExtraDates(now = Date.now()) {
   const st = await getClickupState().catch(() => null);
   const ex = st && st.extraTask;
-  const fix = extraWeekDates(ex);
-  if (!fix) return;
+  if (!extraWeekDates(ex) || Number(ex.dueDateMs) < extraWeekMon(now)) return; // (last week's, still open: it gets closed)
   const key = ex.id + ":" + (ex.startDateMs || 0) + ":" + ex.dueDateMs;
   const { extraDatesWarned } = await chrome.storage.local.get("extraDatesWarned");
   if (extraDatesWarned === key) return;
+  const cfg = await getClickupConfig().catch(() => null);
+  const fix = cfg && cfg.token ? await extraFix(cfg, ex, now) : null;
+  if (!fix) return;
   await chrome.storage.local.set({ extraDatesWarned: key });
+  if (extraIsWeekly(ex) && (await getSettings()).clickupExtraAutoClose !== false && !(await isHelperOnly())) {
+    const r = await fixExtraDates().catch((e) => { diagLog("extra", "dates: " + String(e && e.message ? e.message : e)); return null; });
+    if (r && r.ok) { if (r.label) await notify("cu-extradates-done-" + now, "Extra Task dates fixed", (ex.name || "Your Extra Task") + " now runs " + r.label + ". To get the right dates from ClickUp, set its repeat to Friday.", undefined, ex.url || null); return; }
+  }
   await notify("cu-extradates-" + Date.now(), "Your Extra Task's dates look off",
     (ex.name || "The Extra Task") + " isn't set Monday to Friday of one week. Fix it to " + fix.label + "? (Its repeat rule in ClickUp may need the same fix.)",
     undefined, null, { buttons: [{ title: "Fix dates to " + fix.label }], requireInteraction: true });
@@ -9178,8 +9387,9 @@ async function fixExtraDates() {
   const cfg = await getClickupConfig();
   const st = await getClickupState().catch(() => null);
   const ex = st && st.extraTask;
-  const fix = extraWeekDates(ex);
-  if (!cfg || !cfg.token || !fix) return { ok: !fix, already: !fix };
+  if (!cfg || !cfg.token) return { ok: false };
+  const fix = await extraFix(cfg, ex, Date.now());
+  if (!fix) return { ok: true, already: true };
   await setTaskDates(cfg.token, ex.id, fix.startMs, fix.dueMs);
   extraTaskCache.clear(); clearFilterCache();
   refreshClickup({ includeTasks: true, forceWeeks: true }).catch(() => {});
@@ -10756,7 +10966,7 @@ async function gdataHubProps(force) {
   if (!force && c && !c.ok && Date.now() - (c.at || 0) < 10 * 60000) return null;
   if (!(await hubUrl())) return null;
   const r = await hubCall("gdataProps", { force: !!force }).catch(() => null);
-  if (!r || !r.ok) { await chrome.storage.local.set({ gdataHub: { ok: false, at: Date.now(), error: r && r.error === "not allowed" ? "this copy is waiting for an admin to approve it (Admin › Team hub › Users › Approve)" : String((r && r.error) || "no answer").slice(0, 200) } }); return null; }
+  if (!r || !r.ok) { await chrome.storage.local.set({ gdataHub: { ok: false, at: Date.now(), error: r && r.error === "not allowed" ? "this copy is waiting for an admin to approve it (Admin › Users › Approve)" : String((r && r.error) || "no answer").slice(0, 200) } }); return null; }
   const v = { ok: true, at: Date.now(), account: String(r.account || ""), gsc: r.gsc || [], gscAcct: r.gscAcct || {}, ga: r.ga || [], errs: r.errs || [] };
   await chrome.storage.local.set({ gdataHub: v });
   return v;
@@ -11441,6 +11651,170 @@ async function runRenderJob(job) {
       job.download ? found + (found === 1 ? " issue" : " issues") + " on " + job.pages.length + (job.pages.length === 1 ? " page" : " pages") + ". Download the Word file from the Reports card." : "See the Reports card for what went wrong.").catch(() => {});
   }
 }
+// ---- SEO audit (lib-audit.js; Export report ▾ › SEO audit) ----
+// Reads the site's own pages gently: 2 at a time with a pause after each, robots.txt respected, a page limit. It stops
+// (and reports what it has) when the site slows down, limits or blocks it. storage: IndexedDB pcm-render { meta, result }.
+const AUDIT_SKIP = /\.(?:pdf|jpe?g|png|gif|webp|avif|svg|ico|zip|rar|mp[34]|webm|mov|docx?|xlsx?|pptx?|csv|xml|json|txt|css|js|woff2?|ics|vcf)$|\/(?:wp-admin|wp-json|wp-login|xmlrpc|cdn-cgi|cart|checkout|my-account)\b|\/feed\/?$/i;
+const AUDIT_SKIP_QS = /[?&](?:add-to-cart|replytocom|share|print|orderby|action|s|filter[^=]*|min_price|max_price|_wpnonce)=/i;
+async function runAuditJob(job) {
+  techJobsRunning++;
+  if (!techAlive) techAlive = setInterval(() => { chrome.runtime.getPlatformInfo().catch(() => {}); }, 20000);
+  const step = (label) => { if (job.cancelled) throw new Error("Cancelled"); const s = { label, st: "run", note: "" }; job.steps.push(s); techJobSave(job); return (st, note) => { s.st = st; s.note = note || ""; techJobSave(job); }; };
+  const A = globalThis.PcmAudit, ids = new Map(), chains = new Map(), me = "chrome-extension://" + chrome.runtime.id;
+  // The exact redirect codes and steps: fetch() itself only tells where it ended.
+  const onRedirect = (d) => {
+    if (!String(d.initiator || "").startsWith(me)) return;
+    let c = ids.get(d.requestId); if (!c) { c = { u: d.url, hops: [] }; ids.set(d.requestId, c); chains.set(c.u, c.hops); }
+    if (!/internal/i.test(d.statusLine || "")) c.hops.push({ s: d.statusCode, to: d.redirectUrl }); // the browser's own http -> https step isn't the site's
+  };
+  if (chrome.webRequest) chrome.webRequest.onBeforeRedirect.addListener(onRedirect, { urls: ["<all_urls>"] });
+  let stop = "", slow = 0, refused = 0;
+  const get = async (u, o) => {
+    o = o || {};
+    const c = new AbortController(), to = setTimeout(() => c.abort(), o.ms || 20000), t0 = Date.now();
+    chains.delete(u);
+    try {
+      const r = await fetch(u, { method: o.head ? "HEAD" : "GET", signal: c.signal, credentials: "omit", cache: "no-cache", redirect: "follow" });
+      const ms = Date.now() - t0, hops = chains.get(u) || (r.redirected ? [{ s: 301, to: r.url }] : []), type = r.headers.get("content-type") || "";
+      const out = { u, status: r.status, final: r.url || u, hops, ms, type, size: Number(r.headers.get("content-length")) || 0, robots: r.headers.get("x-robots-tag") || "", encoding: r.headers.get("content-encoding") || "", utf8: /charset/i.test(type), text: "", bytes: 0 };
+      if (o.head || (o.page && (hops.length || !/html/i.test(type)))) { if (r.body) r.body.cancel().catch(() => {}); return out; } // a redirect's target is read under its own address
+      const b = await r.arrayBuffer();
+      out.bytes = b.byteLength;
+      let cs = (type.match(/charset=["']?([\w-]+)/i) || new TextDecoder("latin1").decode(b.slice(0, 2048)).match(/<meta[^>]+charset=["']?([\w-]+)/i) || [])[1] || "utf-8";
+      try { out.text = new TextDecoder(cs).decode(b); } catch (e) { out.text = new TextDecoder().decode(b); }
+      return out;
+    } finally { clearTimeout(to); }
+  };
+  const quiet = (u, o) => get(u, o).catch(() => null);
+  // n at a time, a pause after each
+  const each = async (list, n, pause, fn) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < list.length && !stop) { if (job.cancelled) throw new Error("Cancelled"); await fn(list[i++]); await sleepMs(pause); } })); };
+  try {
+    let done = step("Homepage, robots.txt and sitemap");
+    const h = await get(job.url).catch((e) => { throw new Error("The homepage didn't answer (" + (e && e.name === "AbortError" ? "over 20 seconds" : String((e && e.message) || e)) + ")."); });
+    if (h.status !== 200) throw new Error(h.status === 403 || h.status === 429 || h.status === 503 ? "The site refused the check (status " + h.status + "), probably its firewall." : "The homepage answers with status " + h.status + ".");
+    const home = new URL(h.final).origin + "/", start = A.abs(h.final, home), host = A.hostOf(home); // start can be /en/ or such
+    if (host !== job.domain && !host.endsWith("." + job.domain)) throw new Error(job.domain + " goes to " + host + ". Run the audit for that address.");
+    await sleepMs(400);
+    const rb = await quiet(home + "robots.txt", { ms: 10000 });
+    const robots = { status: rb ? rb.status : 0, text: rb && rb.status === 200 && !/<html/i.test(rb.text) ? rb.text : "" }, allow = A.robotsRules(robots.text);
+    const locs = (x) => [...x.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/gi)].map((m) => A.abs(m[1].replace(/&amp;/g, "&"), home)).filter(Boolean);
+    const named = [...robots.text.matchAll(/^\s*sitemap:\s*(\S+)/gim)].map((m) => A.abs(m[1], home)).filter(Boolean), maps = named.length ? named : [home + "sitemap_index.xml", home + "sitemap.xml", home + "wp-sitemap.xml"];
+    const smUrls = [], files = [], seenMap = new Set();
+    for (let i = 0; i < maps.length && files.length < 40; i++) {
+      if (seenMap.has(maps[i]) || (!named.length && i < 3 && files.length)) continue;
+      seenMap.add(maps[i]); if (job.cancelled) throw new Error("Cancelled");
+      await sleepMs(300);
+      const x = await quiet(maps[i], { ms: 15000 });
+      if (!x || x.status !== 200 || !/<(urlset|sitemapindex)/i.test(x.text)) continue;
+      files.push(maps[i]);
+      if (/<sitemapindex/i.test(x.text)) maps.push(...locs(x.text)); else smUrls.push(...locs(x.text).filter((u) => A.hostOf(u) === host));
+    }
+    const inSm = new Set(smUrls);
+    done("ok", inSm.size ? inSm.size + " pages in the sitemap" : "no sitemap found");
+    // -- the pages
+    done = step("Reading the pages (2 at a time, with pauses)");
+    const pages = [], queue = [], known = new Set([start]), max = job.max;
+    let read = 0, qs = 0, busy = 0;
+    const push = (u) => {
+      if (!u || known.has(u) || A.hostOf(u) !== host || known.size > 5000) return;
+      let p; try { p = new URL(u); } catch (e) { return; }
+      if (AUDIT_SKIP.test(p.pathname) || AUDIT_SKIP_QS.test(p.search) || !allow(u, "*")) return;
+      if (p.search && !/^\?p(age)?=\d+$/.test(p.search) && ++qs > 30) return;
+      known.add(u); queue.push(u);
+    };
+    const one = async (u) => {
+      const rec = { u, inSm: inSm.has(u), hops: [], status: 0, final: u, ms: 0, bytes: 0, p: null };
+      try {
+        const r = await get(u, { page: true });
+        Object.assign(rec, { status: r.status, final: r.final, hops: r.hops, ms: r.ms, bytes: r.bytes, utf8: r.utf8 });
+        if (r.status === 429 || r.status === 503) stop = "The site asked for fewer requests (status " + r.status + ")";
+        refused = r.status === 403 ? refused + 1 : 0; if (refused >= 5) stop = "The site refused 5 pages in a row (status 403), probably its firewall";
+        slow = r.ms > 3000 ? slow + 1 : 0; if (slow >= 3) stop = "The site slowed down (3 answers in a row over 3 seconds)";
+        if (r.hops.length) push(A.abs(r.final, u));
+        else if (r.status === 200 && r.text) {
+          rec.p = A.parsePage(r.text, u, { robots: r.robots, encoding: r.encoding }); read++;
+          rec.p.links.forEach((l) => push(l.u));
+        }
+      } catch (e) {
+        if (job.cancelled) throw e;
+        rec.err = e && e.name === "AbortError" ? "No answer in 20 seconds" : "Couldn't connect";
+        // Is it this page or the whole site? Wait, then try the homepage once.
+        await sleepMs(10000);
+        const t = await quiet(home, { ms: 8000 });
+        if (!t || t.ms > 3000) stop = "The site stopped answering";
+      }
+      pages.push(rec);
+    };
+    const worker = async () => {
+      for (;;) {
+        if (job.cancelled) throw new Error("Cancelled");
+        if (stop || read + busy >= max || pages.length + busy >= max * 2) return;
+        const u = queue.shift();
+        if (!u) { if (!busy) return; await sleepMs(200); continue; }
+        busy++; try { await one(u); } finally { busy--; }
+        if (pages.length % 5 === 0) done("run", read + " read, " + queue.length + " to go");
+        await sleepMs(400);
+      }
+    };
+    await one(start); smUrls.forEach(push); // the homepage's own links first, then the sitemap
+    await Promise.all([worker(), worker()]);
+    if (!read) throw new Error(stop || "No page could be read. The site may need JavaScript or block the check.");
+    const left = queue.length, partial = left > 0;
+    done(stop ? "bad" : "ok", read + (read === 1 ? " page" : " pages") + " read" + (stop ? ". " + stop + ", so it stopped here with " + left + " not read" : partial ? ", " + left + " more not read (the limit you picked)" : ""));
+    const why = stop; stop = "";
+    // -- pictures, files and links out: only asked whether they're there and how big they are
+    const res = {}, tally = (f) => { const m = new Map(); for (const x of pages) if (x.p) for (const u of new Set(f(x.p))) if (u) m.set(u, (m.get(u) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]).map((x) => x[0]); };
+    const imgs = tally((p) => p.imgs.map((i) => i.u)), assets = tally((p) => p.css.concat(p.js)), out = tally((p) => p.links.map((l) => l.u).filter((u) => A.hostOf(u) !== host));
+    slow = 0;
+    const look = async (u) => {
+      let r = await quiet(u, { head: true, ms: 12000 });
+      if (r && (r.status === 404 || r.status === 410)) { await sleepMs(300); r = await quiet(u, { ms: 12000 }); } // some servers answer 404 to a size question only
+      if (r) res[u] = { status: r.status, size: r.size || r.bytes || 0, type: r.type };
+      if (A.hostOf(u) !== host) return;
+      if (r && (r.status === 429 || r.status === 503)) stop = "the site asked for fewer requests";
+      slow = !r || r.ms > 3000 ? slow + 1 : 0; if (slow >= 3) stop = "the site slowed down";
+    };
+    const cap = { imgs: 3000, assets: 1000, out: 1500 }; // only there so an endless site ends; the report says when one is reached
+    if (!why) {
+      done = step("Pictures, files and outgoing links"); let n = 0;
+      const list = imgs.slice(0, cap.imgs).concat(assets.slice(0, cap.assets), out.slice(0, cap.out));
+      await each(list, 2, 250, async (u) => { await look(u); if (++n % 10 === 0) done("run", n + " of " + list.length); });
+      done(stop ? "bad" : "ok", n + " checked" + (stop ? " of " + list.length + ", then " + stop + ", so it stopped here" : ""));
+    }
+    const probe = {};
+    if (!why && !stop) {
+      done = step("Domain, 404 page and llms.txt");
+      const x = new URL(home), alt = x.hostname.startsWith("www.") ? x.hostname.slice(4) : "www." + x.hostname, wp = pages.some((y) => y.p && y.p.wp);
+      const keep = (r) => r && { u: r.u, status: r.status, final: r.final, text: (r.text || "").slice(0, 3000) };
+      probe.http = keep(await quiet("http://" + x.host + "/", { ms: 12000 })); await sleepMs(400);
+      if (x.hostname.replace(/^www\./, "").split(".").length <= 3) { probe.alt = keep(await quiet("https://" + alt + "/", { ms: 12000 })); await sleepMs(400); }
+      probe.missing = keep(await quiet(home + "page-that-does-not-exist-" + Math.random().toString(36).slice(2, 8) + "/", { ms: 12000 })); await sleepMs(400);
+      probe.llms = keep(await quiet(home + "llms.txt", { ms: 12000 }));
+      if (wp) { await sleepMs(400); const us = await quiet(home + "wp-json/wp/v2/users?per_page=1", { ms: 12000 }); probe.users = !!(us && us.status === 200 && /"slug"\s*:/.test(us.text)); }
+      done("ok");
+    }
+    done = step("Checking and saving");
+    const result = A.analyse({ home: start, pages, res, robots, sitemap: { files, urls: [...inSm] }, probe, partial: partial || !!why, short: !!why || !!stop, at: Date.now() });
+    const over = [["pictures", imgs.length, cap.imgs], ["CSS and JavaScript files", assets.length, cap.assets], ["outgoing links", out.length, cap.out]].filter((x) => x[1] > x[2]).map((x) => "the " + x[2] + " most used of " + x[1] + " " + x[0]);
+    const subs = [...new Set(out.map((u) => A.hostOf(u)).filter((x) => x.endsWith("." + host)))];
+    await renderSave(job.id, { meta: { audit: true, site: job.site, url: start, at: Date.now(), ai: job.ai || "", stopped: why, left, max, over, subs, filesChecked: !why && !stop }, result });
+    done("ok", "score " + result.score + " out of 100");
+    job.audit = { score: result.score, ...result.count, read };
+    job.state = "done";
+  } catch (e) {
+    job.state = "failed";
+    if (!job.cancelled) { job.steps = job.steps.map((x) => (x.st === "run" ? { ...x, st: "bad" } : x)); job.steps.push({ label: "Stopped: " + String((e && e.message) || e), st: "bad", note: "" }); }
+  } finally {
+    if (chrome.webRequest) chrome.webRequest.onBeforeRedirect.removeListener(onRedirect);
+    techLive.delete(job.id);
+    job.end = job.end || Date.now();
+    await techJobSave(job);
+    if (--techJobsRunning <= 0 && techAlive) { clearInterval(techAlive); techAlive = null; techJobsRunning = 0; }
+    const a = job.audit;
+    if (!job.cancelled) await notify("tech-job-" + job.id, (a ? "SEO audit ready" : "SEO audit didn't finish") + " - " + (job.site || job.domain),
+      a ? a.score + " out of 100 on " + a.read + (a.read === 1 ? " page: " : " pages: ") + a.Error + " errors, " + a.Warning + " warnings, " + a.Notice + " notices. Download the Word and Excel files from the Reports card." : "See the Reports card for what went wrong.").catch(() => {});
+  }
+}
 // Search Console › Settings › Crawl stats for one property: the top (health score) and the
 // breakdown (OK 200 / 301 / 404 %), cropped, with the score and those percentages as text.
 // Runs in the helper profile of the account that can see the property.
@@ -11488,7 +11862,7 @@ async function techGscForSite(url, cfg) {
   const extra = (cfg.accounts || []).flatMap((a) => (a && a.domains) || []).filter((d) => /^sc-domain:|^https?:\/\//.test(d));
   const prop = bestGscProperty(u, [...((hp && hp.gsc) || []), ...extra]);
   const acct = accountForSite(u, cfg.accounts, (hp && hp.gscAcct) || {}, prop);
-  if (!acct) return { ok: false, reason: "noaccount", error: "No Google account is set for " + techSiteHost(u) + " (add it in Admin › Technical reports)." };
+  if (!acct) return { ok: false, reason: "noaccount", error: "No Google account is set for " + techSiteHost(u) + " (add it in Admin › Reports › Technical reports)." };
   const keep = {}; for (const k of Object.keys(DEFAULT_TECH_CFG)) if (/^gsc_/.test(k)) keep[k] = cfg[k];
   // Which property: the site's own URL-prefix property first (https://www.example.com/), then the Domain
   // property (sc-domain:example.com) with hostname = the host the site lives at today (after redirects,
@@ -14444,7 +14818,7 @@ async function slackReportsCollect(onlyClient) {
 // newer one is sent, so the folder never holds a stale "latest". Read only: nothing
 // is changed in Slack or Google.
 // storage teamDocs { at, list: [doc (lib-teamdocs.js) + { byName, text, readAt, hash, err, file }] }
-const TEAMDOCS_MS = 30 * 60000, TEAMDOCS_READ_MS = 12 * 3600000, TEAMDOCS_DAYS = 60, TEAMDOCS_TEXT = 60000;
+const TEAMDOCS_MS = 30 * 60000, TEAMDOCS_READ_MS = 12 * 3600000, TEAMDOCS_EDIT_MS = 3 * 3600000, TEAMDOCS_DAYS = 60, TEAMDOCS_TEXT = 60000;
 let teamDocsBusy = false;
 async function teamDocRead(T, d, s) {
   if (d.slack && d.slack.dl) {
@@ -14472,9 +14846,11 @@ const teamDocHtml = (h) => String(h || "").replace(/<!--[\s\S]*?-->/g, "").repla
 // The quick Slack check saw a new message naming a team doc (KPI targets, wins, strategy... in its text, file
 // names or link titles): search for it in a minute (Slack's search needs a moment to index a new message) and
 // once more 5 minutes later, so the site page shows it within minutes instead of at the next 30-minute check.
+// How often it looks by itself (the menu next to Check now): minutes, 0 = only when Check now is pressed.
+const teamDocsEvery = (settings) => { const m = settings && settings.teamDocsMin; return m === 0 ? 0 : m > 0 ? m * 60000 : TEAMDOCS_MS; };
 async function teamDocsWatch(byChannel) {
   const T = globalThis.PcmTeamDocs;
-  if (!T || !byChannel) return;
+  if (!T || !byChannel || !teamDocsEvery(await getSettings())) return;
   const g = await chrome.storage.local.get(["teamDocsSeenTs", "teamDocsDue"]);
   const seen = Number(g.teamDocsSeenTs) || Date.now() / 1000 - 3600; // first run: only the last hour counts
   let top = seen, hit = false;
@@ -14493,17 +14869,19 @@ async function teamDocsDueRun() {
   const { teamDocsDue } = await chrome.storage.local.get("teamDocsDue");
   const due = Array.isArray(teamDocsDue) ? teamDocsDue : [];
   if (!due.length || due[0] > Date.now() || teamDocsBusy) return;
+  if (!teamDocsEvery(await getSettings())) { await chrome.storage.local.remove("teamDocsDue"); return; }
   await chrome.storage.local.set({ teamDocsDue: due.slice(1) });
   await teamDocsCheck(true).catch((e) => diagLog("team docs", String(e && e.message ? e.message : e)));
 }
-async function teamDocsCheck(force) {
+async function teamDocsCheck(force, client) { // client: Check now on that site's page, its docs are read again whatever their age
   const T = globalThis.PcmTeamDocs;
   if (!T || (await isHelperOnly())) return { ok: false, error: "not available" };
   if (teamDocsBusy) return { ok: false, error: "already checking" };
   const g = await chrome.storage.local.get(["slackSession", "teamDocs", "slackChannels"]);
   const s = g.slackSession, prev = g.teamDocs || { list: [] }, map = g.slackChannels || {};
   if (!s) return { ok: false, error: "Connect Slack first." };
-  if (!force && Date.now() - (Number(prev.at) || 0) < TEAMDOCS_MS) return { ok: true, skipped: true };
+  const every = teamDocsEvery(await getSettings());
+  if (!force && (!every || Date.now() - (Number(prev.at) || 0) < every)) return { ok: true, skipped: true };
   teamDocsBusy = true;
   try {
     const clients = await slackClientNames();
@@ -14526,10 +14904,12 @@ async function teamDocsCheck(force) {
     const cur = new Set(T.current(list));
     for (const d of list) if (!cur.has(d)) { delete d.text; delete d.hash; } // only the current one keeps its text
     let reads = 0;
-    for (const d of cur) {
+    const readMs = (d) => (d.slack ? TEAMDOCS_READ_MS : TEAMDOCS_EDIT_MS); // a Google Doc is edited in place, a file in Slack isn't
+    const mine = new Set(client ? T.forClient([...cur], [client]).map((d) => d.kind + d.id) : []), asked = (d) => mine.has(d.kind + d.id);
+    for (const d of [...cur].sort((a, b) => asked(b) - asked(a))) {
       const isFresh = fresh.some((f) => f.id === d.id && f.client === d.client);
       const htmlOld = d.slack && /\.html?$/i.test(d.slack.name || "") && d.clean !== 1; // read before HTML was kept whole: once more
-      if (reads >= 8 || (!isFresh && !htmlOld && d.readAt && Date.now() - d.readAt < TEAMDOCS_READ_MS)) continue;
+      if (reads >= 8 || (!isFresh && !htmlOld && !asked(d) && d.readAt && Date.now() - d.readAt < readMs(d))) continue;
       reads++;
       try {
         const r = await teamDocRead(T, d, s);
@@ -14552,7 +14932,7 @@ async function teamDocsCheck(force) {
           const w = await deskFiles({ op: "clientFile", client: d.client, name: (d.label + " (latest from Slack).txt"), replace: true, b64: abToB64(new TextEncoder().encode(head + (r.text || "(No text to show: " + (d.slack ? "the file is saved next to this note" : "open the link above") + ")")).buffer) }, 30000);
           if (w && w.ok) d.file = "folder";
         }
-      } catch (e) { d.err = String((e && e.message) || e).slice(0, 120); d.readAt = Date.now() - TEAMDOCS_READ_MS + TEAMDOCS_MS; } // failed: tried again at the next check, not in 12 hours
+      } catch (e) { d.err = String((e && e.message) || e).slice(0, 120); d.readAt = Date.now() - readMs(d) + TEAMDOCS_MS; } // failed: tried again at the next check, not in 12 hours
       await new Promise((x) => setTimeout(x, 300));
     }
     await chrome.storage.local.set({ teamDocs: { at: Date.now(), list } });
@@ -14944,6 +15324,12 @@ chrome.notifications.onButtonClicked.addListener((id, btn) => {
       chrome.notifications.clear(id).catch(() => {});
       const { cuNudgeTask: t } = await chrome.storage.local.get("cuNudgeTask");
       if (t && t.id) await startTaskFromNudge(t.id);
+    } else if (id.startsWith("cu-extratwin-")) {
+      chrome.notifications.clear(id).catch(() => {});
+      const ex = ((await getClickupState().catch(() => null)) || {}).extraTask, tw = ex && ex.twin;
+      if (tw && !tw.drop) { for (const url of [ex.url, tw.url]) if (url) await chrome.tabs.create({ url }).catch(() => {}); return; }
+      const r = await extraKeepOne().catch((e) => ({ ok: false, error: String(e && e.message ? e.message : e) })), m = Math.round((r.moved || 0) / 60000);
+      await notify("cu-extrakept-" + Date.now(), r.ok ? "One Extra Task left" : "Both Extra Tasks are still there", r.ok ? (r.already ? "The second one was gone already." : (m ? Math.floor(m / 60) + "h " + (m % 60) + "m moved to ClickUp's one. " : "") + "The one made here was deleted (it's in ClickUp's Trash).") : r.error.charAt(0).toUpperCase() + r.error.slice(1) + ".", undefined, r.url || null);
     } else if (id.startsWith("cu-extradates-")) {
       chrome.notifications.clear(id).catch(() => {});
       const r = await fixExtraDates().catch((e) => ({ ok: false, error: String(e && e.message ? e.message : e) }));
@@ -15456,7 +15842,9 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     noDueWatch().catch(() => {}); // a task without a due date (gates itself)
     wnDiffWatch().catch((e) => diagLog("wn mismatch", String((e && e.message) || e))); // tasks that differ from What's Next (gates itself)
     await maybeCloseExtraTask().catch(() => {});
+    await maybeMakeWeekExtra().catch((e) => diagLog("extra", "this week's: " + String((e && e.message) || e)));
     await maybeCheckExtraDates().catch(() => {});
+    await maybeWarnExtraTwin().catch(() => {});
     await maybeHolidayHeadsUp().catch(() => {});
     maybeWnPlan().catch((e) => diagLog("plan check", String(e && e.message ? e.message : e)));
     // Week-card moves left pending (the worker was stopped mid-batch): carry on.
@@ -17135,8 +17523,9 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
             taskId = st && st.extraTask && st.extraTask.id ? String(st.extraTask.id) : null;
           }
           if (!taskId) { sendResponse({ ok: false, reason: "no-task" }); break; }
-          const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId).catch(() => null);
           const st = (await getClickupState().catch(() => null)) || {};
+          taskId = await extraForStart(cfg, taskId, st);
+          const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId).catch(() => null);
           const toRevert = new Set();
           if (st.activeTaskId && String(st.activeTaskId) !== taskId) toRevert.add(String(st.activeTaskId));
           if (cur && cur.taskId && String(cur.taskId) !== taskId) toRevert.add(String(cur.taskId));
@@ -17246,11 +17635,12 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         const cfg = await getClickupConfig();
         if (!cfg || !cfg.token) { sendResponse({ ok: false, reason: "not-configured" }); break; }
         if (!cfg.teamId) { sendResponse({ ok: false, reason: "incomplete-setup" }); break; }
-        const taskId = msg.taskId ? String(msg.taskId) : null;
+        let taskId = msg.taskId ? String(msg.taskId) : null;
         if (!taskId) { sendResponse({ ok: false, reason: "no-task" }); break; }
         try {
           // Revert the previously-active task(s) back to "to do" + stop the timer.
           const st = (await getClickupState().catch(() => null)) || {};
+          taskId = await extraForStart(cfg, taskId, st);
           const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId).catch(() => null);
           const toRevert = new Set();
           if (st.activeTaskId && String(st.activeTaskId) !== taskId) toRevert.add(String(st.activeTaskId));
@@ -17600,6 +17990,11 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
           await updateBadge();
         }
         sendResponse({ ok: true, settings: next });
+        break;
+      }
+      case "EXTRA_KEEP_ONE": {
+        try { sendResponse(await extraKeepOne()); }
+        catch (e) { sendResponse({ ok: false, error: String(e && e.message ? e.message : e) }); }
         break;
       }
       case "EXTRA_FIX_DATES": {
@@ -18024,6 +18419,18 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         sendResponse({ ok: true, id: job.id });
         break;
       }
+      case "AUDIT_JOB_START": { // Export report ▾ › SEO audit (shares the reports queue and card)
+        const u = techNormUrl(String(msg.url || "")), host = techDomainOf(u);
+        if (!host) { sendResponse({ ok: false, error: "Type the site's homepage address." }); break; }
+        const job = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), site: String(msg.site || "").slice(0, 120), url: u, domain: host, kinds: ["audit"], max: Math.min(600, Math.max(5, Number(msg.max) || 300)), ai: String(msg.ai || "").slice(0, 120), steps: [], links: [], state: "running", at: Date.now() };
+        techLive.set(job.id, job);
+        await techJobSave(job);
+        if (techQueued++ > 0) { job.steps.push({ label: "Waiting for the report before it to finish", st: "run", note: "" }); await techJobSave(job); }
+        techQueue = techQueue.then(() => { if (job.cancelled) return; if (job.steps.length && /^Waiting for the report/.test(job.steps[0].label)) job.steps.shift(); return runAuditJob(job); })
+          .catch((e) => diagLog("audit", "job: " + ((e && e.message) || e))).finally(() => { techQueued--; });
+        sendResponse({ ok: true, id: job.id });
+        break;
+      }
       case "LEADS_TO_DOC": { // Leads report into someone's own reports doc (a new tab under the client's)
         const { myReportsDoc } = await chrome.storage.local.get("myReportsDoc");
         if (!myReportsDoc) { sendResponse({ ok: false, error: "No reports doc is linked." }); break; }
@@ -18095,7 +18502,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
           const fe = (((g.rankyFeed || {}).items) || []).find((x) => x.k === k);
           const it = (((g.slackMentions || {}).items) || []).find((x) => x.k === k) || (fe && { ...fe, ts: fe.ts || k.split(":")[1] });
           if (!it || !it.cid || !it.ts) { sendResponse({ ok: false, error: "That message isn't on the list any more." }); break; }
-          if (list.length >= RANKY_FOLLOW_MAX) { sendResponse({ ok: false, error: "Ranky already follows " + RANKY_FOLLOW_MAX + " messages - unfollow one first." }); break; }
+          if (list.length >= RANKY_FOLLOW_MAX) { sendResponse({ ok: false, full: true, error: "Ranky already follows " + RANKY_FOLLOW_MAX + " messages. They're all under Following in the Slack tab: press 🐾 Following on one you no longer need, then follow this one." }); break; }
           const text = String(it.text || "");
           const title = (text.replace(/^@(channel|here|everyone)\s*/i, "").split(/\n/).find((l) => l.trim()) || "Slack message").trim().slice(0, 90);
           list = [{ k, cid: it.cid, ts: it.ts, channel: it.channel || "", client: it.client || "", title, text: text.slice(0, 1500), by: it.whoName || "", link: it.link || "", at: Date.now(), last: it.ts, unseen: 0, notes: [] }].concat(list);
@@ -18353,7 +18760,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         break;
       }
       case "HUB_VERSION_CHECK": { sendResponse(await hubVersionCheck().catch((e) => ({ ok: false, error: String((e && e.message) || e) }))); break; }
-      case "TEAM_DOCS": { const r = msg.force ? await teamDocsCheck(true).catch((e) => ({ ok: false, error: String((e && e.message) || e) })) : { ok: true }; const { teamDocs } = await chrome.storage.local.get("teamDocs"); sendResponse({ ...r, at: (teamDocs && teamDocs.at) || 0, list: (teamDocs && teamDocs.list) || [] }); break; }
+      case "TEAM_DOCS": { const r = msg.force || msg.auto ? await teamDocsCheck(!msg.auto, String(msg.client || "")).catch((e) => ({ ok: false, error: String((e && e.message) || e) })) : { ok: true }; const { teamDocs } = await chrome.storage.local.get("teamDocs"); sendResponse({ ...r, at: (teamDocs && teamDocs.at) || 0, list: (teamDocs && teamDocs.list) || [] }); break; }
       case "SLACK_QUICK_NOW": { sendResponse(await slackQuickCheck(true).catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; } // the Slack page opened
       case "SLACK_POLL_NOW": { sendResponse(await slackPoll(true).catch((e) => ({ ok: false, error: String(e && e.message || e) }))); break; }
       case "ASG_CANCEL": {
@@ -18933,7 +19340,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         // shared settings file. Needs the admin GitHub token.
         const { adminEnc } = await chrome.storage.local.get("adminEnc");
         const saved = await decryptJSON(adminEnc, null);
-        if (!saved || !saved.token) { sendResponse({ ok: false, error: "Save the GitHub token first (Admin › GitHub access)." }); break; }
+        if (!saved || !saved.token) { sendResponse({ ok: false, error: "Save the GitHub token first (Admin › Release › GitHub access)." }); break; }
         const r = msg.rem || {};
         const id = /^[\w-]{3,60}$/.test(String(r.id || "")) ? String(r.id) : "";
         if (!id) { sendResponse({ ok: false, error: "This reminder has no id." }); break; }
@@ -19498,7 +19905,13 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
           if (!cfg || !cfg.token || st.rateLimitedUntil > Date.now()) { sendResponse({ ok: false, error: "ClickUp is busy - try again in a minute." }); break; }
           const t = await getTaskHoldInfo(cfg.token, String(msg.id));
           const p = t && t.parentId ? await getTaskHoldInfo(cfg.token, t.parentId, { subs: true }).catch(() => null) : null;
-          sendResponse({ ok: !!t, t, p, me: cfg.userId != null ? String(cfg.userId) : "" });
+          // On its own, or under a plain list of tasks: the site's other open tasks, the ones about the same thing first.
+          let peers;
+          if (t && (!p || holdContainer(p))) {
+            const mine = new Set(holdSubject(t.name)), same = (x) => holdSubject(x.name).filter((w) => mine.has(w)).length, off = (x) => Math.abs((x.dueDateMs || 0) - (t.dueDateMs || 0));
+            peers = (await holdListOpen(cfg.token, t.listId).catch(() => [])).filter((x) => x.id !== t.id && x.id !== t.parentId && !/\bextras?\b.*\btasks?\b/i.test(x.name)).sort((a, b) => same(b) - same(a) || off(a) - off(b) || a.id.localeCompare(b.id)).slice(0, 15);
+          }
+          sendResponse({ ok: !!t, t, p, peers, me: cfg.userId != null ? String(cfg.userId) : "" });
         } catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
         break;
       }

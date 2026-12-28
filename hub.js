@@ -603,12 +603,14 @@
         if (!(r.hubs || []).length) { box.appendChild(el("div", "hint", "No data hub yet.")); return; }
         for (const x of r.hubs) {
           const row = el("div", "hub-gd-item");
-          row.append(el("b", "", x.account || "data hub " + (x.i + 1)), el("span", "hint", x.url));
+          const who = el("div", "hub-gd-who"), top = el("div", "hub-gd-top"), link = el("span", "hint", x.url);
+          link.title = x.url;
+          top.append(el("b", "", x.account || "data hub " + (x.i + 1))); who.append(top, link); row.append(who);
           if (r.checked) {
             const ok = !!x.version && x.version === gdWant;
             const v = el("span", "hub-gd-ver " + (ok ? "ok" : "old"), ok ? "✓ Up to date (" + x.version + ")" : x.version ? "⚠ Older (" + x.version + ") - Copy updated script" : x.verErr ? "⚠ Didn't answer (" + x.verErr + ")" : "⚠ Older (no version) - Copy updated script");
             v.title = ok ? "This data hub runs the same script version as this extension's team hub script." : "Paste this data hub's updated script (the button) into its Apps Script editor, Save, then Manage deployments › Edit › New version.";
-            row.appendChild(v);
+            top.appendChild(v);
           }
           const up = el("button", "", "📋 Copy updated script"); up.type = "button";
           up.title = "This data hub's script with the latest code and ITS OWN key: in that hub's Apps Script editor paste it over Code.gs, Save, then Deploy › Manage deployments › ✏️ › New version › Deploy. Same link, nothing to add again.";

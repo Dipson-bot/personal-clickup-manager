@@ -932,7 +932,7 @@
     const read = async (label, files, reads, more) => { try { const s = await readSources(files, reads, "all"); take(label, s.findings, more); } catch (e) { bad(label, (e && e.message) || e, more); } };
     try {
       say2("Reading the files sent in Slack…");
-      let td = await send({ type: "TEAM_DOCS" }); if (td && Date.now() - (td.at || 0) > 3 * 3600000) { const t2 = await send({ type: "TEAM_DOCS", force: true }); if (t2 && t2.list) td = t2; }
+      let td = await send({ type: "TEAM_DOCS" }); if (td && Date.now() - (td.at || 0) > 3 * 3600000) { const t2 = await send({ type: "TEAM_DOCS", auto: true }); if (t2 && t2.list) td = t2; }
       const docs = T ? T.forClient((td && td.list) || [], c.name).filter((d) => ["strategy", "roadmap", "kpi"].includes(d.kind)) : [], books = new Set();
       for (const d of docs) {
         const label = d.label + ": " + (d.title || "sent in Slack"), more = { url: d.url, when: d.at, by: d.byName || "" };

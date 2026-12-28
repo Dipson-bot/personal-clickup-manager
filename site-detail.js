@@ -27,28 +27,22 @@
     if (Math.abs(ch) < 0.05) return { k: "steady", ch };
     return { k: (ch < 0) === !!lowerIsBetter ? "better" : "worse", ch };
   }
-  // A small SVG chart over a fixed 30-day window (so day 1 is one thin bar, not a block).
-  function chart(days, key, opt) {
-    const W = 300, H = 90, P = 4, N = 30, off = N - days.length, pts = days.map((d, i) => ({ i: i + off, v: d[key], d: d.d }));
-    const vals = pts.filter((p) => p.v != null).map((p) => p.v);
-    if (!vals.length) return '<div class="sd-empty">No data yet - it fills in day by day as the site is checked.</div>';
-    const max = opt.max != null ? opt.max : Math.max(Math.max(...vals) * 1.15, opt.goal != null ? opt.goal * 1.1 : 0) || 1, min = opt.min != null ? opt.min : 0; // the target line always in view
-    const slot = (W - 2 * P) / N, x = (i) => P + slot * (i + 0.5), y = (v) => H - P - ((v - min) / (max - min || 1)) * (H - 2 * P);
-    let body = "";
-    if (opt.bars) {
-      const bw = Math.max(2, slot - 2);
-      for (const p of pts) if (p.v != null) body += '<rect x="' + (x(p.i) - bw / 2).toFixed(1) + '" y="' + y(p.v).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, H - P - y(p.v)).toFixed(1) + '" rx="1.5" class="' + (p.v < 99 ? "sd-bad" : "sd-ok") + '"><title>' + esc(p.d + ": " + opt.fmt(p.v)) + "</title></rect>";
-    } else {
-      const live = pts.filter((p) => p.v != null);
-      if (live.length > 1) body += '<polyline fill="none" class="sd-line" points="' + live.map((p) => x(p.i).toFixed(1) + "," + y(p.v).toFixed(1)).join(" ") + '"/>';
-      for (const p of live) body += '<circle cx="' + x(p.i).toFixed(1) + '" cy="' + y(p.v).toFixed(1) + '" r="3" class="sd-dot"><title>' + esc(p.d + ": " + opt.fmt(p.v)) + "</title></circle>";
-    }
-    if (opt.goal != null) body += '<line x1="0" x2="' + W + '" y1="' + y(opt.goal).toFixed(1) + '" y2="' + y(opt.goal).toFixed(1) + '" class="sd-goal"/>';
-    const leg = opt.goal != null ? '<div class="sd-chleg"><i></i>' + esc(opt.goalTxt || "target " + opt.fmt(opt.goal)) + "</div>" : ""; // what the dotted line is
-    const note = days.length < 3 ? '<div class="sd-chnote">' + days.length + " day" + (days.length === 1 ? "" : "s") + " so far · fills in over 30 days</div>" : "";
-    const full = new Array(N).fill(null), fd = new Array(N).fill(""); for (const p of pts) { full[p.i] = p.v; fd[p.i] = p.d; }
-    const cx = window.PcmChartExplain ? window.PcmChartExplain.attr({ t: opt.label, d: fd, s: [{ n: opt.label, v: full, k: "avg", f: key === "up" ? "pct" : key === "ms" ? "ms" : key === "kb" ? "kb" : "n", lb: key === "ms" || key === "kb" }], goal: opt.goal, gl: key === "ms" ? 1 : 0, g: [P + slot * 0.5, P + slot * (N - 0.5), P, H - P, min, max, W] }) : "";
-    return '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" class="sd-svg" role="img"' + cx + ' aria-label="' + esc(opt.label) + '">' + body + "</svg>" + leg + note;
+  // Overview: one card per number, its value now, how it moved, and a graph with a scale, dates and a tooltip.
+  function metric(days, key, o) {
+    const v = days.map((d) => d[key]), live = v.filter((x) => x != null), t = trend(days, key, o.low);
+    const chip = t ? '<span class="sd-tr ' + t.k + '" title="The last 7 days against the 7 before">' + (t.k === "steady" ? "→ steady" : (t.ch > 0 ? "▲ " : "▼ ") + Math.abs(Math.round(t.ch * 100)) + "% " + t.k) + "</span>" : "";
+    const head = '<div class="sd-m-h"><span>' + esc(o.name) + "</span>" + chip + '</div><div class="sd-m-v' + (o.cls ? " k-" + o.cls : "") + '"><b>' + o.val + "</b><small>" + esc(o.sub || "") + "</small></div>";
+    if (!live.length) return '<div class="sd-m">' + head + '<div class="sd-empty">No history yet. It fills in day by day as the site is checked.</div></div>';
+    const lo = Math.min(...live), hi = Math.max(...live);
+    return '<div class="sd-m">' + head + bigChart({ plain: true, title: o.name + " per day", labels: days.map((d) => d.d), W: 480, H: 180, max: o.max, fmt: o.fmt, goal: o.goal, goalTxt: o.goalTxt, series: [{ name: o.name, color: "var(--indigo)", vals: v, fmt: o.fmt, cx: { k: "avg", f: o.f, lb: !!o.low } }] }) +
+      '<div class="sd-m-f"><span>Lowest <b>' + o.fmt(lo) + "</b></span><span>Highest <b>" + o.fmt(hi) + "</b></span>" + (o.goalTxt ? '<span class="sd-chleg"><i></i>' + esc(o.goalTxt) + "</span>" : "") + "</div></div>";
+  }
+  // Uptime: one block per day (30 days, today on the right); red = the site was down in one or more checks that day.
+  function upStrip(days, val, sub, cls) {
+    const N = 30, pad = N - days.length, k = (d) => (d.up == null ? "none" : d.up >= 99.95 ? "ok" : d.up >= 99 ? "part" : "bad"), bad = days.filter((d) => /part|bad/.test(k(d))).length;
+    const cell = (d) => '<i class="' + k(d) + '" title="' + esc(new Date(d.d + "T12:00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) + ": " + (d.up == null ? "not checked" : d.up >= 99.95 ? "up all day" : "up " + d.up.toFixed(1) + "% of the checks")) + '"></i>';
+    return '<div class="sd-m sd-up"><div class="sd-m-h"><span>Uptime</span></div><div class="sd-m-v' + (cls ? " k-" + cls : "") + '"><b>' + val + "</b><small>" + esc(sub) + '</small></div><div><div class="sd-ups" role="img" aria-label="' + esc("Uptime per day, " + (bad ? bad + " days with a problem" : "no day with a problem")) + '">' +
+      '<i class="none" title="Before the checks began"></i>'.repeat(pad) + days.map(cell).join("") + '</div><div class="sd-m-f"><span>' + (pad ? "30 days ago" : esc(dlab(days[0].d))) + "</span><span>" + (bad ? bad + (bad === 1 ? " day" : " days") + " with a problem" : "No day with a problem") + "</span><span>Today</span></div></div></div>";
   }
   // What to do next, most important first: [level 0 urgent / 1 soon / 2 nice, text, task title].
   function todo(c, days) {
@@ -354,24 +348,27 @@
   }
   // o: { title, labels: [YYYY-MM-DD], series: [{ name, color, vals, prev, axis: "l"|"r", fmt }] }
   function bigChart(o) {
-    const id = "bc" + (++bigSeq), W = 640, H = 230, PT = 14, PB = 28, PL = 46, n = o.labels.length;
+    const id = "bc" + (++bigSeq), W = o.W || 640, H = o.H || 230, PT = 14, PB = 28, PL = o.fmt ? 58 : 46, axf = o.fmt || short, n = o.labels.length;
     const hasR = o.series.some((x) => x.axis === "r"), PR = hasR ? 46 : 14;
     if (!n) return "";
     const max = {};
-    for (const ax of ["l", "r"]) max[ax] = niceMax(Math.max(0, ...o.series.filter((x) => (x.axis || "l") === ax).flatMap((x) => (x.vals || []).concat(x.prev || []).filter((v) => v != null))));
+    for (const ax of ["l", "r"]) max[ax] = niceMax(Math.max(0, ...o.series.filter((x) => (x.axis || "l") === ax).flatMap((x) => (x.vals || []).concat(x.prev || []).filter((v) => v != null)), ax === "l" ? (o.goal || 0) * 1.1 : 0));
+    if (o.max) max.l = o.max;
     const X = (i) => PL + (n < 2 ? (W - PL - PR) / 2 : (i * (W - PL - PR)) / (n - 1)), Y = (v, ax) => PT + (1 - (Number(v) || 0) / max[ax]) * (H - PT - PB);
     let g = "";
-    for (let k = 0; k <= 4; k++) {
-      const yy = PT + (k * (H - PT - PB)) / 4;
+    const st = !hasR && /^[51]/.test(String(max.l).replace(/^0\.0*/, "").replace(/^2\.?5/, "5")) ? 5 : 4; // round numbers on the scale: 0, 10, 20... 50
+    for (let k = 0; k <= st; k++) {
+      const yy = PT + (k * (H - PT - PB)) / st;
       g += '<line x1="' + PL + '" x2="' + (W - PR) + '" y1="' + yy + '" y2="' + yy + '" class="bc-grid"/>';
-      g += '<text x="' + (PL - 8) + '" y="' + yy + '" dy=".35em" text-anchor="end" class="bc-ax">' + short(max.l * (1 - k / 4)) + "</text>";
+      g += '<text x="' + (PL - 8) + '" y="' + yy + '" dy=".35em" text-anchor="end" class="bc-ax">' + axf(max.l * (1 - k / st)) + "</text>";
       if (hasR) g += '<text x="' + (W - PR + 8) + '" y="' + yy + '" dy=".35em" class="bc-ax">' + short(max.r * (1 - k / 4)) + "</text>";
     }
     const ticks = Math.min(6, n);
     for (let k = 0; k < ticks; k++) { const i = Math.round((k * (n - 1)) / Math.max(1, ticks - 1)); g += '<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="middle" class="bc-ax">' + esc(dlab(o.labels[i])) + "</text>"; }
+    if (o.goal != null) g += '<line x1="' + PL + '" x2="' + (W - PR) + '" y1="' + Y(o.goal, "l") + '" y2="' + Y(o.goal, "l") + '" class="bc-goal"/>';
     let lines = "", defs = "";
     o.series.forEach((sr, si) => {
-      const ax = sr.axis || "l", pts = (sr.vals || []).map((v, i) => [X(i), Y(v, ax)]);
+      const ax = sr.axis || "l", pts = (sr.vals || []).map((v, i) => (v == null ? null : [X(i), Y(v, ax)])).filter(Boolean);
       const path = smooth(pts, PT, H - PB);
       let grp = "";
       if (si === 0 && pts.length > 1) {
@@ -383,12 +380,13 @@
         grp += '<path d="' + smooth(pp, PT, H - PB) + '" fill="none" stroke="' + sr.color + '" stroke-width="1.6" stroke-dasharray="4 4" opacity=".45" vector-effect="non-scaling-stroke"/>';
       }
       grp += '<path d="' + path + '" fill="none" stroke="' + sr.color + '" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+      if (o.plain && pts.length) { const e = pts[pts.length - 1]; grp += '<circle cx="' + e[0].toFixed(1) + '" cy="' + e[1].toFixed(1) + '" r="4.5" fill="' + sr.color + '" class="bc-end"/>'; }
       lines += '<g data-s="' + si + '">' + grp + "</g>";
     });
     bigReg.set(id, { o, W, H, PT, PB, PL, PR, X, Y });
     const legend = o.series.map((sr, si) => '<button type="button" class="bc-leg on" data-s="' + si + '" style="--c:' + sr.color + '"><i></i>' + esc(sr.name) + "</button>").join("") + (o.series.some((x) => x.prev && x.prev.length) ? '<span class="bc-prevkey"><i></i>28 days before</span>' : "");
-    return '<div class="bc" data-bc="' + id + '"><div class="bc-h"><b>' + esc(o.title) + '</b><span class="bc-legs">' + legend + "</span></div>" +
-      '<div class="bc-wrap"><svg viewBox="0 0 ' + W + " " + H + '" class="bc-svg" role="img"' + (window.PcmChartExplain ? window.PcmChartExplain.attr({ t: o.title, d: o.labels, s: o.series.map((sr) => ({ n: sr.name, v: sr.vals || [], p: sr.prev || [] })), g: [PL, W - PR, PT, H - PB, 0, max.l, W] }) + " data-cx-nh" : "") + ' aria-label="' + esc(o.title) + '"><defs>' + defs + "</defs>" + g + lines +
+    return '<div class="bc" data-bc="' + id + '">' + (o.plain ? "" : '<div class="bc-h"><b>' + esc(o.title) + '</b><span class="bc-legs">' + legend + "</span></div>") +
+      '<div class="bc-wrap"><svg viewBox="0 0 ' + W + " " + H + '" class="bc-svg" role="img"' + (window.PcmChartExplain ? window.PcmChartExplain.attr({ t: o.title, d: o.labels, s: o.series.map((sr) => ({ n: sr.name, v: sr.vals || [], p: sr.prev || [], ...(sr.cx || {}) })), ...(o.goal != null ? { goal: o.goal } : {}), g: [PL, W - PR, PT, H - PB, 0, max.l, W] }) + " data-cx-nh" : "") + ' aria-label="' + esc(o.title) + '"><defs>' + defs + "</defs>" + g + lines +
       '<line class="bc-cross" y1="' + PT + '" y2="' + (H - PB) + '" x1="0" x2="0" visibility="hidden"/><g class="bc-dots"></g><rect class="bc-hit" x="' + PL + '" y="' + PT + '" width="' + (W - PL - PR) + '" height="' + (H - PT - PB) + '" fill="transparent"/></svg><div class="bc-tip" hidden></div></div></div>';
   }
   function wireBig(root) {
@@ -773,31 +771,55 @@
   // later (KPI targets) get their tab once they show.
   // One tab at a time: Overview (how the site is, what to do next, its setup) and one tab per section.
   let tabNow = { url: "", sec: "" };
+  // Tabs, or everything on one page (the tabs then jump to a section). Your pick is kept in this browser.
+  let viewAll = false;
+  try { viewAll = localStorage.getItem("sdView") === "all"; } catch (e) {}
+  const spark = (rows) => { const v = (rows || []).map((x) => Number(x.v) || 0), m = Math.max(1, ...v); return v.length < 3 ? "" : '<svg class="sd-spark" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true"><path d="' + smooth(v.map((y, i) => [i * 120 / (v.length - 1), 38 - y / m * 34]), 2, 38) + '"/></svg>'; };
+  // The last 28 days from Google on the Overview, once Search & traffic has them.
+  function ovSearch(r) {
+    const g = r && r.gsc, a = r && r.ga, col = (l, k) => (l || []).map((x) => x[k]);
+    const one = (title, name, color, now, prev, cur, was) => '<div class="sd-m"><div class="sd-m-h"><span>' + title + "</span>" + delta(cur, was) + '</div><div class="sd-m-v"><b>' + nf(cur) + "</b><small>last 28 days, " + nf(was) + " in the 28 before</small></div>" +
+      bigChart({ plain: true, title, labels: col(now.rows, "d"), W: 480, H: 180, series: [{ name, color, vals: col(now.rows, now.k), prev: col(prev, now.k) }] }) + '<div class="sd-m-f"><span class="sd-chleg"><i></i>28 days before</span></div></div>';
+    return (g && g.daily && g.daily.length ? one("Google clicks", "Clicks", "#4285f4", { rows: g.daily, k: "v" }, g.prevDaily, g.cur.clicks, g.prev.clicks) : "") + (a && a.daily && a.daily.length ? one("Organic visits", "Organic visits", "#1a9e5a", { rows: a.daily, k: "o" }, a.prevDaily, a.cur.organic, a.prev.organic) : "");
+  }
   function navInto(b, c) {
     const panel = b.querySelector(".sd-panel"), nav = b.querySelector(".sd-nav"), body = b.querySelector(".sd-body"), main = b.querySelector(".sd-main"), over = b.querySelector(".sd-over");
     if (tabNow.url !== c.site.url) tabNow = { url: c.site.url, sec: "" };
     const secs = () => [...main.querySelectorAll(":scope > [data-sec]")];
-    const go = (sec) => { tabNow.sec = sec; draw(); panel.scrollTop = 0; };
+    const go = (sec) => {
+      tabNow.sec = sec; draw();
+      const el = viewAll && sec && secs().find((x) => x.dataset.sec === sec);
+      panel.scrollTo({ top: el ? panel.scrollTop + el.getBoundingClientRect().top - panel.getBoundingClientRect().top - b.querySelector(".sd-top").offsetHeight - 12 : 0, behavior: el ? "smooth" : "auto" });
+    };
     const cards = () => {
       const out = [], n = (k) => { const x = main.querySelector('.sd-ksum-b[data-kf="' + k + '"] b'); return x ? Number(x.textContent) || 0 : null; };
-      if (n("ok") != null) out.push(["KPI targets", n("ok") + " <small>on track</small>", [n("near") ? n("near") + " close" : "", n("behind") ? n("behind") + " behind" : "", n("na") ? n("na") + " not scored" : ""].filter(Boolean).join(" · ") || "all scored", n("behind") ? "bad" : n("near") ? "warn" : "ok"]);
+      if (n("ok") != null) out.push(["KPI targets", n("ok") + " <small>on track</small>", [n("near") ? n("near") + " close" : "", n("behind") ? n("behind") + " behind" : "", n("na") ? n("na") + " not scored" : ""].filter(Boolean).join(" · ") || "all scored", n("behind") ? "bad" : n("near") ? "warn" : "ok",
+        '<i class="sd-split" aria-hidden="true">' + ["ok", "near", "behind", "na"].filter((k) => n(k)).map((k) => '<i class="' + k + '" style="flex:' + n(k) + '"></i>').join("") + "</i>"]);
       const w = main.querySelector(".sd-winsdoc:not([hidden]) .sd-wsum b"); if (w) out.push(["SEO wins", esc(w.textContent) + " <small>wins</small>", "from the newest wins doc", "ok"]);
-      const p = c.ps; if (p && p.score != null) out.push(["Performance", p.score + (p.d && p.d.score != null ? " <small>mobile</small> " + p.d.score + " <small>desktop</small>" : " <small>mobile</small>"), "Google PageSpeed score", p.score >= 90 ? "ok" : p.score >= 50 ? "warn" : "bad"]);
-      const q = c.gsc; if (q && q.cur) { const was = q.prev && q.prev.clicks, now = Number(q.cur.clicks) || 0, d = was ? Math.round((now - was) / was * 100) : null; out.push(["Search & traffic", now.toLocaleString() + " <small>Google clicks</small>", "last 28 days" + (d == null ? "" : d > 0 ? " · ▲ " + d + "%" : d < 0 ? " · ▼ " + -d + "%" : " · same as before"), d == null || d >= 0 ? "ok" : "bad"]); }
+      const p = c.ps; if (p && p.score != null) out.push(["Performance", p.score + (p.d && p.d.score != null ? " <small>mobile</small> " + p.d.score + " <small>desktop</small>" : " <small>mobile</small>"), "Google PageSpeed score", p.score >= 90 ? "ok" : p.score >= 50 ? "warn" : "bad", '<i class="sd-rings">' + ring(p.score, 58) + (p.d && p.d.score != null ? ring(p.d.score, 58) : "") + "</i>"]);
+      const q = c.gsc; if (q && q.cur) { const was = q.prev && q.prev.clicks, now = Number(q.cur.clicks) || 0, d = was ? Math.round((now - was) / was * 100) : null; out.push(["Search & traffic", now.toLocaleString() + " <small>Google clicks</small>", "last 28 days" + (d == null ? "" : d > 0 ? " · ▲ " + d + "%" : d < 0 ? " · ▼ " + -d + "%" : " · same as before"), d == null || d >= 0 ? "ok" : "bad", spark(c._gd && c._gd.gsc && c._gd.gsc.daily)]); }
       return out;
     };
-    let drawn = "", drawnCards = "";
+    let drawn = "", drawnCards = "", drawnGd = null;
+    const ovg = b.querySelector(".sd-ovgd");
     const draw = () => {
       if (!nav.isConnected) return;
       const all = secs(), list = all.filter((x) => !x.hidden).map((x) => x.dataset.sec), on = list.includes(tabNow.sec) ? tabNow.sec : "";
-      if (list.join("|") !== drawn) { drawn = list.join("|"); nav.innerHTML = [""].concat(list).map((x) => '<button type="button" data-go="' + esc(x) + '">' + esc(x || "Overview") + "</button>").join(""); }
-      nav.querySelectorAll("button").forEach((x) => { const is = x.dataset.go === on; x.classList.toggle("on", is); x.setAttribute("aria-current", is ? "page" : "false"); });
-      body.classList.toggle("sd-isover", !on);
+      if (list.join("|") !== drawn) { drawn = list.join("|"); nav.innerHTML = [""].concat(list).map((x) => '<button type="button" data-go="' + esc(x) + '">' + esc(x || "Overview") + "</button>").join("") +
+        '<span class="sd-view" role="group" aria-label="How this page is shown"><button type="button" data-view="tabs" title="One part at a time">Tabs</button><button type="button" data-view="all" title="Every part on one page, one below the other">All at once</button></span>'; }
+      nav.querySelectorAll("[data-view]").forEach((x) => { const is = (x.dataset.view === "all") === viewAll; x.classList.toggle("on", is); x.setAttribute("aria-pressed", is); });
+      nav.querySelectorAll("[data-go]").forEach((x) => { const is = x.dataset.go === on; x.classList.toggle("on", is); x.setAttribute("aria-current", is ? "page" : "false"); });
+      body.classList.toggle("sd-isall", viewAll);
+      body.classList.toggle("sd-isover", !viewAll && !on);
       all.forEach((x) => x.classList.toggle("sd-tabon", x.dataset.sec === on));
-      const h = cards().map((x) => '<button type="button" class="sd-ov ' + x[3] + '" data-go="' + esc(x[0]) + '"><span>' + esc(x[0]) + " ›</span><b>" + x[1] + "</b><small>" + esc(x[2]) + "</small></button>").join("");
+      const h = cards().map((x) => '<button type="button" class="sd-ov ' + x[3] + '" data-go="' + esc(x[0]) + '"><span>' + esc(x[0]) + " ›</span><b>" + x[1] + "</b><small>" + esc(x[2]) + "</small>" + (x[4] || "") + "</button>").join("");
       if (h !== drawnCards) { drawnCards = h; over.innerHTML = h; over.hidden = !h; }
+      if (ovg && c._gd && c._gd !== drawnGd) { drawnGd = c._gd; ovg.innerHTML = ovSearch(c._gd); ovg.hidden = !ovg.innerHTML; wireBig(ovg); }
     };
-    b.addEventListener("click", (e) => { const t = e.target.closest(".sd-nav [data-go], .sd-over [data-go]"); if (t) go(t.dataset.go); });
+    b.addEventListener("click", (e) => { const t = e.target.closest(".sd-nav [data-go], .sd-over [data-go]"); if (t) go(t.dataset.go);
+      const v = e.target.closest(".sd-nav [data-view]"); if (v) { viewAll = v.dataset.view === "all"; try { localStorage.setItem("sdView", viewAll ? "all" : "tabs"); } catch (x) {} go(viewAll ? "" : tabNow.sec); }
+      const ck = e.target.closest(".sd-doccheck"); if (ck) checkDocs(b, c); });
+    b.addEventListener("change", (e) => { if (!e.target.classList.contains("sd-docevery")) return; docEvery = Number(e.target.value); paintCheck(b); chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { teamDocsMin: docEvery } }).catch(() => {}); const m = b.querySelector(".sd-msg"); if (m) { const t = m.textContent = docEvery ? "Saved. It looks in Slack " + EVERY.find((x) => x[0] === docEvery)[1] + "." : "Saved. It looks in Slack only when you press Check now."; setTimeout(() => { if (m.textContent === t) m.textContent = ""; }, 6000); } });
     // The KPI, wins and strategy sections arrive a moment later: their tabs and cards appear with them.
     let t = 0; new MutationObserver(() => { clearTimeout(t); t = setTimeout(draw, 60); }).observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
     draw();
@@ -823,7 +845,7 @@
   const memoPaint = (box, kind, name) => {
     const m = box && docMemo.get(kind + "|" + name);
     if (!m) return;
-    box.innerHTML = m.html; box.hidden = false;
+    box.innerHTML = m.html; box.hidden = false; loadPics(box); paintCheck(box);
     if (kind === "kpi") wireKpi(box);
     if (kind === "strat") wireStrat(box, name);
   };
@@ -840,7 +862,61 @@
     w.querySelectorAll("[data-k]").forEach((b) => { b.onclick = () => { if (cur) addTask(cur, items[Number(b.dataset.k)], curDays, () => {}); }; });
     t.appendChild(w);
   }
-  const docSig = (d) => (d ? [d.url, d.at, String(d.text || "").length].join("|") : "");
+  const docSig = (d) => (d ? [d.url, d.at, String(d.text || "").length, d.err || "", d.readAt ? 1 : 0].join("|") : "");
+  // KPI targets, SEO wins and Strategy: look in Slack for a newer one and read this site's docs again, now.
+  // Next to it: when it last looked, and how often it looks by itself (settings.teamDocsMin, the same for every site).
+  const EVERY = [[30, "every 30 min"], [60, "every hour"], [180, "every 3 hours"], [720, "every 12 hours"], [1440, "once a day"], [0, "only when I press it"]];
+  let docAt = 0, docEvery = 30;
+  const CHECK_BTN = '<span class="sd-sp"></span><label class="sd-docwhen" title="How often the extension looks in Slack by itself for newer KPI targets, SEO wins and Strategy, for every site. A new one posted in a chat you are in is found within minutes. A Google Doc someone edits is read again every 3 hours, or at the next check if that is later. With &quot;only when I press it&quot; nothing is looked for in between."><span class="sd-docat"></span><select class="sd-docevery" aria-label="How often to check by itself">' + EVERY.map((x) => '<option value="' + x[0] + '">' + x[1] + "</option>").join("") + '</select></label><button type="button" class="sd-gdref sd-doccheck" title="Look in Slack for a newer one and read it again now">↻ Check now</button>';
+  let docChecking = "";
+  const agoTxt = (t) => { const m = Math.round((Date.now() - t) / 60000); return !t ? "Not checked yet" : m < 1 ? "Checked just now" : m < 60 ? "Checked " + m + " min ago" : m < 1440 ? "Checked " + Math.round(m / 60) + "h ago" : "Checked " + new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
+  const paintCheck = (root) => { root.querySelectorAll(".sd-docat").forEach((x) => { x.textContent = agoTxt(docAt) + " · checks"; }); root.querySelectorAll(".sd-docevery").forEach((x) => { x.value = String(docEvery); }); paintBtn(root); };
+  const paintBtn = (root) => root.querySelectorAll(".sd-doccheck").forEach((x) => { const on = !!docChecking; x.disabled = on; x.innerHTML = on ? '<i class="sm-spin"></i> Checking Slack…' : "↻ Check now"; });
+  async function checkDocs(root, c, quiet) {
+    if (docChecking) return "";
+    const name = c.site.name || "", T = window.PcmTeamDocs, say = (t) => { const m = box && cur && cur.site.url === c.site.url && box.querySelector(".sd-msg"); if (m) { m.textContent = t; setTimeout(() => { if (m.textContent === t) m.textContent = ""; }, 8000); } };
+    const ids = (l) => T.forClient(l || [], [name]).map((d) => d.kind + d.url + d.at).sort().join();
+    docChecking = name || "1"; paintCheck(root);
+    const was = ids(((await chrome.storage.local.get("teamDocs").catch(() => ({}))).teamDocs || {}).list);
+    const r = await chrome.runtime.sendMessage({ type: "TEAM_DOCS", force: true, client: name }).catch(() => null);
+    docChecking = "";
+    if (r && r.at) docAt = r.at;
+    if (box) paintCheck(box);
+    const res = (!r || !r.ok ? (r && /already checking/.test(r.error || "") ? "A check is already running. This page updates when it ends." : (r && r.error) || "No answer from the extension. Try again in a moment.") : ids(r.list) !== was ? "A newer one was found." : "Checked just now. Nothing newer in Slack.");
+    if (!quiet) say(res);
+    return res;
+  }
+  // The page's own Check now: is the site up, and is there a newer KPI, wins or strategy doc. The page stays open.
+  let siteChecking = "";
+  async function checkAll(c) {
+    const url = c.site.url;
+    if (siteChecking) return;
+    siteChecking = url; paintTop();
+    const ask = c.isOff ? null : chrome.runtime.sendMessage({ type: "SITE_MONITOR_CHECK_NOW", url }).catch(() => null);
+    const [r, docs] = await Promise.all([ask, checkDocs(box, c, true)]);
+    siteChecking = ""; paintTop();
+    if (!box || !cur || cur.site.url !== url) return;
+    const st = ((await chrome.storage.local.get("siteMonitorState").catch(() => ({}))).siteMonitorState || {})[url], s = r && r.summary;
+    if (st && s && !s.offline) await open({ ...cur, st: { ...cur.st, ...st } }, box.querySelector(".sd-panel").scrollTop);
+    const m = box && box.querySelector(".sd-msg"); if (!m) return;
+    m.textContent = [c.isOff ? "" : s && s.offline ? "This computer looks offline." : s ? (s.down ? "The site is down." : "The site is up.") : "Couldn't check the site.", docs ? "Docs: " + docs.charAt(0).toLowerCase() + docs.slice(1) : ""].filter(Boolean).join(" ");
+    const t = m.textContent; setTimeout(() => { if (m.textContent === t) m.textContent = ""; }, 10000);
+  }
+  function paintTop() { const b = box && box.querySelector(".sd-check"); if (b) { b.disabled = !!siteChecking; b.textContent = siteChecking ? "Checking…" : "Check now"; } }
+  // A doc with no text to show: a picture is shown itself, anything else says what it is.
+  const PIC = /\.(png|jpe?g|gif|webp|bmp)$/i, pics = new Map(); // Slack file id -> its picture, for as long as the page is open
+  const noText = (d) => { const f = (d.slack && d.slack.name) || "";
+    return d.slack && PIC.test(f) ? '<div class="sd-docpic" data-pic="' + esc(d.slack.id) + '" data-href="' + esc(d.url) + '"><div class="sd-empty"><i class="sm-spin"></i> Loading the picture…</div></div>'
+      : '<div class="hint">' + (d.err ? "Couldn't read it (" + esc(d.err) + "). Open it with the link above, or press Check now to try again."
+      : /\.pdf$/i.test(f) ? "It's a PDF. Open it with the link above." : /loom\.com|youtube\.com|youtu\.be|vimeo\.com/i.test(d.url || "") ? "It's a video. Open it with the link above."
+      : d.readAt ? "It has no text that can be shown here. Open it with the link above." : "It hasn't been read yet. Press Check now to read it.") + "</div>"; };
+  function loadPics(root) {
+    root.querySelectorAll("[data-pic]").forEach(async (el) => {
+      const id = el.dataset.pic;
+      if (!pics.has(id)) { const r = await chrome.runtime.sendMessage({ type: "SLACK_FILE_GET", id }).catch(() => null); if (r && r.ok && r.b64) pics.set(id, "data:" + (/^image\//.test(r.type) ? r.type : "image/png") + ";base64," + r.b64); else { el.innerHTML = '<div class="hint">Couldn\'t load the picture' + (r && r.error ? " (" + esc(r.error) + ")" : "") + ". Open it with the link above.</div>"; return; } }
+      el.innerHTML = '<a href="' + esc(el.dataset.href) + '" target="_blank" rel="noopener" title="Open it larger"><img alt="The picture sent in Slack" src="' + esc(pics.get(id)) + '"></a>';
+    });
+  }
   async function teamLinksInto(el, c) {
     if (!el) return;
     const name = c.site.name || "", parts = [];
@@ -871,6 +947,7 @@
     if (n.nodeType === 3) return esc(n.nodeValue);
     if (n.nodeType !== 1) return "";
     const t = n.tagName, inner = [...n.childNodes].map(stClean).join("");
+    if (t === "SPAN" && /^(src|source|note|cite)$/i.test(n.className)) return "<small>" + inner + "</small>"; // where a figure comes from: on its own line, not glued to the sentence
     if (!ST_TAGS.has(t)) return inner;
     if (t === "BR") return "<br>";
     if (t === "A") { const h = n.getAttribute("href") || ""; return /^https?:\/\//i.test(h) ? '<a href="' + esc(h) + '" target="_blank" rel="noopener">' + inner + "</a>" : inner; }
@@ -914,7 +991,7 @@
     const sig = docSig(d) + "|" + (d.err || ""), key = "strat|" + name;
     if (docMemo.has(key) && docMemo.get(key).sig === sig) return;
     const when = d.at ? new Date(d.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
-    const head = '<div class="sd-perf-h"><span>STRATEGY</span><small>' + esc(d.title || "the newest strategy") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener"' + (/^(doc|sheet|slides|file):/.test(d.id) ? ' data-gprof="1"' : "") + ">open it ↗</a></small></div>";
+    const head = '<div class="sd-perf-h"><span>STRATEGY</span><small>' + esc(d.title || "the newest strategy") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener"' + (/^(doc|sheet|slides|file):/.test(d.id) ? ' data-gprof="1"' : "") + ">open it ↗</a></small>" + CHECK_BTN + "</div>";
     const S = (() => { try { return parseStrat(d.text); } catch (e) { return null; } })();
     let html;
     if (S && S.secs.length) {
@@ -925,10 +1002,11 @@
         '<div class="sd-st-layout"><aside class="sd-st-side"><input type="search" class="sd-st-q" placeholder="🔍 Find in the strategy" aria-label="Find in the strategy">' +
         '<div class="sd-st-found" hidden aria-live="polite"><span></span><button type="button" data-hit="-1" title="Previous match" aria-label="Previous match">‹</button><button type="button" data-hit="1" title="Next match (Enter)" aria-label="Next match">›</button></div>' +
         '<nav class="sd-st-chips" aria-label="Sections">' + S.secs.map((s, i) => '<button type="button" data-st="' + i + '" title="' + esc(s.title) + '"><i>' + (i + 1) + "</i><span>" + esc(s.title.replace(/^\d+\.\s*/, "")) + "</span>" + (s.briefs.length ? "<small>" + s.briefs.length + "</small>" : "") + "</button>").join("") + "</nav>" +
-        '<button type="button" class="lnk sd-st-all">Open all</button></aside><div class="sd-st-main">' +
+        '<button type="button" class="lnk sd-st-all">Show the whole strategy</button></aside><div class="sd-st-main">' +
         (areas.length > 1 ? '<div class="sd-kroles" role="group" aria-label="Area"><span>Briefs for:</span><button type="button" class="on" data-sta="">All</button>' + areas.map((a) => '<button type="button" data-sta="' + esc(a) + '">' + esc(a) + "</button>").join("") + '<small class="sd-st-cnt" aria-live="polite"></small></div>' : "") +
-        S.secs.map((s, i) => '<details class="sd-st-sec" data-st="' + i + '"><summary><i>' + (i + 1) + "</i><span>" + esc(s.title.replace(/^\d+\.\s*/, "")) + "</span>" + (s.briefs.length ? "<small>" + s.briefs.length + " brief" + (s.briefs.length === 1 ? "" : "s") + "</small>" : "") + '</summary><div class="sd-st-body">' + s.html + "</div>" +
-          [...new Set(s.briefs.map((b) => b.when))].map((w) => '<div class="sd-st-win">' + (w ? "<h5>" + esc(w) + "</h5>" : "") + '<div class="sd-st-grid">' + s.briefs.filter((b) => b.when === w).map(brief).join("") + "</div></div>").join("") + "</details>").join("") +
+        S.secs.map((s, i) => '<section class="sd-st-sec" data-st="' + i + '"><header><small>' + (i + 1) + " of " + S.secs.length + (s.briefs.length ? " · " + s.briefs.length + " brief" + (s.briefs.length === 1 ? "" : "s") : "") + "</small><h3>" + esc(s.title.replace(/^\d+\.\s*/, "")) + '</h3></header><div class="sd-st-body">' + s.html + "</div>" +
+          [...new Set(s.briefs.map((b) => b.when))].map((w) => '<div class="sd-st-win">' + (w ? "<h5>" + esc(w) + "</h5>" : "") + '<div class="sd-st-grid">' + s.briefs.filter((b) => b.when === w).map(brief).join("") + "</div></div>").join("") + "</section>").join("") +
+        '<div class="sd-st-pn"><button type="button" data-pn="-1"></button><button type="button" data-pn="1"></button></div>' +
         '<p class="sd-st-none" hidden>Nothing in the strategy matches that.</p>' +
         (d.slack && /\.html?$/i.test((d.slack && d.slack.name) || "") && d.clean !== 1 ? '<div class="sd-st-part">Only the start of this report has been read so far; all of it is read at the next Slack check.</div>' : "") + "</div></div>";
     } else if (String(d.text || "").trim() && !/^\s*</.test(d.text)) {
@@ -937,23 +1015,34 @@
       const li = (l) => (/^[*•-]\s+/.test(l) ? "<li>" + esc(l.replace(/^[*•-]\s+/, "")) + "</li>" : '<li class="h">' + esc(l) + "</li>");
       html = head + '<ul class="sd-wl">' + lines.slice(0, 14).map(li).join("") + "</ul>" + (lines.length > 14 ? '<details class="sd-kpit-more"><summary>Show all (' + lines.length + ' lines)</summary><ul class="sd-wl">' + lines.slice(14).map(li).join("") + "</ul></details>" : "");
     } else {
-      html = head + '<div class="hint">' + (d.err ? "Couldn't read it here (" + esc(d.err) + "). Open it with the link above."
-        : /loom\.com|youtube\.com|youtu\.be|vimeo\.com/i.test(d.url || "") ? "This strategy is a video, so there's nothing to show here. Open it with the link above."
-        : "This strategy has no text that can be shown here (a link or a file type that can't be read). Open it with the link above.") + "</div>";
+      html = head + noText(d);
     }
     docMemo.set(key, { sig, html });
     if (!box.isConnected) return;
-    box.innerHTML = html; box.hidden = false;
+    box.innerHTML = html; box.hidden = false; loadPics(box); paintCheck(box);
     wireStrat(box, name);
   }
-  // what the reader had open / picked, per client: the page is drawn again when a PageSpeed test starts or ends
+  // The contents on the left, the section you picked on the right (or the whole strategy, one below the other).
+  // What the reader picked is kept per client: the page is drawn again when a PageSpeed test starts or ends.
   const stView = new Map();
   function wireStrat(box, name) {
-    const secs = [...box.querySelectorAll(".sd-st-sec")], q = box.querySelector(".sd-st-q"), none = box.querySelector(".sd-st-none");
+    const secs = [...box.querySelectorAll(".sd-st-sec")], q = box.querySelector(".sd-st-q"), none = box.querySelector(".sd-st-none"), main = box.querySelector(".sd-st-main");
     if (!secs.length) return;
-    const view = stView.get(name) || { area: "", open: null, q: "" }; // open: null until the reader has opened / closed something
+    const view = stView.get(name) || { area: "", at: 0, all: false, q: "" };
     stView.set(name, view);
-    let area = "", hits = [], at = -1;
+    const tabs = secs.map((s) => box.querySelector('.sd-st-chips [data-st="' + s.dataset.st + '"]')), title = (i) => tabs[i].title.replace(/^\d+\.\s*/, "");
+    const all = box.querySelector(".sd-st-all"), pn = [...box.querySelectorAll("[data-pn]")];
+    let hits = [], at = -1;
+    const panel = box.closest(".sd-panel"), topOf = (el, gap) => { if (!panel) return; const t = panel.querySelector(".sd-top"); return panel.scrollTop + el.getBoundingClientRect().top - panel.getBoundingClientRect().top - (t ? t.offsetHeight : 0) - gap; };
+    const show = () => {
+      const on = secs.map((s, i) => i).filter((i) => !secs[i].hidden);
+      if (!on.includes(view.at) && on.length) view.at = on[0];
+      secs.forEach((s, i) => { s.classList.toggle("sd-st-off", !view.all && i !== view.at); tabs[i].hidden = s.hidden; tabs[i].classList.toggle("on", i === view.at); tabs[i].setAttribute("aria-current", i === view.at ? "true" : "false"); });
+      if (all) all.textContent = view.all ? "Show one section at a time" : "Show the whole strategy";
+      pn.forEach((b) => { const i = on[on.indexOf(view.at) + Number(b.dataset.pn)]; b.hidden = view.all || i == null; if (i != null) { b.dataset.to = i; b.innerHTML = b.dataset.pn < 0 ? "<small>‹ Before</small>" + esc(title(i)) : "<small>Next ›</small>" + esc(title(i)); } });
+    };
+    // One section: its top comes into view only when the reader is further down.
+    const goTo = (i) => { view.at = i; show(); const y = topOf(view.all ? secs[i] : main, 12); if (panel && (view.all || panel.scrollTop > y)) panel.scrollTo({ top: y, behavior: view.all ? "smooth" : "auto" }); };
     // the matches are highlighted; ‹ › (or Enter) go from one to the next
     const unmark = () => box.querySelectorAll("mark.sd-st-hit").forEach((m) => { const p = m.parentNode; p.replaceChild(document.createTextNode(m.textContent), m); p.normalize(); });
     const mark = (root, t) => {
@@ -973,31 +1062,24 @@
       if (hits[at]) hits[at].classList.remove("cur");
       at = (at + step + hits.length) % hits.length;
       const m = hits[at]; m.classList.add("cur");
+      view.at = secs.indexOf(m.closest(".sd-st-sec")); show();
       const dd = m.closest(".sd-st-brief details"); if (dd) dd.open = true;
-      const panel = box.closest(".sd-panel"), top = panel && panel.querySelector(".sd-top");
-      if (panel) panel.scrollTo({ top: panel.scrollTop + m.getBoundingClientRect().top - panel.getBoundingClientRect().top - (top ? top.offsetHeight : 0) - 120, behavior: "smooth" });
-      else m.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (panel) panel.scrollTo({ top: topOf(m, 120), behavior: "smooth" });
       found.querySelector("span").textContent = (at + 1) + " of " + hits.length;
     };
-    const apply = () => {
-      const t = q ? q.value.trim().toLowerCase() : "";
-      let shown = 0;
+    const apply = (typed) => {
+      const t = q ? q.value.trim().toLowerCase() : "", area = view.area;
       for (const s of secs) {
-        let hit = !t || s.textContent.toLowerCase().includes(t);
-        let briefsShown = 0;
+        let hit = !t || s.textContent.toLowerCase().includes(t), briefs = 0;
         s.querySelectorAll(".sd-st-brief").forEach((b) => {
           const ok = (!area || b.dataset.areas.split("|").includes(area)) && (!t || b.textContent.toLowerCase().includes(t));
-          b.hidden = !ok; if (ok) briefsShown++;
-          if (t && ok) { const dd = b.querySelector("details"); if (dd && dd.textContent.toLowerCase().includes(t)) dd.open = true; }
+          b.hidden = !ok; if (ok) briefs++;
         });
         s.querySelectorAll(".sd-st-win").forEach((g) => { g.hidden = ![...g.querySelectorAll(".sd-st-brief")].some((b) => !b.hidden); });
-        if (area && s.querySelector(".sd-st-brief")) hit = hit && briefsShown > 0;
-        s.hidden = !hit; if (hit) shown++;
-        const tb = box.querySelector('.sd-st-chips [data-st="' + s.dataset.st + '"]'); if (tb) tb.hidden = !hit;
-        if (t) s.open = hit;
+        if (area && s.querySelector(".sd-st-brief")) hit = hit && briefs > 0;
+        s.hidden = !hit;
       }
-      if (area && !t) secs.forEach((s) => { if (!s.hidden && s.querySelector(".sd-st-brief")) s.open = true; });
-      if (none) none.hidden = shown > 0;
+      if (none) none.hidden = secs.some((s) => !s.hidden);
       unmark(); hits = []; at = -1;
       if (t.length >= 2) {
         secs.filter((s) => !s.hidden).forEach((s) => mark(s, t));
@@ -1006,42 +1088,26 @@
       if (found) { found.hidden = t.length < 2; found.querySelector("span").textContent = hits.length ? hits.length + (hits.length === 1 ? " match" : " matches") : "No matches"; }
       const cnt = box.querySelector(".sd-st-cnt");
       if (cnt) { const all = box.querySelectorAll(".sd-st-brief"), on = [...all].filter((b) => !b.hidden).length; cnt.textContent = area || t ? on + " of " + all.length + " briefs" : ""; }
-      view.q = q ? q.value : ""; view.area = area;
-      if (hits.length) go(1);
+      box.querySelectorAll("[data-sta]").forEach((x) => x.classList.toggle("on", x.dataset.sta === area));
+      view.q = q ? q.value : "";
+      show();
+      if (typed && hits.length) go(1);
     };
     let qT = 0;
-    if (q) { q.oninput = () => { clearTimeout(qT); qT = setTimeout(apply, 250); }; q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(e.shiftKey ? -1 : 1); } }; }
+    if (q) { q.oninput = () => { clearTimeout(qT); qT = setTimeout(() => apply(true), 250); }; q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(e.shiftKey ? -1 : 1); } }; }
     if (found) found.querySelectorAll("[data-hit]").forEach((b) => { b.onclick = () => go(Number(b.dataset.hit)); });
-    const all = box.querySelector(".sd-st-all");
-    if (all) all.onclick = () => { const open = !secs.every((s) => s.open || s.hidden); secs.forEach((s) => { if (!s.hidden) s.open = open; }); all.textContent = open ? "Close all" : "Open all"; };
-    box.querySelectorAll(".sd-st-chips [data-st]").forEach((b) => { b.onclick = () => {
-      const s = secs[Number(b.dataset.st)]; if (!s) return;
-      if (s.open && !s.hidden && !(q && q.value)) { s.open = false; return; } // open already: a second click closes it
-      if (q && q.value) { q.value = ""; apply(); }
-      s.hidden = false; s.open = true;
-      s.classList.remove("sd-flash"); void s.offsetWidth; s.classList.add("sd-flash");
-      const panel = box.closest(".sd-panel"), top = panel && panel.querySelector(".sd-top");
-      if (panel) panel.scrollTo({ top: panel.scrollTop + s.getBoundingClientRect().top - panel.getBoundingClientRect().top - (top ? top.offsetHeight : 0) - 10, behavior: "smooth" });
-    }; });
-    // the open sections are lit in the contents list
-    const lit = () => { secs.forEach((s) => { const tb = box.querySelector('.sd-st-chips [data-st="' + s.dataset.st + '"]'); if (tb) tb.classList.toggle("on", s.open); }); view.open = secs.filter((s) => s.open).map((s) => s.dataset.st); if (all) all.textContent = secs.every((s) => s.open || s.hidden) ? "Close all" : "Open all"; };
-    secs.forEach((s) => s.addEventListener("toggle", lit));
-    const pick = (v) => { area = v; box.querySelectorAll("[data-sta]").forEach((x) => x.classList.toggle("on", x.dataset.sta === v)); };
+    if (all) all.onclick = () => { view.all = !view.all; goTo(view.at); };
+    tabs.forEach((b, i) => { b.onclick = () => goTo(i); });
+    pn.forEach((b) => { b.onclick = () => goTo(Number(b.dataset.to)); });
     box.querySelectorAll("[data-sta]").forEach((b) => { b.onclick = () => {
-      pick(b.dataset.sta); apply();
-      // the briefs are further down (Roadmap): take the reader there
-      const s = area && secs.find((x) => !x.hidden && [...x.querySelectorAll(".sd-st-brief")].some((y) => !y.hidden));
-      if (!s) return;
-      s.classList.remove("sd-flash"); void s.offsetWidth; s.classList.add("sd-flash");
-      const panel = box.closest(".sd-panel"), top = panel && panel.querySelector(".sd-top");
-      if (panel) panel.scrollTo({ top: panel.scrollTop + s.getBoundingClientRect().top - panel.getBoundingClientRect().top - (top ? top.offsetHeight : 0) - 10, behavior: "smooth" });
+      view.area = b.dataset.sta; apply();
+      // the briefs are in the roadmap: take the reader there
+      const i = view.area ? secs.findIndex((x) => !x.hidden && x.querySelector(".sd-st-brief:not([hidden])")) : -1;
+      if (i >= 0) goTo(i);
     }; });
-    // back to where the reader was before the page was drawn again
-    if (view.area && box.querySelector('[data-sta="' + CSS.escape(view.area) + '"]')) pick(view.area);
+    if (view.area && !box.querySelector('[data-sta="' + CSS.escape(view.area) + '"]')) view.area = "";
     if (q && view.q) q.value = view.q;
-    if (area || (q && q.value)) apply();
-    if (view.open) secs.forEach((s) => { s.open = view.open.includes(s.dataset.st); });
-    lit();
+    apply();
   }
 
   // ---- SEO wins: one card per win, its headline figure big, "what it means" in one line, the proof folded ----
@@ -1054,7 +1120,7 @@
     const sig = docSig(d), key = "wins|" + name;
     if (docMemo.has(key) && docMemo.get(key).sig === sig) return;
     const when = d.at ? new Date(d.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
-    const head = '<div class="sd-perf-h"><span>SEO WINS</span><small>' + esc(d.title || "the newest wins doc") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>';
+    const head = '<div class="sd-perf-h"><span>SEO WINS</span><small>' + esc(d.title || "the newest wins doc") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small>' + CHECK_BTN + "</div>";
     const W = T.parseWins ? T.parseWins(d.text) : null;
     let html;
     if (W) {
@@ -1077,12 +1143,12 @@
       const body = lines.slice(lines[0] && d.title && lines[0].toLowerCase() === String(d.title).toLowerCase() ? 1 : 0);
       const li = (l) => (/^[*•-]\s+/.test(l) ? "<li>" + hiText(l.replace(/^[*•-]\s+/, "")) + "</li>" : '<li class="h">' + hiText(l) + "</li>");
       html = head + (body.length ? '<ul class="sd-wl">' + body.slice(0, 12).map(li).join("") + "</ul>" + (body.length > 12 ? '<details class="sd-kpit-more"><summary>Show all (' + body.length + ' lines)</summary><ul class="sd-wl">' + body.slice(12).map(li).join("") + "</ul></details>" : "")
-        : '<div class="hint">The doc\'s text isn\'t read yet (it is read with this Chrome\'s Google sign-in, every 12 hours). Open the doc for now.</div>');
+        : noText(d));
     }
     docMemo.set(key, { sig, html });
     if (!box.isConnected) return;
     box.innerHTML = html;
-    box.hidden = false;
+    box.hidden = false; loadPics(box); paintCheck(box);
   }
 
   // ---- KPI targets: the main number first, each measure's Now, this month's target, the next one and the final
@@ -1111,14 +1177,13 @@
       if (docMemo.has(key0) && docMemo.get(key0).sig === sig0) return;
       const when = d.at ? new Date(d.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
       const lines = String(d.text || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\t+/g, " · ").replace(/^[\s·]+|[\s·]+$/g, "")).filter(Boolean);
-      const why = d.err ? "The extension couldn't read it: " + d.err + ". It reads Google Docs with the Google account signed in to this Chrome profile; sign in to the account that owns the doc here, and it is read again at the next check (every 30 minutes)."
-        : !d.text ? "The doc's text isn't read yet (it is read with this Chrome's Google sign-in at the next check, every 30 minutes). Open the doc for now."
+      const why = d.err ? "The extension couldn't read it: " + d.err + ". It reads Google Docs with the Google account signed in to this Chrome profile; sign in to the account that owns the doc here, and press Check now."
         : "It isn't laid out as a table of measures and monthly targets, so it can't be scored. Its text:";
-      const html0 = '<div class="sd-perf-h"><span>KPI TARGETS</span><small>' + esc(d.title || "the newest KPI doc") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>' +
-        '<div class="hint">' + esc(why) + "</div>" + (d.text && lines.length ? '<ul class="sd-wl">' + lines.slice(0, 20).map((l) => "<li>" + esc(l) + "</li>").join("") + "</ul>" : "");
+      const html0 = '<div class="sd-perf-h"><span>KPI TARGETS</span><small>' + esc(d.title || "the newest KPI doc") + " · sent " + esc(when) + (d.byName ? " by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small>' + CHECK_BTN + "</div>" +
+        (!d.text && !d.err ? noText(d) : '<div class="hint">' + esc(why) + "</div>") + (d.text && lines.length ? '<ul class="sd-wl">' + lines.slice(0, 20).map((l) => "<li>" + esc(l) + "</li>").join("") + "</ul>" : "");
       docMemo.set(key0, { sig: sig0, html: html0 });
       if (!box.isConnected) return;
-      box.innerHTML = html0; box.hidden = false; return;
+      box.innerHTML = html0; box.hidden = false; loadPics(box); paintCheck(box); return;
     }
     const sig = docSig(d) + "|" + new Date().getMonth(), key = "kpi|" + name;
     if (docMemo.has(key) && docMemo.get(key).sig === sig) return;
@@ -1145,7 +1210,7 @@
       const lab = r.label.replace(/\s+/g, " ").trim(), part = r._r ? roleName(r._r) : "";
       return [r._s.k === "behind" ? 1 : 2, lab + ": now " + (r.vals[0] || "-") + ", " + cur + " target " + (r.vals[ci] || "-") + (gap(r._s) ? " (" + gap(r._s) + ")" : "") + (part ? " · " + part : ""), "Move \u201C" + lab.slice(0, 60) + "\u201D toward " + cur + "'s target", { kpi: true, label: lab, month: cur, doc: d.url || "" }];
     }));
-    const html = '<div class="sd-perf-h"><span>KPI TARGETS</span><small>from the newest KPI doc' + (d.byName ? ", sent by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small></div>' +
+    const html = '<div class="sd-perf-h"><span>KPI TARGETS</span><small>from the newest KPI doc' + (d.byName ? ", sent by " + esc(d.byName) : "") + ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener" data-gprof="1">open the doc ↗</a></small>' + CHECK_BTN + "</div>" +
       '<div class="sd-ktop">' + (k.main.length ? '<div class="sd-kpit-main"><b>🎯 Main target</b>' + k.main.map((x) => "<div>" + esc(x) + "</div>").join("") + "</div>" : "") +
       (rows.length ? '<div class="sd-ksum">' + ["ok", "near", "behind", "na"].map((x) => '<button type="button" class="sd-ksum-b ' + x + '" data-kf="' + x + '" title="' + (x === "na" ? esc(NA_TIP) + " " : "") + 'Show only these rows (click again for all)"><b>' + counts[x] + "</b><span>" + LAB[x] + "</span></button>").join("") +
         '<div class="sd-ksum-n">Now vs ' + esc(cur) + "'s target</div></div>" : "") + "</div>" +
@@ -1157,13 +1222,14 @@
     docMemo.set(key, { sig, html });
     if (!box.isConnected) return;
     box.innerHTML = html;
-    box.hidden = false;
+    box.hidden = false; paintCheck(box);
     wireKpi(box);
   }
   async function open(c, keepScroll) {
     const my = ++gen, wasOpen = !!box;
     cur = c;
-    const sg = await chrome.storage.local.get(["siteHist", "psiKey", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts"]).catch(() => ({}));
+    const sg = await chrome.storage.local.get(["siteHist", "psiKey", "psiRunning", "psiCfg", "gdataAuth", "gdataAccounts", "teamDocs", "settings"]).catch(() => ({}));
+    docAt = Number((sg.teamDocs || {}).at) || 0; { const m = (sg.settings || {}).teamDocsMin; docEvery = EVERY.some((x) => x[0] === m) ? m : 30; }
     if (my !== gen) return; // closed (or redrawn again) while this one was reading
     const tuneWas = box && box.querySelector(".sd-tune:not([hidden])") ? box.querySelector(".sd-tune").dataset.dev || "mobile" : "";
     if (box) { box.remove(); box = null; }
@@ -1175,8 +1241,6 @@
     const upAvg = avg(days.map((d) => d.up).filter((v) => v != null)), msAvg = avg(days.slice(-7).map((d) => d.ms).filter((v) => v != null));
     const dom = (c.ps && c.ps.dom) || (c.rec && c.rec.pageDom) || 0;
     const kb = c.rec && c.rec.pageKb, gz = c.rec && c.rec.pageGzKb, v = verdict(days);
-    const tr = (key, low) => { const t = trend(days, key, low); return t ? '<span class="sd-tr ' + t.k + '">' + (t.k === "better" ? "▲ better" : t.k === "worse" ? "▼ worse" : "→ steady") + "</span>" : ""; };
-    const kpi = (lab, val, sub, cls) => '<div class="sd-kpi ' + (cls ? "k-" + cls : "") + '"><span>' + lab + "</span><b>" + val + "</b><small>" + (sub || "") + "</small></div>";
     const status = st.paused ? ["paused", "⏸ Client paused"] : c.isOff ? ["off", "⏹ Monitoring off"] : st.up === true ? ["ok", "✅ Up"] : st.up === false ? ["bad", "🚨 Down"] : ["", "⚪ Not checked yet"];
     const tg = c.tags;
     const tagTxt = !tg ? "not read yet" : [tg.ga.length ? "GA ✓" : tg.gaUnknown ? "GA ?" : "GA ✗", tg.gtm.length || tg.gtmHand ? "GTM ✓" + (tg.gtm.length > 1 ? "×" + tg.gtm.length : "") : "GTM ✗", tg.clarity ? "Clarity ✓" : "Clarity ✗"].join(" · ");
@@ -1197,21 +1261,17 @@
       perfCard(c.ps, !!sg.psiKey, running, runs) +
       '<div class="sd-gd" data-gd data-sec="Search & traffic"><div class="sd-perf-h"><span>SEARCH &amp; TRAFFIC</span><small>Google Search Console + Analytics 4</small><span class="sd-sp"></span><button type="button" class="sd-gdref" title="Read it again now">↻ Refresh</button></div><div class="sd-gd-b"></div></div>' +
       '<div class="sd-gd sd-winsbox" data-wins data-sec="Client wins"><div class="sd-perf-h"><span>CLIENT WINS</span><small>for the monthly report · complete months only</small><span class="sd-sp"></span><label class="sd-wins-allt" title="Every metric, every tier, up and down - for our own checks, never copied"><input type="checkbox" class="sd-wins-allc" /> All numbers (internal)</label><button type="button" class="sd-wins-copy" hidden title="Copies only the win sentences (plain text) for the client report">📋 Copy for report</button><button type="button" class="sd-winsref" title="Read the monthly numbers again">↻</button></div><div class="sd-wins-b"></div></div>' +
-      '</div><div class="sd-aside">' +
-      '<div class="sd-gd sd-health" data-sec="Health"><div class="sd-perf-h"><span>SITE HEALTH</span><small>from the 5-minute checks</small></div>' +
-      '<div class="sd-kpis">' +
-        kpi("Uptime", upAvg != null ? upAvg.toFixed(upAvg >= 99.95 ? 0 : 2) + "%" : "-", days.length ? "last " + days.length + " day" + (days.length === 1 ? "" : "s") + " " + tr("up", false) : "no history yet", upAvg != null && upAvg < 99 ? "bad" : "") +
-        kpi("Reply time", msAvg != null ? msTxt(msAvg) : st.lastMs ? msTxt(st.lastMs) : "-", (msAvg != null ? "7-day average " : "last check ") + tr("ms", true), (msAvg || st.lastMs || 0) > 2000 ? "bad" : "") +
-        kpi("Page size", kb ? kbTxt(kb) : "-", gz ? kbTxt(gz) + " sent (compressed)" : "HTML only", "") +
-        kpi("DOM", dom ? dom.toLocaleString() : "-", "elements (under 1,500)", dom > 1500 ? "warn" : "") +
-      "</div>" +
-      '<div class="sd-charts">' +
-        '<div class="sd-ch"><b>Uptime per day</b>' + chart(days, "up", { bars: true, min: 0, max: 100, fmt: (x) => x.toFixed(1) + "%", label: "Uptime per day" }) + "</div>" +
-        '<div class="sd-ch"><b>Reply time</b>' + chart(days, "ms", { min: 0, goal: 2000, goalTxt: "target: under 2 s", fmt: msTxt, label: "Reply time per day" }) + "</div>" +
-        '<div class="sd-ch"><b>PageSpeed score (mobile)</b>' + chart(days, "score", { min: 0, max: 100, goal: 90, goalTxt: "target: 90 or more", fmt: (x) => String(Math.round(x)), label: "PageSpeed score per day" }) + "</div>" +
-        '<div class="sd-ch"><b>Page size</b>' + chart(days, "kb", { min: 0, fmt: kbTxt, label: "Page size per day" }) + "</div>" +
+      '</div><div class="sd-aside"><div class="sd-ovl">' +
+      '<div class="sd-ms sd-ovgd" hidden></div>' +
+      '<div class="sd-gd sd-health" data-sec="Health"><div class="sd-perf-h"><span>SITE HEALTH</span><small>from the 5-minute checks, last 30 days</small></div>' +
+      '<div class="sd-ms">' +
+        upStrip(days, upAvg != null ? upAvg.toFixed(upAvg >= 99.95 ? 0 : 2) + "%" : "-", days.length ? "last " + days.length + " day" + (days.length === 1 ? "" : "s") : "no history yet", upAvg != null && upAvg < 99 ? "bad" : "") +
+        metric(days, "ms", { name: "Reply time", val: msAvg != null ? msTxt(msAvg) : st.lastMs ? msTxt(st.lastMs) : "-", sub: msAvg != null ? "7-day average" : "last check", cls: (msAvg || st.lastMs || 0) > 2000 ? "bad" : "", goal: 2000, goalTxt: "target: under 2 s", fmt: msTxt, f: "ms", low: true }) +
+        metric(days, "score", { name: "PageSpeed (mobile)", val: c.ps && c.ps.score != null ? c.ps.score : "-", sub: "latest test", max: 100, goal: 90, goalTxt: "target: 90 or more", fmt: (x) => String(Math.round(x)), f: "n" }) +
+        metric(days, "kb", { name: "Page size", val: kb ? kbTxt(Math.round(kb)) : "-", sub: gz ? kbTxt(gz) + " sent (compressed)" : "HTML only", fmt: (x) => kbTxt(Math.round(x)), f: "kb", low: true }) +
+        metric(days, "dom", { name: "DOM elements", val: dom ? dom.toLocaleString() : "-", sub: "on the page", cls: dom > 1500 ? "warn" : "", goal: 1500, goalTxt: "target: under 1,500", fmt: nf, f: "n", low: true }) +
       "</div></div>" +
-      '<div class="sd-cols"><div class="sd-todo" data-sec="To do"><div class="sd-todo-h"><b>What to do next</b>' + (items.some((t) => t[2]) ? '<button type="button" class="lnk sd-addall" title="One ClickUp task with every site fix below: the New task box opens filled in - pick who does it under Assignees and press Save &amp; apply to ClickUp">👤 One task for all</button>' : "") + "</div>" +
+      '</div><div class="sd-cols"><div class="sd-todo" data-sec="To do"><div class="sd-todo-h"><b>What to do next</b>' + (items.some((t) => t[2]) ? '<button type="button" class="lnk sd-addall" title="One ClickUp task with every site fix below: the New task box opens filled in - pick who does it under Assignees and press Save &amp; apply to ClickUp">👤 One task for all</button>' : "") + "</div>" +
         items.map((t, i) => '<div class="sd-item l' + t[0] + '"><span>' + lv[t[0]] + "</span><p>" + esc(t[1]) + "</p>" + (t[2] ? '<button type="button" class="lnk sd-add" data-i="' + i + '" title="Make a ClickUp task for this fix: the New task box opens filled in - pick who does it under Assignees and press Save &amp; apply to ClickUp">👤 Make a task</button>' : "") + "</div>").join("") + "</div>" +
       '<div class="sd-facts"><b>Setup</b>' +
         "<div><span>WordPress</span>" + esc((c.wz && c.wz.text) || "-") + "</div>" +
@@ -1236,10 +1296,11 @@
     box.querySelector(".sd-x").onclick = close;
     box.querySelector(".sd-backbtn").onclick = close;
     { const sch = box.querySelector("[data-schema]"), mainCol = box.querySelector(".sd-main"); if (sch && mainCol) mainCol.appendChild(sch); } // the wide schema table belongs in the main column
+    wireBig(box.querySelector(".sd-health"));
     navInto(box, c);
     const chk = box.querySelector(".sd-check");
-    chk.disabled = !!c.isOff;
-    chk.onclick = () => { chk.disabled = true; chk.textContent = "Checking…"; if (c.onCheck) c.onCheck(); setTimeout(close, 600); };
+    chk.title = "Checks if the site is up, and looks in Slack for newer KPI targets, SEO wins and Strategy";
+    paintTop(); chk.onclick = () => checkAll(c);
     const exBtn = box.querySelector(".sd-export");
     if (exBtn) exBtn.onclick = () => { if (window.PcmReportExport) window.PcmReportExport.menu(exBtn, c); else say("The report builder didn't load - reload the extension."); };
     const shareBtn = box.querySelector(".sd-share");

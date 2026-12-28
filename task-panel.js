@@ -22,12 +22,12 @@
   .pcm-chev { flex: 0 0 auto; align-self: center; width: 18px; height: 18px; padding: 0; margin-right: 2px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: 10px; line-height: 18px; text-align: center; transition: transform .15s, background .15s, color .15s; }
   .pcm-chev:hover { background: var(--bg2); color: var(--indigo); }
   .pcm-chev[aria-expanded="true"] { transform: rotate(90deg); color: var(--indigo); }
-  .pcm-panel { margin: 2px 0 8px 22px; padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--indigo); border-radius: 0 8px 8px 0; background: var(--bg2); font-size: 12px; color: var(--text); display: flex; flex-direction: column; gap: 10px; }
+  .pcm-panel { margin: 2px 0 8px 22px; padding: 14px 18px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); font-size: 12.5px; color: var(--text); display: flex; flex-direction: column; gap: 12px; }
   .pcm-panel a { color: var(--indigo); word-break: break-all; }
-  .pcm-sec-h { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+  .pcm-sec-h { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   .pcm-sec-h .pcm-sp { flex: 1; }
   .pcm-title { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; margin: 0; }
-  .pcm-title .t { flex: 1 1 260px; min-width: 0; font-size: 14.5px; font-weight: 700; color: var(--text); line-height: 1.35; overflow-wrap: anywhere; user-select: text; cursor: text; }
+  .pcm-title .t { flex: 1 1 260px; min-width: 0; font-size: 15px; font-weight: 600; color: var(--text); line-height: 1.35; overflow-wrap: anywhere; user-select: text; cursor: text; }
   .pcm-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 11px; align-items: center; }
   .pcm-meta b { color: var(--text); font-weight: 600; }
   .pcm-mchip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 11px; color: var(--muted); }
@@ -48,14 +48,15 @@
   .pcm-cmp-b.on { border-color: var(--indigo); box-shadow: 0 0 0 1px var(--indigo); }
   .pcm-wnacts { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
   .pcm-meta-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  /* What you can do with the task: small buttons beside its name, not a run of links. */
-  .pcm-panel .pcm-meta-acts > a, .pcm-panel .pcm-meta-acts > button { display: inline-flex; align-items: center; margin: 0; padding: 3px 10px; min-height: 24px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--text); font-family: inherit; font-size: 11.5px !important; font-weight: 600; line-height: 1.3; text-decoration: none; white-space: nowrap; cursor: pointer; }
-  .pcm-meta-acts > a:hover, .pcm-meta-acts > button:hover:not(:disabled) { border-color: var(--indigo); color: var(--indigo); }
-  .pcm-panel .pcm-meta-acts > a.main { background: var(--indigo); border-color: var(--indigo); color: #fff; }
-  .pcm-panel .pcm-meta-acts > a.main:hover { color: #fff; filter: brightness(1.1); }
-  .pcm-panel button.pcm-mchip { font-family: inherit; font-size: 11px !important; padding: 2px 9px; line-height: inherit; font-weight: 600; color: var(--indigo); border-style: dashed; border-color: var(--indigo); cursor: pointer; }
-  .pcm-panel button.pcm-mchip.set { border-style: solid; border-color: var(--border); color: var(--muted); }
-  .pcm-panel button.pcm-mchip.set:hover { border-color: var(--indigo); }
+  /* What you can do with the task: one main button, the rest quiet until pointed at. */
+  .pcm-panel .pcm-meta-acts > a, .pcm-panel .pcm-meta-acts > button { display: inline-flex; align-items: center; margin: 0; padding: 4px 9px; min-height: 26px; box-sizing: border-box; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font-family: inherit; font-size: 12px !important; font-weight: 500; line-height: 1.3; text-decoration: none; white-space: nowrap; cursor: pointer; }
+  .pcm-panel .pcm-meta-acts > a:hover, .pcm-panel .pcm-meta-acts > button:hover:not(:disabled) { background: var(--bg2); color: var(--text); }
+  .pcm-panel .pcm-meta-acts > a.main { background: var(--indigo); color: #fff; margin-right: 4px; }
+  .pcm-panel .pcm-meta-acts > a.main:hover { background: var(--indigo); color: #fff; filter: brightness(1.1); }
+  html[data-theme="dark"] .pcm-panel .pcm-meta-acts > a.main { color: #17181d; }
+  .pcm-panel button.pcm-mchip { font-family: inherit; font-size: 12px !important; padding: 3px 9px; line-height: inherit; font-weight: 500; color: var(--indigo); border-color: transparent; background: none; cursor: pointer; }
+  .pcm-panel button.pcm-mchip.set { color: var(--muted); }
+  .pcm-panel button.pcm-mchip:hover { background: var(--bg2); border-color: transparent; }
   .pcm-fields, .pcm-field-est { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .pcm-panel .pcm-field-est input { width: 96px; padding: 2px 8px; font: inherit; font-size: 11.5px; border: 1px solid var(--indigo); border-radius: 999px; background: var(--card); color: var(--text); box-sizing: border-box; }
   .pcm-panel .pcm-field-est input.bad { border-color: var(--red, #dc2626); }
@@ -63,11 +64,12 @@
   .pcm-panel .pcm-rowtools { align-items: center; gap: 8px; padding: 2px 0 8px; border: 0; }
   button.pcm-mchip:hover { background: color-mix(in srgb, var(--indigo) 12%, var(--card)); }
   /* The task's row in the What's Next sheet: a line of its own. */
-  .pcm-wnline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); font-size: 11.5px; }
+  .pcm-wnline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; }
   .pcm-wnline[hidden] { display: none; }
-  .pcm-wnline > b { font-weight: 700; color: var(--muted); }
-  .pcm-wnline .pcm-wnstat { margin: 0 auto 0 0; }
-  .pcm-wnline a, .pcm-wnline .pcm-link { font-size: 11.5px !important; font-family: inherit; font-weight: 600; text-decoration: none; }
+  .pcm-wnline > b, .pcm-teamdocs-h { flex: 0 0 82px; font-weight: 500; color: var(--muted); }
+  .pcm-wnline + .pcm-wnrow[hidden] + .pcm-teamdocs { margin-top: -6px; }
+  .pcm-panel .pcm-wnline .pcm-wnstat.ok { padding: 0; border: 0; background: none; }
+  .pcm-wnline a, .pcm-wnline .pcm-link { font-size: 12px !important; font-family: inherit; font-weight: 500; text-decoration: none; }
   .pcm-wnline a:hover, .pcm-wnline .pcm-link:hover { text-decoration: underline; }
   /* Status at a glance: red = stop (roadblock, blocked, on hold, waiting...), amber = review, blue = in progress, green = done. */
   .pcm-st { display: inline-flex; align-items: center; gap: 3px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 11px; font-weight: 700; text-transform: capitalize; color: var(--muted); white-space: nowrap; }
@@ -84,7 +86,7 @@
   .cu-task .nmwrap > .cu-warnb { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; height: 18px; border: 1px solid rgba(217,119,6,.55); border-radius: 999px; background: rgba(217,119,6,.14); color: #b45309; font: inherit; font-size: 11px; font-weight: 800; line-height: 1; cursor: pointer; }
   .cu-task .nmwrap > .cu-warnb:hover { background: #d97706; color: #fff; }
   .pcm-warn-list { display: grid; gap: 8px; }
-  .pcm-warn-i { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(217,119,6,.45); background: rgba(217,119,6,.08); font-size: 12.5px; line-height: 1.45; }
+  .pcm-warn-i { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-radius: 8px; background: rgba(217,119,6,.1); font-size: 12.5px; line-height: 1.45; }
   .pcm-warn-i b { color: #b45309; }
   .pcm-warn-acts { display: flex; gap: 8px; flex-wrap: wrap; }
   .pcm-steps { margin: 10px 0; }
@@ -108,10 +110,10 @@
   .pcm-st-menu .msg { padding: 5px 8px; color: var(--muted); font-size: 11px; }
   /* One section at a time instead of one long page: Details / AI / My notes / Comments / Time. */
   .pcm-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--border); margin: 4px 0 2px; }
-  .pcm-tabs button { font: inherit; font-size: 12px; font-weight: 600; padding: 6px 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--muted); cursor: pointer; border-radius: 6px 6px 0 0; }
+  .pcm-tabs button { font: inherit; font-size: 12.5px; font-weight: 500; padding: 7px 11px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--muted); cursor: pointer; border-radius: 6px 6px 0 0; }
+  html[data-theme="dark"] .pcm-tabs button:not(:hover) { background: none; } html[data-theme="dark"] .pcm-wnstat.ok { color: #4ade80; }
   .pcm-tabs button:hover { color: var(--text); background: rgba(127,127,127,.08); }
   .pcm-tabs button.on { color: var(--indigo); border-bottom-color: var(--indigo); }
-  .pcm-tabs button[data-pt="warn"] { color: #b45309; }
   .pcm-tabs button[data-pt="warn"].on { border-bottom-color: #d97706; }
   .pcm-tlink { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
   .pcm-tlink:hover { color: var(--indigo, #6366f1); text-decoration-color: currentColor; }
@@ -131,8 +133,9 @@
   .pcm-descgrip:focus-visible { outline: 2px solid var(--indigo); outline-offset: 1px; }
   .pcm-more { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--indigo); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
   .pcm-desc { white-space: pre-wrap; line-height: 1.5; max-height: 220px; overflow: auto; padding-right: 4px; }
-  .pcm-edit { font: inherit; font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--indigo); background: rgba(99,102,241,.12); color: var(--indigo); cursor: pointer; }
-  .pcm-edit:hover { background: var(--indigo); color: #fff; }
+  .pcm-panel .pcm-btn { font-size: 12px !important; font-weight: 500; }
+  .pcm-edit { font: inherit; font-size: 12px !important; font-weight: 500; letter-spacing: 0; text-transform: none; padding: 2px 9px; border-radius: 8px; border: 1px solid var(--border); background: none; color: var(--text); cursor: pointer; }
+  .pcm-edit:hover { background: var(--bg2); }
   .pcm-desc.pcm-editable { cursor: text; border-radius: 6px; margin: 0 -6px; padding: 2px 10px 2px 6px; }
   .pcm-desc.pcm-editable:hover { outline: 1px dashed var(--border); }
   .pcm-empty { color: var(--muted); font-style: italic; }
@@ -184,7 +187,7 @@
   .pcm-te-to .pcm-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pcm-te-long { font-weight: 700; color: #b45309; }
   .pcm-te-row.editing input.pcm-te-why { flex-basis: 100%; }
-  .pcm-btn { font-size: 11px; font-weight: 600; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); cursor: pointer; }
+  .pcm-btn { font-size: 12px; font-weight: 500; padding: 4px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); cursor: pointer; }
   .pcm-btn:hover:not(:disabled) { border-color: var(--indigo); color: var(--indigo); }
   .pcm-btn.pri { background: var(--indigo); border-color: var(--indigo); color: #fff; }
   .pcm-btn.pri:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
@@ -203,10 +206,10 @@
   .pcm-chnote { margin: 0 0 6px; font-size: 11.5px; font-weight: 400; }
   .pcm-chnote .pcm-btn { margin-left: 4px; }
   .pcm-link { background: none; border: 0; padding: 0; color: var(--indigo); font-size: 11px; cursor: pointer; }
-  .pcm-teamdocs { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 6px 0 2px; font-size: 12px; }
-    .pcm-teamdocs-h { font-weight: 600; }
-    .pcm-teamdoc small { color: var(--muted, #888); }
-    .pcm-wnstat { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle; }
+  .pcm-teamdocs { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin: 0; font-size: 12px; }
+    .pcm-teamdoc a { font-weight: 500; text-decoration: none; } .pcm-teamdoc a:hover { text-decoration: underline; }
+    .pcm-teamdoc small { font-size: 11.5px; color: var(--muted, #888); }
+    .pcm-wnstat { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle; }
   .pcm-grpbtn { padding: 1px 8px !important; font-size: 11px !important; font-weight: 600; border-color: transparent !important; background: color-mix(in srgb, var(--text, #222) 6%, transparent) !important; color: var(--muted) !important; transition: opacity .15s; }
   .cu-mgroup:not(:hover) .pcm-grpbtn { opacity: .45; } /* faded like Tab group / Share until the heading is hovered */
   .pcm-grpbtn:hover { color: var(--indigo, #4f46e5) !important; opacity: 1; }
@@ -2773,7 +2776,7 @@
     const f = warnFound[id];
     if (f && f.why) out.push({ k: "hold", text: "Held up: " + f.why, ref: f.ref || null });
     const ai = warnAI[id];
-    if (ai && ai.wait && ai.v >= 2) out.push({ k: "ai", ref: ai.ref || null, text: "AI: needs " + (ai.waitFor ? "\u201C" + String(ai.waitFor).slice(0, 90) + "\u201D" : "something else") + " first" + (ai.reason ? " - " + String(ai.reason).slice(0, 220) : "") });
+    if (ai && ai.wait && ai.v >= 3 && !(f && f.why && f.ref && ai.ref && String(f.ref.id) === String(ai.ref.id))) out.push({ k: "ai", ref: ai.ref || null, text: "AI: needs " + (ai.waitFor ? "\u201C" + String(ai.waitFor).slice(0, 90) + "\u201D" : "something else") + " first" + (ai.reason ? " - " + String(ai.reason).slice(0, 220) : "") });
     const w = warnWait[id];
     if (w && Array.isArray(w.blockers) && w.blockers.length) {
       const b = w.blockers[0];
@@ -2802,16 +2805,26 @@
   // parent and the parent's other steps (names, statuses, who, due, descriptions)
   // and answers: can it be done now, or what has to be finished first. Kept per
   // task until something in that picture changes (storage holdAI).
-  const AI_HOLD_SYS = "You check whether a work task can be done now or must wait for other work. Use only the facts given. Reply as JSON: {\"wait\": true or false, \"waitFor\": the exact name of the task it needs first, or \"\", \"reason\": one short sentence}. Say wait only when this task clearly needs the result of another task that is not finished (something it builds on, uses, publishes, measures or changes). Two tasks for the same client or page are not a dependency by themselves. Tasks listed under the same schedule, plan or container are separate pieces of work - one is not waiting for another, or for the container itself, unless a description says so.";
-  const aiSig = (c) => [c.t, c.p].concat((c.p && c.p.subs) || []).filter(Boolean).map((x) => x.id + ":" + (x.done ? 1 : 0) + (x.status || "")).join("|");
+  const AI_HOLD_SYS = "You check whether a work task can be done now or must wait for other work. Use only the facts given. Reply as JSON: {\"wait\": true or false, \"waitFor\": the exact name of the task it needs first, or \"\", \"reason\": one short sentence}. Say wait only when this task clearly needs the result of another task that is not finished (something it builds on, uses, publishes, measures or changes). Two tasks for the same client or page are not a dependency by themselves. Tasks listed under the same schedule, plan or container are separate pieces of work - one is not waiting for another, or for the container itself, unless a description says so. Other open tasks of the same site are mostly separate too: say wait for one of them only when the name or description of the task to check says it comes after, checks, tests or uses that task's result, or when it works on a page (its schema, links to it, indexing) that the other task still has to write or put up.";
+  // A task on its own has no steps to compare with: the site's other open tasks instead (stored lists, no ClickUp request).
+  async function aiPeers(id) {
+    const g = await chrome.storage.local.get(["clickupState", "insOpenCache"]).catch(() => ({})), st = g.clickupState || {}, all = new Map(), cn = (t) => String(t.client || (t.container && t.container.listName) || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    for (const b of [st, st.todayFilter, st.tomorrow, st.thisWeek, st.nextWeek, st.custom, g.insOpenCache]) for (const t of (b && b.tasks) || []) if (t && t.id != null && !t.local && !all.has(String(t.id))) all.set(String(t.id), t);
+    const me = all.get(String(id)), k = me ? cn(me) : "", due = (t) => Number(t.dueDateMs) || 0; if (!k) return [];
+    return [...all.values()].filter((t) => String(t.id) !== String(id) && !t.done && cn(t) === k && !/\bextras?\b.*\btasks?\b/i.test(t.name || ""))
+      .sort((a, b) => Math.abs(due(a) - due(me)) - Math.abs(due(b) - due(me)) || String(a.id).localeCompare(String(b.id))).slice(0, 15)
+      .map((t) => ({ id: String(t.id), name: String(t.name || ""), status: t.status || "", done: false, dueDateMs: due(t), assignees: (t.assignees || []).map((a) => ({ name: a.username || a.name || "" })) }));
+  }
+  const aiSig = (c) => [c.t, c.p].concat((c.p && c.p.subs) || [], c.peers || []).filter(Boolean).map((x) => x.id + ":" + (x.done ? 1 : 0) + (x.status || "")).join("|");
   async function aiHoldCheck(id, opts) {
     opts = opts || {};
     const c = await send({ type: "HOLD_CONTEXT", id: String(id) }).catch(() => null);
     if (!c || !c.ok || !c.t) return { error: (c && c.error) || "couldn't read the task" };
     if (c.t.done) return { wait: false, reason: "it's done" };
+    if (!c.p && !(c.peers || []).length) c.peers = await aiPeers(id);
     const sig = aiSig(c);
     const prev = warnAI[String(id)];
-    if (!opts.manual && prev && prev.v >= 2 && prev.sig === sig && Date.now() - (prev.at || 0) < 3 * 864e5) return prev;
+    if (!opts.manual && prev && prev.v >= 3 && prev.sig === sig && Date.now() - (prev.at || 0) < 3 * 864e5) return prev;
     const who = (x) => (x.assignees || []).map((a) => a.name).filter(Boolean).join(", ") || "nobody";
     const dd = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : "no date");
     const line = (x) => "- " + x.name + " | " + (x.done ? "done" : x.status || "open") + " | with " + who(x) + " | due " + dd(x.dueDateMs);
@@ -2819,7 +2832,7 @@
     const prompt = "TASK TO CHECK:\n" + line(c.t) + "\nIts description: " + (String(c.t.text || "").slice(0, 1500) || "(none)") +
       (c.p ? "\n\nITS PARENT TASK:\n" + line(c.p) + "\nParent description: " + (String(c.p.text || "").slice(0, 1800) || "(none)") +
         (cont ? "\nNOTE: this parent is a container (a schedule / plan / list of separate tasks), not one job in steps. Its other subtasks are separate pieces of work; they are not steps of this task." : "") +
-        "\n\nTHE PARENT'S OTHER SUBTASKS:\n" + (((c.p.subs || []).filter((s) => s.id !== c.t.id).map(line).join("\n")) || "(none)") : "\n\n(It has no parent task.)") +
+        "\n\nTHE PARENT'S OTHER SUBTASKS:\n" + (((c.p.subs || []).filter((s) => s.id !== c.t.id).map(line).join("\n")) || "(none)") : "\n\n(It has no parent task.)") + ((c.peers || []).length ? "\n\nTHE SAME SITE'S OTHER OPEN TASKS:\n" + c.peers.map(line).join("\n") : "") +
       "\n\nCan the task to check be done now? JSON only.";
     const schema = { type: "object", properties: { wait: { type: "boolean" }, waitFor: { type: "string" }, reason: { type: "string" } }, required: ["wait", "waitFor", "reason"] };
     let text = "";
@@ -2830,11 +2843,11 @@
     if (!j || typeof j.wait !== "boolean") return { error: "the AI's answer couldn't be read" };
     // Waiting "for the container" (the schedule itself) is never a real reason.
     if (j.wait && cont && String(j.waitFor || "").trim() && String(c.p.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "").includes(String(j.waitFor).toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 30))) { j.wait = false; j.reason = "its parent is only a schedule / list of separate tasks"; }
-    const v = { v: 2, sig, wait: !!j.wait, waitFor: String(j.waitFor || "").slice(0, 160), reason: String(j.reason || "").slice(0, 300), at: Date.now() };
+    const v = { v: 3, sig, wait: !!j.wait, waitFor: String(j.waitFor || "").slice(0, 160), reason: String(j.reason || "").slice(0, 300), at: Date.now() };
     { // link it when it is one of the tasks it read (parent or a step)
       const k = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
       const wf = k(v.waitFor);
-      const hit = wf && [c.p].concat((c.p && c.p.subs) || []).filter(Boolean).find((x) => k(x.name) === wf || (wf.length > 12 && (k(x.name).includes(wf) || wf.includes(k(x.name)))));
+      const hit = wf && [c.p].concat((c.p && c.p.subs) || [], c.peers || []).filter(Boolean).find((x) => k(x.name) === wf || (wf.length > 12 && (k(x.name).includes(wf) || wf.includes(k(x.name)))));
       if (hit) { v.ref = { id: String(hit.id), name: hit.name }; v.waitFor = hit.name.slice(0, 160); }
     }
     const g = await chrome.storage.local.get("holdAI").catch(() => ({}));
@@ -2844,9 +2857,11 @@
     return v;
   }
   // On its own: Chrome's built-in AI only (on this computer - nothing is sent out),
-  // for open tasks on screen due in the next 2 weeks that have a parent, 3 at a
-  // time, at most every 10 minutes; an answer is kept until its picture changes.
+  // for open tasks on screen due in the next 2 weeks, 3 at a time, at most every
+  // 10 minutes; an answer is kept until its picture changes (looked at once a day,
+  // a "wait" every 30 minutes, so it goes soon after the other task is done).
   let aiRoundAt = 0;
+  const aiSeen = {};
   async function aiHoldRound() {
     if (Date.now() - aiRoundAt < 10 * 60000 || !window.PcmAI) return;
     aiRoundAt = Date.now();
@@ -2856,30 +2871,31 @@
     const soon = Date.now() + 14 * 864e5, seen = new Set(), ids = [];
     for (const row of document.querySelectorAll(".cu-task")) {
       const t = row._cuTask;
-      if (!t || t.done || t.id == null || t.local || !t.parentId || seen.has(String(t.id))) continue;
+      if (!t || t.done || t.id == null || t.local || row.classList.contains("cu-ro") || t.isExtra || seen.has(String(t.id))) continue;
       seen.add(String(t.id));
       if (!(Number(t.dueDateMs) > 0) || Number(t.dueDateMs) > soon) continue;
       const prev = warnAI[String(t.id)];
-      if (prev && prev.v >= 2 && Date.now() - (prev.at || 0) < 864e5) continue;
+      if (prev && prev.v >= 3 && Date.now() - Math.max(prev.at || 0, aiSeen[t.id] || 0) < (prev.wait ? 30 * 60000 : 864e5)) continue;
       ids.push(String(t.id));
       if (ids.length >= 3) break;
     }
-    for (const id of ids) { try { await aiHoldCheck(id, {}); } catch (e) {} }
+    for (const id of ids) { aiSeen[id] = Date.now(); try { await aiHoldCheck(id, {}); } catch (e) {} }
     if (ids.length) markStopped();
   }
   // Rows on screen that haven't been checked lately: asked in one go (the
   // background reads at most 30, each kept 6 hours) - never on every redraw.
   let askT = 0, asked = {};
   function askHolds() {
-    clearTimeout(askT);
+    if (askT) return; // not put off by every redraw, or a page that keeps moving is never checked
     askT = setTimeout(() => {
+      askT = 0;
       const now = Date.now(), ids = [];
       for (const row of document.querySelectorAll(".cu-task")) {
         const t = row._cuTask;
         if (!t || t.done || t.id == null || t.local || row.classList.contains("cu-ro") || /^rev-/.test(String(t.id)) || stTone(t.status) === "t-bad") continue;
         const id = String(t.id), f = warnFound[id];
         // (checked under older rules = not checked: asked again once)
-        if ((f && (f.r || 1) >= 5 && now - (f.at || 0) < 6 * 3600000) || now - (asked[id] || 0) < 30 * 60000 || ids.includes(id)) continue;
+        if ((f && (f.r || 1) >= 6 && now - (f.at || 0) < (f.why ? 30 * 60000 : 6 * 3600000)) || now - (asked[id] || 0) < 30 * 60000 || ids.includes(id)) continue;
         ids.push(id);
         if (ids.length >= 30) break;
       }
@@ -3102,13 +3118,13 @@
     { const wl = el("div", "pcm-wnline"), wb = el("div", "pcm-wnrow"); wl.hidden = wb.hidden = true; wl.appendChild(el("b", "", "What's Next")); p.append(wl, wb); wnLinksInto(wl, wb, d).catch(() => {}); }
     if (d._teamDocs && d._teamDocs.length) {
       const tr = el("div", "pcm-teamdocs");
-      tr.appendChild(el("span", "pcm-teamdocs-h", "📌 Team docs:"));
+      tr.appendChild(el("span", "pcm-teamdocs-h", "Team docs"));
       const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
       for (const x of d._teamDocs.slice(0, 4)) {
         const it = el("span", "pcm-teamdoc");
-        { const a = link(x.url, x.label + ": " + x.title); if (x.id && /^(doc|sheet|slides|file):/.test(x.id)) a.dataset.gprof = "1"; it.appendChild(a); }
-        it.appendChild(el("small", "", " · sent " + when(x.at) + (x.byName ? " by " + x.byName : "") + (x.older ? " · replaces the " + new Date(x.older.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " one" : "") + (x.err && !x.text ? " · ⚠ couldn't read it" : "")));
-        it.title = "The newest " + x.label + " sent in Slack" + (x.conv ? " (" + x.conv + ")" : "") + ". Copy for AI includes its text." + (x.older ? "\nReplaces: " + x.older.title : "") + (x.err ? "\n" + x.err : "");
+        { const a = link(x.url, x.label); if (x.id && /^(doc|sheet|slides|file):/.test(x.id)) a.dataset.gprof = "1"; it.appendChild(a); }
+        it.appendChild(el("small", "", " " + new Date(x.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) + (x.err && !x.text ? " · ⚠ couldn't read it" : "")));
+        it.title = x.title + "\nSent " + when(x.at) + (x.byName ? " by " + x.byName : "") + ".\nThe newest " + x.label + " sent in Slack" + (x.conv ? " (" + x.conv + ")" : "") + ". Copy for AI includes its text." + (x.older ? "\nReplaces: " + x.older.title : "") + (x.err ? "\n" + x.err : "");
         tr.appendChild(it);
       }
       p.appendChild(tr);

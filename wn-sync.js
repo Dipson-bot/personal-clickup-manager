@@ -263,7 +263,23 @@
       if (/complete|done|closed/i.test(r.get("statu"))) return false;
       const day = parseDay(r.get("startdate")) || parseDay(r.get("duedate")) || weekStartOf(r.week, t);
       return !!day && day <= lastDay && day >= firstDay && mine(r.get("assignee"));
-    }).map((r) => ({ n: r.n, week: r.week, task: r.task }));
+    }).map((r) => { const start = parseDay(r.get("startdate")) || parseDay(r.get("duedate")) || weekStartOf(r.week, t); return { n: r.n, week: r.week, task: r.task, start, due: parseDay(r.get("duedate")) || start }; });
+  }
+  // Two spellings of one client ("Acme" / "Acme Roofing SEO").
+  const nearClient = (x, y) => { x = wnKey(x).replace(/seo$/, ""); y = wnKey(y).replace(/seo$/, ""); return !!x && (x === y || (x.length >= 6 && y.length >= 6 && (x.includes(y) || y.includes(x)))); };
+  // Rows the sheet shows as not sent that are in ClickUp after all (sent after the sheet was read, or made by hand):
+  // same name and client, due in the row's own week(s) or no due date, so a task repeated every week isn't mixed up.
+  // rows [{ client, task, start, due }] -> Map(row -> ClickUp task); one ClickUp task answers for one row.
+  function cuTwins(rows, tasks) {
+    const nk = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), by = new Map(), out = new Map(), used = new Set();
+    for (const t of tasks || []) { const k = t && t.id != null && !t.local ? nk(t.name) : ""; if (k) by.set(k, (by.get(k) || []).concat(t)); }
+    for (const r of rows || []) {
+      const l = by.get(nk(r.task)); if (!l || !r.start) continue;
+      const from = ymd(monday(new Date(r.start + "T12:00:00"))), e = monday(new Date((r.due || r.start) + "T12:00:00")); e.setDate(e.getDate() + 6); const to = ymd(e);
+      const hit = l.find((t) => { const d = Number(t.dueDateMs) > 0 ? ymd(new Date(Number(t.dueDateMs))) : ""; return !used.has(String(t.id)) && nearClient(t.client || (t.container && t.container.listName), r.client) && (!d || (d >= from && d <= to)); });
+      if (hit) { used.add(String(hit.id)); out.set(r, hit); }
+    }
+    return out;
   }
 
   // ---- My rows from this week on that aren't in ClickUp yet (Dashboard › Not in ClickUp yet) ----
@@ -433,7 +449,7 @@
     return out;
   }
 
-  const api = { diffList, LISTS, choices, colLetter, rowsOfWeek, usualCat, findRow, rowDiff, diffText, applyCu, fixPlan, wnRowUrl, rowsThere, wnKey, wnWithGid, wnPick, wnIsWn, wnTabFor, clientNameOk, planWeeksOf, planTab, planState, planGaps, planRetryDue, planKept, planStages, weekStartOf, unsentRows, upcomingRows, rowEdit, pickValues, namesOf, cellParts, cellWith, shown, diffWords, MONTHS, ymd, msYmd, hkey, title, monday, weekLabel, weekFor, fmtEst, parseEst, parseDay, customVal, descParts, composeDesc, normTask, rowFor, readTab, diffRow, people };
+  const api = { nearClient, cuTwins, diffList, LISTS, choices, colLetter, rowsOfWeek, usualCat, findRow, rowDiff, diffText, applyCu, fixPlan, wnRowUrl, rowsThere, wnKey, wnWithGid, wnPick, wnIsWn, wnTabFor, clientNameOk, planWeeksOf, planTab, planState, planGaps, planRetryDue, planKept, planStages, weekStartOf, unsentRows, upcomingRows, rowEdit, pickValues, namesOf, cellParts, cellWith, shown, diffWords, MONTHS, ymd, msYmd, hkey, title, monday, weekLabel, weekFor, fmtEst, parseEst, parseDay, customVal, descParts, composeDesc, normTask, rowFor, readTab, diffRow, people };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.PcmWnSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

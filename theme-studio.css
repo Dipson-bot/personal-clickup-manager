@@ -230,8 +230,10 @@ html[data-ui="studio"] .pcm-ib:hover,
 html[data-ui="studio"] .themeBtn:hover { background: var(--st-hover); color: var(--text); border-color: var(--st-line); }
 
 /* ============ buttons ============ */
+/* the page's own font: without this Chrome draws buttons and fields in Arial, where every medium weight turns bold (:where = any rule that picks a font still wins) */
+:where(html[data-ui="studio"]) :where(button, input, select, textarea) { font-family: var(--st-font); }
 html[data-ui="studio"] button {
-  border-radius: 9px; font-weight: 550; font-size: 13.5px;
+  border-radius: 9px; font-weight: 500; font-size: 13.5px;
   transition: background-color .15s, border-color .15s, box-shadow .15s, color .15s, transform .08s;
 }
 html[data-ui="studio"] button:active:not(:disabled) { transform: scale(.97); }

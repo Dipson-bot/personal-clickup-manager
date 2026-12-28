@@ -28,6 +28,15 @@
   }
   const isLate = (t, now) => !t.done && !!t.due && weekEnd(t.due) <= now;
   // 3. A parent and its subtasks both in the list: the subtasks are the work, so the parent is left out.
+  // "This week" can't have a late task before its Friday is over: last week's tasks still open are its late ones.
+  const lateBefore = (period, t, pt, now) => (period === "week" && pt ? pt.tasks.filter((x) => isLate(x, now) && !t.tasks.some((y) => y.id === x.id)) : []);
+  const noFileOf = (list) => list.filter((x) => x.done && x.file === 2); // finished with a File: line that has no link in it
+  // Per person (a shared task is under each of them), most missing first; people: [[uid, name]] of a task.
+  function missByPerson(list, people) {
+    const m = new Map();
+    for (const x of list) for (const [u, n] of (people(x).length ? people(x) : [[NONE, "Unassigned"]])) { if (!m.has(u)) m.set(u, { uid: u, name: n, tasks: [] }); m.get(u).tasks.push(x); }
+    return [...m.values()].sort((a, b) => (a.uid === NONE) - (b.uid === NONE) || b.tasks.length - a.tasks.length || a.name.localeCompare(b.name));
+  }
   function cleanTasks(list) {
     const parents = new Set((list || []).map((t) => t.parent).filter(Boolean));
     return (list || []).filter((t) => !parents.has(t.id));
@@ -273,7 +282,7 @@
     if (ga.tie === gb.tie) return { by: "same" };
     return { by: ga.reached !== gb.reached ? "target" : ga.reached ? "gap" : "close" };
   }
-  globalThis.PcmTeamsCalc = { pointsOf, whyOver, gapOf, scoreOf, everyMs, movePerson, withGroups, ofPerson, periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate };
+  globalThis.PcmTeamsCalc = { pointsOf, whyOver, gapOf, scoreOf, everyMs, movePerson, withGroups, ofPerson, periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate, lateBefore, noFileOf, missByPerson };
   if (typeof document === "undefined") return; // node test
 
   // ---- page ----
@@ -376,7 +385,7 @@
     for (const t of list) t.pending = t.pending.filter((n) => { const id = resolveName(n, all); if (!id) return true; if (!t.members.includes(id)) t.members.push(id); moved = true; return false; });
     return moved;
   }
-  let every = localStorage.getItem("teamsEvery") || "auto", readMs = 0, triedAt = 0, freshAt = 0; // freshAt: a pressed Refresh just finished, say so for 4 seconds
+  let every = localStorage.getItem("teamsEvery") || "auto", readMs = 0, triedAt = 0, failed = "", shownFrom = 0, freshAt = 0; // freshAt: a pressed Refresh just finished, say so for 4 seconds
   if (!EVERY.includes(every)) every = "auto";
   // While the tab is on screen: read again when the numbers are older than the choice, behind everything else that asks ClickUp.
   const seen = () => !!host && host.isConnected && host.offsetParent !== null && !document.hidden;
@@ -402,6 +411,9 @@
     if (!ids.length && !projects.length) { data = null; busy = false; return paint(); }
     const r = periodRange(period, Date.now()), pr = prevRange(period, Date.now()), want = period;
     busy = true; err = "";
+    // Left open over the weekend: "This week" is a new week now, so last week's numbers go.
+    if (data && shownFrom && shownFrom !== want + r.from) { data = null; prevData = null; timed = false; }
+    shownFrom = want + r.from;
     const asked = Date.now();
     // the last numbers kept for this period show at once (marked Refreshing…) instead of 0s while ClickUp is read
     if (!data) {
@@ -413,12 +425,14 @@
     paint();
     const res = await ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: r.from, to: r.to, force: !!force, bg: !!timed, maxAge: everyMs(every, readMs) - 5000 }, 600000);
     if (want !== period) return;
-    busy = false; triedAt = Date.now();
+    busy = false; triedAt = Date.now(); failed = "";
     if (res && res.ok) { if (force) { freshAt = Date.now(); setTimeout(paint, 4100); } if (res.at >= asked) readMs = res.at - asked; if (!data || !(res.at < data.at)) data = res; }
-    else if (!timed) err = res && res.reason === "not-configured" ? "Connect ClickUp first (ClickUp setup)." : ((res && res.error) || "Couldn't read ClickUp.");
+    else if (timed || (data && data.at && res && res.reason !== "not-configured")) { failed = (res && res.error) || "no answer"; triedAt = Date.now() - everyMs(every, readMs) + 120000; } // the kept numbers stay; again in 2 minutes
+    else err = res && res.reason === "not-configured" ? "Connect ClickUp first (ClickUp setup)." : ((res && res.error) || "Couldn't read ClickUp.");
     paint();
     // 5. The period before, for the ▲▼ trend: it hardly changes, so a timed update leaves it alone.
-    if (!pr || (timed && prevData)) return;
+    // This week's card counts last week's open tasks as late, so those are kept fresh.
+    if (!pr || (timed && prevData && want !== "week")) return;
     const pv = await ask({ type: "TEAM_PROGRESS", userIds: ids, projects, from: pr.from, to: pr.to, bg: true }, 600000);
     if (want === period && pv && pv.ok) { prevData = pv; paint(); }
   }
@@ -478,18 +492,19 @@
     h += '<div class="tm-grid' + (cardsView === "side" ? " side" : "") + (!data ? " tm-wait" : "") + '">' + (() => { const card = (t) => {
       const ihk = ihKid.get(t.id), extP = ihk ? t.extPeople.filter((pp) => !ihk.members.includes(pp.uid)) : t.extPeople;
       const p = pct(t.done, t.due), on = pct(t.onTime, t.done), tp = pct(t.tracked, t.target);
-      const isOpen = seePeople && open[t.id] !== false, pt = pst && pst.teams.find((x) => x.id === t.id);
+      const isOpen = seePeople && open[t.id] !== false, pt = pst && pst.teams.find((x) => x.id === t.id), lb = lateBefore(period, t, pt, Date.now()).length, late = t.late + lb;
+      const miss = noFileOf(t.tasks), mp = missByPerson(miss, whoOf);
       const dOpen = (kind, key) => drill && drill.tid === t.id && drill.kind === kind && String(drill.key || "") === String(key || "");
       return '<div class="tm-card" data-card="' + esc(t.id) + '" tabindex="0" role="button" aria-label="Open ' + esc(t.name) + ' in full" style="--tc:' + t.color + '"><div class="tm-head"><span class="tm-dot"></span><h3>' + esc(t.name) + '</h3><span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + "</span></div>" +
         '<button type="button" class="tm-big" data-drill="all" data-tid="' + esc(t.id) + '" aria-expanded="' + dOpen("all") + '" title="Show this team’s tasks"><span class="tm-pct">' + p + '<small>%</small></span><span class="tm-pl">done ' + trend(p, pt ? pct(pt.done, pt.due) : 0, pt && pt.due && t.due) + '<br><b>' + t.done + " of " + t.due + "</b> tasks " + (dOpen("all") ? "▾" : "▸") + "</span></button>" + bar(p, t.color) +
         (dOpen("all") ? drillHtml(t.tasks, "No tasks due in this period") : "") +
         '<div class="tm-stats">' +
           '<button type="button" class="tm-st" data-drill="ontime" data-tid="' + esc(t.id) + '" title="Open the team page at Done late (why on time is what it is)"><span>On time ›</span><b class="c-' + (t.done ? tone(on) : "mut") + '">' + (t.done ? on + "%" : "—") + " " + trend(on, pt ? pct(pt.onTime, pt.done) : 0, pt && pt.done && t.done) + "</b></button>" +
-          (t.late ? '<button type="button" class="tm-st" data-drill="late" data-tid="' + esc(t.id) + '" aria-expanded="' + dOpen("late") + '" title="Show the late tasks"><span>Late, still open ' + (dOpen("late") ? "▾" : "▸") + '</span><b class="c-bad">' + t.late + "</b></button>" : '<div><span>Late, still open</span><b class="c-good">0</b></div>') +
+          '<button type="button" class="tm-st" data-drill="late" data-tid="' + esc(t.id) + '" title="A task is late when the Friday of its due week is over and it is still open.' + (period === "week" ? " This week's tasks can't be late yet, so this counts last week's that are still open." : "") + ' Click for the tasks"><span>Late, still open ›</span><b class="c-' + (late ? "bad" : "good") + '">' + late + "</b>" + (period === "week" ? "<em>" + (pt ? "from last week" : "reading last week…") + "</em>" : "") + "</button>" +
           '<button type="button" class="tm-st" data-drill="person" data-tid="' + esc(t.id) + '" title="Open the team page at By person"><span>Tracked ›</span><b>' + (seePeople && t.trackedKnown ? hrs(t.tracked) : "—") + '</b><em>' + (!seePeople ? "admins only" : t.trackedKnown && t.target ? "of " + hrs(t.target) + " · " + tp + "%" : t.trackedKnown ? "" : "not shared yet") + "</em></button>" +
           '<button type="button" class="tm-st" data-drill="todo" data-tid="' + esc(t.id) + '" title="Open the team page at Still to do"><span>Work done ›</span><b>' + hrs(t.estDone) + '</b><em>of ' + hrs(t.est) + " estimated</em></button>" +
+          '<button type="button" class="tm-st tm-stw" data-drill="files" data-tid="' + esc(t.id) + '" title="Finished tasks whose File: line in the description has no link. Click for who, which client and which task"><span>File link missing ›</span><b class="c-' + (!t.files ? "mut" : miss.length ? "bad" : "good") + '">' + (t.files ? miss.length : "—") + "</b><em>" + (!t.files ? "no finished task with a File line yet" : miss.length ? "of " + t.files + " finished" + (seePeople ? " · " + esc(mp.slice(0, 2).map((x) => String(x.name).split(" ")[0] + " " + x.tasks.length).join(", ")) + (mp.length > 2 ? " + " + (mp.length - 2) + " more" : "") : "") : "all " + t.files + " finished have their link") + "</em></button>" +
         "</div>" +
-        (dOpen("late") ? drillHtml(t.tasks.filter((x) => isLate(x, Date.now())), "No late tasks") : "") +
         (t.projects.length ? '<div class="tm-prj"><span class="tm-pl">Projects</span>' + ((one) => { if (cardsView !== "side") return t.projects.map(one).join("");
           // Side by side: the unfinished ones, most left first; finished, nothing due and not found behind one button.
           const left = (pj) => (pj.found ? pj.due - pj.done : 0), todo = t.projects.filter((pj) => left(pj) > 0).sort((a, b) => b.late - a.late || left(b) - left(a)), rest = t.projects.filter((pj) => !todo.includes(pj)), fin = rest.filter((pj) => pj.due).length, sh = !!prjOpen[t.id] || rest.some((pj) => dOpen("proj", pj.name));
@@ -521,6 +536,7 @@
     const endOf = (x) => weekEnd(x.due);
     const doneLate = t.tasks.filter((x) => x.done && x.due && x.closed && x.closed >= endOf(x));
     const lateOpen = t.tasks.filter((x) => isLate(x, now));
+    const lateAll = lateOpen.concat(lateBefore(period, t, pt, now)), miss = noFileOf(t.tasks);
     const toDo = t.tasks.filter((x) => !x.done && !isLate(x, now));
     const doneOk = t.tasks.filter((x) => x.done && !doneLate.includes(x));
     const daysLate = (x) => Math.max(1, Math.ceil(((x.done ? x.closed : now) - endOf(x)) / DAY));
@@ -533,6 +549,9 @@
       '<span class="td-tag">' + (x.done ? (doneLate.includes(x) ? "done " + dd(x.closed) + " · " + daysLate(x) + (daysLate(x) === 1 ? " day" : " days") + " late" : "done " + dd(x.closed)) : isLate(x, now) ? daysLate(x) + (daysLate(x) === 1 ? " day" : " days") + " overdue" : "") + "</span></div>";
     const sec = (id, title, sub, list, none, closed) => '<section class="td-sec" id="td-' + id + '"><details' + (closed || !list.length ? "" : " open") + '><summary><h4>' + title + ' <span class="td-n">' + list.length + "</span></h4>" + (sub ? '<span class="ip-meta">' + sub + "</span>" : "") + "</summary>" +
       (list.length ? '<div class="td-list">' + list.slice().sort((a, b) => (a.due || 0) - (b.due || 0)).slice(0, 150).map(row).join("") + (list.length > 150 ? '<p class="ip-meta td-more">+ ' + (list.length - 150) + " more: narrow them down with the search or filters above.</p>" : "") + "</div>" : '<p class="ip-meta">' + none + "</p>") + "</details></section>";
+    // Finished without a link in File: who, for which client, which task
+    const filesSec = (l) => '<section class="td-sec" id="td-files"><details' + (l.length ? " open" : "") + '><summary><h4>File link missing <span class="td-n">' + l.length + '</span></h4><span class="ip-meta">finished, but the File: line in the description has no link' + (seePeople && l.length ? "; a shared task is under each person on it" : "") + "</span></summary>" +
+      (!l.length ? '<p class="ip-meta">' + (tkOn ? "Nothing here matches the filters." : t.files ? "Every finished task has its File link." : "No finished task has a File line yet.") + "</p>" : '<div class="td-list">' + (seePeople ? missByPerson(l, whoOf).map((m) => '<div class="td-fh">' + pic(m.uid, m.name) + "<b>" + esc(m.name) + '</b><span class="ip-meta">' + m.tasks.length + (m.tasks.length === 1 ? " task" : " tasks") + "</span></div>" + m.tasks.map(row).join("")).join("") : l.map(row).join("")) + "</div>") + "</details></section>";
     // Tasks: search, one client, one person
     const tkOn = !!(tkQ.trim() || tkC || tkP), words = tkQ.toLowerCase().split(/\s+/).filter(Boolean);
     const hit = (x) => (!tkC || projOf(x) === tkC) && (!tkP || ofPerson(x, tkP)) && words.every((w) => (x.name + " " + projOf(x) + " " + (seePeople ? (x.people || []).join(" ") : "") + " " + x.status).toLowerCase().includes(w));
@@ -551,7 +570,7 @@
       const tp2 = top(doneLate, projOf), pp = seePeople ? top(doneLate, (x) => x.people || []) : [];
       tips.push(doneLate.length + " of " + t.done + " finished tasks were closed after their due week (" + avg + (avg === 1 ? " day" : " days") + " late on average)" + (tp2.length ? ", mostly " + tp2.map((a) => a[0] + " (" + a[1] + ")").join(", ") : "") + (pp.length ? "; " + pp.map((a) => a[0] + " (" + a[1] + ")").join(", ") : "") + ". Closing a task within its due week, or moving the date before the week ends, keeps on time up.");
     }
-    if (lateOpen.length) tips.push(lateOpen.length + (lateOpen.length === 1 ? " task is" : " tasks are") + " past due and still open" + ((a) => (a.length ? ", mostly " + a.map((b) => b[0] + " (" + b[1] + ")").join(", ") : ""))(top(lateOpen, projOf)) + ". Finish or re-date these first.");
+    if (lateAll.length) tips.push(lateAll.length + (lateAll.length === 1 ? " task is" : " tasks are") + " past due and still open" + ((a) => (a.length ? ", mostly " + a.map((b) => b[0] + " (" + b[1] + ")").join(", ") : ""))(top(lateAll, projOf)) + ". Finish or re-date these first.");
     if (toDo.length) tips.push(toDo.length + " more " + (toDo.length === 1 ? "is" : "are") + " due later in this period (" + hrs(toDo.reduce((a, x) => a + (x.est || 0), 0)) + " estimated).");
     if (seePeople && t.trackedKnown && t.target && tp < 80) tips.push("Tracked time is " + tp + "% of the daily target so far (" + hrs(t.tracked) + " of " + hrs(t.target) + ").");
     if (t.skipped && t.skipped.length) { const who = top(t.skipped, (x) => x.people || []); tips.push(t.skipped.length + (t.skipped.length === 1 ? " task" : " tasks") + " in this team's clients' lists " + (t.skipped.length === 1 ? "is" : "are") + " not counted: only people on no team (such as the marketing team) are on " + (t.skipped.length === 1 ? "it" : "them") + (seePeople && who.length ? " (" + who.map((a) => a[0]).join(", ") + ")" : "") + ". Add a person to a team (Edit teams) to count their work."); }
@@ -607,10 +626,10 @@
       }), { tools: chips("pfilter", pFilter, pKinds), split: "Helping out: not on this team, but with tasks in its clients' lists", none: "No one matches this filter." }) : "";
     const others = teamsNow.filter((x) => x.id !== t.id), part = (k) => '<div class="td-pane" role="tabpanel" data-part="' + k + '"' + (pane === k ? "" : " hidden") + ">";
     summaryText = [t.name + " · " + PERIODS.find((x) => x[0] === period)[1] + " (" + dd(r.from) + " – " + dd(r.to) + ")",
-      "Done: " + p + "% (" + t.done + " of " + t.due + ")", "On time: " + (t.done ? on + "%" : "—"), "Late, still open: " + lateOpen.length, "Still to do: " + toDo.length,
-      seePeople && t.trackedKnown ? "Tracked: " + hrs(t.tracked) + (t.target ? " of " + hrs(t.target) : "") : "", "Work done: " + hrs(t.estDone) + " of " + hrs(t.est) + " estimated", "", "What to work on:"].filter((x, i) => x || i > 6).concat(tips.map((x) => "- " + x)).join("\n");
+      "Done: " + p + "% (" + t.done + " of " + t.due + ")", "On time: " + (t.done ? on + "%" : "—"), "Late, still open: " + lateAll.length, "File link missing: " + miss.length + " of " + t.files + " finished", "Still to do: " + toDo.length,
+      seePeople && t.trackedKnown ? "Tracked: " + hrs(t.tracked) + (t.target ? " of " + hrs(t.target) : "") : "", "Work done: " + hrs(t.estDone) + " of " + hrs(t.est) + " estimated", "", "What to work on:"].filter((x, i) => x || i > 7).concat(tips.map((x) => "- " + x)).join("\n");
     exportRows = [["Section", "Task", "Project", "People", "Due", "Done", "Status"]].concat(
-      [["Done late", doneLate], ["Late, still open", lateOpen], ["Still to do", toDo], ["Done on time", doneOk]].flatMap(([s, l]) => l.map((x) => [s, x.name, projOf(x), seePeople ? (x.people || []).join(", ") : "", dd(x.due), x.done ? dd(x.closed) : "", x.done ? (doneLate.includes(x) ? daysLate(x) + " days late" : "on time") : isLate(x, now) ? daysLate(x) + " days overdue" : "open"])));
+      [["Done late", doneLate], ["Late, still open", lateAll], ["Still to do", toDo], ["Done on time", doneOk], ["File link missing", miss]].flatMap(([s, l]) => l.map((x) => [s, x.name, projOf(x), seePeople ? (x.people || []).join(", ") : "", dd(x.due), x.done ? dd(x.closed) : "", x.done ? (doneLate.includes(x) ? daysLate(x) + " days late" : "on time") : isLate(x, now) ? daysLate(x) + " days overdue" : "open"])));
     return '<div class="td" style="--tc:' + t.color + '">' +
       '<div class="td-bar"><button type="button" class="td-back" data-back title="Back to all teams (Esc)">← All teams</button>' +
         '<span class="td-switch">' + others.map((o) => '<button type="button" data-goteam="' + esc(o.id) + '" style="--oc:' + o.color + '"><i></i>' + esc(o.name) + "</button>").join("") + "</span>" +
@@ -618,10 +637,11 @@
         (repBusy || warnMsg || copyMsg ? '<div class="td-note' + (repBusy ? "" : warnMsg ? " warn" : " ok") + '" role="status">' + (repBusy ? '<i class="td-spin" aria-hidden="true"></i><span>' + esc("Reading the rest of " + repBusy + "'s numbers for the report…") + "</span>" : warnMsg ? "<span>" + esc(warnMsg) + '</span><button type="button" data-warnx aria-label="Close">✕</button>' : "<span>✓ " + esc(copyMsg) + "</span>") + "</div>" : "") + "</div>" +
       '<div class="td-top"><span class="tm-dot"></span><h3>' + esc(t.name) + '</h3><span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + " · " + esc(PERIODS.find((x) => x[0] === period)[1]) + " (" + dd(r.from) + " – " + dd(r.to) + ") · Esc goes back</span>" + "</div>" +
       '<div class="td-panes" role="tablist" aria-label="Parts of this page">' + PANES.map(([k, l]) => { const n = { tasks: t.tasks.length, clients: t.projects.length, people: seePeople ? t.people.length : 0 }[k];
-        return '<button type="button" role="tab" data-pane="' + k + '" class="' + (pane === k ? "on" : "") + '" aria-selected="' + (pane === k) + '">' + esc(l) + (n ? " <span>" + n + "</span>" : "") + (k === "tasks" && lateOpen.length ? ' <em title="Late and still open">' + lateOpen.length + " late</em>" : "") + "</button>"; }).join("") + "</div>" +
-      part("over") + overHtml(t, r, { row, endOf, dd, daysLate, projOf, now, doneOk, doneLate, toDo, lateOpen, on, lastDone: pt && pt.due ? pct(pt.done, pt.due) : null, note: tips.find((x) => /not counted: only people on no team/.test(x)) }) + "</div>" +
+        return '<button type="button" role="tab" data-pane="' + k + '" class="' + (pane === k ? "on" : "") + '" aria-selected="' + (pane === k) + '">' + esc(l) + (n ? " <span>" + n + "</span>" : "") + (k === "tasks" && lateAll.length ? ' <em title="Late and still open">' + lateAll.length + " late</em>" : "") + "</button>"; }).join("") + "</div>" +
+      part("over") + overHtml(t, r, { row, endOf, dd, daysLate, projOf, now, doneOk, doneLate, toDo, lateOpen, lateAll, on, lastDone: pt && pt.due ? pct(pt.done, pt.due) : null, note: tips.find((x) => /not counted: only people on no team/.test(x)) }) + "</div>" +
       part("tasks") + tkBar + sec("ontime", "Done late", "why on time is " + (t.done ? on + "%" : "—") + ": finished after the due week (Friday)", F(doneLate), tkNone("None - every finished task was on time.")) +
-      sec("late", "Late, still open", "past the due week and not done", F(lateOpen), tkNone("Nothing overdue.")) +
+      sec("late", "Late, still open", period === "week" ? "last week's tasks that are not done; this week's are late only after Friday" : "past the due week and not done", F(lateAll), tkNone("Nothing overdue.")) +
+      filesSec(F(miss)) +
       sec("todo", "Still to do", "due later in this period", F(toDo), tkNone("Nothing else due."), !tkOn && doneLate.length + lateOpen.length > 0) +
       sec("done", "Done on time", "", F(doneOk), tkNone("Nothing finished yet."), !tkOn) + "</div>" +
       part("clients") + (t.projects.length ? clientTable() : '<p class="ip-meta">No clients on this team yet. Add them with Edit teams.</p>') + "</div>" +
@@ -1392,7 +1412,7 @@
     const today = new Date(h.now).toDateString(), open = h.toDo.concat(h.lateOpen), dToday = h.toDo.filter((x) => x.due && new Date(x.due).toDateString() === today), noEst = open.filter((x) => !x.est), alone = open.filter((x) => !x.who.length);
     const avg = h.doneLate.length ? Math.round((h.doneLate.reduce((a, x) => a + h.daysLate(x), 0) / h.doneLate.length) * 10) / 10 : 0;
     const act = (key, tone, list, title, sub) => (!list.length ? "" : btn(key, "ov-act " + tone, "List these tasks", '<b class="n">' + list.length + "</b><span><b>" + title + "</b><small>" + sub + "</small></span>" + faces(list)));
-    const acts = [act("w:late", "late", h.lateOpen, "late and still open", "finish or re-date these first"), act("w:today", "open", dToday, "due today, still open", hrs(dToday.reduce((a, x) => a + (x.est || 0), 0)) + " estimated"),
+    const acts = [act("w:late", "late", h.lateAll, "late and still open", "finish or re-date these first"), act("w:today", "open", dToday, "due today, still open", hrs(dToday.reduce((a, x) => a + (x.est || 0), 0)) + " estimated"),
       act("w:dl", "dl", h.doneLate, "finished after their week", avg + (avg === 1 ? " day" : " days") + " late on average"), act("w:est", "dl", noEst, "without an estimate", "add one to plan the week"),
       act("f:", "dl", g.miss, "without a File link", "finished: add the link"), act("w:alone", "dl", alone, "with no one assigned", "pick who does it")].filter(Boolean);
     const work = '<h4 class="ov-t">What to work on</h4>' + (acts.length ? '<div class="ov-acts">' + acts.join("") + "</div>" : '<p class="ov-fine">✓ Everything due so far is done, on time and with its File link.</p>') + (h.note ? '<p class="ip-meta">' + esc(h.note) + "</p>" : "");
@@ -1410,7 +1430,7 @@
     const st = '<div class="ov-box"><div class="ov-h"><h4>By status</h4></div><div class="ov-st">' + g.status.map(([s, l]) => btn("s:" + s, "ov-chip", s + ": " + say(l), '<i class="' + kind(l.find((x) => !x.done) || l[0]) + '"></i>' + esc(s) + " <b>" + l.length + "</b>")).join("") + "</div>" +
       (g.miss.length && seePeople ? '<div class="ov-h ov-h2"><h4>No File link, per person</h4><span class="ip-meta">missing of finished</span></div><div class="ov-st">' + g.file.map((f) => btn("f:" + f.uid, "ov-chip", who(f.uid) + ": " + f.miss.length + " of " + f.n + " finished tasks have no link in File", pic(f.uid, who(f.uid)) + esc(who(f.uid)) + " <b>" + f.miss.length + "</b>/" + f.n)).join("") + "</div>" : "") + "</div>";
     const find = (l, k, f) => { const x = l.find((y) => k + (y.uid || y[0]) === glance); return x ? f(x) : null; };
-    const picked = ({ "w:late": ["Late and still open", h.lateOpen], "w:today": ["Due today, not done yet", dToday], "w:dl": ["Finished after their due week", h.doneLate], "w:est": ["Open without an estimate", noEst], "w:alone": ["Open with no one assigned", alone], "f:": ["Finished without a File link", g.miss] })[glance] ||
+    const picked = ({ "w:late": ["Late and still open", h.lateAll], "w:today": ["Due today, not done yet", dToday], "w:dl": ["Finished after their due week", h.doneLate], "w:est": ["Open without an estimate", noEst], "w:alone": ["Open with no one assigned", alone], "f:": ["Finished without a File link", g.miss] })[glance] ||
       (glance[0] === "d" ? find(g.days, "d:", (d) => [(g.weekly ? "Week of " : "Due ") + h.dd(d[0]), d[1]]) : glance[0] === "s" ? find(g.status, "s:", (s) => ["Status: " + s[0], s[1]]) : glance[0] === "f" ? find(g.file, "f:", (f) => [who(f.uid) + " · finished without a File link", f.miss]) : null);
     const list = picked ? '<div class="ov-box ov-list" role="status">' + go('data-glance="' + esc(glance) + '"', "ov-x", "Close this list", "✕ Close") + roKit(h).grp(esc(picked[0]), picked[1], "No tasks.", false, glance[0] === "f" ? "file" : /^w:(late|dl)$/.test(glance) ? "time" : "") + "</div>" : "";
     // the list opens right under what was clicked
@@ -1551,7 +1571,7 @@
     const keep = document.activeElement && host.contains(document.activeElement) && document.activeElement.dataset.k ? { i: document.activeElement.dataset.i, k: document.activeElement.dataset.k, s: document.activeElement.selectionStart } : null;
     const has = !edit && teams && teams.length;
     let h = '<div class="tm-hd"><div><h2>Teams</h2><p>Weeks run Monday to Friday' + (teams && teams.length ? " · " + (shared.source === "hub" ? "teams set for everyone" + (shared.by ? " by " + esc(shared.by) : "") : "teams kept in this browser") : "") + '</p></div><span class="sp"></span>' +
-      (has ? '<div class="tm-sync' + (busy ? " busy" : "") + '"><i aria-hidden="true"></i><span role="status">' + (busy ? (data && data.at ? "Numbers from " + ago(data.at) : "Reading ClickUp…") : data && data.at ? "Updated " + ago(data.at) : "Not read yet") + "</span>" + (data && data.trackedAt ? '<span class="ip-meta" title="ClickUp shows other people\'s time only to its admins, so it comes from ' + esc(data.trackedBy || "an admin") + '\'s computer through the Team hub">· tracked time ' + ago(data.trackedAt) + "</span>" : "") +
+      (has ? '<div class="tm-sync' + (busy ? " busy" : "") + '"><i aria-hidden="true"></i><span role="status">' + (busy ? (data && data.at ? "Numbers from " + ago(data.at) : "Reading ClickUp…") : data && data.at ? (failed ? "Numbers from " : "Updated ") + ago(data.at) : "Not read yet") + "</span>" + (failed && !busy ? '<span class="c-bad" title="' + esc(failed) + '">· last refresh failed, trying again in 2 min</span>' : "") + (data && data.trackedAt ? '<span class="ip-meta" title="ClickUp shows other people\'s time only to its admins, so it comes from ' + esc(data.trackedBy || "an admin") + '\'s computer through the Team hub">· tracked time ' + ago(data.trackedAt) + "</span>" : "") +
         '<label class="tm-every" title="While this tab is open. Auto picks the pace itself (now every ' + Math.round(everyMs("auto", readMs) / 60000) + ' min): 10 minutes or more, longer when ClickUp answers slowly, so its request limit is left for your own work. 2 min, 10 min and 1 hour stay fixed. Refresh always reads at once.">Update every <select data-every>' +
         [["auto", "Auto"], ["2", "2 min"], ["10", "10 min"], ["60", "1 hour"]].map(([v, l]) => '<option value="' + v + '"' + (v === every ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" +
         '<button type="button" class="ip-btn tm-ref' + (busy ? " busy" : Date.now() - freshAt < 4000 ? " ok" : "") + '" data-refresh' + (busy ? ' disabled aria-busy="true"' : "") + ' title="Read the teams\' tasks and tracked time from ClickUp again">' + (busy ? '<i class="tm-spin" aria-hidden="true"></i>Refreshing…' : Date.now() - freshAt < 4000 ? "✓ Updated" : "↻ Refresh") + "</button></div>" : "") +
@@ -1574,7 +1594,7 @@
   // A tile on the team page: open its section and bring it into view.
   // The team page shows one part at a time; a jump opens the part it goes to.
   const PANES = [["over", "Overview"], ["tasks", "Tasks"], ["clients", "Clients"], ["people", "People"], ["traffic", "Search & traffic"]];
-  const PANE_OF = { late: "tasks", ontime: "tasks", todo: "tasks", done: "tasks", proj: "clients", projpanel: "clients", person: "people", people: "people", personpanel: "people" };
+  const PANE_OF = { late: "tasks", files: "tasks", ontime: "tasks", todo: "tasks", done: "tasks", proj: "clients", projpanel: "clients", person: "people", people: "people", personpanel: "people" };
   function jumpTo(k) {
     if (PANE_OF[k] && host.querySelector("#td-" + k)) { pFilter = cFilter = "all"; tkQ = tkC = tkP = ""; pane = PANE_OF[k]; paint(); }
     const el = host.querySelector("#td-" + k);
@@ -1591,7 +1611,7 @@
     detail = { tid };
     if (!smSites.length) chrome.storage.local.get(["siteMonitorConfig", "teamBaseline", "teamHistory"]).then((g) => { smSites = (g.siteMonitorConfig && g.siteMonitorConfig.sites) || []; baseline = g.teamBaseline || {}; hist = g.teamHistory || {}; if (detail) paint(); });
     paint();
-    const id = { late: "td-late", proj: "td-proj", person: "td-people", ontime: "td-ontime", todo: "td-todo", personpanel: "td-personpanel", projpanel: "td-projpanel" }[kind];
+    const id = { late: "td-late", files: "td-files", proj: "td-proj", person: "td-people", ontime: "td-ontime", todo: "td-todo", personpanel: "td-personpanel", projpanel: "td-projpanel" }[kind];
     const sec = id && host.querySelector("#" + id + " details"); if (sec) sec.open = true;
     const el = (id && host.querySelector("#" + id)) || host.querySelector(".td");
     if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -1925,6 +1945,9 @@
   #insTeamView .td-sec details[open] > summary::before { content: "▾"; }
   #insTeamView .td-n { font-size: 11px; font-weight: 700; background: var(--bg2, rgba(0,0,0,.06)); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
   #insTeamView .td-list { border: 1px solid var(--border); border-radius: 10px; margin-top: 6px; max-height: 420px; overflow: auto; }
+  #insTeamView .td-sec { scroll-margin-top: 130px; }
+  #insTeamView .tm-stats > .tm-stw { grid-column: 1 / -1; border-right: 0 !important; }
+  #insTeamView .td-fh { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--tc) 6%, var(--card)); } #insTeamView .td-fh:first-child { border-top: 0; } #insTeamView .td-fh b { font-weight: 600; font-size: 13px; }
   #insTeamView .td-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 1px; padding: 7px 12px; border-top: 1px solid var(--border); align-items: baseline; }
   #insTeamView .td-row:first-child { border-top: 0; }
   #insTeamView .td-rolist { padding: 0 10px; }

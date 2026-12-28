@@ -350,5 +350,5 @@
     chrome.downloads.showDefaultFolder();
     return dl == null ? "not-downloaded" : "moved";
   }
-  window.PcmRenderCheck = { open, download, docxBlob, showFile };
+  window.PcmRenderCheck = { fillAi, aiSession, readJob, open, download, docxBlob, showFile };
 })();

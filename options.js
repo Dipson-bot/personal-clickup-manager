@@ -3404,15 +3404,22 @@ function renderClickupSettings(cu) {
       const link = $("cuAutoExtraName");
       link.textContent = extra.name;
       const stEl = $("cuAutoExtraStatus");
-      if (stEl) { stEl.textContent = extra.status || ""; stEl.hidden = !extra.status; }
+      if (stEl) { stEl.textContent = extra.old ? "last week's" : extra.status || ""; stEl.title = extra.old ? "This week's isn't in ClickUp yet: Start tracking makes it, or it's made by itself in a few minutes" : ""; stEl.hidden = !stEl.textContent; }
       // Dates not Monday to Friday: one click sets them.
       let fx = $("cuAutoExtraFix");
       if (!fx && link.parentNode) { fx = document.createElement("button"); fx.type = "button"; fx.id = "cuAutoExtraFix"; fx.className = "link-btn"; fx.style.cssText = "margin-left:6px;color:var(--amber,#d97706);font-weight:600;background:none;border:0;cursor:pointer;font-size:12px;padding:0;"; (stEl || link).after(fx); }
       if (fx) {
-        fx.hidden = !extra.datesFix;
+        fx.hidden = !extra.datesFix && !extra.twin;
         fx.textContent = extra.datesFix ? "\u26A0 Fix dates (" + extra.datesFix + ")" : "";
         fx.title = "This Extra Task isn't Monday to Friday of one week - set it to " + (extra.datesFix || "") + " in ClickUp";
         fx.onclick = async () => { fx.disabled = true; fx.textContent = "Fixing\u2026"; const r = await send({ type: "EXTRA_FIX_DATES" }, 20000).catch(() => null); fx.disabled = false; fx.textContent = r && r.ok ? "\u2713 Dates fixed" : "Couldn't fix: " + ((r && r.error) || "no reply"); };
+      }
+      if (fx && extra.twin) {
+        const tw = extra.twin;
+        fx.textContent = "\u26A0 Two this week: " + (tw.drop ? "Keep one" : "Open both");
+        fx.title = tw.drop ? "Moves the time tracked on the one made here to ClickUp's, then deletes the one made here" : "Open both in ClickUp and delete the one you don't need";
+        fx.onclick = tw.drop ? async () => { fx.disabled = true; fx.textContent = "Moving the time\u2026"; const r = await send({ type: "EXTRA_KEEP_ONE" }, 60000).catch(() => null); fx.disabled = false; fx.textContent = r && r.ok ? "\u2713 One left" : "Couldn't: " + ((r && r.error) || "no reply"); }
+          : () => { window.open(extra.url, "_blank", "noopener"); window.open(tw.url, "_blank", "noopener"); };
       }
       if (extra.url) {
         link.href = extra.url;
@@ -6767,6 +6774,18 @@ function cuSearchMatches(t, key) { return !key || cuSearchHaystack(t).includes(k
 let cuDoneRowsOpt = null;   // null = never loaded, [] = loaded and empty
 let cuDoneSearchOpt = "";
 let cuDoneDays = 60;
+let cuDoneFltr = {}; // { client, when, show, sort }: forgotten on reload, like the search, so it never hides tasks later
+function cuDoneFilter(rows, f, now) {
+  const d = new Date(now); d.setHours(0, 0, 0, 0);
+  const today = d.getTime(), mon = new Date(d); mon.setDate(d.getDate() - (d.getDay() + 6) % 7); // the week starts on Monday
+  const last = new Date(mon); last.setDate(mon.getDate() - 7);
+  const from = f.when === "today" ? today : f.when === "week" ? mon.getTime() : f.when === "lastweek" ? last.getTime() : f.when === "30" ? now - 30 * 86400000 : 0;
+  const to = f.when === "lastweek" ? mon.getTime() : Infinity, at = (t) => Number(t.doneAt) || 0, trk = (t) => Number(t.spentMs) || 0, est = (t) => Number(t.estimateMs) || 0;
+  const out = rows.filter((t) => (!f.client || (t.client || "(no client)") === f.client) && at(t) >= from && at(t) < to
+    && (f.show === "over" ? est(t) > 0 && trk(t) > est(t) : f.show === "noest" ? !est(t) : f.show === "notrk" ? !trk(t) : true));
+  const by = { old: (a, b) => at(a) - at(b), client: (a, b) => (a.client ? 0 : 1) - (b.client ? 0 : 1) || String(a.client).localeCompare(String(b.client)) || at(b) - at(a), trk: (a, b) => trk(b) - trk(a) || at(b) - at(a) }[f.sort];
+  return out.sort(by || ((a, b) => at(b) - at(a)));
+}
 // What the card is waiting for, so it never just looks empty: "loading" (asking
 // the background), "nosync" (no ClickUp data has arrived yet), "ok", "error".
 let cuDoneState = "loading";
@@ -6808,11 +6827,21 @@ function renderDoneHistory() {
   makeListResizable(list, "done"); // the same show-all / drag bar as the task table
   const rows = Array.isArray(cuDoneRowsOpt) ? cuDoneRowsOpt : [];
   const key = cuSearchKey(cuDoneSearchOpt);
-  const shown = key ? rows.filter((t) => cuSearchMatches(t, key)) : rows;
+  const sel = document.querySelector('#dashDoneFilters [data-df="client"]');
+  if (sel) {
+    const n = new Map();
+    for (const t of rows) { const c = t.client || "(no client)"; n.set(c, (n.get(c) || 0) + 1); }
+    if (cuDoneFltr.client && !n.has(cuDoneFltr.client)) cuDoneFltr.client = "";
+    sel.replaceChildren(new Option("All", ""), ...[...n].sort((a, b) => a[0].localeCompare(b[0])).map(([c, k]) => new Option(c + " (" + k + ")", c)));
+    sel.value = cuDoneFltr.client || "";
+  }
+  const narrowed = !!(key || cuDoneFltr.client || cuDoneFltr.when || cuDoneFltr.show);
+  if ($("dashDoneReset")) $("dashDoneReset").hidden = !(narrowed || cuDoneFltr.sort);
+  const shown = cuDoneFilter(key ? rows.filter((t) => cuSearchMatches(t, key)) : rows, cuDoneFltr, Date.now());
   if (sub) {
     sub.textContent = !rows.length
       ? (cuDoneState === "loading" ? "loading…" : cuDoneState === "nosync" ? "waiting for ClickUp…" : cuDoneState === "error" ? "loading…" : "nothing saved yet")
-      : key
+      : narrowed
         ? shown.length + " of " + rows.length + " match"
         : rows.length + (rows.length === 1 ? " task" : " tasks") + ", last " + cuDoneDays + " days";
   }
@@ -6821,7 +6850,7 @@ function renderDoneHistory() {
     const e = document.createElement("div");
     e.className = "dash-empty";
     e.textContent = rows.length
-      ? "No completed task matches “" + cuDoneSearchOpt.trim() + "”."
+      ? (key ? "No completed task matches “" + cuDoneSearchOpt.trim() + "”" + (cuDoneFltr.client || cuDoneFltr.when || cuDoneFltr.show ? " with these filters." : ".") : "No completed task matches these filters.")
       : cuDoneState === "loading"
         ? "Loading the completed tasks…"
         : cuDoneState === "nosync"
@@ -7055,13 +7084,22 @@ async function dashWnPlan() {
   box.querySelector('[data-wnp="hide"]').onclick = async () => { await chrome.storage.local.set({ wnPlanHid: start }); dashWnPlan(); };
 }
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.wnPlan && !(ch.wnPlan.newValue && ch.wnPlan.newValue.busy)) dashWnPlan(); });
+// Every ClickUp task of mine this page knows, freshest lists first (to tell which sheet rows were sent).
+function cuKnownTasks(st) {
+  const out = new Map(), add = (l) => { for (const t of l || []) if (t && t.id != null && !out.has(String(t.id))) out.set(String(t.id), t); };
+  for (const b of [st, st.todayFilter, st.tomorrow, st.thisWeek, st.nextWeek, st.custom]) add(b && b.tasks);
+  for (const d of (st.weekly && st.weekly.perDay) || []) add(d && d.tasks);
+  add(insCache && insCache.data);
+  return [...out.values()];
+}
 async function dashWnUnsent(st, force) {
   const box = $("dashWnUnsent"); if (!box || !window.PcmTaskPanel || !window.PcmTaskPanel.wnUnsent) return;
   const rows = [].concat(st.tasks || [], st.deadlineTasks || [], st.trackedTasks || [], ...(((st.weekly && st.weekly.perDay) || []).map((d) => d.tasks || [])));
   const clients = [...new Set(rows.map((t) => String((t && t.client) || "").trim()).filter((c) => c && !/^(extra tasks?|daily tracking)$/i.test(c.replace(/^[^a-z0-9]+/i, ""))))].sort();
   const key = clients.join("|");
   const show = (c) => {
-    const list = ((c && c.rows) || []).filter((r) => !(window.PcmWnNext && window.PcmWnNext.lists(r.url, r.n))); // listed under Not in ClickUp yet already
+    const all = (c && c.rows) || [], sent = window.PcmWnSync.cuTwins(all, cuKnownTasks(st));
+    const list = all.filter((r) => !sent.has(r) && !(window.PcmWnNext && window.PcmWnNext.lists(r.url, r.n))); // listed under Not in ClickUp yet already
     box.hidden = !list.length; if (!list.length) { box.innerHTML = ""; return; }
     box.innerHTML = "<b>⚠ " + list.length + " What's Next task" + (list.length === 1 ? "" : "s") + " for you " + (list.length === 1 ? "isn't" : "aren't") + " in ClickUp yet</b>"
       + ' <span class="hint">- in the sheet but never sent, so ' + (list.length === 1 ? "it shows" : "they show") + " nowhere here. Send " + (list.length === 1 ? "it" : "them") + " from the tab (Send?) or ask whoever plans the week.</span>"
@@ -7369,7 +7407,7 @@ function renderClickupPreviewBody(st) {
   // (#dashTasks); the Today card keeps just the numbers and bars.
   const lists = $("dashTasks") || box;
   // My What's Next rows for these dates that aren't in ClickUp yet (wn-next.js).
-  if (window.PcmWnNext) window.PcmWnNext.paint({ range: cuViewRange(st, cuFilter) || (cuFilter.dueNextWeek || cuFilter.dueWeek ? (() => { const w = cuWeekOf(Date.now() + (cuFilter.dueNextWeek ? 7 * 864e5 : 0)); return { fromTs: w.start, toTs: w.end + 864e5 - 1 }; })() : null), basis: cuBasis(cuFilter), clients: clientsSel, search: cuSearchOpt });
+  if (window.PcmWnNext) window.PcmWnNext.paint({ range: cuViewRange(st, cuFilter) || (cuFilter.dueNextWeek || cuFilter.dueWeek ? (() => { const w = cuWeekOf(Date.now() + (cuFilter.dueNextWeek ? 7 * 864e5 : 0)); return { fromTs: w.start, toTs: w.end + 864e5 - 1 }; })() : null), basis: cuBasis(cuFilter), clients: clientsSel, search: cuSearchOpt, tasks: cuKnownTasks(st) });
   cuSetupDragOpt(lists); // one-time delegated drag wiring (self-guarded)
   cuWireListToWeek(lists); // rows can be dropped on a day of This week by day
   {
@@ -9754,6 +9792,10 @@ function renderSlackTab() {
     sq.oninput = function () { slackF.sq = sq.value; renderSlackTab(); };
     box.querySelectorAll("[data-st]").forEach(function (b) { b.onclick = function () { slackF.side = b.getAttribute("data-st"); slackF.client = ""; slackF.chan = ""; try { localStorage.setItem("skSide", slackF.side); } catch (e) {} renderSlackTab(); }; });
   }
+  // Followed ones whose message has left the list (old, or done days ago): still followed, so still shown under Following.
+  all = all.concat(rankyFollowList.filter(function (f) { return !all.some(function (x) { return x.k === f.k; }); }).map(function (f) {
+    return { k: f.k, gone: true, doneAt: f.at || 1, at: Math.round(Number(f.ts) * 1000), kind: /^D/.test(f.cid || "") || /,/.test(f.channel || "") ? "dm" : "channel", channel: f.channel, client: f.client, whoName: f.by, text: f.text, link: f.link };
+  }));
   var following = function (x) { return rankyFollowList.some(function (y) { return y.k === x.k; }); };
   n.follow = all.filter(following).length;
   var VIEWS = [["open", "📥", "All open", n.open], ["you", "@", "Tagged you", n.you], ["dm", "✉", "DMs", n.dm], ["chan", "📣", "@channel / @here", n.chan], ["pinned", "📌", "Pinned", n.pinned], ["follow", "🐾", "Following", n.follow], ["done", "✓", "Done / answered", n.done]];
@@ -9762,6 +9804,7 @@ function renderSlackTab() {
   box.querySelectorAll("[data-st]").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-st") === slackF.side); });
   var qq = slackF.q.trim().toLowerCase();
   var inView = function (x) {
+    if (x.gone && slackF.kind !== "follow") return false;
     if (slackF.kind === "done" ? isOpen(x) : slackF.kind === "follow" || slackF.kind === "pinned" ? false : !isOpen(x)) return false;
     if (slackF.kind === "you" && x.kind !== "you") return false;
     if (slackF.kind === "chan" && x.kind !== "channel") return false;
@@ -9836,9 +9879,9 @@ function renderSlackTab() {
       (x.repliedText ? '<div class="sk-mine">↳ You: ' + escapeHtml(x.repliedText) + "</div>" : "") +
       '<div class="sk-acts">' + (x.link ? '<a class="sk-a" href="' + escapeHtml(x.link) + '" target="_blank" rel="noopener">Open in Slack ↗</a>' : "") +
       (open ? '<button type="button" class="sk-a" data-do="reply">Reply</button>' : "") +
-      '<button type="button" class="sk-a" data-do="pin">' + (x.pinnedAt ? "Unpin" : "Pin") + "</button>" +
+      (x.gone ? "" : '<button type="button" class="sk-a" data-do="pin">' + (x.pinnedAt ? "Unpin" : "Pin") + "</button>") +
       (function () { var f = rankyFollowList.find(function (y) { return y.k === x.k; }); return '<button type="button" class="sk-a' + (f ? " on" : "") + '" data-do="follow" title="' + (f ? "Ranky is keeping notes on replies and updates about this message - click to stop" : "Ranky keeps notes on replies and updates about this message and tells you when one comes in") + '">' + (f ? "🐾 Following" : "🐾 Follow") + "</button>"; })() +
-      '<button type="button" class="sk-a" data-do="' + (open ? "done" : "undo") + '">' + (open ? "Mark done" : "Back to open") + "</button></div>" +
+      (x.gone ? "" : '<button type="button" class="sk-a" data-do="' + (open ? "done" : "undo") + '">' + (open ? "Mark done" : "Back to open") + "</button>") + "</div>" +
       (function () { // Ranky's notes on a followed message: newest first, a few, the rest folded
         var f = rankyFollowList.find(function (y) { return y.k === x.k; });
         if (!f) return "";
@@ -9884,7 +9927,7 @@ function renderSlackTab() {
         b.disabled = true;
         var m = d === "pin" ? { type: "SLACK_MENTION_PIN", k: k, on: !row.classList.contains("pinned") } : d === "follow" ? { type: "SLACK_FOLLOW", k: k, on: !b.classList.contains("on") } : { type: "SLACK_MENTION_DONE", k: k, undo: d === "undo" };
         if (d === "follow") b.textContent = b.classList.contains("on") ? "Stopping…" : "Following…";
-        send(m).then(function (r) { if (r && r.ok === false) { b.disabled = false; b.textContent = "🐾 Follow"; b.title = r.error || ""; alert(r.error || "Couldn't follow it."); } }).catch(function () { b.disabled = false; });
+        send(m).then(function (r) { if (r && r.ok === false) { b.disabled = false; b.textContent = "🐾 Follow"; b.title = r.error || ""; if (r.full) { slackF.kind = "follow"; slackF.client = slackF.chan = slackF.q = ""; var q0 = document.querySelector("#slackWait .sk-q"); if (q0) q0.value = ""; renderSlackTab(); } alert(r.error || "Couldn't follow it."); } }).catch(function () { b.disabled = false; });
       };
     });
     var sendBtn = row.querySelector(".sk-send");
@@ -11403,7 +11446,7 @@ function renderSiteMonitorStatus(cfg) {
       cell.onclick = (e) => {
         if (e.target.closest("a") || !window.PcmSiteDetail) return;
         const c = smCtx.get(url);
-        if (c) window.PcmSiteDetail.open({ ...c, onCheck: () => { const b = r.querySelector(".sm-check[data-sm-url]"); if (b) b.click(); } });
+        if (c) window.PcmSiteDetail.open(c);
       };
     });
     el.querySelectorAll("[data-sm-f]").forEach((b) => { b.onclick = () => fSave({ show: b.dataset.smF === fShow ? "" : b.dataset.smF }); });
@@ -11997,7 +12040,7 @@ function clSetSub(s) {
 }
 document.querySelectorAll("#clSubNav [data-clsub]").forEach((b) => { b.onclick = () => { clSetSub(b.dataset.clsub); history.replaceState(null, "", "#files" + (clSub === "reports" ? "/reports" : "")); }; });
 // General and ClickUp setup have their own tabs: each part carries data-set, the open one is remembered.
-const setSub = { general: "app", clickup: "conn" };
+const setSub = { general: "app", clickup: "conn", admin: "release" };
 try { const v = JSON.parse(localStorage.getItem("setSub") || "{}"); for (const k in setSub) if (document.querySelector('[data-setgo="' + k + ":" + v[k] + '"]')) setSub[k] = v[k]; } catch (e) {}
 function setSetSub(panel, sub) {
   if (sub) { setSub[panel] = sub; try { localStorage.setItem("setSub", JSON.stringify(setSub)); } catch (e) {} }
@@ -12009,8 +12052,10 @@ function setSetSub(panel, sub) {
 }
 // Opens the tab a setting sits in (Ctrl+K, "Show me where", links to a card).
 window.pcmShowSetting = (el) => {
-  const p = el && el.closest(".panel.setp"), part = p && el.closest(".set-grid[data-set]");
-  if (part && part.dataset.set !== setSub[p.dataset.panel]) setSetSub(p.dataset.panel, part.dataset.set);
+  const p = el && el.closest(".panel.setp"), now = p && setSub[p.dataset.panel];
+  // every part around it ("day reminders tasks" holds the tabs' own parts): the first tab they all have in common
+  let tabs = null; for (let x = el; x && x !== p; x = x.parentElement) if (p && x.dataset.set) { const s = x.dataset.set.split(" "); tabs = tabs ? tabs.filter((k) => s.includes(k)) : s; }
+  if (tabs && tabs.length && !tabs.includes(now)) setSetSub(p.dataset.panel, tabs[0]);
 };
 document.querySelectorAll("[data-setgo]").forEach((b) => { b.onclick = () => { const [p, k] = b.dataset.setgo.split(":"); setSetSub(p, k); showOptTab(p); window.scrollTo({ top: 0 }); }; });
 function showOptTab(name) {
@@ -12035,7 +12080,7 @@ function showOptTab(name) {
   document.querySelectorAll("#sideNav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === lit));
   document.querySelectorAll(".pg-subnav [data-goto]").forEach((b) => { const on = b.dataset.goto === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
   document.querySelectorAll(".panel[data-panel]").forEach((p) => p.classList.toggle("on", p.dataset.panel === name));
-  setSetSub("general"); setSetSub("clickup");
+  setSetSub("general"); setSetSub("clickup"); setSetSub("admin");
   try { window.PcmStudio && window.PcmStudio.refresh(); } catch (e) {} // the top bar's title (General › Bulk edit keeps General lit)
   try { renderDashStrip(); } catch (e) {}
   if (name === "insights") { try { renderInsights(); } catch (e) {} }
@@ -12151,6 +12196,15 @@ if ($("dashDoneSearch")) {
     inp.value = "";
     cuDoneSearchOpt = "";
     clearTimeout(t);
+    renderDoneHistory();
+  };
+}
+if ($("dashDoneFilters")) {
+  const box = $("dashDoneFilters");
+  box.onchange = (e) => { const k = e.target.dataset.df; if (k) { cuDoneFltr[k] = e.target.value; renderDoneHistory(); } };
+  $("dashDoneReset").onclick = () => {
+    cuDoneFltr = {}; cuDoneSearchOpt = ""; $("dashDoneSearch").value = "";
+    box.querySelectorAll("select").forEach((s) => { s.value = ""; });
     renderDoneHistory();
   };
 }
@@ -12505,7 +12559,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "frame-esc.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "lib-audit.js", "site-audit.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png", "icons/install-more-info.png", "icons/install-run-anyway.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -13152,15 +13206,23 @@ if ($("showAgentRouter")) $("showAgentRouter").onchange = async () => {
 };
 
 // ---- Admin: update notifications (update-policy.json in the repo) ----
+let admHoldMs = 0; // "Don't notify before"
+function admPolHoldSet(ms) {
+  admHoldMs = Number(ms) || 0;
+  if ($("admPolHold")) $("admPolHold").textContent = admHoldMs ? new Date(admHoldMs).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "No date";
+}
+if ($("admPolHold")) $("admPolHold").onclick = (e) => {
+  e.preventDefault();
+  const t = admHoldMs ? new Date(admHoldMs) : null;
+  window.PcmCalendar.pick($("admPolHold"), { value: admHoldMs, canClear: true, what: "date", time: true, timeValue: t ? String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0") : "09:00",
+    onPick: (ms, hhmm) => { if (!ms) return admPolHoldSet(0); const [h, m] = String(hhmm || "09:00").split(":").map(Number); admPolHoldSet(new Date(ms).setHours(h, m, 0, 0)); }, onClose: () => {} });
+};
 function admPolFill(p) {
   if (!p) return;
   if ($("admPolRemind")) $("admPolRemind").value = p.remindEveryHours;
   if ($("admPolAuto")) $("admPolAuto").value = p.autoInstallAfterHours != null ? p.autoInstallAfterHours : 1;
   if ($("admPolImportant")) $("admPolImportant").checked = !!p.important;
-  if ($("admPolHold")) {
-    const d = p.holdUntil ? new Date(p.holdUntil) : null;
-    $("admPolHold").value = d ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
-  }
+  admPolHoldSet(p.holdUntil);
   const st = $("admPolState");
   if (st) {
     const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -13175,12 +13237,11 @@ async function admPolLoad() {
   try { const r = await send({ type: "ADMIN_POLICY_GET" }, 20000); if (r && r.ok) admPolFill(r.policy); } catch (e) {}
 }
 function admPolRead() {
-  const hold = $("admPolHold") && $("admPolHold").value ? new Date($("admPolHold").value).getTime() : 0;
   return {
     remindEveryHours: Number($("admPolRemind").value) || 24,
     autoInstallAfterHours: $("admPolAuto") && $("admPolAuto").value !== "" ? Math.max(0, Math.min(168, Number($("admPolAuto").value) || 0)) : 1,
     important: !!$("admPolImportant").checked,
-    holdUntil: hold > Date.now() ? hold : 0,
+    holdUntil: admHoldMs > Date.now() ? admHoldMs : 0,
   };
 }
 async function admPolSend(notifyNow) {
@@ -13335,12 +13396,13 @@ const admDay = (k) => new Date(k + "T12:00:00").getTime();
 function admCalPaintForm() {
   const kind = $("admCalKind").value, ev = kind === "event";
   if ($("admCalFestWrap")) $("admCalFestWrap").style.display = kind === "festival" ? "" : "none";
-  $("admCalTimeWrap").style.display = ev ? "" : "none";
+  $("admCalFromLab").textContent = ev ? "Day and time" : "Day";
   $("admCalRemWrap").style.display = ev ? "" : "none";
   $("admCalNoteWrap").style.display = ev ? "" : "none";
   $("admCalToWrap").style.display = ev || kind === "festival" ? "none" : "";
   const f = (ms) => new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" });
-  $("admCalFrom").textContent = admCalDates.from ? f(admCalDates.from) : "Pick a day…";
+  const tm = $("admCalTime").value.split(":").map(Number);
+  $("admCalFrom").textContent = admCalDates.from ? f(admCalDates.from) + (ev && tm.length > 1 ? ", " + new Date(2000, 0, 1, tm[0], tm[1]).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "") : "Pick a day…";
   $("admCalTo").textContent = admCalDates.to ? f(admCalDates.to) : "Same day";
 }
 function admCalRender() {
@@ -13405,7 +13467,7 @@ if ($("admCalCard")) {
     btn.onclick = (e) => {
       e.preventDefault();
       if (!window.PcmCalendar || typeof window.PcmCalendar.pick !== "function") return;
-      window.PcmCalendar.pick(btn, { value: admCalDates[k], canClear: k === "to", what: k === "from" ? "day" : "last day", onPick: (ms) => { admCalDates[k] = ms || 0; admCalPaintForm(); }, onClose: () => {} });
+      window.PcmCalendar.pick(btn, { value: admCalDates[k], canClear: k === "to", what: k === "from" ? "day" : "last day", time: k === "from" && $("admCalKind").value === "event", timeValue: $("admCalTime").value, onPick: (ms, hhmm) => { admCalDates[k] = ms || 0; if (hhmm) $("admCalTime").value = hhmm; admCalPaintForm(); }, onClose: () => {} });
     };
   }
   const reset = () => { admCalEdit = -1; admCalDates.from = admCalDates.to = 0; $("admCalTitle").value = ""; $("admCalNote").value = ""; $("admCalAdd").textContent = "Add & publish"; $("admCalCancel").style.display = "none"; admCalPaintForm(); };
@@ -13462,7 +13524,7 @@ const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/release
 const DESK_TAG = "desktop-v0.7.1";
 const DESK_TAG_RUST = "light-v0.7.7"; // the Rust version on Windows
 const DESK_TAG_RUST_UNIX = "light-v0.7.7"; // and on Linux: set to an older tag when a release has no file for it
-const DESK_TAG_RUST_MAC = "light-v0.7.6"; // and on Mac, the same (it then updates itself)
+const DESK_TAG_RUST_MAC = "light-v0.7.7"; // and on Mac, the same (it then updates itself)
 const DESK_TAG_MAC = "desktop-v0.7.1"; // set to an older tag when a release has no Mac files
 const RUST_FILE = { win: "ClickUp-Tracker-Light-Setup.exe", mac: "ClickUp-Tracker-Light-mac.zip", linux: "ClickUp-Tracker-Light-linux.tar.gz" };
 const rustFile = (os) => RUST_FILE[os.replace(/-.*/, "")] || "";

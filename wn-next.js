@@ -22,12 +22,14 @@
     if (ch.wnNext) { data = ch.wnNext.newValue || null; draw(); }
   });
 
-  function rowsNow() {
+  let twins = new Map(); // rows that turned out to be in ClickUp already -> the task there
+  const reread = new Map(); // client key -> when its sheet was read again because of that
+  const rowsNow = () => { const all = rowsAll(), m = W.cuTwins(all.map((x) => Object.assign(x, { client: x.c.name, task: x.r.task, start: x.r.start, due: x.r.due })), view && view.tasks); twins = m; return all.filter((x) => !m.has(x)); };
+  function rowsAll() {
     if (!view || !view.range) return [];
     const a = W.msYmd(view.range.fromTs), b = W.msYmd(view.range.toTs), inside = (d) => d >= a && d <= b, out = [], q = String(view.search || "").trim().toLowerCase();
-    const near = (x, y) => { x = W.wnKey(x).replace(/seo$/, ""); y = W.wnKey(y).replace(/seo$/, ""); return x === y || (x.length >= 6 && y.length >= 6 && (x.includes(y) || y.includes(x))); };
     for (const [key, c] of Object.entries((data && data.clients) || {})) {
-      if (view.clients.length && !view.clients.some((n) => near(n, c.name))) continue;
+      if (view.clients.length && !view.clients.some((n) => W.nearClient(n, c.name))) continue;
       for (const r of c.rows || []) {
         if (!(view.basis === "start" ? inside(r.start) : view.basis === "both" ? inside(r.start) || inside(r.due) : inside(r.due))) continue;
         if (q && !(r.task + " " + c.name + " " + r.category).toLowerCase().includes(q)) continue;
@@ -53,6 +55,14 @@
     }
     draw();
   }
+  // A row that is in ClickUp was most likely sent after the sheet was read: those sheets are read again, one by one.
+  async function catchUp() {
+    if (busy || saving.size || document.visibilityState !== "visible") return;
+    const keys = [...new Set([...twins.keys()].map((x) => x.key))].filter((k) => Date.now() - (reread.get(k) || 0) > 30 * 60000); if (!keys.length) return;
+    busy = "sent"; draw();
+    for (const k of keys) { reread.set(k, Date.now()); await send({ type: "WN_NEXT", key: k }, 150000); }
+    busy = ""; draw();
+  }
   window.addEventListener("focus", () => { if (!away || Date.now() - away.at < 4000) return; const a = away; away = null; again(a.key, a.r); });
 
   function emptyText() {
@@ -64,13 +74,14 @@
     const box = $id("dashWnNext"); if (!box || !view) return;
     if (pop || box.querySelector(".wnx-ed.dirty, .wnx-ed.saving, .est-input")) return; // what is being typed or picked is never redrawn away
     const list = rowsNow(), ahead = !!(view.range && view.range.fromTs > Date.now());
-    box.hidden = !list.length && !ahead; box.textContent = ""; if (box.hidden) return;
+    box.hidden = !list.length && !ahead && !twins.size; box.textContent = ""; if (box.hidden) return;
     const ms = list.reduce((a, x) => a + x.r.ms, 0), head = el("div", "wnx-h");
     head.append(el("b", "", list.length ? "📄 Not in ClickUp yet (" + list.length + (ms ? " · " + W.fmtEst(ms) : "") + ")" : !data || !Object.keys(data.clients || {}).length ? (busy ? "📄 What's Next tasks for these dates" : "📄 No What's Next sheet has been read yet") : "📄 Nothing waiting for you in What's Next for these dates"));
     head.append(el("span", "hint", busy === "all" ? "Reading the sheets…" + (prog ? " " + prog : "") : busy ? "Checking the sheet…" : data && data.at ? "From your What's Next sheets, read " + new Date(data.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""));
     const re = el("button", "cu-filter-btn", busy === "all" ? "Checking…" : "↻"); re.type = "button"; re.disabled = !!busy; re.title = "Read the What's Next sheets again now"; re.onclick = () => refresh(true); head.append(re); box.append(head);
     const few = (l) => l.slice(0, 3).join(", ") + (l.length > 3 ? " and " + (l.length - 3) + " more" : ""), gaps = [data && (data.miss || []).length ? "Not read this time: " + few(data.miss) + "." : "", data && (data.nolink || []).length ? "No What's Next sheet saved for: " + few(data.nolink) + "." : ""].filter(Boolean).join(" ");
     if (gaps && !busy) box.append(el("div", "hint wnx-note", gaps));
+    if (twins.size) { const n = twins.size, d = el("div", "hint wnx-note", n + (n === 1 ? " more is" : " more are") + " in ClickUp already, so " + (n === 1 ? "it isn't" : "they aren't") + " listed here."); d.title = "Don't send " + (n === 1 ? "it" : "them") + " again:\n" + [...twins.keys()].map((x) => "• " + x.c.name + ": " + x.r.task + " (row " + x.r.n + ")").join("\n"); box.append(d); }
     if (note) { const n = el("div", "hint wnx-note", note); n.setAttribute("role", "status"); box.append(n); }
     const wrap = el("div", "cu-tasklist wnx-list"); for (const x of list) wrap.append(...row(x)); if (list.length) box.append(wrap);
   }
@@ -202,13 +213,13 @@
   }
   window.PcmWnNext = {
     emptyText,
-    paint(v) { // { range: { fromTs, toTs }, basis, clients, search }
+    paint(v) { // { range: { fromTs, toTs }, basis, clients, search, tasks (what ClickUp has) }
       if (view && view.range && v.range && view.range.fromTs !== v.range.fromTs) note = "";
-      view = v; draw();
+      view = v; draw(); if (twins.size) setTimeout(catchUp, 1500);
       // Read on its own at most every 2 hours, and only while dates after today are shown.
       const stale = !data || Date.now() - (data.at || 0) > 2 * 3600000;
       if (stale && !busy && Date.now() - tried > 20 * 60000 && v.range && v.range.toTs > new Date().setHours(23, 59, 59, 999) && document.visibilityState === "visible") chrome.storage.local.get("wnNext").then((g) => { if (!g.wnNext || Date.now() - g.wnNext.at > 2 * 3600000) refresh(!!g.wnNext); });
     },
-    lists: (url, n) => rowsNow().some((x) => x.r.n === n && x.c.url.replace(/^.*\/d\//, "") === String(url).replace(/^.*\/d\//, "")),
+    lists: (url, n) => rowsAll().some((x) => x.r.n === n && x.c.url.replace(/^.*\/d\//, "") === String(url).replace(/^.*\/d\//, "")),
   };
 })();

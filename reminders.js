@@ -170,7 +170,7 @@
     .rm-dates { display: grid; gap: 5px; }
     .rm-dates[hidden] { display: none; }
     .rm-sub .rm-futsal { display: inline-flex; align-items: center; gap: 4px; margin: 0; font: inherit; color: inherit; } .rm-futsal select, .rm-futsal input { width: auto; padding: 1px 4px; font-size: 12px; }
-    .rm-dgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .rm-dgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
     .rm-dcell { font: inherit; font-size: 11.5px; padding: 5px 0; min-height: 26px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg2); color: var(--text); cursor: pointer; }
     .rm-dcell.on { border-color: var(--indigo); background: var(--indigo); color: #fff; font-weight: 700; }
     .rm-dnote { font-size: 11.5px; color: var(--muted); }
