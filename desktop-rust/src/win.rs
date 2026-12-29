@@ -7,7 +7,7 @@ mod os;
 #[cfg(not(windows))]
 #[path = "os_unix.rs"]
 mod os;
-pub use os::{at_login, base64, documents, idle_secs, local, run, set_at_login, sha256, to_bin, unbase64, window};
+pub use os::{at_login, base64, documents, downloads, idle_secs, local, run, set_at_login, sha256, to_bin, unbase64, window};
 use os::{crypt, from_local};
 
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }

@@ -1,6 +1,7 @@
-// "+ Add missed time" under the Extra task controls (dashboard, popup, side
-// panel): a meeting or extra work you forgot to track, added afterwards as a
-// time entry on the Extra task in ClickUp - like ClickUp's own "Add time".
+// Time you forgot to track, added afterwards as a time entry in ClickUp on the day
+// and times you pick - like ClickUp's own "Add time". "+ Add missed time" under the
+// Extra task controls (dashboard, popup, side panel), and "+ Add time" on any task
+// (window.PcmAddTime, used by task-panel.js).
 (() => {
   "use strict";
   const send = (msg, ms) => new Promise((ok) => {
@@ -29,9 +30,98 @@
   .amt-form button:disabled { opacity: .5; cursor: default; }
   .amt-form .amt-msg { font-size: 11.5px; color: var(--muted, #71717a); }
   .amt-form .amt-msg.err { color: var(--red, #dc2626); }
-  .amt-form .amt-msg.ok { color: var(--green, #16a34a); }`;
+  .amt-form .amt-msg.ok { color: var(--green, #16a34a); }
+  .amt-form input.amt-len { width: 96px; font-weight: 700; }
+  .amt-form .amt-day-n, .amt-form .amt-day-n2 { font-size: 11.5px; color: var(--muted, #71717a); }`;
   document.head.appendChild(css);
 
+  // A length put on a day: from the start when it was set by hand, else ending where it ended; never in the future
+  // or past midnight. Also used by builtin-tracking.js.
+  function fitTimes(len, d, from, to) {
+    if (!(len > 0) || len > 12 * 3600000 || !d) return null;
+    const last = new Date(d + "T23:59").getTime();
+    let b = from ? new Date(d + "T" + from).getTime() + len : to ? new Date(d + "T" + to).getTime() : last;
+    if (d === ymd(new Date())) b = Math.min(b, new Date().setSeconds(0, 0));
+    b = Math.min(Math.max(b, new Date(d + "T00:00").getTime() + len), last);
+    return [hm(new Date(b - len)), hm(new Date(b))];
+  }
+  window.PcmTimeFit = fitTimes;
+
+  // The form. o.taskId: the task it goes on (none = the Extra task); o.onClose, o.onDone(added).
+  function make(o) {
+      const form = document.createElement("div");
+      form.className = "amt-form";
+      const close = () => { form.remove(); if (o.onClose) o.onClose(); };
+      const end = new Date(); end.setSeconds(0, 0); end.setMinutes(Math.floor(end.getMinutes() / 5) * 5);
+      const start = new Date(end.getTime() - 30 * 60000);
+      form.innerHTML =
+        '<div class="amt-r"><label>How long</label><input type="text" class="amt-len" maxlength="12" placeholder="46m, 1h 30m" title="Type the time you worked, like 46m or 1h 30m: From and To follow by themselves" aria-label="How long"><label>on</label><input type="date" class="amt-day" aria-label="Day"><span class="amt-dur"></span><span class="amt-day-n"></span></div>' +
+        '<div class="amt-r"><label>From</label><input type="time" class="amt-from" aria-label="From"><label>to</label><input type="time" class="amt-to" aria-label="To"><span class="amt-day-n2">fills in by itself, change it only if the hour matters</span></div>' +
+        '<div class="amt-r"><label>' + (o.taskId ? "Note" : "What was it?") + '</label><input type="text" class="amt-what" maxlength="200" value="' + (o.taskId ? "" : "Meeting") + '" placeholder="' + (o.taskId ? "What you did (optional)" : "e.g. Meeting with the team") + '"></div>' +
+        '<div class="amt-r"><button type="button" class="go">Add to ClickUp</button><button type="button" class="no">Cancel</button><span class="amt-msg"></span></div>';
+      const $ = (s) => form.querySelector(s);
+      $(".amt-day").value = ymd(end); $(".amt-day").max = ymd(new Date());
+      $(".amt-from").value = hm(start); $(".amt-to").value = hm(end); $(".amt-len").value = "30m";
+      const span = () => {
+        const d = $(".amt-day").value, f = $(".amt-from").value, t = $(".amt-to").value;
+        if (!d || !f || !t) return null;
+        const a = new Date(d + "T" + f).getTime(), b = new Date(d + "T" + t).getTime();
+        return { a, b };
+      };
+      // The typed length sets the times: they end where they ended (now, for today), or start at the From you set yourself.
+      let fromSet = false;
+      const fit = () => {
+        const r = fitTimes(window.PcmDurMs($(".amt-len").value), $(".amt-day").value, fromSet && $(".amt-from").value, $(".amt-to").value);
+        if (r) { $(".amt-from").value = r[0]; $(".amt-to").value = r[1]; }
+      };
+      const onEdit = (e) => {
+        const c = e.target.classList;
+        if (c.contains("amt-from")) fromSet = true;
+        if (c.contains("amt-to")) { const s = span(); if (s && s.b > s.a) $(".amt-len").value = fmt(s.b - s.a); }
+        else if (!c.contains("amt-what") && !(c.contains("amt-from") && !$(".amt-from").value)) fit();
+        check();
+      };
+      const check = () => {
+        const s = span(), dur = $(".amt-dur"), len = window.PcmDurMs($(".amt-len").value);
+        let err = "";
+        if (!(len > 0)) err = "type how long, like 46m or 1h 30m";
+        else if (len > 12 * 3600000) err = "12 hours at most";
+        else if (!s) err = "pick a day and both times";
+        else if (!(s.b > s.a)) err = "the end must be after the start";
+        else if (s.b - s.a > 12 * 3600000) err = "12 hours at most";
+        else if (s.b > Date.now() + 60000) err = "that's still in the future";
+        dur.textContent = err || "= " + fmt(s.b - s.a);
+        dur.className = "amt-dur" + (err ? " bad" : "");
+        $(".amt-day-n").textContent = err ? "" : "counts on " + new Date(s.a).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+        $(".go").disabled = !!err;
+        return err ? null : s;
+      };
+      form.addEventListener("input", onEdit);
+      form.addEventListener("change", onEdit);
+      form.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches(".amt-len, .amt-what")) { e.preventDefault(); if (!$(".go").disabled) $(".go").click(); } });
+      check();
+      const msg = (t, k) => { const m = $(".amt-msg"); m.textContent = t; m.className = "amt-msg" + (k ? " " + k : ""); };
+      $(".no").onclick = close;
+      $(".go").onclick = async () => {
+        const s = check();
+        if (!s) return;
+        $(".go").disabled = true;
+        msg("Saving in ClickUp…");
+        const r = await send({ type: "CLICKUP_ADD_TIME", ...(o.taskId ? { taskId: o.taskId, name: o.name || "" } : {}), startMs: s.a, durationMs: s.b - s.a, description: $(".amt-what").value.trim() }, 30000);
+        if (r && r.ok) {
+          msg("Added " + fmt(s.b - s.a) + " to " + (o.taskId ? "this task" : r.taskName || "the Extra task") + " ✓" + (r.kept ? " (kept in the extension: ClickUp refused it)" : "") + " - the totals update in a moment.", "ok");
+          setTimeout(close, 3500);
+          if (o.onDone) o.onDone(s.b - s.a);
+          return;
+        }
+        $(".go").disabled = false;
+        // No answer isn't a no: it may be in ClickUp already, so don't invite a second one.
+        msg(r ? "Couldn't add it: " + (r.error || "ClickUp gave no reason") : "No answer yet. It may have been added: look at the task's time before you press Add again.", "err");
+      };
+      setTimeout(() => { if (form.isConnected) { $(".amt-len").focus(); $(".amt-len").select(); } }, 0);
+      return form;
+  }
+  window.PcmAddTime = make;
   function build(host) {
     const link = document.createElement("button");
     link.type = "button";
@@ -41,57 +131,8 @@
     let form = null;
     link.onclick = () => {
       if (form) { form.remove(); form = null; return; }
-      form = document.createElement("div");
-      form.className = "amt-form";
-      const end = new Date(); end.setSeconds(0, 0); end.setMinutes(Math.floor(end.getMinutes() / 5) * 5);
-      const start = new Date(end.getTime() - 30 * 60000);
-      form.innerHTML =
-        '<div class="amt-r"><label>What was it?</label><input type="text" class="amt-what" maxlength="200" value="Meeting" placeholder="e.g. Meeting with the team"></div>' +
-        '<div class="amt-r"><label>Day</label><input type="date" class="amt-day"><label>From</label><input type="time" class="amt-from"><label>to</label><input type="time" class="amt-to"><span class="amt-dur"></span></div>' +
-        '<div class="amt-r"><button type="button" class="go">Add to ClickUp</button><button type="button" class="no">Cancel</button><span class="amt-msg"></span></div>';
-      const $ = (s) => form.querySelector(s);
-      $(".amt-day").value = ymd(end); $(".amt-day").max = ymd(new Date());
-      $(".amt-from").value = hm(start); $(".amt-to").value = hm(end);
-      const span = () => {
-        const d = $(".amt-day").value, f = $(".amt-from").value, t = $(".amt-to").value;
-        if (!d || !f || !t) return null;
-        const a = new Date(d + "T" + f).getTime(), b = new Date(d + "T" + t).getTime();
-        return { a, b };
-      };
-      const check = () => {
-        const s = span(), dur = $(".amt-dur");
-        let err = "";
-        if (!s) err = "pick a day and both times";
-        else if (!(s.b > s.a)) err = "the end must be after the start";
-        else if (s.b - s.a > 12 * 3600000) err = "12 hours at most";
-        else if (s.b > Date.now() + 60000) err = "that's still in the future";
-        dur.textContent = err || "= " + fmt(s.b - s.a);
-        dur.className = "amt-dur" + (err ? " bad" : "");
-        $(".go").disabled = !!err;
-        return err ? null : s;
-      };
-      form.addEventListener("input", check);
-      form.addEventListener("change", check);
-      check();
-      const msg = (t, k) => { const m = $(".amt-msg"); m.textContent = t; m.className = "amt-msg" + (k ? " " + k : ""); };
-      $(".no").onclick = () => { form.remove(); form = null; };
-      $(".go").onclick = async () => {
-        const s = check();
-        if (!s) return;
-        $(".go").disabled = true;
-        msg("Adding…");
-        const r = await send({ type: "CLICKUP_ADD_TIME", startMs: s.a, durationMs: s.b - s.a, description: $(".amt-what").value.trim() }, 30000);
-        if (r && r.ok) {
-          msg("Added " + fmt(s.b - s.a) + " to " + (r.taskName || "the Extra task") + " ✓" + (r.kept ? " (kept in the extension: ClickUp refused it)" : "") + " - the totals update in a moment.", "ok");
-          setTimeout(() => { if (form) { form.remove(); form = null; } }, 3500);
-          return;
-        }
-        $(".go").disabled = false;
-        msg("Couldn't add it: " + ((r && r.error) || "no answer"), "err");
-      };
+      form = make({ onClose: () => { form = null; } });
       link.after(form);
-      $(".amt-what").focus();
-      $(".amt-what").select();
     };
     host.after(link);
   }

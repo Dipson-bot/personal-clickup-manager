@@ -532,7 +532,7 @@
       fT.title = [parNote, othTip, today].filter(Boolean).join(" · ");
       fT.classList.toggle("warn", !!parNote);
     } else if (slim()) {
-      // Slim at rest: the face and the chosen strip style (General › Floating
+      // Slim at rest: the face and the chosen strip style (General › Timer and sound › Floating
       // tracker › Strip style) - this task and today, side by side. The task's
       // name, Extra Task, Stop and Done are on hover.
       root.dataset.key = "";

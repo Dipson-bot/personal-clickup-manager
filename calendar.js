@@ -134,33 +134,9 @@
   const bsMonthLen = (y, m) => (BS_MONTHS[y - BS_START] || [])[m - 1] || 30;
 
   // ---- named days (festivals) ----
-  // What a day is, for everyone, whether or not the office closes (holidays come
-  // from the team calendar). Built in for 2083 (checked against the Nepali
-  // calendar); the team calendar file can add more years or correct a day with
-  // entries of kind "festival" ({ from, title, short, group, main }), which win.
-  // [full name, short label, group, main day (named in its box)]
-  const FESTIVALS_BUILTIN = {
-    "2026-08-28": ["Janai Purnima / Raksha Bandhan", "Janai Purnima", "", true],
-    "2026-10-11": ["Ghatasthapana (Dashain begins)", "Ghatasthapana", "Dashain", false],
-    "2026-10-17": ["Fulpati", "Fulpati", "Dashain", false],
-    "2026-10-18": ["Maha Ashtami", "Ashtami", "Dashain", false],
-    "2026-10-20": ["Maha Navami", "Navami", "Dashain", false],
-    "2026-10-21": ["Vijaya Dashami - Dashain Tika", "Tika", "Dashain", true],
-    "2026-10-22": ["Papankusha Ekadashi", "Ekadashi", "Dashain", false],
-    "2026-10-25": ["Kojagrat Purnima (Dashain ends)", "Purnima", "Dashain", false],
-    "2026-11-07": ["Kag Tihar (Tihar begins)", "Kag Tihar", "Tihar", false],
-    "2026-11-08": ["Kukur Tihar · Gai Tihar · Laxmi Puja", "Laxmi Puja", "Tihar", true],
-    "2026-11-10": ["Govardhan Puja · Mha Puja (Nepal Sambat new year)", "Govardhan", "Tihar", false],
-    "2026-11-11": ["Bhai Tika (Tihar ends)", "Bhai Tika", "Tihar", true],
-  };
-  function festivals() {
-    const out = { ...FESTIVALS_BUILTIN };
-    for (const e of company) {
-      if (!e || e.kind !== "festival" || !e.from) continue;
-      out[e.from] = [e.title || "Festival", e.short || e.title || "Festival", e.group || "", !!e.main];
-    }
-    return out;
-  }
+  // What a day is, for everyone, whether or not the office closes (holidays come from the team calendar): lib-days.js.
+  // date: [full name, short label, group, main day (named in its box)]
+  const festivals = () => window.PcmDays.festivals(company);
   const festivalOn = (ts) => festivals()[ymd(ts)] || null;
   // English or Nepali months (the switch in the calendar's head), every page.
   let calMode = "ad";
@@ -177,14 +153,23 @@
     return company.filter((e) => e && e.kind !== "festival" && e.from && k >= e.from && k <= (e.to || e.from));
   }
   const isHoliday = (ts) => eventsOn(ts).some((e) => e.kind === "holiday");
+  const isHalfDay = (ts) => eventsOn(ts).some((e) => e.kind === "half"); // the whole office, morning worked
   const isWfh = (ts) => eventsOn(ts).some((e) => e.kind === "wfh");
   // My leave (Settings › My leave, settings.myLeave): a day off for me only.
   let leave = [];
   const leaveOn = (ts) => { const k = ymd(ts); return leave.find((e) => e && e.from && k >= e.from && k <= (e.to || e.from)) || null; };
   // A half day (half: "am" first half off / "pm" second half off) is still a working day, with half the target.
   const isLeave = (ts) => { const lv = leaveOn(ts); return !!lv && !lv.half; };
-  const leaveHalf = (ts) => { const lv = leaveOn(ts); return lv && (lv.half === "am" || lv.half === "pm") ? lv.half : ""; };
+  const leaveHalf = (ts) => { const lv = leaveOn(ts); return lv && (lv.half === "am" || lv.half === "pm") ? lv.half : isHalfDay(ts) ? "pm" : ""; };
   const isDayOff = (ts) => isHoliday(ts) || isLeave(ts);
+  // For planning: a possible holiday (from Slack) is left out too. Everything else still treats it as a working day.
+  const isPlanOff = (ts) => isDayOff(ts) || eventsOn(ts).some((e) => e.maybeOff);
+  // Working days in a range: weekends, days off and possible holidays left out, a half day counts half.
+  function workDays(fromTs, toTs) {
+    let n = 0; const d = new Date(fromTs); d.setHours(12, 0, 0, 0);
+    for (let i = 0; d.getTime() <= toTs && i < 400; i++, d.setDate(d.getDate() + 1)) if (d.getDay() % 6 && !isPlanOff(d.getTime())) n += leaveHalf(d.getTime()) ? 0.5 : 1;
+    return n;
+  }
   const fmtShort = (ts) => new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   // ---- times, for the date+time fields (reminders, a notice's "until") ----
   // These fields used to be impossible with a mouse: the calendar takes over
@@ -207,9 +192,37 @@
     return String(h).padStart(2, "0") + ":" + String(Math.min(59, Math.max(0, Number(min) || 0))).padStart(2, "0");
   };
   const fmtTime12 = (hhmm) => { const t = to12(hhmm); return t.h12 + ":" + String(t.min).padStart(2, "0") + " " + (t.pm ? "PM" : "AM"); };
-  const icon = (kind) => kind === "holiday" ? "\uD83C\uDF89" : kind === "wfh" ? "\uD83C\uDFE0" : kind === "fest" ? "\uD83E\uDE94" : kind === "meet" ? "\uD83D\uDCC5" : "\uD83D\uDCCC";
+  const icon = (kind) => kind === "holiday" || kind === "half" ? "\uD83C\uDF89" : kind === "wfh" ? "\uD83C\uDFE0" : kind === "fest" ? "\uD83E\uDE94" : kind === "meet" ? "\uD83D\uDCC5" : "\uD83D\uDCCC";
   // An event's time ("2:00 PM") after its title.
   const evTime = (e) => { if (!e || !e.time) return ""; const [h, m] = e.time.split(":").map(Number); return " \u00b7 " + new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+  // What is coming in the next two weeks, day by day: [{ ts, items: [{ kind, ic, title, t, end, url, note }] }].
+  // Repeating reminders only on the first day that still has some, so they don't fill every day.
+  function agenda(now) {
+    const out = [], counts = dueCounts(), d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+    let rem = false, n = 0;
+    for (let i = 0; i < 14 && n < 14; i++) {
+      const ts = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i).getTime(), items = [];
+      for (const e of eventsOn(ts)) {
+        let t = e.startTs || 0;
+        if (!t && e.time) { const [h, m] = e.time.split(":").map(Number); t = new Date(ts).setHours(h, m, 0, 0); }
+        if (e.allDay) t = 0;
+        const end = t ? e.endTs || t + 30 * 60000 : 0;
+        if (end && end <= now) continue;
+        items.push({ kind: e.kind, ic: icon(e.kind), title: e.title, t, end, url: e.kind === "meet" ? e.url || "" : "", note: e.note || "", ...(e.slack ? { slack: e.slack, link: e.link } : {}) });
+      }
+      const f = festivalOn(ts); if (f) items.push({ kind: "fest", ic: icon("fest"), title: f[0], t: 0 });
+      const lv = leaveOn(ts); if (lv) items.push({ kind: "leave", ic: "\uD83C\uDF34", title: "Your leave" + (lv.half ? lv.half === "am" ? " (morning)" : " (afternoon)" : ""), t: 0 });
+      const rs = remindersOn(ts).filter((r) => r.ts > now), any = rs.length > 0;
+      for (const r of rs) if (!r.rep || !rem) items.push({ kind: "rem", ic: "\u23F0", title: r.text, t: r.ts, end: r.ts });
+      if (any) rem = true;
+      const c = counts.get(ymd(ts)); if (c && c.open) items.push({ kind: "due", ic: "\uD83D\uDCCB", title: c.open + " task" + (c.open === 1 ? "" : "s") + " due", t: 0 });
+      if (!items.length) continue;
+      items.sort((a, b) => a.t - b.t);
+      out.push({ ts, items }); n += items.length;
+    }
+    return out;
+  }
+  const inTime = (ms) => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? "in " + m + " min" : "in " + Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : ""); };
   // Today's status or the next thing starting within two weeks, for the chip.
   function headsUp(now) {
     const today = eventsOn(now);
@@ -219,7 +232,9 @@
     if (lv) return "🌴 On leave" + (lv.to && lv.to !== ymd(now) ? " until " + fmtShort(parseYmd(lv.to)) : " today");
     const wfh = today.find((e) => e.kind === "wfh");
     // Today's next meeting (or the one on now) beats a company event further off.
-    const mt = meetings.filter((m) => !m.allDay && m.from === ymd(now) && m.endTs > now).sort((a, b) => a.startTs - b.startTs)[0];
+    // A room others booked comes after my own meetings, and only while it is taken.
+    const today1 = meetings.filter((m) => !m.allDay && m.from === ymd(now) && m.endTs > now).sort((a, b) => a.startTs - b.startTs), mt = today1.find((m) => !m.room), rm = today1.find((m) => m.room && m.startTs <= now);
+    if (!mt && rm) return (wfh ? icon("wfh") + " WFH \u00b7 " : "") + rm.title.replace("Room taken", "Room taken until " + new Date(rm.endTs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
     if (mt) return (wfh ? icon("wfh") + " WFH \u00b7 " : "") + icon("meet") + " " + (mt.startTs <= now ? "Now: " : new Date(mt.startTs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " ") + mt.title;
     const soon = company.filter((e) => e.kind !== "meet" && e.from > ymd(now) && parseYmd(e.from) - now < 14 * 86400000).sort((a, b) => a.from.localeCompare(b.from))[0];
     if (soon && (!wfh || soon.kind === "holiday")) return (wfh ? icon("wfh") + " WFH \u00b7 " : "") + icon(soon.kind) + " " + soon.title + (soon.kind === "event" ? " " + fmtShort(parseYmd(soon.from)) + evTime(soon) : " from " + fmtShort(parseYmd(soon.from)));
@@ -234,18 +249,20 @@
   // holidays, no cup reminder on holidays or work-from-home days.
   let reminders = [];
   const REM_SKIP = { "default-checkin": ["holiday"], "default-checkout": ["holiday"], "default-cups-noon": ["holiday", "wfh"] };
+  let mySet = {};
   function remindersOn(ts) {
     const day = new Date(ts); day.setHours(0, 0, 0, 0);
-    const k = ymd(day.getTime()), dow = day.getDay();
+    const k = ymd(day.getTime()), dow = day.getDay(), past = k < ymd(Date.now());
     const out = [];
     for (const r of reminders) {
-      if (!r || r.done || r.active === false || r.paused || !(Number(r.at) > 0)) continue;
+      const once = !r || (r.repeat || "none") === "none";
+      if (!r || !(Number(r.at) > 0) || (past && once ? false : r.done || r.active === false || r.paused)) continue; // a past day keeps the one that rang
       const at = new Date(Number(r.at));
       const first = new Date(at); first.setHours(0, 0, 0, 0);
       const rep = r.repeat || "none";
       let hit;
       if (rep === "none") hit = ymd(at.getTime()) === k;
-      else if (day < first) hit = false; // not started yet
+      else if (day < first && !(past && Number(r.createdAt) && k >= ymd(Number(r.createdAt)))) hit = false; // not started yet (its time moves on after each ring: past days go by when it was made)
       else if (rep === "daily") hit = true;
       else if (rep === "weekdays") hit = dow !== 0 && dow !== 6;
       else if (rep === "weekly") hit = dow === at.getDay();
@@ -253,13 +270,15 @@
       else if (rep === "dates") hit = (Array.isArray(r.dates) ? r.dates : []).map(Number).includes(day.getDate());
       if (!hit) continue;
       if ((REM_SKIP[r.id] || []).some((x) => (x === "holiday" ? isDayOff : isWfh)(day.getTime()))) continue;
-      out.push({ id: r.id, time: at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), mins: at.getHours() * 60 + at.getMinutes(), text: String(r.text || "Reminder") });
+      const own = new Date(day.getFullYear(), day.getMonth(), day.getDate(), at.getHours(), at.getMinutes()).getTime();
+      at.setTime(window.PcmDays.ringAt(r, own, mySet)); // the futsal day's check-out rings earlier
+      out.push({ id: r.id, rep: rep !== "none", ts: at.getTime(), time: at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), mins: at.getHours() * 60 + at.getMinutes(), text: String(r.text || "Reminder") });
     }
     return out.sort((a, b) => a.mins - b.mins);
   }
 
   // ---- tasks due per day (from what the extension already loaded) ----
-  let state = null;
+  let state = null, finished = new Map(); // finished: day -> how many tasks I completed then (cuDoneHistory, the last 60 days)
   function dueCounts() {
     const seen = new Set(), out = new Map();
     const add = (list) => { for (const t of Array.isArray(list) ? list : []) { if (!t || !t.dueDateMs || seen.has(String(t.id))) continue; seen.add(String(t.id)); const k = ymd(t.dueDateMs); const c = out.get(k) || { n: 0, open: 0 }; c.n++; if (!t.done) c.open++; out.set(k, c); } };
@@ -301,7 +320,10 @@
     .pcal-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
     .pcal-chip:hover { border-color: var(--indigo, #6366f1); }
     .pcal-chip .bs { color: var(--muted); font-weight: 500; }
-    .pcal-chip .ev { color: var(--indigo, #6366f1); font-weight: 600; }
+    .pcal-chip .ev { color: var(--indigo, #6366f1); font-weight: 600; min-width: 0; max-width: 44ch; overflow: hidden; text-overflow: ellipsis; }
+    .pcal-live { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; max-width: 100%; margin: 2px 0 8px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 13px; font-size: 11.5px; line-height: 18px; color: var(--muted); } .pcal-live[hidden] { display: none; }
+    .pcal-live i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green, #16a34a); } .pcal-live.old i { background: var(--amber, #d97706); } .pcal-live b { font-weight: 600; color: var(--text); }
+    .pcal-live button { margin: 0 -4px 0 0; padding: 0 5px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer; } .pcal-live button:hover { background: var(--bg2, rgba(99,102,241,.08)); } .pcal-live button:disabled { opacity: .5; cursor: default; }
     .pcal-line { margin: 0 0 8px; }
     /* box-sizing matters: without it the padding and border below are ADDED to
        the width, so "at most the viewport less 16px" came out 26px wider than
@@ -313,26 +335,27 @@
     .pcal-head .t { flex: 1; text-align: center; }
     .pcal-head .t b { display: block; font-size: 13.5px; }
     .pcal-head .t span { color: var(--muted); font-size: 11.5px; }
-    .pcal-mode { display: inline-flex; margin-top: 4px; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+    .pcal-mode { display: inline-flex; vertical-align: middle; margin: 3px 0 0 8px; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
     .pcal-head .pcal-mode button { width: auto; height: 20px; padding: 0 9px; border: 0; border-radius: 0; background: transparent; font-size: 10.5px; font-weight: 700; line-height: 20px; color: var(--muted); }
-    .pcal-head .pcal-mode button.on { background: var(--indigo, #6366f1); color: #fff; }
-    .pcal-day .fn { display: block; margin-top: 1px; font-size: 8.5px; line-height: 10px; font-weight: 700; color: #b45309; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pcal-head .pcal-mode button.on { background: var(--indigo, #6366f1); color: var(--pcal-on); }
+    /* Every day is the same size whatever is written in it: a long festival name is cut (the full one is
+       in the hover and the list below), and the marks sit on the day's bottom line. */
+    .pcal-pop { --pcal-on: #fff; } html[data-theme="dark"][data-pal-dark="rankmetop"] .pcal-pop { --pcal-on: #15151b; }
+    .pcal-day > * { flex: none; }
+    .pcal-day .fn { max-width: 100%; margin-top: 1px; font-size: 9px; line-height: 11px; font-weight: 700; color: #b45309; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     html[data-theme="dark"] .pcal-day .fn { color: #fbbf24; }
     .pcal-day.fest { box-shadow: inset 0 -2px 0 rgba(217,119,6,.55); }
     .pcal-head button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--border); background: var(--bg2, transparent); color: var(--text); border-radius: 8px; cursor: pointer; line-height: 0; }
     .pcal-head button:hover { border-color: var(--indigo, #6366f1); color: var(--indigo, #6366f1); }
     .pcal-head button svg { width: 16px; height: 16px; display: block; }
-    .pcal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+    .pcal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
     .pcal-wd { text-align: center; font-size: 10.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; padding: 2px 0; }
-    .pcal-day { position: relative; min-height: 42px; border-radius: 7px; border: 1px solid transparent; padding: 3px 4px; cursor: pointer; background: var(--bg2, rgba(127,127,127,.06)); text-align: left; font: inherit; color: var(--text); }
+    .pcal-pop .pcal-day { height: 58px; min-width: 0; padding: 3px 4px; border-radius: 8px; display: flex; flex-direction: column; align-items: flex-start; overflow: hidden; }
+    .pcal-day { position: relative; border: 1px solid transparent; cursor: pointer; background: var(--bg2, rgba(127,127,127,.06)); text-align: left; font: inherit; color: var(--text); }
     .pcal-day:hover { border-color: var(--indigo, #6366f1); }
     /* Several days at once (a reminder on picked days): a tick box in the corner
        of every day; ticked days are outlined and their box filled. */
-    .pcal-day .tk { position: absolute; right: 3px; bottom: 3px; width: 13px; height: 13px; box-sizing: border-box; border-radius: 3px; border: 1.5px solid var(--muted, #888); background: var(--card, #fff); display: flex; align-items: center; justify-content: center; font-size: 10px; line-height: 1; color: #fff; }
-    /* With tick boxes the day is a little taller and the reminder clock sits
-       ABOVE the box, so the two never overlap. */
-    .pcal-day.mt { min-height: 54px; }
-    .pcal-day.mt .rm { bottom: 18px; }
+    .pcal-day .tk { position: absolute; right: 3px; top: 18px; /* beside the small date: clear of the count above and the marks below */ width: 13px; height: 13px; box-sizing: border-box; border-radius: 3px; border: 1.5px solid var(--muted, #888); background: var(--card, #fff); display: flex; align-items: center; justify-content: center; font-size: 10px; line-height: 1; color: #fff; }
     .pcal-day.pick { border-color: var(--indigo, #6366f1); box-shadow: inset 0 0 0 2px var(--indigo, #6366f1); }
     .pcal-drag { user-select: none; touch-action: none; }
     .pcal-day.rng { border-color: var(--indigo, #6366f1) !important; box-shadow: inset 0 0 0 2px var(--indigo, #6366f1); background: rgba(99,102,241,.22) !important; }
@@ -364,20 +387,20 @@
     .pcal-multi button { font: inherit; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; }
     .pcal-day.out { opacity: .38; }
     .pcal-day.we { background: rgba(220,38,38,.14); }
-    /* today: lifted out of the grid in the brand colour, so it is found at a glance */
-    .pcal-day.today { --td: var(--st-brand, var(--indigo, #6366f1)); position: relative; z-index: 2; transform: scale(1.12); background: var(--td) !important; border-color: var(--td); box-shadow: 0 6px 16px color-mix(in srgb, var(--td) 45%, transparent), 0 0 0 2px var(--card, #fff); }
-    .pcal-day.today, .pcal-day.today :is(.ad, .bsd, .mtg, .rm) { color: #fff !important; }
+    /* today: filled in the brand colour, so it is found at a glance (the same size as the others) */
+    .pcal-day.today { --td: var(--st-brand, var(--indigo, #6366f1)); background: var(--td) !important; border-color: var(--td); box-shadow: 0 3px 10px color-mix(in srgb, var(--td) 45%, transparent); }
+    .pcal-day.today, .pcal-day.today :is(.ad, .bsd, .mtg, .rm, .fn) { color: #fff !important; }
     .pcal-day.today .ad { font-weight: 800; }
     .pcal-day.today .n { background: #fff; color: #1f2937; }
-    html[data-pal-light="rankmetop"]:not([data-theme="dark"]) .pcal-day.today, html[data-pal-light="rankmetop"]:not([data-theme="dark"]) .pcal-day.today :is(.ad, .bsd, .mtg, .rm),
-    html[data-theme="dark"][data-pal-dark="rankmetop"] .pcal-day.today, html[data-theme="dark"][data-pal-dark="rankmetop"] .pcal-day.today :is(.ad, .bsd, .mtg, .rm) { color: #1f1300 !important; }
+    html[data-pal-light="rankmetop"]:not([data-theme="dark"]) .pcal-day.today, html[data-pal-light="rankmetop"]:not([data-theme="dark"]) .pcal-day.today :is(.ad, .bsd, .mtg, .rm, .fn),
+    html[data-theme="dark"][data-pal-dark="rankmetop"] .pcal-day.today, html[data-theme="dark"][data-pal-dark="rankmetop"] .pcal-day.today :is(.ad, .bsd, .mtg, .rm, .fn) { color: #1f1300 !important; }
     .pcal-day.hol { background: rgba(239,68,68,.36); }
     .pcal-day.hol .ad { color: #ef4444; }
     .pcal-day.lv { background: rgba(139,92,246,.30); } .pcal-day.lv .ad { color: #7c3aed; }
     html[data-theme="dark"] .pcal-day.lv { background: rgba(167,139,250,.42); } html[data-theme="dark"] .pcal-day.lv .ad { color: #fff; }
     .pcal-day.lv.lvhalf { background: linear-gradient(135deg, rgba(139,92,246,.30) 50%, transparent 50%); } /* a half-day leave: half filled */
     html[data-theme="dark"] .pcal-day.lv.lvhalf { background: linear-gradient(135deg, rgba(167,139,250,.42) 50%, transparent 50%); }
-    .pcal-day.flash { animation: pcal-flash 1.6s ease 2; }
+    .pcal-day.flash { animation: pcal-flash 1.6s ease; }
     @keyframes pcal-flash { 0%, 100% { box-shadow: 0 0 0 0 rgba(99,102,241,0); } 40% { box-shadow: 0 0 0 3px var(--indigo, #6366f1); } }
     .pcal-day.wfh { background: rgba(59,130,246,.16); }
     /* Dark mode: tints over a near-black background went muddy (maroon / grey),
@@ -392,7 +415,7 @@
     html[data-theme="dark"] .pcal-day.hol { background: linear-gradient(160deg, rgba(244,63,94,.62), rgba(244,63,94,.38)); border-color: rgba(251,113,133,.55); }
     html[data-theme="dark"] .pcal-day.hol .ad { color: #fff; }
     html[data-theme="dark"] .pcal-day.hol .bsd { color: #ffe4e6; }
-    html[data-theme="dark"] .pcal-day.today { box-shadow: 0 0 18px color-mix(in srgb, var(--td) 60%, transparent), 0 0 0 2px var(--card, #111); }
+    html[data-theme="dark"] .pcal-day.today { box-shadow: 0 0 12px color-mix(in srgb, var(--td) 50%, transparent); }
     html[data-theme="dark"] .pcal-day .rm { color: #fbbf24; }
     html[data-theme="dark"] .pcal-day.out { opacity: .32; }
     .lg-we { background: rgba(220,38,38,.35) !important; } .lg-hol { background: rgba(239,68,68,.8) !important; } .lg-wfh { background: rgba(59,130,246,.6) !important; }
@@ -402,8 +425,8 @@
     .pcal-go button:hover { border-color: var(--indigo, #6366f1); color: var(--indigo, #6366f1); }
     .pcal-go input { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 3px 6px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg2, transparent); color: var(--text); color-scheme: light dark; }
     .pcal-day .ad { font-weight: 700; font-size: 12.5px; line-height: 1.1; }
-    .pcal-day .bsd { display: block; font-size: 10px; color: var(--muted); }
-    .pcal-day .mk { display: flex; justify-content: flex-end; gap: 3px; line-height: 1.05; margin-top: 1px; pointer-events: none; } /* own line under the dates: never on top of them */
+    .pcal-day .bsd { display: block; font-size: 10px; line-height: 12px; color: var(--muted); }
+    .pcal-day .mk { display: flex; align-self: flex-end; align-items: center; gap: 2px; line-height: 11px; margin-top: auto; white-space: nowrap; pointer-events: none; } /* own line under the dates: never on top of them */
     .pcal-day .mtg { font-size: 9px; font-weight: 700; color: var(--indigo, #6366f1); }
     .pcal-day.hasmeet { box-shadow: inset 0 -3px 0 var(--indigo, #6366f1); }
     .pcal-day .bsd.mo { font-size: 9px; letter-spacing: -.25px; } /* "Pou 1" / "Jan 1" fits beside the corner marks */
@@ -413,16 +436,28 @@
     .pcal-gcal .err { color: var(--red, #dc2626); }
     .pcal-day .rm { font-size: 9.5px; font-weight: 700; color: var(--amber, #d97706); }
     .pcal-day .n { position: absolute; right: 3px; top: 3px; font-size: 9.5px; font-weight: 700; padding: 0 4px; border-radius: 99px; background: var(--indigo, #6366f1); color: #fff; }
+    .pcal-pop .pcal-day .n.ok { background: color-mix(in srgb, var(--green, #16a34a) 85%, #000); color: #fff; }
+    .pcal-day .mk:has(.evt) { gap: 0; } .pcal-browse .pcal-go { flex-wrap: wrap; } .pcal-browse .pcal-go input { min-width: 84px; }
+    .pcal-pop .pcal-go button.on { background: var(--indigo, #6366f1); border-color: var(--indigo, #6366f1); color: var(--pcal-on); }
+    .pcal-pop .pcal-foot > .pcal-more { display: block; margin: 0; padding: 3px 0; border: 0; background: none; font-size: 11.5px; font-weight: 500; color: var(--muted); cursor: pointer; } .pcal-pop .pcal-foot > .pcal-more:hover { color: var(--text); } .pcal-gcal.err { color: var(--red, #dc2626); }
     .pcal-day .n.late { background: var(--amber, #d97706); }
     /* The day the date sits on while a due date is being set (both themes, and
        over a holiday or weekend tint, so the chosen day is never in doubt). */
     .pcal-pop.pcal-inline { position: static; z-index: auto; width: auto; max-height: none; overflow: visible; box-shadow: none; }
     .pcal-inline .pcal-day.isel { outline: 2px solid var(--indigo, #6366f1); outline-offset: 1px; }
     .pcal-day.sel, html[data-theme="dark"] .pcal-day.sel { background: var(--indigo, #6366f1); border-color: var(--indigo, #6366f1); box-shadow: 0 0 0 2px rgba(99,102,241,.35); }
-    .pcal-day.sel .ad, .pcal-day.sel .bsd, .pcal-day.sel .rm,
-    html[data-theme="dark"] .pcal-day.sel .ad, html[data-theme="dark"] .pcal-day.sel .bsd, html[data-theme="dark"] .pcal-day.sel .rm { color: #fff; }
-    .pcal-day.sel .n, html[data-theme="dark"] .pcal-day.sel .n { background: #fff; color: var(--indigo, #6366f1); }
-    .pcal-legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 4px; font-size: 11px; color: var(--muted); }
+    .pcal-pop .pcal-day.sel :is(.ad, .bsd, .rm, .mtg, .fn) { color: var(--pcal-on) !important; }
+    .pcal-day.sel .n, html[data-theme="dark"] .pcal-day.sel .n { background: var(--pcal-on); color: var(--indigo, #6366f1); }
+    html[data-theme="dark"][data-pal-dark="rankmetop"] .pcal-day.sel .n { color: #fff; }
+    /* The page's own button and label sizes (theme-studio.css, options.html) are for full-size controls, not these small ones. */
+    .pcal-pop :is(.pcal-go, .pcal-rangebar, .pcal-gcal, .pcal-multi, .pcal-quick, .pcal-time) button { margin: 0; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; line-height: 16px; font-weight: 600; white-space: nowrap; }
+    .pcal-pop .pcal-go input { margin: 0; height: 24px; padding: 0 8px; border-radius: 8px; font-size: 12px; }
+    .pcal-pop .pcal-lead { margin: 0; font-size: 11.5px; font-weight: 400; color: var(--muted); } .pcal-pop .pcal-lead input { margin: 0; width: 14px; height: 14px; }
+    .pcal-pop .pcal-time select { width: auto; margin: 0; padding: 3px 6px; font-size: 12.5px; }
+    .pcal-pop .pcal-ev button:not(:hover) { background: none; }
+    .pcal-pop .pcal-ev button { padding: 4px 6px; font-size: 12.5px; font-weight: 500; min-width: 0; }
+    .pcal-legend > span { white-space: nowrap; }
+    .pcal-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 4px; font-size: 11px; color: var(--muted); }
     .pcal-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
     .pcal-ev { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; display: grid; gap: 4px; }
     .pcal-ev button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; font: inherit; color: var(--text); background: none; border: 0; border-radius: 6px; padding: 4px 6px; cursor: pointer; }
@@ -432,9 +467,26 @@
     .pcal-ev .gt { line-height: 1.5; font-size: 12px; }
     .pcal-ev .gt b { font-weight: 700; }
     .pcal-ev .gt span, .pcal-ev .gt b + b { white-space: nowrap; }
+    .pcal-slk { display: flex; gap: 12px; padding: 0 8px 4px 30px; } .pcal-slk .pcal-more { margin: 0; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 11.5px; color: var(--muted); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; } .pcal-slk .pcal-more:hover { color: var(--text); }
     .pcal-ev .pcal-more { justify-content: center; color: var(--muted); font-size: 11.5px; }
-    .pcal-ev { max-height: 190px; overflow: auto; }
     .pcal-day .fd { position: absolute; left: 5px; bottom: 4px; width: 6px; height: 6px; border-radius: 50%; background: #d97706; }
+    /* Browsing the calendar: the month, and what is coming up beside it (below it in the popup and side panel). */
+    .pcal-browse .pcal-day.out { opacity: .6; }
+    .pcal-side { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); min-width: 0; }
+    @media (min-width: 780px) {
+      .pcal-pop.pcal-browse { width: 740px; display: grid; grid-template-columns: 354px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 10px 18px; align-items: start; }
+      .pcal-side { grid-area: 1 / 2 / 3 / 3; } .pcal-browse .pcal-foot { margin: 0; }
+      .pcal-side { margin: 0; padding: 0 0 0 18px; border-top: 0; border-left: 1px solid var(--border); align-self: stretch; }
+    }
+    .pcal-sh { display: block; font-size: 13.5px; margin: 2px 0 4px; } .pcal-ag + .pcal-sh { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+    .pcal-sh + .pcal-ev { margin: 0; padding: 0; border: 0; } .pcal-foot { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--border); }
+    .pcal-agd { display: flex; align-items: baseline; gap: 8px; margin: 8px 0 2px; font-size: 12px; font-weight: 700; } .pcal-agd.now { color: var(--indigo, #6366f1); } .pcal-agd small { font-size: 11px; font-weight: 400; color: var(--muted); }
+    .pcal-pop .pcal-agi { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; margin: 0; padding: 5px 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 12.5px; line-height: 16px; text-align: left; cursor: pointer; }
+    .pcal-pop .pcal-agi:hover { background: var(--bg2, rgba(99,102,241,.08)); }
+    .pcal-pop .pcal-agi.next { background: color-mix(in srgb, var(--indigo, #6366f1) 12%, transparent); font-weight: 600; }
+    .pcal-agi i { flex: none; width: 18px; text-align: center; font-style: normal; } .pcal-agi .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .pcal-agi small { flex: none; font-size: 11.5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .pcal-agi em { flex: none; font-style: normal; font-size: 10.5px; font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; background: var(--indigo, #6366f1); color: var(--pcal-on); }
     .pcal-hint { color: var(--muted); font-size: 11px; margin-top: 6px; }
     /* The time row for a date+time field. Selects and real buttons, big enough
        to hit in the 360px popup - the thing the browser's hh:mm segments were
@@ -463,6 +515,7 @@
   let inline = null; // the page calendar being drawn / used right now (see mount)
   let picks = new Set(), pickMode = false; // days picked to list together (kept while moving between months)
   let rangeCb = null; // open(anchor, { onRange, onDays }): who gets the picked days (else the Tasks list)
+  let footOpen = false; // the calendar's Google Calendar / team meetings settings
   let jump = null; // the month / year chooser: { y } (AD or BS year) while open
   const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   // Closing without a day being chosen tells whoever opened it for picking that
@@ -599,12 +652,11 @@
       // A date typed in: AD (2026-10-23) or, in Nepali months, BS (2083-07-06).
       const jumpIn = el("input"); jumpIn.type = "text"; jumpIn.dataset.pcalJump = "1"; jumpIn.spellcheck = false;
       const pad2 = (n) => String(n).padStart(2, "0");
-      jumpIn.value = bsMode ? bv.y + "-" + pad2(bv.m) + "-01" : ymd(first.getTime());
-      jumpIn.placeholder = bsMode ? "2083-07-06 (BS)" : "2026-10-23";
-      jumpIn.title = bsMode ? "Go to a Nepali date: year-month-day (BS), then Enter" : "Go to a date: year-month-day, then Enter";
+      jumpIn.placeholder = "Go to date";
+      jumpIn.title = bsMode ? "Go to a Nepali date: year-month-day (BS), like 2083-07-06, then Enter" : "Go to a date: year-month-day, like 2026-10-23, then Enter";
       const goTyped = () => {
         const mm = /^\s*(\d{4})\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*$/.exec(jumpIn.value || "");
-        if (!mm) { jumpIn.classList.add("bad"); return; }
+        if (!mm) { if (jumpIn.value.trim()) jumpIn.classList.add("bad"); return; }
         const ts = bsMode ? fromBS(+mm[1], +mm[2], +mm[3]) : new Date(+mm[1], +mm[2] - 1, +mm[3]).getTime();
         if (!ts) { jumpIn.classList.add("bad"); return; }
         goTo(ymd(ts));
@@ -619,14 +671,14 @@
     for (const w of ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]) grid.appendChild(el("div", "pcal-wd", w));
     const counts = dueCounts();
     const todayK = ymd(Date.now());
-    const start = new Date(first.getFullYear(), first.getMonth(), first.getDate() - first.getDay());
+    const start = new Date(first.getFullYear(), first.getMonth(), first.getDate() - first.getDay()), browse = !picker && !inline;
     const inMonth = (d) => d.getTime() >= first.getTime() && d.getTime() <= last.getTime();
     for (let i = 0; i < 42; i++) {
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-      if (i >= 35 && !inMonth(d)) break;
+      if (i === 35 && !inMonth(d) && (picker || inline)) break; // whole weeks only: the 31st never sits alone on a row
       const k = ymd(d), ts = d.getTime();
       const b = el("button", "pcal-day"); b.type = "button";
-      if (!inMonth(d)) b.classList.add("out");
+      if (!inMonth(d) && !(browse && k >= todayK && d < first)) b.classList.add("out"); // this week is never faded, whichever month it is in
       const weekend = d.getDay() === 0 || d.getDay() === 6;
       b.dataset.k = k;
       if (k === todayK) b.classList.add("today");
@@ -643,7 +695,7 @@
       const evs = eventsOn(ts);
       if (evs.some((e) => e.kind === "holiday")) b.classList.add("hol");
       else if (!weekend && isLeave(ts)) { b.classList.add("lv"); b.title = (b.title ? b.title + " · " : "") + "Your leave"; }
-      else if (!weekend && leaveHalf(ts)) { b.classList.add("lv", "lvhalf"); b.title = (b.title ? b.title + " · " : "") + "Your leave - " + (leaveHalf(ts) === "am" ? "first half (morning)" : "second half (afternoon)"); }
+      else if (!weekend && leaveHalf(ts)) { b.classList.add("lv", "lvhalf"); b.title = (b.title ? b.title + " · " : "") + (isHalfDay(ts) ? "Half day for everyone - " : "Your leave - ") + (leaveHalf(ts) === "am" ? "first half (morning)" : "second half (afternoon)"); }
       else if (weekend) b.classList.add("we");
       else if (evs.some((e) => e.kind === "wfh")) b.classList.add("wfh");
       const bs = toBS(d);
@@ -657,19 +709,21 @@
       }
       const fest = festivalOn(ts);
       if (fest) { b.classList.add("fest"); b.appendChild(fest[3] ? el("span", "fn", fest[1]) : el("span", "fd")); }
-      const c = counts.get(k);
-      if (c && c.n) { const n = el("span", "n" + (c.open && k < todayK ? " late" : ""), String(c.n)); n.title = c.n + " task" + (c.n === 1 ? "" : "s") + " due" + (c.open ? " (" + c.open + " not done)" : ""); b.appendChild(n); }
-      const rms = remindersOn(ts), nm = evs.filter((e) => e.kind === "meet").length;
-      if (rms.length || nm) { // reminder and meeting marks on their own line, clear of both dates
+      const c = counts.get(k), fin = k < todayK && !(c && c.open) ? finished.get(k) || 0 : 0;
+      if (fin) { const n = el("span", "n ok", "\u2713" + fin); b.appendChild(n); }
+      else if (c && c.n) { const n = el("span", "n" + (c.open && k < todayK ? " late" : ""), String(c.n)); n.title = c.n + " task" + (c.n === 1 ? "" : "s") + " due" + (c.open ? " (" + c.open + " not done)" : ""); b.appendChild(n); }
+      const rms = remindersOn(ts), nm = evs.filter((e) => e.kind === "meet").length, ne = evs.some((e) => e.kind === "event");
+      if (rms.length || nm || ne) { // reminder, meeting and event marks on their own line, clear of both dates
         const mk = el("span", "mk");
+        if (ne) mk.appendChild(el("span", "mtg evt", icon("event")));
         if (nm) mk.appendChild(el("span", "mtg", "\uD83D\uDCC5" + (nm > 1 ? nm : "")));
-        if (rms.length) mk.appendChild(el("span", "rm", "\u23F0" + (rms.length > 1 ? rms.length : "")));
+        if (rms.length) mk.appendChild(el("span", "rm", "\u23F0" + (rms.length > 1 && !(ne && nm) ? rms.length : "")));
         b.appendChild(mk);
       }
       if (nm) b.classList.add("hasmeet");
       b.title = d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) + (bs ? " \u00b7 " + BS_NAMES[bs.m - 1] + " " + bs.d + ", " + bs.y : "") +
         (fest ? "\n\uD83E\uDE94 " + fest[0] : "") +
-        (evs.length ? "\n" + evs.map((e) => icon(e.kind) + " " + e.title + evTime(e) + (e.note ? " - " + e.note : "")).join("\n") : "") + (c && c.n ? "\n" + c.n + " task" + (c.n === 1 ? "" : "s") + " due" : "") +
+        (evs.length ? "\n" + evs.map((e) => icon(e.kind) + " " + e.title + evTime(e) + (e.note ? " - " + e.note : "")).join("\n") : "") + (fin ? "\n" + fin + " task" + (fin === 1 ? "" : "s") + " finished" : "") + (c && c.n ? "\n" + c.n + " task" + (c.n === 1 ? "" : "s") + " due" : "") +
         (rms.length ? "\n" + rms.map((r) => "\u23F0 " + r.time + "  " + r.text).join("\n") : "") +
         (picker && picker.multi ? (picker.picks.has(k) ? "\nTicked - click to untick" : picker.picks.size ? "\nClick to tick this day too" : "\nClick to use this day - or tick its box (or Ctrl+click) to pick several days") : picker ? (picker.sel === k ? "\nThe " + picker.what + " now" : picker.time ? "\nClick to use this day, then set the time below" : "\nClick to make this the " + picker.what) : "\nClick to list this day's tasks - or drag across days (a week...) to list them all");
       if (!picker && (pickMode || picks.size)) {
@@ -750,8 +804,8 @@
         to = c.dataset.k; moved = to !== from; paintRng();
       });
       grid.classList.add("pcal-drag");
-      const row = el("div", "pcal-rangebar");
       if (picks.size) {
+        const row = el("div", "pcal-rangebar");
         const list = [...picks].sort(), a = list[0], z = list[list.length - 1];
         const days = Math.round((parseYmd(z) - parseYmd(a)) / 86400000) + 1;
         const together = days === list.length;
@@ -772,19 +826,17 @@
         };
         row.classList.add("on");
         row.append(lab, go, clr);
-      } else {
-        row.append(el("span", "", "Several days? Drag across them, or"));
+        pop.appendChild(row);
       }
       const pm = el("button", pickMode ? "on" : "", pickMode ? "\u2611 Picking days" : "\u2610 Pick days");
       pm.type = "button";
-      pm.title = pickMode ? "Click days (any month) to tick or untick them, then List - click here to stop picking" : "Tick any days you like, in any months, then list their tasks together";
+      pm.title = pickMode ? "Click days (any month) to tick or untick them, then List - click here to stop picking" : "Tick any days you like, in any months, then list their tasks together. Dragging across days picks them too";
       pm.onclick = (e) => { e.stopPropagation(); pickMode = !pickMode; paintMonth(); };
       const mb = el("button", "", "All of " + (bsMode ? BS_NAMES[bv.m - 1] : first.toLocaleDateString(undefined, { month: "long" })));
       mb.type = "button";
       mb.title = "Every task due this month (one read from ClickUp)";
       mb.onclick = (e) => { e.stopPropagation(); picks = new Set(); pickMode = false; close(); sendRange(first.getTime(), last.getTime()); };
-      row.append(pm, mb);
-      pop.appendChild(row);
+      go.lastChild.before(pm, mb);
     }
 
     if (picker && picker.multi) {
@@ -800,10 +852,47 @@
     }
     if (picker && picker.time) pop.appendChild(timeRow());
     const lg = el("div", "pcal-legend");
-    lg.innerHTML = '<span>\u23F0 Reminder</span><span><i class="lg-we"></i>Weekend</span><span><i class="lg-hol"></i>Holiday</span><span><i class="lg-wfh"></i>Work from home</span><span><i style="background:rgba(139,92,246,.7)"></i>My leave</span><span><i style="background:#d97706;border-radius:50%"></i>Festival</span><span><i style="background:var(--indigo,#6366f1)"></i>Tasks due</span><span>\uD83D\uDCC5 Meeting</span>';
+    lg.innerHTML = '<span>\u23F0 Reminder</span><span><i class="lg-we"></i>Weekend</span><span><i class="lg-hol"></i>Holiday</span><span><i class="lg-wfh"></i>Work from home</span><span><i style="background:rgba(139,92,246,.7)"></i>My leave</span><span><i style="background:#d97706;border-radius:50%"></i>Festival</span><span><i style="background:var(--indigo,#6366f1)"></i>Tasks due</span><span>\uD83D\uDCC5 Meeting</span><span>\uD83D\uDCCC Event</span><span><i style="background:var(--green,#16a34a)"></i>Finished</span>';
+    // Only what is on the days shown (a picker and a page calendar too).
+    const has = [".rm", ".we", ".hol", ".wfh", ".lv", ".fest", ".n:not(.ok)", ".mtg:not(.evt)", ".evt", ".n.ok"];
+    [...lg.children].forEach((x, i) => { if (!grid.querySelector(has[i])) x.remove(); });
     pop.appendChild(lg);
     if (inline) { if (inline.after) { try { inline.after(pop); } catch (x) {} } return; } // a page calendar: what the page adds, not the pop-up's extras
+    // Browsing: what is coming up, beside the month (under it where the window is narrow).
+    const ahead = picker ? [] : agenda(Date.now());
+    if (!picker) {
+      const main = el("div", "pcal-main"); main.append(...pop.childNodes);
+      const side = el("div", "pcal-side"); pop.append(main, side);
+      side.append(el("b", "pcal-sh", "Coming up"), live(true));
+      const now = Date.now(), box = el("div", "pcal-ag");
+      let next = true;
+      for (const day of ahead) {
+        const off = Math.round((day.ts - new Date(now).setHours(0, 0, 0, 0)) / 86400000), bs = toBS(new Date(day.ts));
+        const h = el("div", "pcal-agd" + (off === 0 ? " now" : ""), off === 0 ? "Today" : off === 1 ? "Tomorrow" : new Date(day.ts).toLocaleDateString(undefined, { weekday: "long" }));
+        h.appendChild(el("small", "", fmtShort(day.ts) + (bs ? " \u00b7 " + BS_NAMES[bs.m - 1] + " " + bs.d : "")));
+        box.appendChild(h);
+        for (const x of day.items) {
+          const row = el("button", "pcal-agi k-" + x.kind); row.type = "button";
+          row.append(el("i", "", x.ic), el("span", "tx", x.title));
+          if (x.t && next) { next = false; row.classList.add("next"); row.appendChild(el("em", "", x.t <= now ? "now" : off === 0 ? inTime(x.t - now) : "next")); }
+          if (x.t) row.appendChild(el("small", "", new Date(x.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })));
+          row.title = x.title + (x.note ? "\n" + x.note : "") + "\n" + (x.url ? "Open the meeting" : x.kind === "due" ? "List these tasks" : "Show the day");
+          row.onclick = (e) => { e.stopPropagation(); if (x.url) window.open(x.url, "_blank", "noopener"); else if (x.kind === "due") { close(); sendDay(day.ts); } else goTo(ymd(day.ts)); };
+          box.appendChild(row);
+          if (x.slack) { // a day off found in Slack: where it's from, or take it off
+            const s = el("div", "pcal-slk"), but = (t, f) => { const b = el("button", "pcal-more", t); b.type = "button"; b.onclick = (e) => { e.stopPropagation(); f(); }; s.append(b); return b; };
+            if (x.link) but("Open in Slack \u2197", () => window.open(x.link, "_blank", "noopener"));
+            const no = but("Not a holiday", async () => { const g = await chrome.storage.local.get("slackHols"); await chrome.storage.local.set({ slackHols: (g.slackHols || []).map((h) => (h.id === x.slack ? { ...h, off: true } : h)) }); });
+            no.title = "Takes it off your calendar and stops its reminders. Ctrl+Z brings it back"; box.appendChild(s);
+          }
+        }
+      }
+      if (!ahead.length) box.appendChild(el("div", "pcal-hint", "Nothing in the next two weeks."));
+      side.appendChild(box);
+    }
+    const out = picker ? pop : pop.querySelector(".pcal-side");
     // Google Calendar, for anyone who connected it before: its status, Refresh and Disconnect.
+    const gBox = el("div", "pcal-foot");
     if (!picker) {
       const gw = el("div", "pcal-gcal"), ask = (type, more) => new Promise((ok) => { try { chrome.runtime.sendMessage({ type, ...(more || {}) }, (r) => { void chrome.runtime.lastError; ok(r || null); }); } catch (x) { ok(null); } });
       const btn = (t, f) => { const b = el("button", "", t); b.type = "button"; b.onclick = async (ev2) => { ev2.stopPropagation(); b.disabled = true; await f(b); b.disabled = false; }; return b; };
@@ -812,13 +901,13 @@
         if (gcal.err) gw.appendChild(el("span", "err", gcal.err));
         gw.append(btn("Refresh", async () => { await ask("GCAL_REFRESH"); }), btn("Change account", async () => { await ask("GCAL_CONNECT", { pick: true }); }), btn("Disconnect", async () => { await ask("GCAL_DISCONNECT"); }));
       }
-      if (gcal.on) pop.appendChild(gw);
+      if (gcal.on) gBox.appendChild(gw);
       const tw = el("div", "pcal-gcal");
       const names = (team && team.teams || []).map((t) => (t === "Global" ? "Global" : "Team " + t)).join(" + ");
       tw.append(el("span", "", "\uD83D\uDC65 " + (!team || !team.has ? "Team meetings: loading\u2026" : !names ? "Team meetings: join a team (Insights \u203A Teams) to see yours" : names + " meetings" + (team.google && team.google.all ? " (Google Calendar" + (team.google.by ? ", shared by " + team.google.by : "") + ")" : team.fromSlack ? " (from Slack)" : team.byAdmin ? " (set by " + team.byAdmin + ")" : "") + " \u00b7 reminder 5 min before")));
       // Admins: Edit opens Admin › Team meetings (the options page only; the card is there for admins).
       const amc = document.getElementById("admMeetCard");
-      if (amc && !document.body.classList.contains("no-admin") && typeof window.showOptTab === "function") tw.append(btn("Edit", () => { close(); window.showOptTab("admin"); setTimeout(() => amc.scrollIntoView({ block: "start", behavior: "smooth" }), 60); }));
+      if (amc && !document.body.classList.contains("no-admin") && typeof window.showOptTab === "function") tw.append(btn("Edit", () => { close(); window.showOptTab("admin"); if (window.pcmShowSetting) window.pcmShowSetting(amc); setTimeout(() => amc.scrollIntoView({ block: "start", behavior: "smooth" }), 60); }));
       if (!gcal.on) { // one small button on this line; once connected, the line above has Refresh and Disconnect
         const gb = btn("Connect Google Calendar", async (b) => {
           const old = tw.querySelector(".err"); if (old) old.remove();
@@ -836,7 +925,7 @@
         lb.append(cb, document.createTextNode(" I lead my team"));
         tw.appendChild(lb);
       }
-      pop.appendChild(tw);
+      gBox.appendChild(tw);
     }
     // Company days in this month and the next few weeks.
     const fromK = ymd(first.getTime()), toK = ymd(new Date(last.getFullYear(), last.getMonth() + 1, last.getDate()).getTime());
@@ -853,14 +942,16 @@
       days.sort((a, b) => a[0].localeCompare(b[0]));
       return { from: days[0][0], to: days[days.length - 1][0], kind: "fest", title: g, days };
     }));
+    const aheadTo = ahead.length ? ymd(ahead[ahead.length - 1].ts) : ""; // up to here Coming up has them already
     const meetTo = ymd(Date.now() + 7 * 86400000);
-    const all = company.filter((e) => e.kind !== "festival" && (e.kind !== "meet" || (e.from >= todayK && e.from <= meetTo)) && (e.to || e.from) >= fromK && e.from <= toK).concat(fests).sort((a, b) => a.from.localeCompare(b.from));
+    const all = company.filter((e) => e.kind !== "festival" && (picker ? e.kind !== "meet" || (e.from >= todayK && e.from <= meetTo) : e.kind !== "meet" && !(aheadTo && (e.to || e.from) >= todayK && e.from <= aheadTo)) && (e.to || e.from) >= fromK && e.from <= toK).concat(fests.filter((e) => !(aheadTo && !e.days && e.from >= todayK && e.from <= aheadTo))).sort((a, b) => a.from.localeCompare(b.from));
     // Only what's still ahead, unless the whole month is in the past; the rest
     // folds into "Show earlier".
     const past = all.filter((e) => (e.to || e.from) < todayK && toK >= todayK);
     const list = all.filter((e) => !past.includes(e));
     if (list.length || past.length) {
       const ev = el("div", "pcal-ev");
+      if (!picker) out.appendChild(el("b", "pcal-sh", "Holidays and events"));
       const addRow = (e) => {
         const row = el("button"); row.type = "button";
         row.title = "Show where it starts (" + fmtShort(parseYmd(e.from)) + ")";
@@ -900,13 +991,21 @@
         more.onclick = (ev2) => { ev2.stopPropagation(); more.remove(); for (const e of past) addRow(e); };
         ev.appendChild(more);
       }
-      pop.appendChild(ev);
+      out.appendChild(ev);
     }
-    pop.appendChild(el("div", "pcal-hint", picker
-      ? (picker.time
+    if (!picker) { // the account and team settings: one small button until they are wanted (a sign-in problem always shows)
+      const f = el("button", "pcal-more", "\u2699 Google Calendar and team meetings " + (footOpen ? "\u25B4" : "\u25BE")); f.type = "button"; f.setAttribute("aria-expanded", String(footOpen));
+      f.onclick = (e) => { e.stopPropagation(); footOpen = !footOpen; paintMonth(); };
+      if (!footOpen) gBox.textContent = "";
+      gBox.prepend(f);
+      if (!footOpen && gcal.on && gcal.err) gBox.append(el("div", "pcal-gcal err", gcal.err));
+      pop.appendChild(gBox);
+    } else pop.appendChild(el("div", "pcal-hint", picker.time
         ? "Click a day, set the time below, then press Set. Red = holiday, blue = work from home, the number on a day is how many tasks are already due then. Esc keeps what it has."
-        : "Click a day to make it the " + picker.what + ". Red = holiday, blue = work from home, the number on a day is how many tasks are already due then. Esc keeps the date it has.")
-      : "Task counts: all your open tasks, any month (and the done ones in the weeks loaded)."));
+      : "Click a day to make it the " + picker.what + ". Red = holiday, blue = work from home, the number on a day is how many tasks are already due then. Esc keeps the date it has."));
+    // A month with more weeks or events is taller: move up rather than run off the bottom.
+    const r = pop.getBoundingClientRect();
+    if (r.bottom > window.innerHeight - 8) pop.style.top = Math.max(8, window.innerHeight - 8 - r.height) + "px";
   }
   // The time row, for a field that carries a time as well as a day. Plain
   // selects and buttons: the point is that every part can be CLICKED, which the
@@ -959,7 +1058,7 @@
   }
   // Show the month of a date and point at that day.
   function goTo(k) {
-    view = monthOf(parseYmd(k));
+    if (picker || !pop.querySelector('.pcal-day[data-k="' + k + '"]')) view = monthOf(parseYmd(k));
     paintMonth();
     const cell = pop && pop.querySelector('.pcal-day[data-k="' + k + '"]');
     if (cell) { cell.classList.add("flash"); cell.focus({ preventScroll: true }); }
@@ -979,9 +1078,10 @@
   }
   // Open on the month of a given day.
   function openAt(anchor, ts) {
-    pop = el("div", "pcal-pop");
+    pop = el("div", "pcal-pop"); pop._esc = close; // esc-back.js: pressing the button that opened it would only open it again
     pop.onclick = (e) => e.stopPropagation();
     pop._anchor = anchor;
+    if (!picker) pop.classList.add("pcal-browse");
     document.body.appendChild(pop);
     view = monthOf(ts || Date.now());
     paintMonth();
@@ -993,7 +1093,10 @@
   function open(anchor, opts) {
     close();
     rangeCb = opts && (opts.onRange || opts.onDays) ? opts : null;
-    openAt(anchor, Date.now());
+    // In a month's last week, the next month's page has this week on top and what is coming under it.
+    const now = new Date(); now.setHours(0, 0, 0, 0);
+    const wk = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 6 - now.getDay()).getTime();
+    openAt(anchor, monthOf(wk).getTime() > now.getTime() ? wk : now.getTime());
     freshOpen();
   }
   function sendRange(a, z) {
@@ -1033,6 +1136,33 @@
     openAt(anchor, o.value || Date.now());
   }
 
+  // ---- "Slack meetings: updated 2 min ago, checks every 5 min" (Coming up, and Admin › Team meetings) ----
+  let meetStatus = null;
+  function liveText(st, now) {
+    if (!st) return null;
+    if (st.off) return { old: true, main: "Slack isn't connected", more: "connect it in the Slack tab" };
+    const m = Math.max(0, Math.round((now - (st.okAt || 0)) / 60000));
+    return { old: m > 15, main: "Updated " + (m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago"), more: m > 15 ? "trying Slack again" : "checks Slack every 5 min" };
+  }
+  function paintLive(w) {
+    const t = liveText(meetStatus, Date.now()); w.hidden = !t; if (!t || w.dataset.busy) return;
+    w.classList.toggle("old", t.old); w.querySelector("b").textContent = t.main; w.querySelector("span").textContent = "\u00b7 " + t.more;
+    const b = w.querySelector("button"); if (b) b.hidden = !!(meetStatus && meetStatus.off);
+  }
+  function live(withButton) {
+    const w = el("div", "pcal-live"); w.append(el("i"), el("b"), el("span"));
+    w.title = "Meetings written in your Slack channels with \"meeting\" in the name are added, moved or removed here by themselves";
+    if (withButton) {
+      const b = el("button", "", "\u21BB"); b.type = "button"; b.title = "Check Slack now"; b.setAttribute("aria-label", b.title);
+      b.onclick = (e) => { e.stopPropagation(); b.disabled = true; w.dataset.busy = "1"; w.querySelector("b").textContent = "Checking Slack\u2026"; w.querySelector("span").textContent = "";
+        const end = (r) => { delete w.dataset.busy; b.disabled = false; paintLive(w); if (!r || !r.ok) w.querySelector("span").textContent = "\u00b7 Slack didn't answer, try again"; };
+        try { chrome.runtime.sendMessage({ type: "SLACK_MEETS_NOW" }, (r) => { void chrome.runtime.lastError; end(r); }); } catch (x) { end(null); } };
+      w.appendChild(b);
+    }
+    paintLive(w); return w;
+  }
+  const paintLives = () => document.querySelectorAll(".pcal-live").forEach(paintLive);
+
   // ---- the chip ----
   function paintChip() {
     let host = document.getElementById("pcmCalChip");
@@ -1052,11 +1182,14 @@
     if (bs) chip.appendChild(el("span", "bs", "\u00b7 " + bs));
     const hu = headsUp(now);
     if (hu) chip.appendChild(el("span", "ev", "\u00b7 " + hu));
-    chip.title = "Calendar: English and Nepali dates, company holidays, work-from-home days, your team meetings and tasks due. Click to open.";
+    chip.title = (hu ? hu + "\n" : "") + "Calendar: English and Nepali dates, company holidays, work-from-home days, your team meetings and tasks due. Click to open.";
   }
   async function load() {
     try {
-      const g = await chrome.storage.local.get(["companyCalendar", "clickupState", "reminders", "insOpenCache", "settings", "gcalAuth", "gcalEvents", "meetMine", "meetSched"]);
+      const g = await chrome.storage.local.get(["companyCalendar", "slackHols", "clickupState", "reminders", "insOpenCache", "settings", "gcalAuth", "gcalEvents", "meetMine", "meetSched", "cuDoneHistory", "meetStatus"]);
+      meetStatus = g.meetStatus || null;
+      finished = new Map();
+      for (const x of Array.isArray(g.cuDoneHistory) ? g.cuDoneHistory : []) if (x && x.exact && x.doneAt) { const k = ymd(x.doneAt); finished.set(k, (finished.get(k) || 0) + 1); }
       const ge = g.gcalEvents || {};
       gcal = { on: !!g.gcalAuth, email: (g.gcalAuth && g.gcalAuth.email) || "", err: ge.err || "", at: ge.at || 0 };
       meetings = g.gcalAuth ? (ge.items || []).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: !!x.allDay, startTs: x.start, endTs: x.end,
@@ -1071,25 +1204,29 @@
       for (const x of (team.items || [])) if (x.movedFrom) for (const m of meetings) if (m.startTs === x.movedFrom && m.title.toLowerCase().includes(x.title.replace(/\s*\(.*$/, "").toLowerCase())) m.title += " - Slack says " + dayName(x.start);
       meetings = meetings.concat((team.items || []).filter((x) => x.google || !gStarts.has(x.start)).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end,
         time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0"), note: (x.movedFrom ? (dayName(x.movedFrom) === dayName(x.start) ? "was " + new Date(x.movedFrom).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "moved from " + dayName(x.movedFrom)) + " (Slack) · " : "") + (x.where ? x.where + " · " : "") + "reminder 5 min before", ...(x.link || (team.link && !x.google) ? { url: x.link || team.link } : {}) })));
+      for (const x of team.rooms || []) meetings.push({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end, time: new Date(x.start).toTimeString().slice(0, 5), note: (x.topic ? x.topic + " \u00b7 " : "") + "from Slack", room: true, ...(x.link ? { url: x.link } : {}) });
+      mySet = g.settings || {};
       leave = g.settings && Array.isArray(g.settings.myLeave) ? g.settings.myLeave : [];
       openAll = g.insOpenCache && Array.isArray(g.insOpenCache.tasks) ? g.insOpenCache : openAll;
       // A time (or cancel) announced in Slack for a company event wins over the calendar's (meetMine.moved, background meetTick).
       const moved = (g.meetMine && g.meetMine.moved) || {};
-      company = (Array.isArray(g.companyCalendar) ? g.companyCalendar : []).map((e) => {
+      company = window.PcmDays.withSlack(g.companyCalendar, g.slackHols).map((e) => {
         const mv = e && e.kind === "event" && moved[e.id || e.from + "|" + e.title];
         if (!mv) return e;
         return mv.cancelled ? { ...e, title: e.title + " - cancelled (Slack)", time: undefined } : { ...e, time: mv.time, note: "Time from Slack: " + mv.from + (e.note ? " · " + e.note : ""), ...(mv.link ? { url: mv.link } : {}) };
-      }).concat(meetings);
+      }).concat(meetings, g.gcalAuth ? (ge.past || []).filter((x) => ymd(x.start) < ymd(Date.now())).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: !!x.allDay, startTs: x.start, endTs: x.end,
+        ...(x.allDay ? {} : { time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0") }) })) : []);
       reminders = Array.isArray(g.reminders) ? g.reminders : [];
       state = g.clickupState || null;
     } catch (e) {}
     paintChip();
     if (pop) paintMonth();
-    repaintInline();
+    repaintInline(); paintLives();
   }
-  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.teamsShared || ch.pcmTeams)) meetNow(true); if (area === "local" && (ch.companyCalendar || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.clickupState || ch.reminders || ch.insOpenCache || (ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)))) load(); }); } catch (e) {}
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.teamsShared || ch.pcmTeams)) meetNow(true); if (area === "local" && (ch.companyCalendar || ch.slackHols || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.clickupState || ch.reminders || ch.insOpenCache || ch.cuDoneHistory || (ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)))) load(); }); } catch (e) {}
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.calMode && (ch.calMode.newValue === "bs" || ch.calMode.newValue === "ad")) calMode = ch.calMode.newValue; }); } catch (e) {}
-  setInterval(paintChip, 60000); // the date rolls over at midnight
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.meetStatus) { meetStatus = ch.meetStatus.newValue || null; paintLives(); } }); } catch (e) {}
+  setInterval(() => { paintChip(); paintLives(); }, 60000); // the date rolls over at midnight
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load); else load();
   // ---- every date field on the page uses THIS calendar ----
   // A date (or date + time) field anywhere - filters, Bulk edit, Wrap up, Add
@@ -1201,5 +1338,5 @@
     return ib;
   }
   function repaintInline() { for (const ib of inlines) if (ib.box.isConnected) ib.paint(); }
-  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount, meetings: () => ({ list: meetings, gcal, team }) };
+  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isHalfDay, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, isPlanOff, workDays, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount, live, liveText, meetings: () => ({ list: meetings, gcal, team }) };
 })();

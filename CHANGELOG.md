@@ -1,5 +1,199 @@
 # Changelog
 
+## v4.9.8
+
+- New: a 🕘 History button at the top right of every page. It also lists Slack messages you mark done and tasks you complete, and can put both back: a message is open again, a task gets its old status and due date.
+- Slack: Mark done, Mark all done and Reply now mark the conversation as read in Slack too, up to that message. Newer messages stay unread. If Slack refuses, it says so.
+- New: a day off or half day announced to a whole Slack channel goes into your calendar by itself. One that isn't certain yet shows as Possible holiday, with a daily reminder of your open tasks until the day they must be done. A later message confirms it or takes it off. Wrong? Press Not a holiday in the calendar.
+- New: 🧭 Plan my week on This week by day. It fills each working day to your daily target: tasks without an estimate get a realistic time, all open tasks of the week are dealt out over the working days whatever their due dates, nothing stays on a holiday or possible holiday (shared tasks too), and the times are adjusted a little so each day lands on the target. Only that week's tasks are used. It uses your AI for the times and says what it couldn't fill. Nothing changes in ClickUp until you press Apply.
+- This week by day always shows Monday to Friday, with the week's target beside the total. Holidays, your leave, half days and possible holidays are left out of it, so a week with a Friday off is 28h, not 35h. Week progress, the Tasks card and Insights › Plan use the same target.
+- The Extra Task has no hours on a holiday, your leave or a possible holiday any more. The working days of that week share them.
+- What's Next › Left in files: every item has 👁 View in the file, which opens the strategy, roadmap or KPI file here, scrolled to that item and highlighted. New ✓ Already done takes finished work off the list; it stays under "Already done" and can be put back.
+- What's Next › Left in files: an item the file gives to two departments (for example On-page and Local) now gets both people as assignees in the preview.
+- New: Insights › Teams › Edit teams has Who does: one person per role (Technical, Developer, On-Page, Off-Page, Content, Design) for each team. What's Next › Left in files uses it to fill the Assignee of every department's items, from the team that has the client. Where a team has nobody, a team without projects helps out. Everyone else on the team can have a role too (Strategist as well): it is shown on their card, and new tasks still go to the main person. Team hub admins: update the team hub script once so everyone gets the roles.
+- Teams: a person's card shows their team and role next to the name; the role is also on the team cards, By person and the People ranking. The card opens below the top bars instead of partly behind them, and its five number boxes stay in one row on smaller windows.
+- The sidebar reaches the bottom of the window: there was a small gap under it.
+- Task lists: the column headings no longer have a box behind each word, and Time sits over its numbers on a person's card.
+- AI model lists show models that cost money only when the account in use has credit. Without credit you see the free ones, or a line saying why the list is empty. Switching account loads that account's own list.
+- General › AI and work › AI: saving another key adds it as a new account and never replaces the one already there. A key that doesn't fit the chosen provider is pointed out before it is used.
+- ✨ Pick for me asks each model first and picks the best one that answers for your account. Before, it could pick one your account can't use, or one that takes minutes.
+- Site monitor: free practice sites (TasteWP, InstaWP) that came with the team's site list are no longer checked. Antivirus programs warned about them. One you added yourself stays.
+
+## v4.9.7
+
+- General › AI and work › AI keeps several keys per provider, each with a name (for example the account's email). Pick one under Account to switch to it at once, add another, or forget one.
+- Fixed: a second click on a model box in General › AI and work › AI now closes its list.
+- New: a notification when your own AI account runs out of credit or its key is refused, at most once a day. Click it to pick another account.
+- General › AI and work › AI: an empty Writing or Pictures box now says which model is used instead.
+
+## v4.9.6
+
+- New: dashboard styles. Tasks › ⋯ More › Dashboard style (or the theme button): Default, Split (tasks on the left; click one and its details open beside the list, with this week's numbers there until you do; each client in a box of its own, each task with a bar for the time tracked out of its estimate and a ClickUp ↗ button), Cards (one card per task, with a line for the time tracked) or Table (compact, like a sheet). It changes at once, only for you, in every light and dark palette, and every button works the same.
+- Click a task to open its details, in every list, dashboard style, the popup and the side panel. The ▸ at the start of each row is gone. Open in ClickUp is inside the details; a middle-click on a task's name still opens it there straight away. Recently completed tasks open the same way.
+- A task's details: an open task is now one framed block, apart from the list around it. Its row becomes a filled title bar with the whole name, and the actions, its links and its tabs each have a surface of their own, with real buttons. A ✕ (or Esc) closes it. The same in every list, dashboard style and light or dark palette.
+- A task's details take less room: the name isn't repeated when the row above shows it whole, the dates and buttons share one line, and What's Next and Team docs sit side by side when they fit. The "Differs from What's Next" label is in line with its buttons.
+- A task's description is shown under its own headings (Pre Description, Description, File...), with Evidence, Impact, Fix and Done when in bold, and one line for what is not filled in. Copy and Edit keep the text as it is in ClickUp.
+- Dark palettes: the run boxes, the small buttons and the purple labels stay visible in every one of them; some used to disappear.
+- Dashboard › Tasks: a shorter toolbar. Clients are now inside Filter, on the left, and Plan with AI, Tab group, Share, Export and History are in More. One picked client is named on the Filter button.
+- Insights › Teams: the side by side cards have room to read. On time, Late, File link missing, Tracked and Work done are one line each, in the same columns on every card; projects are a tidy two-column list with the tasks left; people have more space. The Wide view is gone, since this one does its job.
+- Admin › Clients › Paused clients: tick several clients to pause or resume them together.
+- Insights › Teams: a client paused for everyone no longer shows on the team cards or in their numbers, and comes back to the same team on Resume. Edit teams marks it ⏸.
+- Insights › Teams: move a client to another team by dragging it onto that team's card.
+- Admin › Clients: the list of paused clients is now published locked to your ClickUp workspace, so nobody outside the team can read the names.
+- Meetings written in a Slack meeting channel in your own words, like "Meeting room will be occupied from 1:30 to 2:00 for Team C" or "Technical session from 2-3", now show in the calendar by themselves within about 5 minutes. A reply or a later message that moves or cancels one is followed. You get the 5-minute reminder when it is for your team, for everyone or tags you; the room booked by others only shows as Room taken, with what it is about when you point at it. Admin › Calendar › Team meetings lists what was found, and ↻ Update from Slack reads it at once. A line under Coming up in the calendar says when Slack was last read and that it is checked every 5 minutes, with a ↻ of its own.
+- The date button at the top of the page stays short: a long meeting name ends in … (point at it for all of it).
+- New: 🔔 › Recent. The notifications you got in the last 7 days, pop-ups and Ranky's bubbles alike, with their time; click one to open its task, message or page. A dot on the bell means there are new ones. Pause and the switches are under Settings next to it.
+- History also lists when you started, stopped and completed a task from the extension, and an empty History now says what shows up there and where your finished tasks are.
+- Fixed: a comment kept with "Send when I complete it" was only sent by the ✓ button. It now also goes when you complete the task from its status menu, Bulk edit or in ClickUp itself (within about 5 minutes); "Ask me first" ones ask in a notification with Send it now.
+- Fixed: editing a waiting comment switched it from Send it automatically back to Ask me first.
+- General › AI and work › AI: OpenCode Zen is a new provider for your own AI key. Load models shows only the ones that work here.
+- General › AI and work › AI keeps one key per provider. When the one in use fails or runs out of credit, the others answer, then Chrome's built-in AI.
+- General › AI and work › AI: Copy button next to your saved API key, for every provider. Site monitor › PageSpeed settings has one too for your own key.
+- Search (Ctrl+K) puts the best match first, whether it's a page, a setting or a how-to: "api" now opens with the API key setting.
+- General › AI and work › AI: an OpenAI key now works with OpenAI's newer models too, and Pick for me picks its chat models.
+
+## v4.9.5
+
+- ⚠ on tasks: a task about a page (its schema, internal links to it) now warns while that page is still to be written or put up, even when that is someone else's task. It names the task, who has it and when it is due. Check with AI also reads the site's other open tasks, everyone's.
+- A task's details (▸): calmer layout. One main button, the rest quiet; What's Next and Team docs on one short line each, with the full document name when you point at it.
+- Insights › Teams, each team's card: File link missing (new) counts finished tasks whose File has no link and names who has the most. Click it for every task by person, with its client and dates.
+- Insights › Teams: Late, still open on This week now counts last week's tasks that are still open. It was always 0, because this week's tasks are only late after Friday. Click it for the tasks.
+- Search (Ctrl+K): the tabs inside Admin, General and ClickUp setup can be found by name, a setting always opens its own tab, and settings that aren't on the page right now are no longer offered.
+- Every page: buttons, menus and fields use the page's own font and a lighter weight. They were drawn in another font that turned everything bold.
+- Site monitor › a site › Strategy: calmer to read: lighter section list, wider rows, a table's first column no longer breaks words, and where a figure comes from stands on its own line.
+- Site monitor › a site › KPI targets, SEO wins and Strategy: next to Check now you see when it last looked in Slack, and you choose how often it looks by itself (every 30 minutes, 1, 3 or 12 hours, once a day, or only when you press it). A Google Doc that someone edits is read again every 3 hours instead of 12.
+- Site monitor › a site: Check now at the top checks the site and also looks for newer KPI targets, SEO wins and Strategy, says what it found, and the page stays open.
+- Admin: tabs (Release, Clients, Calendar, Users, Team hub, Reports) instead of one long page, short texts with the long steps behind How to, and the extension's own calendar for dates and times.
+- Calendar: Coming up, beside the month, lists the next two weeks day by day: meetings, reminders, events, holidays, your leave and tasks due, with icons, times and how long until the next one. The month always shows six weeks, so the end of a month also shows the start of the next. Past days keep their marks: the reminders that rang, the last 5 weeks of Google Calendar meetings and how many tasks you finished (✓). Events have their own mark. In a month's last week it opens with this week on top. The Google Calendar and team meeting settings are behind one small button, and the key lists only what is on the page.
+- Calendar, everywhere it opens: every day is the same size, whatever is written in it. The chosen day's festival name can be read, the icons stay on one line, the last week is always a full row, the buttons are smaller and no longer wrap, and a tall month moves up instead of running off the screen.
+- Insights › Teams: the numbers refresh again. A refresh read three months of every team's tasks from the start and gave up without saying so when ClickUp was busy, so the numbers could stay hours old behind "Refreshing…". It now reads only what changed, which takes seconds. If ClickUp doesn't answer it says so and tries again in 2 minutes. On Monday, last week's numbers no longer stay on screen as this week's.
+- Site monitor › a site › Overview: new graphs with a scale, dates, a target line and the lowest and highest: Google clicks, organic visits, reply time, PageSpeed, page size and DOM elements. Uptime is one block per day.
+- Site monitor › a site: Tabs or All at once, at the right end of the tabs, shows one part at a time or everything on one page. Your pick is remembered.
+- Site monitor › a site › KPI targets, SEO wins and Strategy: Check now looks in Slack for a newer doc and reads it at once. A doc sent as a picture shows the picture.
+- Site monitor › a site › Strategy: the sections are listed on the left with their full names and the one you pick is open on the right, instead of the same list twice.
+- Dashboard › Not in ClickUp yet: tasks someone sent after the sheet was read are no longer listed, so they aren't sent twice. It compares each row with your ClickUp tasks (name, client and week), says how many are in ClickUp already, and reads those sheets again by itself.
+- Task rows, ⧉ Duplicate: also sees a copy that was created minutes ago. It used to compare with a list that could be hours old.
+- Task rows, ⚠: the AI check now also covers tasks without a parent task. It reads the other open tasks of the same site, so "Re-run the check after the change" says which task has to be done first. Also in Check with AI.
+- Site monitor › a site › Export report ▾ › SEO audit (new): reads the site's own pages gently (2 at a time with pauses, stops if the site slows down), checks 49 points and gives a score, a short Word report with what to fix first, and an Excel file with every issue, link and page. A link or picture that repeats on every page is shown as one fix. ➜ What's Next opens the errors and warnings as findings to review. With AI on, it also drafts titles, descriptions and alt text; the checks and the score never use AI. The extension now also asks Chrome for the permission to see redirects, so the exact codes (301, 302) can be shown.
+- Dashboard › Recently completed: filter by client, by when it was done and by over estimate, no estimate or no time tracked, and sort by date, client or time tracked. It uses the saved list, so no ClickUp requests.
+- Extra Task: on Monday, last week's finished one is no longer shown or started as this week's. Start tracking looks in ClickUp again and uses this week's one.
+- Extra Task: if ClickUp's repeat didn't make this week's one, it's made for you on Monday (or when you press Start tracking) with the same name, List, client and estimate, Monday to Friday.
+- Extra Task: wrong dates (like Thursday to Monday, or Monday to the next Monday) are set to Monday to Friday by themselves, with a notice. They go to this week when it has no other Extra Task; the notice used to suggest next week. Closed late, it keeps its own due date. ClickUp setup › Extra Task › Look after my weekly Extra Task turns all of this off.
+- Extra Task: two for the same week (ClickUp's repeat made its one later) now give a notice and a ⚠ on the Dashboard with Keep one: the time tracked on the one made by the extension moves to ClickUp's, then the extension's one is deleted. If it can't tell them apart it only opens both.
+- Slack tab: Following now shows every message Ranky follows, also ones that have left the list (old or done days ago). They still counted towards the 15, so Follow kept saying "Ranky already follows 15 messages" with nothing to stop. At the limit it now takes you to Following.
+
+## v4.9.4
+
+- What's Next › Left in files: looks like now also finds a task that is named another way, from what its description and work file say, and no longer names an unrelated task because of a page's address or the business's own words. Finished tasks show ✓ finished. Press Check again once.
+- Insights › Teams, a person's cards (Done, On time, Tracked, Planned, File link added): a click now says how the number is worked out, and each task behind it says why it is there, for example the day it was due and finished, or that its File: line has no link.
+- Insights › Teams: every task opens with ▶ and shows its on time, File link and time details above the description. Planned lists all the tasks its hours come from, not only the finished ones.
+- ClickUp Tracker 0.7.7 (Rust): the card above the taskbar strip opens only when you click the strip again, not when the pointer passes over it. Another click, or moving away, closes it. Windows and Linux first; the Mac gets it by itself a little later.
+
+## v4.9.3
+
+- Files opened inside the extension (Google Sheets, Docs, reports, pictures): the window is much wider and taller.
+- Esc now closes that window also after you clicked into the sheet or document. While you edit a cell or have a Google menu open, the first Esc is for that, the next one closes the window.
+- What's Next › Left in files: the Preview button (your ticked tasks as sheet rows, to check before adding them to the staging or the client's tab) is now above the list, and on a wide window it stays in view while you scroll. It used to sit below every list.
+- What's Next › Left in files: tasks added to staging stay in the list, because the original doesn't have them yet. Add to the original too opens the same rows, with your changes, ready for the client's own tab.
+- What's Next › Left in files: Take them out again stays for a day after adding, also after a reload.
+- What's Next: rows added to a sheet are as tall as the rows around them, so a second assignee is no longer hidden (needs the updated team hub script).
+- What's Next: sheet links open at the task's row with the row highlighted, also when a task was in the tab already ("Open row 45 in the sheet"). The same for Open sheet, the similar tasks under Left in files, the rows in Compare with ClickUp, and Send to What's Next in a task's details. Rows in different places each have their own link.
+- What's Next › Left in files: a note in a strategy tab such as "Task from Loom [Probably Multiple]" is no longer listed as a task of its own; the row stays one task, with its real sub-task in the description.
+- Teams: equal scores are settled by the gap between planned and tracked, and a finished task shared by several people now counts there only with your own part. A 5h developer task you reviewed for 1h is 1h planned for you, not 5h; one you tracked nothing on is 0. The score itself is unchanged.
+- ClickUp Tracker 0.7.6 (Rust): when it can't reach GitHub to look for an update, for example because Wi-Fi isn't connected yet at startup, it tries again after 10 minutes instead of 2 hours.
+
+## v4.9.2
+
+- Reminders: the "Check out? Rigo" reminder comes at 4:45 PM on Wednesday, the futsal day, and at 5:00 PM on every other day. Change the day or time with ⚽ Futsal on that reminder, or pick "no day".
+- Special days: a greeting with the same fireworks as a reached target, once on the day (Christmas, New Year, Dashain, Tihar, Holi, Lhosar and more). Turn it off in ClickUp setup › My day › Celebrations.
+- ClickUp Tracker 0.7.5 (Rust): a new version installs itself right away while you work (it used to wait until nobody touched the computer for 2 minutes, so on a busy day it never came).
+- Dashboard: the "tasks differ from What's Next" box is gone from the Tasks card. The red number on What's Next in the sidebar still shows how many, and a click opens the list.
+- What's Next › Is it planned?: the Next week column shows its dates (for example Dec 28 - Jan 1), like the weeks after it.
+- Teams: everyone on the team now sees tracked time and the full "Why this order?", not only people with an Admin token. An admin's computer shares each person's total hours through the Team hub, and the page says how old they are. The Team hub script needs its update for this.
+- Calendar: more named days until the Nepali New Year in April 2027.
+
+## v4.9.1
+
+- Esc goes back one step at a time everywhere: first what you opened last (a task's details, then the person's card), and only then the page. In Teams it used to jump straight back to all teams. It also closes a site's Share menu and the calendar in New task before the page behind them
+- Teams: a green dot on a person's picture means they are active now. It looks at ClickUp first, then Slack, then this extension; hover over it to see where they are active, or when they were last seen. Grey = not active now, no dot = nothing is known
+- History: a deleted time entry can be put back only once, so its hours are never counted twice
+- What's Next: a task whose name repeats every week is only ever compared with the row of its own week, and Fix never overwrites a cell someone changed in the sheet meanwhile
+- What's Next › Is it planned?: a week you open now shows its rows like the Google Sheet, with the sheet's columns and row numbers. Click a cell to change it and save it to the sheet, switch between My rows and The whole week, or open those rows in the sheet
+- What's Next › Create tasks: the review, its preview and the Left in files preview now look like the Google Sheet, with the same columns in the same order
+- Teams › Side by side: calmer cards. Each person shows how many tasks are left (or late, or ✓) with the people who still have work first, projects show only what is unfinished, and finished projects and Not on this team fold into one line each
+- Teams › People: Everyone, Team cards and Team table sit next to each other instead of one Group by team button. Team cards show every team side by side with its people ranked; click anyone for their tasks
+- Teams › People and Compare: 💡 Why this order? replaces the long explanation. Pick anyone to see them next to the person above, in bars: the parts of the score, whether the full target was reached, and the gap between planned and tracked, with what decided it marked
+- What's Next › Create tasks is simpler: choose The client's own files or A file I have, and only that is shown, in short numbered steps with plainer words. Reviews already filled wait folded under Earlier reviews, the files that were checked fold into one line so the tasks come first, and the buttons that change many tasks at once open when you need them
+- What's Next: after adding tasks to the sheet or staging you now see just that: how many were added, the tab and row, a big button that opens those rows, and the rows themselves. The list of what is left comes back when you ask for it
+- Teams ranking: equal scores no longer share first place in any order. Whoever planned and tracked the full target (about 7h a day, less leave, half days and events) comes first, then the smallest gap between planned and tracked hours, so over-estimating doesn't put anyone on top
+- What's Next: Category, Priority and Status are now real dropdowns with every choice the sheet has, in the sheet's colours ("In Client Review" and "Content Pending" were missing). Tasks made here leave the Task Type column empty
+- New: What's Next › ⇄ Mismatches (also in Insights › Differ from What's Next) lists every task of yours whose row in the sheet says something else, with a Fix button on each. The Dashboard says how many there are, and such a task has ⚠ after its name. Checked by itself a few times a day, or with Check now
+- Mismatches: a click anywhere on a task shows ClickUp and the sheet side by side straight away; while the sheet is still being read it says so there (with Try again if it doesn't answer)
+- What's Next in the sidebar shows how many of your tasks differ from the sheet; a click opens Mismatches at the first one
+- The "Here: …" highlight (search, guides, sidebar numbers) is much shorter, and any click, key or scroll ends it at once
+- Task details say at once how a task differs from What's Next when that was already found, instead of "Checking…"; a sheet that was just read isn't read again
+- Fixed: an empty Priority or Category in What's Next was not reported. Fix now offers a value for each, and a new task starts with priority Normal and your usual category
+- Fixed: a task is no longer matched by name to a What's Next row that belongs to another task
+- Fixed: text between doubled quotes in What's Next (""text"") for tasks made in the extension. Descriptions are now saved with straight quotes, which the sheet reads correctly, and the last File link no longer ends in a stray quote
+- What's Next, Differs: a Fix button. Pick ClickUp's or the sheet's version of each part and both places are put right at once, with doubled quotes cleaned and missing dropdowns (Action, Category, Priority) put back (needs the newest team hub script)
+- What's Next, Sheet row: click a cell to change it and save it to the sheet, or put the row's missing dropdowns back
+- Google Sheets open here as the real sheet, with its colours and dropdowns, and can be edited if your Google account may. Opened from a task, it goes straight to that task's row. Plain table is still there as a lighter view
+- New: a task without a due date is treated as critical, because it shows in no day or week and can be missed. Insights in the sidebar shows how many there are until each has a date, and you get a "Critical: missing due date" notice, by Ranky or as a pop-up, once a day. Click it to go straight to the task
+- A task's details now have + Start date, + Due date and + Estimate, or the current values to click and change. They save to ClickUp right away. Opened from Insights, the details also have the Dashboard row's people, start / stop timer and complete buttons, and stay open while you fix the task
+- New: + Add time on every task, for work you forgot to track. Open a task's details, press + Add time and type how long you worked, for example 46m: the From and To times fill in by themselves. Built-in tracking entries and Edit on a time entry take the length the same way. It counts on the day you pick, not on the day you add it.
+- Fix or remove tracked time is easy to find now, in a task's details. A timer left running all day: press Edit and type what you really worked (for example 1h 30m), or press Remove. Entries longer than 8 hours are marked "left running?".
+- Tracked on the wrong task (last week's Extra Task, for example)? Press Move on that time entry and pick the right task. The day and times stay the same.
+- New: 🕘 History. Every change you make from the extension is kept for 90 days with how it was before: descriptions, dates, estimate, status, priority, people, tracked time, notes, reminders and drafts. See the old and current text side by side with the differences marked, and put it back. It never overwrites something changed after the preview. In a task's details, and on the Dashboard's Tasks card for everything.
+- Tasks you create are listed in History too, with a link, so one saved without dates is easy to find. Apply now says when a new task has no due date and won't be in Today or This week.
+- Ctrl+Z now also undoes a saved description and changes to tracked time.
+- A task's details are easier to read: its name with the buttons beside it, then status, dates and time, then one line for What's Next. The Time tab shows your entries straight away.
+- What's Next › Is it planned?: a client no longer disappears when its sheet doesn't answer. It keeps what was read before, says when that was, and is asked again by itself, so you don't have to press Check now
+- Dashboard, Not in ClickUp yet: the tasks look and work like your ClickUp rows. Click the estimate, due date, priority or people right on the row to change them; the details also have category and start date, and a double-click edits the texts
+- Teams: This week, Last week, This month and Overall are read ahead in the background, slowly enough to stay clear of ClickUp's request limit, so they show at once. Only for people who use Teams, while they are at the computer
+- Teams › People: confetti for the top three, once a day per ranking, gone after a few seconds. Off with Celebrations or reduced motion
+- Fixed: the task filter on the Dashboard no longer changes by itself when another computer or Chrome profile syncs. Your saved default filter still syncs
+- Fixed: in a sorted task list the "Your order" button was stretched over the page, open details stayed behind when their task moved, and the You tag in Teams › People was empty
+- General and ClickUp setup are easier to read: each has tabs at the top (App, Look, Ranky, Timer and sound, AI and work, Backup and sync; Connection, My day, Reminders, Tasks and clients, Phone timer), related settings share a card, every setting has its own row, and cards sit side by side only when there is room. The page remembers your tab, and Ctrl+K and Show me where open the right one
+- Teams: the separate In-house section is switched off for now. Its people and sites are part of their team (In-house A in Team A), so their tasks count there
+- Dashboard, new: Not in ClickUp yet. Your What's Next tasks that haven't been sent show for the dates you pick, for example Next week, before anyone sends them. Open one to read or change its Client Description, Pre Description, Pre File, Description, File and estimate; it saves into the sheet. Send opens the sheet at that row, where you pick Send as usual. Saving needs the updated Team hub script.
+- Finishing the week early no longer lowers anyone's score: once all of a week's tasks are done, the days left in that week expect no tracked hours. It counts this way in Teams (score, ranking, tracked), in Insights › Performance › Your rating, and in the Admin users list. The Extra Task doesn't hold it back; a new task added to the week counts again
+- Teams, a team's Overview is redrawn: a progress ring shows what is done on time, done late, still to do and late, and whether the team is ahead of or behind plan today. Next to it: on time, File links added, time tracked and work done
+- Teams, What to work on is now a row of cards with the people's pictures: late, due today, finished late, without an estimate, without a File link, with no one assigned. Click a card to list its tasks right there
+- Teams, the Overview also shows who has work left and which clients have the most left. Click a person or a client to open them; today is marked in Work per day
+- Teams › People: the top three stand on a podium with gold, silver and bronze medals, for whatever you rank by. The list has the medals too, a bar with the parts of each score, and your own row marked. Clicking someone opens their card right there
+- Teams, a person's card is redrawn: a done ring around their picture, on time, tracked, work done and File links, their clients with progress, and tabs to show one list of tasks at a time instead of empty sections
+- Teams, the top of the page is tidier: when it was updated, Update every and Refresh are in one place, with the views and the period under it
+- Guide & Help, Install the ClickUp Tracker: the big empty space under the Windows steps is gone, and the Smart App Control help has the full width
+- The "… more" button after a long explanation is no longer cut off at the bottom, and plain links use the theme's colour instead of the browser's blue
+- Teams, the overall score now counts File links too: tasks done 35, on time 30, File link added on finished tasks 20, tracked 15. There is a File link column
+- Teams, Planned now includes the time spent on the weekly Extra Task, like Tracked and the Dashboard do, so the two can be compared. Before, 11h of Extra Task made a full week look like 30h of 35h. A person's card shows Planned too, instead of Work done. The Extra Task still isn't counted as a task or scored
+- Teams, a task that is still open but not late no longer lowers the score: it counts only after the Friday of its due week. With nothing finished or late yet there is no score, instead of 0
+- Files opened inside the extension (from Slack, tasks, clients and Google links) now have Copy, Download and zoom − / + buttons. Copy takes the text, a sheet's cells or the picture itself; Google Docs, Sheets and Slides download as Word, Excel and PowerPoint files
+- Teams, estimated hours no longer change anyone's score, so finishing faster than estimated never costs points. The Work done column in People and Compare is now Planned: the estimates of a person's tasks against about 7h a working day, a guide for planning only
+- Teams: a leave day or half-day leave (Settings › My leave) lowers that person's expected hours, like office holidays and half days do. Others' leave needs the updated team hub script; only the dates are shared, never the reason
+- Teams, Rank by: Most tasks is gone, because one person's few tasks can be bigger or more important than another's many. The number of tasks no longer settles equal scores either: they share a place
+- Teams, Refresh shows that it is working the moment you click it: the button says Refreshing… with a spinner, then ✓ Updated. Before, nothing changed until the team list had been read
+- Teams, the numbers are clickable: click tasks done, on time, late, work done or File link to see exactly those tasks. Click Tracked to see every time entry, day by day, with its start, end and task. An entry longer than 10 hours is marked in red as a timer probably left running, with the total without it
+- What's Next is split into three tabs: Is it planned?, Clients and Create tasks, so one thing is on the page at a time. The client list has a search, and adding clients is in its own box
+- What's Next, new: Is it planned? reads the sheets of the clients you have had tasks for lately and shows whether next week and each week of next month has tasks with your name, tasks with no one assigned, or nothing. It reminds you early (from Wednesday for next week, in the last days of the month for next month), and the Dashboard shows a line too
+- What's Next, a task report added as a client list no longer turns its descriptions into clients. Rows like that already in the list are marked, with one button to remove them for everyone
+- What's Next › Is it planned?, new: Left in files. Check files reads a client's strategy, roadmap and KPI targets sent in Slack and the strategy and audit tabs of its workbook, says which could be read and which not, and compares every item with the What's Next tab and ClickUp, finished tasks too. You see what is already a task, what looks like one (with the task named) and what is left. One item that lists several jobs becomes several tasks, items on hold or waiting for access are kept apart, and department buttons show what is left for the others too. Tick the left ones and Preview shows them in a What's Next table, the same columns next to the rows already in the sheet, brings the evidence from the file's own tables, names the source, says what is missing (an estimate, an assignee, the wrong description format), and adds them straight into the client's tab, or the staging tab; Take them out again undoes it. Check all goes through every client
+- What's Next › Create tasks: pick a client and its strategy, roadmap, KPI and audit files are found for you, no link needed; they go into its saved What's Next tab. A file you drop is compared too: what is already a task, finished ones included, is left out with that task named, and you can put it back.
+- What's Next: a new task can have more than one person. In the preview and the review, pick a name, then + Add person; ✕ takes one off.
+- Shared tasks: the row shows everyone's time against the estimate, with yours beside it (4h 57m / 5h, 1h 5m yours), instead of only your part.
+- Fixed: the score shared with your admin follows the same rules as Insights › Performance. Finishing under the estimate no longer lowers it, and a teammate's hours or a late finish by someone else on a shared task don't count against you.
+- Teams: on a shared task, each person's On time goes by the last day they worked on it. Someone who finished in the due week stays on time when a teammate closes it later.
+- What's Next, Create tasks: more strategy reports keep their steps. A card worded "What we are doing", "How" and "Measured by" now fills the Fix part instead of losing it
+- Company calendar, new: Half day. When an admin adds one, that day expects half the hours from everyone, in the daily target, the rating and Teams, and work reminders stop at 1 PM
+- What's Next › Is it planned? now looks at your own clients: your team's clients, minus the ones you hid, with paused ones left out. Switch to All I worked on to see the others too, or press Choose my clients to pick them. It is the same list the Clients page and Site monitor use, and the Clients tab has an Only my clients tick
+- Site monitor is easier to read: each site is its own card, your clients come first under their own heading, and numbers on top show how many sites are up, need a look, are slow, have heavy pages or an old WordPress. Click a number to list those sites. The box with the list of sites is folded away under Set up the list of sites
+- A site's page shows one part at a time: Overview first, with a card for each part, then KPI targets, SEO wins, Strategy, Performance, Search & traffic, Client wins and Schema in their own tabs
+- KPI targets: a doc whose section headings are merged cells no longer has its months one column off, which also gave wrong On track and Behind counts. WordPress 7.2 is no longer told to update to 7.2
+- Insights › Health is redrawn: What to do next lists real tasks in the order that matters, Workload outlook shows the next five working days against your daily target and says whether the week fits, and everything that is fine is folded into one line
+- ClickUp Tracker 0.7.4 (Rust) on the Mac: a click on Ranky now opens the chat, Task and New task window, and the strip opens its bigger view. Before, nothing happened. On a low screen the chat opens beside Ranky instead of over it. Installed copies update themselves
+- Installing the ClickUp Tracker on a Mac: the Rust version now has its own Terminal line with a Copy button, for "Apple could not verify ClickUp Tracker Light". The one shown before was for the Electron app and did nothing for this one
+- Reloading the page on Insights no longer stays on "Connect ClickUp first"
+
 ## v4.9.0
 
 - The light ClickUp Tracker (Rust version) is now for Mac and Linux too: the timer strip, Ranky with your looks and notices, client folders, and it updates itself. General › Floating tracker shows both versions on every computer, and the Guide has the steps. On Mac and Linux it has no chat, Task or New task window yet; the Electron version still has them

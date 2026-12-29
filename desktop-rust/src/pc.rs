@@ -1,7 +1,12 @@
 //! PC commands (Ranky's right-click menu, off until ticked): lock, sleep, sound, open an app or website, close all apps,
 //! restart, shut down, sign out. The same words as desktop-tracker/src/pc.js: matched to a fixed list, never a command line.
 //! Apps are asked to close (they can still offer to save). Closing, restarting, shutting down and signing out need a "yes".
-use crate::win;
+use crate::{plan, win};
+#[cfg(not(windows))]
+#[path = "pc_unix.rs"]
+mod unix;
+#[cfg(not(windows))]
+pub use unix::{has_window, permission};
 #[cfg(windows)]
 use crate::win::wide;
 use regex_lite::Regex;
@@ -17,10 +22,11 @@ use windows_sys::{core::BOOL, Win32::{Foundation::*, Graphics::Dwm::*, System::{
 pub enum Act { Shutdown, Restart, SignOut, Lock, Sleep, CloseAll, Unmute, Mute, VolUp, VolDown, Open }
 use Act::*;
 impl Act {
-    fn risky(self) -> bool { matches!(self, Shutdown | Restart | SignOut | CloseAll) }
+    pub fn risky(self) -> bool { matches!(self, Shutdown | Restart | SignOut | CloseAll) }
     /// After the "yes": 15 s to change your mind.
-    fn counts(self) -> bool { self.risky() && self != CloseAll }
-    fn what(self) -> &'static str { match self { Shutdown => "shut down the computer", Restart => "restart the computer", SignOut => "sign you out", _ => "close all your apps" } }
+    pub fn counts(self) -> bool { self.risky() && self != CloseAll }
+    pub fn what(self) -> &'static str { match self { Shutdown => "shut down the computer", Restart => "restart the computer", SignOut => "sign you out", CloseAll => "close all your apps",
+        Lock => "lock the computer", Sleep => "put the computer to sleep", Mute => "mute the sound", Unmute => "turn the sound back on", VolUp => "turn the volume up", VolDown => "turn the volume down", Open => "open it" } }
 }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Cmd { pub act: Act, pub arg: String }
@@ -87,11 +93,18 @@ struct Talk { asked: Option<(Act, i64)>, count: Option<(Act, i64)> }
 static TALK: Mutex<Talk> = Mutex::new(Talk { asked: None, count: None });
 #[derive(PartialEq, Debug)]
 pub enum Take { Say(String), Run(Cmd), Count(Act, i64, String) }
-fn seconds() -> i64 { std::env::var("PCM_COUNT").ok().filter(|_| win::hidden()).and_then(|v| v.parse().ok()).unwrap_or(15_000) }
+pub fn seconds() -> i64 { std::env::var("PCM_COUNT").ok().filter(|_| win::hidden()).and_then(|v| v.parse().ok()).unwrap_or(15_000) }
+/// Only the words, one space between them.
+pub fn plain(q: &str) -> String {
+    let t: String = q.to_lowercase().replace('\u{2019}', "'").chars().map(|c| if c.is_ascii_alphanumeric() || "_'".contains(c) { c } else { ' ' }).collect();
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+pub fn yes(t: &str) -> bool { YES.is_match(t) }
+pub fn no(t: &str) -> bool { NO.is_match(t) }
+pub fn halts(t: &str) -> bool { NO.is_match(t) || HALT.is_match(t) }
 /// Some = it was a PC command (or the answer to one) and is handled here.
 pub fn take(q: &str, now: i64) -> Option<Take> {
-    let t: String = q.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || "_'".contains(c) { c } else { ' ' }).collect();
-    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let t = plain(q);
     let mut s = TALK.lock().unwrap();
     if s.count.is_some() && (NO.is_match(&t) || HALT.is_match(&t)) { *s = Talk::default(); return Some(Take::Say("Okay, cancelled.".into())); }
     if let Some((act, _)) = s.asked.take().filter(|a| now - a.1 < 30_000) {
@@ -103,13 +116,16 @@ pub fn take(q: &str, now: i64) -> Option<Take> {
         }
         if NO.is_match(&t) { return Some(Take::Say("Okay, I won't.".into())); }
     }
+    if plan::later(&t) { return None; } // "… when my timer stops": the extension works out what is meant
     let c = parse(q)?;
     if !c.act.risky() { return Some(Take::Run(c)); }
     *s = Talk { asked: Some((c.act, now)), count: None };
-    Some(Take::Say(format!("Do you want me to {}? Say or type yes to confirm.", c.act.what())))
+    Some(Take::Say(format!("Do you want me to {}?{} Say or type yes to confirm.", c.act.what(), warning(c.act))))
 }
 /// The 15 seconds are over: only if nobody cancelled this very countdown.
 pub fn due(act: Act, at: i64) -> bool { let mut s = TALK.lock().unwrap(); let go = s.count == Some((act, at)); if go { s.count = None; } go }
+/// Linux ends the programs itself; the others let each ask first.
+pub fn warning(a: Act) -> &'static str { if cfg!(target_os = "linux") && a.counts() { " Save your work first: Linux doesn't ask." } else { "" } }
 /// For the menu: what is being counted down to, and the seconds left.
 pub fn counting(now: i64) -> Option<(&'static str, i64)> { TALK.lock().unwrap().count.map(|(a, at)| (a.what(), ((at - now).max(0) + 999) / 1000)) }
 pub fn cancel() { *TALK.lock().unwrap() = Talk::default(); }
@@ -122,7 +138,7 @@ pub fn exec(c: &Cmd) -> (bool, String) {
         return (true, format!("Test: {:?}", c.act));
     }
     #[cfg(not(windows))]
-    return (false, "I can't do that on this computer yet.".into());
+    return unix::exec(c);
     #[cfg(windows)]
     {
     let said = |ok: bool, yes: &str, no: &str| (ok, if ok { yes } else { no }.to_string());
@@ -190,6 +206,27 @@ fn program_of(pid: u32) -> String {
         if !ok { return String::new(); }
         String::from_utf16_lossy(&b[..n as usize]).rsplit('\\').next().unwrap_or("").to_lowercase().trim_end_matches(".exe").to_string()
     }
+}
+#[cfg(windows)]
+/// Only the Mac asks its user first.
+pub fn permission() {}
+#[cfg(windows)]
+/// Is a program of this name open: by its file's name, or the end of its window's title ("… - Visual Studio Code"). None = can't tell.
+pub fn has_window(name: &str) -> Option<bool> {
+    let flat = |s: &str| s.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>();
+    let mut all: Vec<(String, String)> = Vec::new();
+    if unsafe { EnumWindows(Some(note), &mut all as *mut _ as LPARAM) } == 0 { return None; }
+    let (file, name) = (flat(known(&APPS, name).unwrap_or(name)), flat(name));
+    Some(all.iter().any(|(p, title)| flat(p).contains(&file) || flat(title.replace(['\u{2013}', '\u{2014}'], "-").rsplit(" - ").next().unwrap_or("")).contains(&name)))
+}
+#[cfg(windows)]
+unsafe extern "system" fn note(h: HWND, l: LPARAM) -> BOOL {
+    if IsWindowVisible(h) == 0 || GetWindowTextLengthW(h) == 0 { return 1; }
+    let (mut b, mut pid) = ([0u16; 400], 0);
+    let n = GetWindowTextW(h, b.as_mut_ptr(), 400);
+    GetWindowThreadProcessId(h, &mut pid);
+    if pid != std::process::id() { (*(l as *mut Vec<(String, String)>)).push((program_of(pid), String::from_utf16_lossy(&b[..n.max(0) as usize]))); }
+    1
 }
 #[cfg(windows)]
 /// Never asked to close: Ranky (either version), the desktop itself, Windows' own frames.

@@ -26,7 +26,7 @@
     const ranked = S && S.rankGuides ? S.rankGuides(q).filter((x) => x.s > 0).slice(0, 6).map((x) => x.g) : [];
     const fallback = ranked[0] ? "The closest how-to: " + ranked[0].title + ".\n" + String(ranked[0].a || "").slice(0, 500)
       : "I'm not sure about that one. Try other words, or open the dashboard and use Search.";
-    const noAi = files.length ? "To read pictures and files I need an AI: Chrome's built-in AI, or your own AI key (extension: General › AI)." : fallback;
+    const noAi = files.length ? "To read pictures and files I need an AI: Chrome's built-in AI, or your own AI key (extension: General › AI and work › AI)." : fallback;
     if (typeof LanguageModel === "undefined") return noAi;
     let ses = null;
     try {
@@ -64,7 +64,7 @@
     return true;
   });
   // ✨ Client Description (background clientDescAI): the Description in one or two plain sentences.
-  const NO_AI = "This needs an AI: Chrome's built-in AI, or your own AI key (General › AI).";
+  const NO_AI = "This needs an AI: Chrome's built-in AI, or your own AI key (General › AI and work › AI).";
   async function clientDesc(text) {
     if (typeof LanguageModel === "undefined") return { error: NO_AI };
     let ses = null;

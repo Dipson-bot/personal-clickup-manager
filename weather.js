@@ -5,7 +5,7 @@
 // skies. Shared by the popup, side panel and options page; switched on by
 // header-ui.js (Background: Task weather / Plain / Wallpaper - themeScene). Not
 // the default (it animates, so it uses a little more of the computer): chosen in
-// the ☀ menu or General › Appearance. How see-through the cards are is its own
+// the ☀ menu or General › Look › Appearance. How see-through the cards are is its own
 // setting there (themeCards, header-ui.js), shared with wallpapers.
 // Light on the computer: one canvas, ~30 frames a second, a capped number of
 // particles, nothing while the page is hidden, a still picture when Windows

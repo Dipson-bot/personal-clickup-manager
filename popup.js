@@ -855,6 +855,16 @@ function cuAllNote(spans, t) {
   const all = document.createElement("span");
   all.className = "trk-all";
   all.style.order = "5";
+  // Several people on it: the estimate is for all of them, so their time together stands against it, and mine is the note.
+  const trk = spans.querySelector(".trk"), people = Array.isArray(t.assignees) ? t.assignees.length : Number(t.assigneeCount) || 0;
+  if (trk && people > 1 && (!t.totalEstimateMs || Number(t.totalEstimateMs) === Number(t.estimateMs))) { // not where the estimate shown is one day's or the task's own part
+    const est = Number(t.estimateMs) || 0;
+    all.classList.add("tot"); all.style.order = "1"; if (est > 0 && allMs > est + CU_OVER_GRACE_MS) all.classList.add("over");
+    all.textContent = fmtDur(allMs);
+    all.title = "Everyone's tracked time on this shared task: " + fmtDur(allMs) + (est ? " of " + fmtDur(est) + " for all " + people : "") + ". Yours in this view: " + fmtDur(spent) + ". Your rating never compares your part alone with the whole estimate.";
+    trk.classList.add("mine"); trk.style.order = "5";
+    spans.appendChild(all); return;
+  }
   all.textContent = fmtDur(allMs) + " in all";
   all.title = "Tracked on this task in all, on any day: " + fmtDur(allMs) + ". This view counts only the time tracked on its own dates (" + fmtDur(spent) + ").";
   spans.appendChild(all);
@@ -1294,7 +1304,8 @@ function cuNotAppliedChip(wrap, t) {
   wrap.appendChild(sc);
 }
 function appendNameCell(row, nm, t, opts) {
-  // ▸ opens the task details dropdown (task-panel.js).
+  // A click on the row presses this button: the task's details (task-panel.js).
+  if (nm && nm.target === "_blank") nm.title = (nm.title || nm.textContent) + "\nClick: its details here. Middle-click: open it in ClickUp.";
   if (window.PcmTaskPanel) row.appendChild(PcmTaskPanel.chevron(t));
   row.appendChild(prioBadge(t));
   // Every task row passes through here, so it's also where the row learns its
@@ -1317,7 +1328,7 @@ function appendNameCell(row, nm, t, opts) {
     const pa = document.createElement("span");
     pa.className = "cu-parent";
     pa.textContent = (t.parentName.length > 30 ? t.parentName.slice(0, 29) + "\u2026" : t.parentName) + " \u203A";
-    pa.title = "Subtask of: " + t.parentName + " (open \u25B8 for its parent and siblings)";
+    pa.title = "Subtask of: " + t.parentName + " (open the task for its parent and siblings)";
     wrap.appendChild(pa);
     nm.title = (nm.title || t.name || "") + "\nSubtask of: " + t.parentName; // the prefix hides in narrow lists
   }
@@ -1327,7 +1338,7 @@ function appendNameCell(row, nm, t, opts) {
     const k = document.createElement("span");
     k.className = "cu-kids";
     k.textContent = "\u25BE " + t.childCount;
-    k.title = "Parent task - " + t.childCount + " of its subtasks " + (t.childCount === 1 ? "is" : "are") + " in your lists (open \u25B8 to see all of them)";
+    k.title = "Parent task - " + t.childCount + " of its subtasks " + (t.childCount === 1 ? "is" : "are") + " in your lists (open the task to see all of them)";
     wrap.appendChild(k);
   }
   wrap.appendChild(whoSlot(t));
@@ -2437,7 +2448,7 @@ function renderWeekly() {
   }
   const fromD = new Date(agg.fromTs);
   const toD = new Date(agg.toTs);
-  const cnt = agg.count || 0;
+  const cnt = window.PcmCalendar && window.PcmCalendar.workDays ? window.PcmCalendar.workDays(agg.fromTs, agg.toTs) : agg.count || 0;
   $("weekSub").textContent =
     "Accumulated " + fromD.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
     " → " + toD.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
@@ -2638,7 +2649,7 @@ function cuScopeTargetMs(dailyMs, st, f) {
   const d = new Date(r.fromTs); d.setHours(12, 0, 0, 0);
   const end = new Date(r.toTs); end.setHours(12, 0, 0, 0);
   // Company holidays and my leave (Settings › My leave) are days off.
-  const holiday = (x) => !!(window.PcmCalendar && (window.PcmCalendar.isDayOff || window.PcmCalendar.isHoliday)(x.getTime()));
+  const holiday = (x) => !!(window.PcmCalendar && (window.PcmCalendar.isPlanOff || window.PcmCalendar.isDayOff || window.PcmCalendar.isHoliday)(x.getTime()));
   let weekdays = 0;
   // A half-day leave counts half a day.
   const half = (x) => (window.PcmCalendar && window.PcmCalendar.leaveHalf && window.PcmCalendar.leaveHalf(x.getTime()) ? 0.5 : 1);

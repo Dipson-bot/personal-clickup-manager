@@ -19,7 +19,7 @@
   const KEYS = {
     taskColors: "colour", taskColorLabels: "colour meanings", taskPins: "pin", taskNotes: "My notes",
     reminders: "reminder", settings: "setting", clientNotes: "client notes", myPausedClients: "paused clients",
-    pausedClients: "paused clients", relatedOffClients: "client setting", localTasks: "draft task",
+    pausedClients: "paused clients", relatedOffClients: "client setting", localTasks: "draft task", slackHols: "holiday from Slack",
     siteOff: "site monitor", siteSnooze: "site snooze", cnoteDismissed: "client notice", cuManualOrder: "task order", cuListOrder: "task order",
   };
   // Settings the extension writes by itself (never yours to undo).

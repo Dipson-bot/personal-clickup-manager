@@ -178,7 +178,7 @@
     "@keyframes rkDrift{0%,30%,100%{transform:translate(0,.6px)}50%,80%{transform:translate(-1px,1px)}}" +
     "@keyframes rkSide{0%,70%,100%{transform:translate(1.4px,0)}78%,92%{transform:translate(-.4px,-.5px)}}" +
     "@keyframes rkGlare{0%,40%,100%{transform:translate(0,0)}46%,60%{transform:translate(-1px,0)}66%,80%{transform:translate(1px,0)}}" +
-    ".rk-nologo .rk-logo{display:none}" + // General › Features: Ranky without the RankMeTop logo
+    ".rk-nologo .rk-logo{display:none}" + // General › Ranky: Ranky without the RankMeTop logo
     "@media (prefers-reduced-motion:reduce){.gz{animation:none!important}}";
   // Tricks: put rk-<name> on the element holding the svg for TRICKS[name] ms (the svg and arms move, not the holder).
   const TRICKS = { jump: 750, wave: 1900, dance: 1700, special: 1500 }; // no turning or rolling: Ranky never rotates as a whole

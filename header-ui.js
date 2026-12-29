@@ -20,6 +20,7 @@
     sun: svg("<circle cx='12' cy='12' r='4'/><path d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/>"),
     play: svg("<circle cx='12' cy='12' r='9'/><path d='M10 8.5l5.5 3.5-5.5 3.5z'/>"),
     timer: svg("<circle cx='12' cy='14' r='7'/><path d='M12 14V10.5M10 3h4M12 3v4M18.5 7.5l1.5-1.5'/>"),
+    history: svg("<path d='M3.5 12a8.5 8.5 0 1 0 2.8-6.3L3.5 8'/><path d='M3.5 3.5V8H8M12 7.5V12l3 2'/>"),
     dash: svg("<rect x='3' y='3' width='7' height='7' rx='1.5'/><rect x='14' y='3' width='7' height='7' rx='1.5'/><rect x='14' y='14' width='7' height='7' rx='1.5'/><rect x='3' y='14' width='7' height='7' rx='1.5'/>"),
   };
   const isPopup = !!document.querySelector(".header .header-actions");
@@ -53,6 +54,7 @@
     wrapBtn: ["wrap", "Wrap up the day"], optWrapBtn: ["wrap", "Wrap up the day"],
     optVideoBtn: ["play", "Watch a short video about this page"],
     plainTimerBtn: ["timer", "Timer: stopwatch and countdown"], optPlainTimerBtn: ["timer", "Timer: stopwatch and countdown"],
+    optHistBtn: ["history", "History: what you changed, and put it back"],
     remBtn: ["alarm", ""], notifyBell: ["bell", ""],
     themeToggle: ["moon", "Switch light / dark"],
     manage: ["dash", "Open the dashboard (all settings)"],
@@ -133,7 +135,7 @@
     return { bg, card, bg2: mixHex(card, text, 0.06), border: mixHex(card, text, 0.16), field: darkCard ? card : "#ffffff", text, muted: mixHex(text, card, 0.42), indigo: acc, "indigo-dark": mixHex(acc, "#000000", 0.15) };
   }
   let customs = { light: null, dark: null };
-  // Saved looks (☀ menu › Your looks, General › Appearance): light / dark, both
+  // Saved looks (☀ menu › Your looks, General › Look › Appearance): light / dark, both
   // palettes, your own colours and the wallpaper with its settings - switched in
   // one click. themeLooks = [{ id, name, theme, palLight, palDark, customLight,
   // customDark, wall, imgKey, thumb }]; each picture is kept once under its own
@@ -172,7 +174,7 @@
   .pcm-thm { overflow-y: auto; }
   .pcm-thm .thm-more { display: block; width: 100%; margin-top: 2px; font: inherit; font-size: 12.5px; padding: 7px; border: 1px dashed var(--border); border-radius: 8px; background: none; color: var(--indigo); cursor: pointer; }
   .pcm-thm .thm-more:hover { border-color: var(--indigo); }
-  /* Wallpaper (Options › General › Appearance): behind everything, sized to any
+  /* Wallpaper (Options › General › Look › Appearance): behind everything, sized to any
      screen - "cover" crops the edges, "contain" shows the whole picture. */
   html.pcm-wall { background: var(--bg); }
   html.pcm-wall body { background: transparent !important; }
@@ -258,7 +260,7 @@
       }).join("") + (() => {
         // Your own palette: pick it, or (not made yet) go and make it.
         const c = customs[m];
-        if (!c) return '<button type="button" class="sw" data-edit="1" title="Make your own palette (Options › General › Appearance)"><i style="--a:transparent;--b:transparent;border-style:dashed"></i>+ Custom</button>';
+        if (!c) return '<button type="button" class="sw" data-edit="1" title="Make your own palette (Options › General › Look › Appearance)"><i style="--a:transparent;--b:transparent;border-style:dashed"></i>+ Custom</button>';
         const v = deriveCustom(c, m);
         return '<button type="button" class="sw' + (cur[m] === "custom" && mode === m ? " on" : "") + '" data-m="' + m + '" data-p="custom" title="Your own palette"><i style="--a:' + v.bg + ";--b:" + v.indigo + '"></i>Custom</button>';
       })();
@@ -271,7 +273,8 @@
         (scene === "weather" && window.PcmWeather ? '<label class="wxs" title="How strong the weather behind is - softer is calmer">Weather: softer<input type="range" min="0" max="100" step="5" data-wx-strength value="' + window.PcmWeather.strength + '" aria-label="Weather strength" />stronger</label>' : "") +
         "<h4>Your looks</h4><div class=\"lk-list\">" + defaultTile() + looks.map(lookTile).join("") + '<button type="button" class="lk-save" data-look-save="1" title="Keep the colours, light / dark and the wallpaper you have on now">\uFF0B Save current look\u2026</button></div>' +
         "<h4>Light palettes</h4><div class=\"sws\">" + sws("light") + "</div><h4>Dark palettes</h4><div class=\"sws\">" + sws("dark") + "</div>" +
-        '<button type="button" class="thm-more" data-edit="1">🎨 Custom colours &amp; wallpaper…</button>';
+        '<button type="button" class="thm-more" data-edit="1">🎨 Custom colours &amp; wallpaper…</button>' +
+        (window.PcmDashStyle ? '<button type="button" class="thm-more" data-dash-style>▦ Dashboard style…</button>' : "");
       menu.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => { closeMenu(); openAppearance(); }; });
       const sth = menu.querySelector("[data-st-hover]");
       if (sth) sth.onchange = () => { try { localStorage.setItem("pcmStHover", sth.checked ? "1" : ""); } catch (e) {} };
@@ -558,6 +561,7 @@
     const card = document.getElementById("appearanceCard");
     if (card) {
       if (typeof window.showOptTab === "function") window.showOptTab("general");
+      if (window.pcmShowSetting) window.pcmShowSetting(card);
       setTimeout(() => { try { card.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { card.scrollIntoView(); } }, 60);
       return;
     }

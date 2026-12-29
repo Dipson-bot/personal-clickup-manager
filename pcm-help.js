@@ -34,6 +34,7 @@
       setTimeout(() => {
         const el = cardId && document.getElementById(cardId);
         if (!el) return;
+        if (window.pcmShowSetting) window.pcmShowSetting(el);
         el.scrollIntoView({ block: "center", behavior: "smooth" });
         el.classList.add("pcm-flash");
         setTimeout(() => el.classList.remove("pcm-flash"), 1600);
@@ -143,7 +144,7 @@
       h.textContent = "Setup: " + done + " of " + items.length + " done";
       const hide = document.createElement("button");
       hide.type = "button"; hide.className = "pcm-hide"; hide.textContent = "Hide";
-      hide.title = "Hide this checklist (bring it back from General > Help & diagnostics)";
+      hide.title = "Hide this checklist (bring it back from General > App > Help & diagnostics)";
       hide.onclick = () => chrome.storage.local.set({ setupHidden: true });
       h.appendChild(hide);
       const bar = document.createElement("div");

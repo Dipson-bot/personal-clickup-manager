@@ -6,7 +6,7 @@
   root.classList.remove("pcm-simple");
   try { localStorage.removeItem("pcmSimple"); } catch (e) {}
   // Short help text (the full view): a long explanation shows as its first line
-  // and a "… more" button. On unless switched off in General > Appearance.
+  // and a "… more" button. On unless switched off in General > Look > Appearance.
   const FKEY = "uiHelpFold";
   let foldOn = true;
   try { foldOn = localStorage.getItem("pcmHelpFold") !== "0"; } catch (e) {}
@@ -32,7 +32,7 @@
     html.pcm-helpfold .pcm-fold.pcm-open { position: relative; }
     .pcm-morebtn { display: none; }
     html.pcm-helpfold .pcm-fold:not(.pcm-fit) > .pcm-morebtn { display: inline-block; }
-    html.pcm-helpfold .pcm-fold:not(.pcm-open):not(.pcm-fit) > .pcm-morebtn { position: absolute; right: 0; top: 0; }
+    html.pcm-helpfold .pcm-fold:not(.pcm-open):not(.pcm-fit) > .pcm-morebtn.pcm-morebtn { position: absolute; right: 0; top: 0; height: 100%; min-height: 0; padding: 0 6px; line-height: 1; display: inline-flex; align-items: center; box-sizing: border-box; }
     .pcm-morebtn { font: inherit; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 0 6px; margin-left: 6px; border: 0; border-radius: 999px; background: rgba(99,102,241,.1); color: var(--indigo, #6366f1); cursor: pointer; vertical-align: baseline; white-space: nowrap; }
     /* an explanation after a setting's name ("Moving weather - the snow...") */
     html.pcm-helpfold .pcm-ifold:not(.pcm-open) { display: none; }
@@ -95,7 +95,7 @@
   // Which grey text is an explanation (put away) and which is information (kept):
   // a hint of some length that is not inside a list row or a status / message
   // line. Site statuses, task rows, reminders, saved / error messages stay.
-  const KEEP = ".imp-row, .imp-entry, .cu-task, .hb-row, .rm-item, li, .msg, .au-st, .pcm-panel, [id$=\"Status\"], [id$=\"Msg\"], [id$=\"Saved\"], [id$=\"Note\"], [role=status], [aria-live]";
+  const KEEP = ".gd-sac, .imp-row, .imp-entry, .cu-task, .hb-row, .rm-item, li, .msg, .au-st, .pcm-panel, [id$=\"Status\"], [id$=\"Msg\"], [id$=\"Saved\"], [id$=\"Note\"], [role=status], [aria-live]";
   function mark() {
     for (const h of document.querySelectorAll(".hint:not([data-pse])")) {
       h.dataset.pse = "1";
@@ -195,7 +195,7 @@
     if (mq) return; mq = true; queueMicrotask(() => { mq = false; mark(); addFolds(); });
   }).observe(document.body, { childList: true, subtree: true });
 
-  // General > Appearance: the Short help text switch.
+  // General > Look > Appearance: the Short help text switch.
   function addSetting() {
     const card = document.getElementById("appearanceCard");
     if (!card || document.getElementById("helpFoldOn")) return;

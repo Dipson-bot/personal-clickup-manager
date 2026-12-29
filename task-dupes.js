@@ -9,7 +9,8 @@
 //    MutationObserver like task-notes.js's 📌/📝, so no row builder changes.
 //  - Insights › Health: a "Possible duplicates" list with a "Not a duplicate"
 //    button per group (see insDrillsHtml / insRowAction in options.js).
-// NO ClickUp request of its own. It reads insOpenCache - every open task
+// NO ClickUp request of its own. It reads the dashboard's own lists
+// (clickupState) and insOpenCache - every open task
 // assigned to you, already fetched and stored by the Insights tab (options.js
 // INS_STORE) - so the cross-day comparison is free. Only the popup, which may
 // never have had the options page open, asks for that set itself, and then only
@@ -47,6 +48,7 @@
                                    // read must not undo it (storage answers
                                    // asynchronously, a click doesn't wait)
   let rows = null;                 // the open-task set, or null until read
+  let live = [];                   // the dashboard's own lists (clickupState), read at every refresh
   let at = 0;                      // when that set was fetched
   const subs = [];
 
@@ -120,7 +122,9 @@
   }
 
   function recompute() {
-    groups = build(rows || [], { ok: okKeys, paused: (t) => !!(window.PcmPaused && window.PcmPaused.pausedFor(t)) });
+    // The fresh lists first: a copy sent minutes ago counts, one finished since doesn't.
+    const seen = new Set(live.map((t) => String(t.id)));
+    groups = build(live.concat((rows || []).filter((t) => t && !seen.has(String(t.id)))), { ok: okKeys, paused: (t) => !!(window.PcmPaused && window.PcmPaused.pausedFor(t)) });
     byId = Object.create(null);
     for (const g of groups) for (const m of g.members) byId[m.id] = g;
     decorateAll();
@@ -231,6 +235,12 @@
     at = Number(blob.at) || 0;
     return true;
   }
+  function takeLive(st) {
+    const m = new Map();
+    for (const b of [st, st && st.todayFilter, st && st.tomorrow, st && st.thisWeek, st && st.nextWeek, st && st.custom])
+      for (const t of (b && b.tasks) || []) if (t && t.id != null && !t.local && !m.has(String(t.id))) m.set(String(t.id), t);
+    live = [...m.values()];
+  }
   function sendMsg(msg, ms) {
     return new Promise((res) => {
       let done = false;
@@ -262,7 +272,8 @@
   }
 
   try {
-    chrome.storage.local.get([STORE, OK_KEY]).then((g) => {
+    chrome.storage.local.get([STORE, OK_KEY, "clickupState"]).then((g) => {
+      takeLive(g && g.clickupState);
       if (!okDirty) okKeys = Array.isArray(g && g[OK_KEY]) ? g[OK_KEY].map(String) : [];
       take(g && g[STORE]);
       recompute();
@@ -271,7 +282,8 @@
     }).catch(() => {});
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== "local") return;
-      if (!ch[STORE] && !ch[OK_KEY]) return;
+      if (!ch[STORE] && !ch[OK_KEY] && !ch.clickupState) return;
+      if (ch.clickupState) takeLive(ch.clickupState.newValue);
       if (ch[OK_KEY]) okKeys = Array.isArray(ch[OK_KEY].newValue) ? ch[OK_KEY].newValue.map(String) : [];
       if (ch[STORE]) take(ch[STORE].newValue);
       recompute();

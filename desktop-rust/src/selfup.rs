@@ -1,9 +1,9 @@
 //! Updates itself: a newer version is fetched from this project's GitHub release, checked, and put in place of this
-//! program while nobody is at the computer. Same checks as desktop-tracker/src/selfupdate.js: only this project's file,
+//! program at once (a second without a click or key, so never in the middle of one). Same checks as desktop-tracker/src/selfupdate.js: only this project's file,
 //! only a newer version, exactly the size and SHA-256 GitHub lists - and here the new one must also run on this computer.
 use crate::{bubble, clickup, link, page, pc, strip, win, work};
 use serde_json::{json, Value};
-use std::{fs, path::{Path, PathBuf}, process::Command, sync::{atomic::{AtomicBool, Ordering}, mpsc::{channel, Sender}, Mutex, OnceLock}, time::{Duration, Instant}};
+use std::{fs, path::{Path, PathBuf}, process::Command, sync::{mpsc::{channel, Sender}, Mutex, OnceLock}, time::{Duration, Instant}};
 
 const REPO: &str = "Dipson-bot/personal-clickup-manager";
 /// This system's file in the release: on Windows the program itself, elsewhere the packed one people download too.
@@ -14,13 +14,13 @@ const TRIES: i64 = 3;
 const MAX: usize = 40 * 1048576;
 /// GitHub answers 60 questions an hour per internet connection, shared by a whole office
 const EVERY: Duration = Duration::from_secs(2 * 3600);
+/// The extension has a new version, or the last look failed (no Wi-Fi yet at startup, GitHub's hour used up): sooner.
+fn every(asked: bool, failed: bool) -> Duration { if asked || failed { Duration::from_secs(600) } else { EVERY } }
 
 #[derive(Clone, Debug, PartialEq)]
 struct Up { version: String, url: String, sha: String, size: usize }
 static READY: Mutex<Option<(Up, PathBuf)>> = Mutex::new(None);
 static ASKED: OnceLock<Sender<String>> = OnceLock::new();
-/// the extension was updated just now: don't wait for a break
-static SOON: AtomicBool = AtomicBool::new(false);
 
 fn parts(v: &str) -> Option<[u32; 3]> {
     let mut n = v.split('.').map(|x| if x.bytes().all(|b| b.is_ascii_digit()) { x.parse().ok() } else { None });
@@ -115,7 +115,7 @@ pub fn asked(ver: &str) {
 
 fn tried(v: &str) -> i64 { let t = win::get("updTry"); if t["v"] == v { t["n"].as_i64().unwrap_or(0) } else { 0 } }
 /// Nothing is open, waiting for an answer or being saved. On the main thread.
-fn quiet() -> bool { !page::any_open() && !bubble::waiting() && pc::counting(win::now()).is_none() && !working() }
+fn quiet() -> bool { !page::any_open() && !bubble::waiting() && pc::counting(win::now()).is_none() && crate::plan::label().is_none() && !working() }
 fn working() -> bool { link::working() || !work::state().busy.is_empty() }
 fn idle_secs() -> u32 {
     if let Some(s) = test() { return s; }
@@ -204,19 +204,20 @@ pub fn start() {
             for _ in 0..20 { clear(&old); if !old.exists() { break; } std::thread::sleep(Duration::from_millis(500)); }
         }
         if test().is_none() { std::thread::sleep(Duration::from_secs(20)); }
-        let (mut last, mut ver): (Option<Instant>, Option<String>) = (None, None);
+        let (mut last, mut ver, mut failed): (Option<Instant>, Option<String>, bool) = (None, None, false);
         loop {
             // the extension says it every minute: after a failure not more often than every 10 minutes
-            let every = if ver.is_some() { Duration::from_secs(600) } else { EVERY };
-            let new = ver.is_some() && !SOON.load(Ordering::Relaxed) && win::get("updAsked") != json!(ver);
+            let every = every(ver.is_some(), failed);
+            let new = ver.is_some() && win::get("updAsked") != json!(ver);
             if on() && (new || last.is_none_or(|t| t.elapsed() >= every)) {
                 last = Some(Instant::now());
                 if let Some(v) = &ver { win::put("updAsked", json!(v)); }
-                if look() { if let Some(v) = ver.take() { win::put("extVer", json!(v)); SOON.store(ready().is_some(), Ordering::Relaxed); } }
+                failed = !look();
+                if !failed { if let Some(v) = ver.take() { win::put("extVer", json!(v)); } }
             }
             let wait = ready().is_some_and(|v| on() && tried(&v) < TRIES);
-            if wait && idle_secs() >= if SOON.load(Ordering::Relaxed) { 5 } else { 120 } { page::on_main(|| if quiet() { let _ = run(); }); }
-            let nap = if test().is_some() { Duration::from_millis(300) } else { Duration::from_secs(if !wait { 600 } else if SOON.load(Ordering::Relaxed) { 3 } else { 15 }) };
+            if wait && idle_secs() >= 1 { page::on_main(|| if quiet() { let _ = run(); }); }
+            let nap = if test().is_some() { Duration::from_millis(300) } else { Duration::from_secs(if wait { 1 } else { 600 }) };
             if let Ok(v) = rx.recv_timeout(nap) { if win::get("extVer") != json!(v) { ver = Some(v); } }
         }
     });
@@ -248,6 +249,10 @@ mod tests {
             assert_eq!(p("/private/var/folders/x/AppTranslocation/9/d/ClickUp Tracker Light.app/Contents/MacOS/clickup-tracker"), None);
             assert_eq!(p("/Users/ann/bin/target/release/clickup-tracker"), None, "never a folder that isn't an app");
         } else { assert_eq!(p("/home/ann/t").as_deref(), Some("/home/ann/t")); }
+    }
+    #[test]
+    fn asks_again_soon_after_a_failure() {
+        assert_eq!((every(false, false), every(false, true), every(true, false)), (EVERY, Duration::from_secs(600), Duration::from_secs(600)));
     }
     #[test]
     fn sha() { assert_eq!(sha256(b"abc").unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"); }

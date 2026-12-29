@@ -116,8 +116,8 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
-const DATA_HUB_BASE = "2026-12-22a";
-const HUB_VERSION = "2026-12-22b";
+const DATA_HUB_BASE = "2026-12-25b";
+const HUB_VERSION = "2026-12-29a";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -170,7 +170,8 @@ function doPost(e) {
       case "wnTabs": return out(wnTabsGet(q, meRow, owner));
       case "schemaSrc": return out(schemaSrcGet(q, meRow, owner));
       case "psiGet": return out(psiGet(q, meRow, owner));
-      case "teams": return out(teamsGet());
+      case "teams": return out(teamsGet(owner || (meRow && userState(meRow) === "ok")));
+      case "teamTime": return out(gdataAllowed(meRow, owner) ? { ok: true, by: js(bigPropGet("TEAM_TIME"), {}) } : { ok: false, error: "not allowed" });
       case "meets": return out(owner || (meRow && userState(meRow) === "ok") ? { ok: true, teams: js(bigPropGet("MEETS"), {}) } : { ok: false, error: "not allowed" });
       case "looksPack": return out(owner || (meRow && userState(meRow) === "ok") ? { ok: true, pack: js(setting("LOOKS_PACK", ""), null) } : { ok: false, error: "not allowed" });
       case "reports": return out(reportsGet(q, meRow, owner));
@@ -212,6 +213,7 @@ function doPost(e) {
         case "recipesSave": return out(recipesSave(q));
         case "techCfgSave": return out(techCfgSave(q));
         case "teamsPut": return out(teamsPut(q, meRow, owner));
+        case "teamTimePut": return out(teamTimePut(q, meRow, owner));
         case "looksPackPut": { const id = String(q.id || ""); if (id && !/^[\w-]{20,80}$/.test(id)) return out({ ok: false, error: "not a Drive file" });
           props().setProperty("LOOKS_PACK", id ? JSON.stringify({ id: id, name: String(q.name || "").slice(0, 80), at: now() }) : ""); return out({ ok: true }); }
         case "meetPut": return out(meetPut(q, meRow, owner));
@@ -1612,9 +1614,22 @@ function schemaSrcPut(q, meRow, owner) {
   bigPropSet("SCHEMA_SRC", s);
   return { ok: true, entry: d[k] || null };
 }
-// Insights > Teams, the same for everyone: TEAMS { teams: [{ id, name, color, members: [ClickUp user id], pending: [names], projects: [names] }], by, at }.
+// Insights > Teams, the same for everyone: TEAMS { teams: [{ id, name, color, members: [ClickUp user id], pending: [names], projects: [names], roles: { role: ClickUp user id } }], by, at }.
 // Anyone on the team reads it; only a hub admin saves it.
-function teamsGet() { const d = js(bigPropGet("TEAMS"), {}); return { ok: true, teams: d.teams || [], by: d.by || "", at: d.at || 0, meet: d.meet || null }; }
+function teamsGet(known) { const d = js(bigPropGet("TEAMS"), {}); return { ok: true, teams: d.teams || [], by: d.by || "", at: d.at || 0, meet: d.meet || null, leave: known ? leaveDates() : {} }; }
+// Who is or was on leave, by ClickUp id: dates (and "am" / "pm" for half a day) only, never the reason.
+function leaveDates() {
+  const o = {}, day = /^\d{4}-\d{2}-\d{2}$/;
+  readAll("Users").forEach(function (u) {
+    const p = js(String(u.perf || ""), null) || {}, id = String(u.cuUserId || "");
+    [].concat(p.lp || [], p.lv || []).forEach(function (e) {
+      if (!id || !e || !day.test(String(e.f)) || !day.test(String(e.t))) return;
+      const v = { f: e.f, t: e.t }; if (e.h === "am" || e.h === "pm") v.h = e.h;
+      const l = o[id] = o[id] || []; if (!l.some(function (x) { return JSON.stringify(x) === JSON.stringify(v); })) l.push(v);
+    });
+  });
+  return o;
+}
 // Team meetings set by an admin (the same text as the Slack schedule message); empty text = back to Slack's.
 function meetPut(q, meRow, owner) {
   const text = String(q.text == null ? "" : q.text).slice(0, 6000).trim();
@@ -1649,12 +1664,29 @@ function meetsPut(q, meRow) {
   bigPropSet("MEETS", JSON.stringify(d));
   return { ok: true, kept: kept };
 }
+// Tracked hours per person for one Teams period, sent by an admin's copy (ClickUp shows other people's time only to
+// its admins) and read by every approved copy: TEAM_TIME { "from|to": { at, by, ids, t: { uid: ms }, x: { uid: ms on the
+// Extra Task }, l: { taskId: { uid: last day on it } } } }. Totals only: no entries, no task names.
+function teamTimePut(q, meRow, owner) {
+  const v = js(q.v, null), k = String(q.k || ""), id = /^[\w-]{1,20}$/;
+  if (!v || !/^\d{12,14}\|\d{12,14}$/.test(k)) return { ok: false, error: "not tracked time" };
+  const nums = function (o) { const r = {}; Object.keys(o || {}).slice(0, 300).forEach(function (u) { const n = Math.round(Number(o[u])); if (id.test(u) && n > 0) r[u] = n; }); return r; };
+  const l = {}; Object.keys(v.l || {}).slice(0, 600).forEach(function (t) { if (id.test(t)) l[t] = nums(v.l[t]); });
+  const d = js(bigPropGet("TEAM_TIME"), {});
+  d[k] = { at: Math.min(now(), Number(v.at) || now()), by: String((meRow && meRow.name) || (owner ? "admin" : "")).slice(0, 80), ids: (Array.isArray(v.ids) ? v.ids : []).map(String).filter(function (u) { return id.test(u); }).slice(0, 300), t: nums(v.t), x: nums(v.x), l: l };
+  // The newest periods only, and never so much that the script's storage (500 KB for everything) fills up.
+  const old = Object.keys(d).sort(function (a, b) { return d[a].at - d[b].at; });
+  while (old.length > 9 || (old.length > 1 && JSON.stringify(d).length > 60000)) delete d[old.shift()];
+  bigPropSet("TEAM_TIME", JSON.stringify(d));
+  return { ok: true };
+}
 function teamsPut(q, meRow, owner) {
   const list = js(q.teams, null);
   if (!Array.isArray(list) || list.length > 30) return { ok: false, error: "not a team list" };
   const str = (x, n) => String(x == null ? "" : x).slice(0, n);
   const arr = (a, n) => (Array.isArray(a) ? a : []).slice(0, 200).map(function (x) { return str(x, n); }).filter(function (x) { return x; });
-  const teams = list.map(function (t) { return { id: str(t.id, 40), name: str(t.name, 40) || "Team", color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#6366f1", members: arr(t.members, 20), pending: arr(t.pending, 60), projects: arr(t.projects, 80), out: arr(t.out, 20) }; });
+  const roles = function (o) { const r = {}; Object.keys(o && typeof o === "object" ? o : {}).slice(0, 12).forEach(function (k) { if (o[k]) r[str(k, 20)] = str(o[k], 20); }); return r; };
+  const teams = list.map(function (t) { return { id: str(t.id, 40), name: str(t.name, 40) || "Team", color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#6366f1", members: arr(t.members, 20), pending: arr(t.pending, 60), projects: arr(t.projects, 80), out: arr(t.out, 20), roles: roles(t.roles) }; });
   const d = { teams: teams, by: str((meRow && meRow.name) || (owner ? "admin" : ""), 80), at: now(), meet: js(bigPropGet("TEAMS"), {}).meet || null };
   bigPropSet("TEAMS", JSON.stringify(d));
   return { ok: true, teams: d.teams, by: d.by, at: d.at };
@@ -1729,6 +1761,21 @@ function wnActionRule(ss, sent) {
     if (j >= 0) { const dv = cm.getRange(2, j + 1).getDataValidation(); if (dv) return dv; }
   }
   return SpreadsheetApp.newDataValidation().requireValueInList(sent ? ["Edit", "Sync", "Delete"] : ["Send"], true).setAllowInvalid(false).build();
+}
+// The dropdowns a sent row is missing, copied cell by cell from the newest row that has them (the workbook's own sync
+// writes plain text). Action gets Edit/Sync/Delete. dvs = the validations of every row under the header. Returns how many.
+function wnChipsBack(ss, sh, hr, col, vals, dvs, row) {
+  const at = row - hr - 2, mine = dvs[at] || [], cA = col.action, cC = col.category, cI = col.clickuptaskid; let n = 0, t = -1;
+  const txt = function (r, j) { return String(vals[r][j] == null ? "" : vals[r][j]).trim(); };
+  const put = function (from, j) { sh.getRange(from + hr + 2, j + 1).copyTo(sh.getRange(row, j + 1), SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false); n++; };
+  if (cC != null) for (let i = dvs.length - 1; i >= 0 && t < 0; i--) if (i !== at && dvs[i][cC]) t = i;
+  if (t >= 0) dvs[t].forEach(function (dv, j) { if (dv && j !== cA && !mine[j]) put(t, j); });
+  const sent = function (dv) { const o = wnOptions(dv); return !!o && o.some(function (x) { return /^(edit|sync)/i.test(x); }); };
+  if (cA != null && /^(edit|sync|delete)?$/i.test(txt(row - 1, cA)) && !sent(mine[cA])) {
+    let s = -1; for (let i = dvs.length - 1; i >= 0 && s < 0; i--) if (i !== at && cI != null && txt(i + hr + 1, cI) && sent(dvs[i][cA])) s = i;
+    if (s >= 0) put(s, cA); else { sh.getRange(row, cA + 1).setDataValidation(wnActionRule(ss, true)); n++; }
+  }
+  return n;
 }
 function wnNorm(s) { return String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]/g, "").replace(/s$/, ""); }
 // "December 7 - 11", "Nov 30 - Dec 4", "Sep 28 - Oct 2" -> { m: 0-11, d } of its Monday (no year: the tab never writes one).
@@ -1889,6 +1936,8 @@ function wnFillSheet(ss, sh, q, me) {
       const src = sh.getRange(tpl, 1, 1, lastCol), dst = sh.getRange(firstTask, 1, op.rows.length, lastCol);
       src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false); src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
     }
+    // As tall as the tab's other task rows, and enough for each assignee's line: a second name was hidden in a one-line row.
+    op.rows.forEach(function (x, i) { try { const who = String(x.cells.assignee || "").split(",").length, r1 = firstTask + i; sh.setRowHeight(r1, Math.max(tpl ? sh.getRowHeight(tpl) : 21, 21 * who)); } catch (e) {} });
     // Not in ClickUp yet: the Action chip is Send (the template row is usually a sent one, with Edit/Sync/Delete).
     if (sendRule) sh.getRange(firstTask, col.action + 1, op.rows.length, 1).setDataValidation(sendRule);
     if (p.sep && lab) sh.getRange(lab, 1, 1, lastCol).copyTo(sh.getRange(at1, 1, 1, lastCol), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
@@ -1898,15 +1947,26 @@ function wnFillSheet(ss, sh, q, me) {
     ranges.push({ a: at1, n: out.length });
   };
   // The task's row is already there but as plain text (the workbook's own ClickUp sync gets there first):
-  // give it the tab's chips and formats, and fill it in. A row that already has its chips is left alone.
+  // give it the tab's chips and formats, and fill it in. A row that already has its chips only gets missing ones back
+  // and its doubled quotes cleaned.
   let fixed = 0;
   const cC = col.category;
   if (p.dupes.length && cC != null && lastRow > p.hr + 1) {
-    const dv = sh.getRange(p.hr + 2, cC + 1, lastRow - p.hr - 1, 1).getDataValidations();
+    const dv = sh.getRange(p.hr + 2, cC + 1, lastRow - p.hr - 1, 1).getDataValidations(), doubled = /""""|""[^"\s]|[^"\s]""|\u201c"|"\u201d/;
+    let all = null;
     let vt = 0; for (let i = dv.length - 1; i >= 0 && !vt; i--) if (dv[i][0]) vt = p.hr + 2 + i;
     p.dupes.forEach(function (d) {
-      if (!vt || (dv[d.row - p.hr - 2] && dv[d.row - p.hr - 2][0])) return;
-      const src = sh.getRange(vt, 1, 1, lastCol), dst = sh.getRange(d.row, 1, 1, lastCol), cur = vals[d.row - 1];
+      if (!vt) return;
+      const cur = vals[d.row - 1], cd = col.clientdescription, bare = cd != null && /^["\u201c\u201d\s]+$/.test(String(cur[cd] == null ? "" : cur[cd]));
+      if (dv[d.row - p.hr - 2] && dv[d.row - p.hr - 2][0]) {
+        all = all || sh.getRange(p.hr + 2, 1, lastRow - p.hr - 1, lastCol).getDataValidations();
+        let n = wnChipsBack(ss, sh, p.hr, col, vals, all, d.row);
+        [["task description", col.taskdescription], ["work file", col.workfile]].forEach(function (x) { const v = d.x.cells[x[0]]; if (x[1] != null && v && doubled.test(String(cur[x[1]]))) { wnRich(sh.getRange(d.row, x[1] + 1), v, labStyle); n++; } });
+        if (bare) { sh.getRange(d.row, cd + 1).setValue(""); n++; }
+        if (n) fixed++;
+        return;
+      }
+      const src = sh.getRange(vt, 1, 1, lastCol), dst = sh.getRange(d.row, 1, 1, lastCol);
       src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false); // the chips only: the row keeps its own colours
       if (col.action != null && String(cur[col.action] == null ? "" : cur[col.action]).trim() === "") sh.getRange(d.row, col.action + 1).setDataValidation(sentRule); // in ClickUp already
       Object.keys(d.x.cells).forEach(function (k) {
@@ -1914,11 +1974,11 @@ function wnFillSheet(ss, sh, q, me) {
         if (j == null || v === "" || v == null || k === "sent status" || k === "clickup task id") return;
         const now = String(cur[j] == null ? "" : cur[j]);
         // descriptions: written when empty or carrying the sync's doubled quotes (""text""); anyone's own text stays
-        if (j === col.taskdescription || j === col.workfile) { if (!now.trim() || /""""|""[^"\s]|[^"\s]""|\u201c"|"\u201d/.test(now)) wnRich(sh.getRange(d.row, j + 1), v, labStyle); }
+        if (j === col.taskdescription || j === col.workfile) { if (!now.trim() || doubled.test(now)) wnRich(sh.getRange(d.row, j + 1), v, labStyle); }
         else if (now.trim() === "") sh.getRange(d.row, j + 1).setValue(v);
       });
       boolCols.forEach(function (j) { if (cur[j] === "") sh.getRange(d.row, j + 1).setValue(false); });
-      const cd = col.clientdescription; if (cd != null && /^["\u201c\u201d\s]+$/.test(String(cur[cd] == null ? "" : cur[cd]))) sh.getRange(d.row, cd + 1).setValue("");
+      if (bare) sh.getRange(d.row, cd + 1).setValue("");
       fixed++;
     });
   }
@@ -1946,7 +2006,8 @@ function wnFillSheet(ss, sh, q, me) {
   return { ok: true, added: added, skipped: p.skipped, fixed: fixed, unmatched: unmatched.slice(0, 50), tab: sh.getName(), gid: sh.getSheetId(), book: ss.getUrl(), marked: marked, account: me, rows: rows, url: ss.getUrl() + "#gid=" + sh.getSheetId() + (ranges.length ? "&range=A" + ranges[0].a : "") };
 }
 // Change cells of rows already in a What's Next tab, found by their ClickUp Task ID (never by row number,
-// so rows moved meanwhile are still right). q.sheet = the tab's link (#gid), q.edits = [{ id, set: { header: value } }].
+// so rows moved meanwhile are still right). q.sheet = the tab's link (#gid), q.edits = [{ id, set: { header: value }, was, chips }].
+// was = what the person saw in those cells (a cell changed since isn't written); chips = put the row's missing dropdowns back too.
 // The sheet's own sync columns are never written. "YYYY-MM-DD" goes into Start/Due Date as a date.
 const WN_KEEP = { "send?": 1, "edit?": 1, "delete?": 1, "sync?": 1 };
 // Task Description / Work File cells the way the tabs show them: each "Label:" in the tab's own label style
@@ -1998,6 +2059,23 @@ function wnUnfillHere(q) {
   });
   return { ok: true, removed: removed, kept: kept.slice(0, 50), account: me };
 }
+// A row that isn't in ClickUp yet, found by its number and task name (e: { row, task, was }). Refused when it was sent,
+// is gone, or a cell about to be written no longer reads the way the person saw it. Returns { row } or { error }.
+function wnUnsentRow(vals, hr, col, e) {
+  const flat = function (s) { return String(s == null ? "" : s).replace(/\r\n?/g, "\n").trim(); }, name = flat(e.task), cT = col.task, cI = col.clickuptaskid;
+  if (!name) return { error: "gone" };
+  const at = Number(e.row) - 1, is = function (r) { return r > hr && vals[r] && flat(vals[r][cT]) === name; }, sent = function (r) { return !!flat(vals[r][cI]); };
+  let r = at;
+  if (is(at)) { if (sent(at)) return { error: "sent" }; }
+  else {
+    const same = []; for (let i = hr + 1; i < vals.length; i++) if (is(i)) same.push(i);
+    const free = same.filter(function (i) { return !sent(i); });
+    if (free.length !== 1) return { error: free.length ? "moved" : same.length ? "sent" : "gone" };
+    r = free[0];
+  }
+  const was = e.was || {}, diff = Object.keys(was).some(function (h) { const j = col[wnNorm(h)]; return j != null && flat(vals[r][j]) !== flat(was[h]); });
+  return diff ? { error: "changed" } : { row: r + 1 };
+}
 function wnCellsHere(q) {
   const me = Session.getEffectiveUser().getEmail(), id = techDocId(q.sheet), gid = (String(q.sheet || "").match(/[#&?]gid=(\d+)/) || [])[1];
   let ss; try { ss = SpreadsheetApp.openById(id); } catch (e) { return { ok: false, error: me + " can't open that sheet" }; }
@@ -2010,9 +2088,15 @@ function wnCellsHere(q) {
   const cI = col.clickuptaskid; if (cI == null) return { ok: false, error: "the tab has no ClickUp Task ID column" };
   const rowOf = {}; for (let r = hr + 1; r < vals.length; r++) { const v = String(vals[r][cI] || "").trim(); if (v && !(v in rowOf)) rowOf[v] = r + 1; }
   const day = function (s) { const a = String(s).split("-").map(Number); return new Date(a[0], a[1] - 1, a[2]); };
-  let done = 0, labStyle = null; const missing = [], refused = [];
+  const flat = function (s) { return String(s == null ? "" : s).replace(/\r\n?/g, "\n").trim(); }, changed = [];
+  let dvs = null, chips = 0;
+  let done = 0, labStyle = null; const missing = [], refused = [], rowEdits = [];
   (q.edits || []).slice(0, 500).forEach(function (e) {
-    const row = rowOf[String(e && e.id || "").trim()]; if (!row) { missing.push(String(e && e.id || "")); return; }
+    let row;
+    if (e && !e.id && e.row) { const f = wnUnsentRow(vals, hr, col, e); rowEdits.push(f); if (f.error) return; row = f.row; }
+    else { row = rowOf[String(e && e.id || "").trim()]; if (!row) { missing.push(String(e && e.id || "")); return; }
+      const was = e.was || {}; if (Object.keys(was).some(function (h) { const j = col[wnNorm(h)]; return j != null && flat(vals[row - 1][j]) !== flat(was[h]); })) { changed.push(String(e.id).trim()); return; }
+      if (e.chips) { dvs = dvs || sh.getRange(hr + 2, 1, vals.length - hr - 1, lastCol).getDataValidations(); chips += wnChipsBack(ss, sh, hr, col, vals, dvs, row); } }
     Object.keys((e && e.set) || {}).forEach(function (h) {
       const k = wnNorm(h), j = col[k];
       if (j == null || j === cI || WN_KEEP[raw[k]] || k === "sentstatu" || k === "log") { refused.push(h); return; }
@@ -2022,7 +2106,7 @@ function wnCellsHere(q) {
       done++;
     });
   });
-  return { ok: true, done: done, missing: missing, refused: refused, tab: sh.getName(), account: me };
+  return { ok: true, done: done, missing: missing, refused: refused, changed: changed, chips: chips, rowEdits: rowEdits, tab: sh.getName(), account: me };
 }
 // After an export: { key, ym, total } -> REPORT_DELIVERED[key][ym] = total (the client file's printed total).
 function deliveredSave(q, meRow, owner) {

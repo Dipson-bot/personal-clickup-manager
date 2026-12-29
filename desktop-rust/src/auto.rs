@@ -89,6 +89,6 @@ mod tests {
         assert!(saving("t1"));
         heard(&json!({ "ids": ["t1"], "setup": { "t1": { "mode": "stop", "when": "after", "ms": 1_800_000, "scope": "today", "start": "keep", "due": "keep" } }, "tab": true }));
         assert!(!saving("t1"));
-        for t in times(win::now()) { assert!(matches!(win::local(t).wMinute, 0 | 30) && t >= win::now() + 1_790_000); }
+        for t in times(win::now()) { assert!(matches!(win::local(t).wMinute, 0 | 30) && t >= win::now() + 1_735_000); } // in minute :00 / :30 the first one is up to a minute nearer
     }
 }

@@ -773,7 +773,7 @@ function startLink() {
       try { m = JSON.parse(body); } catch (e) {}
       try { await fromExtension(m); } catch (e) {}
       const mainExt = /^[a-p]{32}$/.test(String(m.ext || ""));
-      if (mainExt && Array.isArray(m.chatAnswers)) for (const a of m.chatAnswers.slice(0, 5)) if (a && a.id) { if ("heard" in a || "listenErr" in a) petHeard(Number(a.id), a.heard, a.listenErr); else petAnswer(Number(a.id), a.text); }
+      if (mainExt && Array.isArray(m.chatAnswers)) for (const a of m.chatAnswers.slice(0, 5)) if (a && a.id) { if ("heard" in a || "listenErr" in a) petHeard(Number(a.id), a.heard, a.listenErr); else if (a.plan && petOpenAsks.has(Number(a.id)) && pcOn()) pcPlan.offer(a.plan).then((t) => petAnswer(Number(a.id), t), () => petAnswer(Number(a.id), "Something went wrong, so I've set nothing.")); else petAnswer(Number(a.id), a.text); }
       // Ranky's chat: the extension's waiting request is held (up to 20 s) until a question comes or the chat closes
       if (mainExt && m.chatPoll && petChatOpen && !petAsks.length) await new Promise((ok) => { const t = setTimeout(() => { if (petChatWait === wake) petChatWait = null; ok(); }, 20000); const wake = () => { clearTimeout(t); ok(); }; petChatWake(); petChatWait = wake; });
       if (mainExt && m.petWait && !petCmds.length && !extCmds.length && !petChatOpen && !petAsks.length) await new Promise((ok) => { petHoldWake(); const t = setTimeout(() => { if (petHold === wake) petHold = null; ok(); }, 20000); const wake = () => { clearTimeout(t); ok(); }; petHold = wake; });
@@ -782,7 +782,7 @@ function startLink() {
         // The timer this app sees running (so the extension shows it at once, even when it was started here or in ClickUp).
         knock: !m.auto && extCmds.length > 0, // a change waits here for its next full knock
         cmds: m.auto ? extCmds.splice(0, 20) : [], // only to the main extension (it reports what is marked)
-        petCmds: /^[a-p]{32}$/.test(String(m.ext || "")) ? petCmds.splice(0, 10) : [], turnHave: [...turnCache.keys()], big: true,
+        petCmds: /^[a-p]{32}$/.test(String(m.ext || "")) ? petCmds.splice(0, 10) : [], turnHave: m.pet && m.pet.other ? ((m.pet.turn || {}).keys || []) : [...turnCache.keys()], big: true,
         chat: petChatOpen || petAsks.length > 0, asks: mainExt && m.chatPoll ? petAsks.splice(0, 3).map((a) => { if (petOpenAsks.has(a.id)) petOpenAsks.set(a.id, "taken"); return a; }) : [], // Ranky's chat questions, answered by the extension // Ranky's look / show-hide picked here
         timer: state && state.running && state.running.taskId ? { taskId: String(state.running.taskId), taskName: String(state.running.taskName || "").slice(0, 200), startMs: Number(state.running.startMs) || 0 } : null, user: (cu && cu.username) || "", shown: isMac ? !settings.hiddenByExt : !!(win && !win.isDestroyed() && win.isVisible()), platform: process.platform, folders: true, folderFiles: true, extUpdate: true }));
     });
@@ -1301,7 +1301,7 @@ function petAskNow(q, past, files, spoken) {
     : x && x.kind === "text" ? { kind: "text", name: String(x.name || "file").slice(0, 80), text: String(x.text || "").slice(0, 30000) } : null).filter(Boolean);
   if (!files.length && pcTake(id, q)) return id; // a PC command (right-click › Allow PC commands): done here, not by the AI
   petOpenAsks.set(id, "");
-  petAsks.push({ id, q, past: String(past || "").slice(0, 1500), files, at: Date.now(), ...(spoken ? { spoken: true } : {}) });
+  petAsks.push({ id, q, past: String(past || "").slice(0, 1500), files, at: Date.now(), ...(spoken ? { spoken: true } : {}), ...(pcOn() && !files.length ? { pc: true } : {}) }); // pc: a command with a condition comes back as a plan (pcplan.js)
   petChatWake(); petHoldWake(); // the extension's waiting request comes back at once and fetches the question
   setTimeout(() => { if (petOpenAsks.has(id)) petAnswer(id, "No answer came back this time. Ask me again in a moment."); }, 180000);
   setTimeout(() => { if (petOpenAsks.get(id) === "") { petAsks = petAsks.filter((a) => a.id !== id); petAnswer(id, petExt ? "The extension didn't pick that up. Is Chrome open? Try again in a moment." : "I can't reach the extension. Open Chrome with Personal ClickUp Manager in it and ask me again."); } }, spoken ? 25000 : 45000);
@@ -1383,7 +1383,24 @@ function petNoticeFallback(p) {
   } catch (e) {}
 }
 let petLast = null; // the last picture the extension sent (also while Ranky is off), so the strip's face can call Ranky out at once
+// Two Chrome profiles with the extension: the one where a look was chosen last says how Ranky looks, the other one only
+// brings its notices. It takes over when it chooses a look itself, or when the first one wasn't here for a day.
+let petFollowSeen = 0, petRaw = null; // petRaw: the last message of the one Ranky follows
+function petFollows(p) {
+  const who = p && typeof p.who === "string" ? p.who.slice(0, 60) : "";
+  if (!who) return true;
+  const f = settings.petFollow || {}, at = Number(p.setAt) || 0, now = Date.now();
+  if (f.who && f.who !== who && at <= (Number(f.at) || 0) && now - Math.max(petFollowSeen, Number(f.seen) || 0) < 86400000) return false;
+  petFollowSeen = now;
+  if (f.who !== who || f.at !== at || now - (Number(f.seen) || 0) > 3600000) { settings.petFollow = { who, at, seen: now }; saveSettings(); }
+  return true;
+}
 function petFromExt(p, ext) {
+  if (!petFollows(p)) {
+    p.other = true;
+    if (!p.on || !petRaw || !petRaw.on || !(Number(p.actAt) > petShownAt)) return;
+    p = { ...petRaw, act: p.act, actAt: p.actAt, actText: p.actText, actRem: p.actRem, actUrl: p.actUrl };
+  } else petRaw = p && { ...p, turnSvgs: null };
   if (/^[a-p]{32}$/.test(String(ext || ""))) petExt = String(ext);
   if (petWant && (Date.now() - petWant.at >= 120000 || petWant.on === !!(p && p.on))) petWant = null; // the extension caught up (or gave up)
   if (p && typeof p.rankyOnly === "boolean") {
@@ -1542,7 +1559,7 @@ ipcMain.on("ears-say", (e, type, text) => {
     if (!text) { earsCmd({ type: "follow", ms: 8000 }); petVoice("listen", "Yes? I'm listening…"); return; }
     // one stray word (often the tail of Ranky's own voice) isn't a question; yes / no / stop are handled below
     if (!/\s/.test(text) && !/^(yes|yeah|yep|no|nope|stop|wait|cancel|help|hello|hi|hey|thanks|lock|mute|unmute|shutdown|restart|reboot|sleep|louder|quieter)$/.test(text)) { petVoice("idle", ""); return; }
-    if (pcPending || pcCount) { earsAskId = petAskNow(text, "", [], true); earsPast.push("You: " + text); return; } // "yes" / "no" / "stop" for a PC command
+    if (pcPending || pcCount || pcPlan.wants(text)) { earsAskId = petAskNow(text, "", [], true); earsPast.push("You: " + text); return; } // "yes" / "no" / "stop" for a PC command
     // a short "… stop" / "wait …" is for Ranky even when its name is misheard ("gregory stop")
     if (EARS_STOP.test(text) && !/\b(timer|task|tracking|tracker)\b/.test(text)) return earsCut("stop"); // not "stop my timer" / "pause timer": those are commands
     if (EARS_BYE.test(text)) { earsCmd({ type: "wake" }); petVoice("bye", "Bye! Say \"Hi Ranky\" when you need me."); return; }
@@ -1556,6 +1573,7 @@ ipcMain.on("ears-say", (e, type, text) => {
 // computer's voice at the same pitch and speed. Either way the ears listen again only once it has been said.
 // ---------- PC commands (src/pc.js): what Ranky does on this computer when asked ----------
 const pc = require("./pc.js");
+const pcPlans = require("./pcplan.js"); // commands with a condition ("when my timer stops, …")
 const pcOn = () => settings.pcCmds === true; // off until ticked in Ranky's right-click menu
 let pcPending = null, pcCount = null; // { act, at }: waiting for "yes" (30 s) / counting down to it (15 s)
 function pcCancel() { const was = !!(pcPending || pcCount); if (pcCount) clearTimeout(pcCount.t); pcPending = pcCount = null; return was; }
@@ -1564,6 +1582,23 @@ async function pcDo(id, cmd) {
   const r = await pc.exec(cmd, process.platform, (u) => shell.openExternal(u)).catch(() => ({ ok: false, say: "Something went wrong." }));
   if (id) pcSay(id, r.say);
 }
+const pcOut = (file, args) => new Promise((ok) => require("child_process").execFile(file, args, { windowsHide: true, timeout: 20000, maxBuffer: 4e6 }, (e, out) => ok(e ? null : String(out))));
+const pcFlat = (s) => String(s || "").toLowerCase().replace(/\.exe$/, "").replace(/[^a-z0-9]/g, "");
+const pcPlan = pcPlans.make({
+  now: () => Date.now(), alive: () => pcOn() && petOn(), say: (text) => petVoice("setup", text), // 8 s in the bubble
+  exec: (c) => pc.exec(c, process.platform, (u) => shell.openExternal(u)).catch(() => ({ ok: false, say: "Something went wrong." })),
+  running: () => (!cu || !state || state.error || !state.at ? null : state.running ? { id: state.running.taskId, name: String(state.running.taskName || "").slice(0, 120) } : false),
+  done: async (id) => /^(closed|done|complete|completed|resolved|shipped|approved)$/i.test((await cu.task(id, true)).status),
+  // files a browser is still writing; one left behind for more than a day isn't running
+  parts: async () => { const dir = app.getPath("downloads"); try { const l = (await fs.promises.readdir(dir)).filter((n) => /\.(crdownload|part|partial|download|opdownload)$/i.test(n)); const t = await Promise.all(l.map((n) => fs.promises.stat(path.join(dir, n)).then((s) => Date.now() - s.mtimeMs < 86400000, () => false))); return t.filter(Boolean).length; } catch (e) { return null; } },
+  // a program with a window (Windows: its name, or the end of its window's title, "… - Visual Studio Code")
+  open: async (name) => {
+    const want = pcFlat((pc.APPS[process.platform] || {})[name] || name);
+    if (process.platform === "win32") { const o = await pcOut("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.ProcessName + [char]9 + $_.MainWindowTitle }"]); return o == null ? null : o.split(/\r?\n/).some((l) => { const [n, t] = l.split("\t"); return pcFlat(n).includes(want) || pcFlat(String(t || "").split(/ [-\u2013\u2014] /).pop()).includes(pcFlat(name)); }); }
+    const o = await pcOut("ps", ["-axo", "comm="]); return o == null ? null : o.split("\n").some((l) => pcFlat(l.split("/").pop()).includes(want));
+  },
+  latest: async () => { try { const r = await fetch("https://raw.githubusercontent.com/Dipson-bot/personal-clickup-manager/main/update-policy.json", { cache: "no-store" }); const v = r.ok ? String((await r.json()).latest || "") : ""; return /^[\d.]{3,12}$/.test(v) ? v : ""; } catch (e) { return ""; } }
+});
 // true = it was a PC command (or the answer to one) and is handled here
 function pcTake(id, q) {
   if (!pcOn()) return false;
@@ -1582,6 +1617,9 @@ function pcTake(id, q) {
     pcPending = null;
     if (pc.NO.test(t)) { pcSay(id, "Okay, I won't."); return true; }
   }
+  const said = pcPlan.take(q);
+  if (said) { pcCancel(); pcSay(id, said); return true; }
+  if (pcPlans.LATER.test(pcPlans.plain(q))) return false; // "… when my timer stops": the extension works out what is meant
   const cmd = pc.parse(q); // with its dots: "open example.com"
   if (!cmd) return false;
   if (pc.RISKY[cmd.act]) { pcCancel(); pcPending = { act: cmd.act, at: Date.now() }; pcSay(id, "Do you want me to " + pc.WHAT[cmd.act] + "? Say or type yes to confirm."); return true; }
@@ -1591,7 +1629,7 @@ function pcTake(id, q) {
 let earsSayId = 0, earsSayT = 0;
 // cut in: Ranky stops talking (its own voice here and Chrome's), drops the answer it is waiting for, then listens or rests
 function earsCut(k) {
-  if (pcCancel()) { earsAskId = 0; earsSayId++; clearTimeout(earsSayT); petVoice("hush", ""); if (petExt) petCmdPush({ type: "rankyHush" }); earsCmd({ type: "mute", on: false }); earsCmd({ type: "wake" }); petVoice("idle", "Okay, cancelled."); return; }
+  if (pcCancel() || (pcPlan.busy() && pcPlan.cancel())) { earsAskId = 0; earsSayId++; clearTimeout(earsSayT); petVoice("hush", ""); if (petExt) petCmdPush({ type: "rankyHush" }); earsCmd({ type: "mute", on: false }); earsCmd({ type: "wake" }); petVoice("idle", "Okay, cancelled."); return; }
   earsAskId = 0; earsSayId++; clearTimeout(earsSayT);
   petVoice("hush", "");
   if (petExt) petCmdPush({ type: "rankyHush" });
@@ -1729,8 +1767,9 @@ ipcMain.handle("pet-menu", () => {
   Menu.buildFromTemplate([
     { label: "Open dashboard", enabled: !!petExt, click: openDashboard },
     { label: "Look", enabled: !!(petData && petData.looks && petData.looks.length), submenu: lookMenu() },
-    { label: "Allow PC commands (lock, volume, open apps, shut down…)", type: "checkbox", checked: pcOn(), toolTip: "Ask Ranky to lock the screen, change the volume, open an app or website, close all apps, restart or shut down. Closing, restarting and shutting down always ask you to say or type yes first", click: (mi) => { settings.pcCmds = mi.checked; saveSettings(); } },
+    { label: "Allow PC commands (lock, volume, open apps, shut down…)", type: "checkbox", checked: pcOn(), toolTip: "Ask Ranky to lock the screen, change the volume, open an app or website, close all apps, restart or shut down. Closing, restarting and shutting down always ask you to say or type yes first", click: (mi) => { settings.pcCmds = mi.checked; if (!mi.checked) { pcCancel(); pcPlan.cancel(); } saveSettings(); } },
     ...(pcCount ? [{ label: "Cancel: " + pc.WHAT[pcCount.act] + " (" + Math.max(0, Math.ceil((pcCount.at - Date.now()) / 1000)) + " s)", click: () => { pcCancel(); petVoice("idle", "Okay, cancelled."); } }] : []),
+    ...(pcPlan.label() ? [{ label: "Cancel the plan: " + pcPlan.label(), click: () => { pcPlan.cancel(); petVoice("idle", "Okay, cancelled."); } }] : []),
     { label: "Voice", enabled: !!petExt, toolTip: "How Ranky sounds when it talks (the same as General › Ranky talks in the extension)", submenu: voiceMenu() },
     { label: "Listen for \"Hi Ranky\"", type: "checkbox", checked: earsOn(), toolTip: "Say \"Hi Ranky\" and ask out loud. Heard on this computer only (offline); a one-time 40 MB download the first time", click: (mi) => earsSwitch(mi.checked) },
     { label: "Light Ranky (still, no animations)", toolTip: "Easier on slow computers: Ranky stays still; chat, tasks and notices work the same", type: "checkbox", checked: !!(petData && petData.calm), click: (mi) => {
@@ -1809,7 +1848,7 @@ async function checkUpdate() {
 }
 
 // ---------- updating itself (selfupdate.js) ----------
-// Downloaded as soon as it's out; installed when nobody has touched the computer for 2 minutes and nothing is open in
+// Downloaded as soon as it's out; installed at once (a second without a click or key, so never in the middle of one) when nothing is open in
 // Ranky's chat, or at once from the tray menu. settings.autoUpdate (default on), settings.updTry { v, n }.
 const selfupdate = require("./selfupdate");
 let updReady = null, updBusy = false; // { version, file, u }
@@ -1832,15 +1871,15 @@ async function selfUpdateRun() {
   try { await selfupdate.run(file, u); app.isQuitting = true; app.quit(); }
   catch (e) { console.log("[update] " + ((e && e.message) || e)); updReady = null; updBusy = false; buildTray(); }
 }
-// The extension was updated: the two belong together, so this looks at once, and installs without waiting for a break.
-let updAsked = false, updAskAt = 0;
+// The extension was updated: the two belong together, so this looks at once.
+let updAskAt = 0;
 function selfUpdateAsked(ver) {
   if (!/^\d+\.\d+\.\d+$/.test(ver) || !selfUpdateOk() || selfupdate.cmp(ver, settings.extVer || "0") <= 0 || Date.now() - updAskAt < 10 * 60000) return;
   updAskAt = Date.now();
-  checkUpdate().then((ok) => { if (!ok) return; settings.extVer = ver; saveSettings(); updAsked = !!updReady || updBusy; });
+  checkUpdate().then((ok) => { if (!ok) return; settings.extVer = ver; saveSettings(); });
 }
 function selfUpdateIdle(idleSecs) {
-  if (updReady && selfUpdateOk() && idleSecs >= (updAsked ? 5 : 120) && !petChatOpen && !pcCount && !expanded) selfUpdateRun();
+  if (updReady && selfUpdateOk() && idleSecs >= 1 && !petChatOpen && !pcCount && !pcPlan.label() && !expanded) selfUpdateRun();
 }
 
 // ---------- IPC ----------
@@ -2124,7 +2163,8 @@ app.whenReady().then(async () => {
   const awayTell = (w) => { if (w && !w.isDestroyed()) w.webContents.send("away", away); };
   const awaySet = (v) => { if (v !== away) { away = v; [win, petWin, chatWin].forEach(awayTell); } };
   const { powerMonitor } = require("electron");
-  setInterval(() => { try { const idle = powerMonitor.getSystemIdleTime(); awaySet(idle >= 120); selfUpdateIdle(idle); } catch (e) {} }, 5000);
+  setInterval(() => { try { const idle = powerMonitor.getSystemIdleTime(); awaySet(idle >= 120); } catch (e) {} }, 5000);
+  setInterval(() => { if (updReady) try { selfUpdateIdle(powerMonitor.getSystemIdleTime()); } catch (e) {} }, 1000);
   powerMonitor.on("lock-screen", () => awaySet(true)); powerMonitor.on("unlock-screen", () => awaySet(false));
   setInterval(syncSecsTimer, 2000);                  // seconds on: a 1 s repaint only while a timer runs
   screen.on("display-metrics-changed", () => { if (win && docked() && !expanded && !peekBase) placeStrip(dockBounds()); });

@@ -39,6 +39,8 @@ struct Strip {
     top: Option<Panel>,
     hot: (Option<usize>, Option<usize>),
     hover: bool,
+    /// the card: opened (and closed) by a press on the strip, closed when the pointer leaves
+    open: bool,
     /// the calendar: start date (else due date), months from now
     cal: Option<(bool, i32)>,
     drag: Option<(POINT, RECT, bool)>,
@@ -309,7 +311,7 @@ fn refresh(hwnd: HWND, moved: bool) {
             if want { SetTimer(hwnd, T_TOP, 1500, None); raise(hwnd); } else { KillTimer(hwnd, T_TOP); s.hover = false; }
         }
         let card = s.card as HWND;
-        if s.hover && s.drag.is_none() {
+        if s.hover && s.open && s.drag.is_none() {
             let hint = s.hot.1.and_then(|i| s.top.as_ref()?.spots.get(i)).or(s.hot.0.and_then(|i| s.panel.as_ref()?.spots.get(i))).map_or(String::new(), |x| x.hint.clone());
             let c = card_panel(&st, s.cal, &hint, s.hot.1);
             if s.top.as_ref() != Some(&c) {
@@ -438,7 +440,7 @@ unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
                     return (false, s.panel.is_none() || s.top.is_some());
                 }
                 let enter = !s.hover;
-                if enter { s.hover = true; s.panel = None; }
+                if enter { s.hover = true; s.open = false; s.panel = None; }
                 let p = if card { &s.top } else { &s.panel };
                 let hot = p.as_ref().and_then(|p| p.hit(x / s.k, y / s.k));
                 let new = if card { (None, hot) } else { (hot, None) };
@@ -458,13 +460,13 @@ unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         WM_LBUTTONUP => {
             let (x, y) = ((l & 0xffff) as i16 as f32, (l >> 16 & 0xffff) as i16 as f32);
             let (hit, dragged) = S.with_borrow_mut(|s| {
-                if let Some((_, _, moved)) = s.drag.take() { return (None, moved); }
+                if let Some((_, _, moved)) = s.drag.take() { s.open = !moved && !s.open; return (None, moved); }
                 let p = if card { &s.top } else { &s.panel };
                 (p.as_ref().and_then(|p| Some(p.spots[p.hit(x / s.k, y / s.k)?].hit.clone())), false)
             });
             if !card { ReleaseCapture(); }
             if dragged { dropped(); refresh(main, true); }
-            if let Some(h) = hit { click(main, h); }
+            if let Some(h) = hit { click(main, h); } else if !card && !dragged { refresh(main, false); }
         }
         WM_CAPTURECHANGED => { if S.with_borrow_mut(|s| s.drag.take().is_some_and(|d| d.2)) { dropped(); look(); } }
         WM_RBUTTONUP => menu::open(main, menu::Full::Strip),

@@ -7,7 +7,9 @@
 (() => {
   let away = false, last = performance.now(), t = 0, turnAt = last, resting = false;
   const busy = (me) => /\brk-/.test(me ? me.className : "") || /(^|\s)(a-|run|land|genie-|stomp|v-)/.test(document.body.className);
-  function step() {
+  // one animation that can't be read must not end them all: they are paused and moved along here
+  function step() { try { draw(); } catch (e) { clearTimeout(t); t = setTimeout(step, 250); } }
+  function draw() {
     const now = performance.now(), d = Math.min(1000, now - last); last = now;
     // out of sight (the chat closed, the strip hidden): nothing to draw
     if (document.hidden || (document.getElementById("chat") && !document.body.classList.contains("on"))) { t = setTimeout(step, 250); return; }

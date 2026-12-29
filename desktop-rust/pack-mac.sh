@@ -27,6 +27,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>$ver</string>
 <key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>LSUIElement</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>So Ranky can shut down, restart or sign out when you ask for it.</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

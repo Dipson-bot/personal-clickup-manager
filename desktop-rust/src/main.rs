@@ -4,7 +4,7 @@
 //! PCM_API = the port of a pretend ClickUp, PCM_SHOTS = a folder for pictures, PCM_SAY = yes to every question,
 //! PCM_UPDATE = seconds nobody was at the computer (looks for updates of itself, at PCM_API too).
 #![cfg_attr(windows, windows_subsystem = "windows")]
-// some of the shared code is only for Windows; Linux has no chat and no bigger view yet
+// some of the shared code is only for Windows; Linux has no bigger view yet
 #![cfg_attr(not(windows), allow(dead_code))]
 mod art;
 mod ask;
@@ -22,6 +22,7 @@ mod page;
 mod pet;
 mod pc;
 mod pill;
+mod plan;
 mod relay;
 mod rules;
 mod selfup;

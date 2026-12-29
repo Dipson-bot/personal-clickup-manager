@@ -359,7 +359,7 @@
   .ac-box { flex: none; width: 15px; height: 15px; margin: 0 6px 0 0; accent-color: #8b5cf6; cursor: pointer; }
   .ar-box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; margin: 0 6px 0 0; padding: 0; border: 1.5px solid #8b5cf6; border-radius: 5px; background: transparent; color: #7c3aed; font: inherit; font-size: 10px; font-weight: 800; line-height: 1; cursor: pointer; }
   .ar-box:hover:not(:disabled) { background: rgba(139,92,246,.18); }
-  .ar-box:disabled, .ac-box:disabled { opacity: .35; cursor: not-allowed; }
+  .ar-box:disabled, .ac-box:disabled { opacity: .5; cursor: not-allowed; }
   .xa-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0; font-size: 11.5px; color: var(--muted); }
   .xa-drop .xa-z { flex: 1 1 180px; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 4px 10px; border: 1.5px dashed rgba(139,92,246,.45); border-radius: 9px; color: #7c3aed; font-weight: 600; text-align: center; transition: background .12s, border-color .12s; }
   .xa-drop.dragging .xa-z { background: rgba(139,92,246,.06); border-color: #8b5cf6; }
@@ -368,6 +368,9 @@
   .xa-drop[hidden] { display: none; }
   .ar-box.on { background: #8b5cf6; color: #fff; }
   .xa-bar .xa-note { color: #7c3aed; font-weight: 600; }
+  /* Dark: a lighter purple, and the page's own dark buttons must not paint over the run boxes. */
+  html[data-theme="dark"] :is(.xa-now.on select, .xa-now .xa-apply:not(:hover), .xa-now .xa-msg, .xa-bar .xa-l, .xa-bar .xa-note, .xa-bar button:not(:hover), .xa-drop .xa-z, .ac-q.wait, .ac-chip) { color: #c4b5fd; }
+  html[data-theme="dark"] .ar-box { border-color: #a78bfa; color: #ddd6fe; } html[data-theme="dark"] .ar-box:not(.on, :hover) { background: transparent; } html[data-theme="dark"] .ar-box.on { background: #8b5cf6; color: #fff; }
   .ac-q { flex: none; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #8b5cf6; color: #fff; white-space: nowrap; }
   .ac-q.wait { background: rgba(139,92,246,.15); color: #7c3aed; }
   /* On a tight row the chips give way (clipped) before any column moves: Who, Client, Due and Time stay in line with the other rows. */
@@ -485,6 +488,7 @@
     if (!qOffSince) { qOffSince = Date.now(); setTimeout(paintBar, 20500); } // flips right when the 20 s are up
     return Date.now() - qOffSince >= 20000;
   }
+  const noBox = (sel) => { if (![...document.querySelectorAll(sel)].some((b) => b.offsetParent)) setNote("no task here can take a box: the tasks in view are done or are the Extra Task"); };
   function activeItems() {
     const out = [];
     const n = Object.keys(marked).length;
@@ -501,8 +505,8 @@
     // The boxes switch on and off right here (with the Automation tab on they are
     // always listed, so a Hide pressed by mistake is one click to undo). Only one
     // kind shows at a time, as with the console commands.
-    const showAr = async () => { await chrome.storage.local.set({ arBoxes: true, acBoxes: false }); arBoxes = true; boxes = false; paintRows(); };
-    const showAc = async () => { await chrome.storage.local.set({ acBoxes: true, arBoxes: false }); boxes = true; arBoxes = false; paintRows(); };
+    const showAr = async () => { await chrome.storage.local.set({ arBoxes: true, acBoxes: false }); arBoxes = true; boxes = false; paintRows(); noBox(".ar-box"); };
+    const showAc = async () => { await chrome.storage.local.set({ acBoxes: true, arBoxes: false }); boxes = true; arBoxes = false; paintRows(); noBox(".ac-box"); };
     if (arBoxes || autoTab) out.push({ key: "arboxes", text: "\u2460 Run boxes", btn: arBoxes ? "Hide" : "Show", run: arBoxes ? hideArBoxes : showAr, tip: arBoxes ? "Numbered boxes in the task list: click tasks in the order they should run (during a run: click a waiting one to take it out, another to add it at the end)" : "Show the numbered boxes in the task list, to pick tasks to run one after another" });
     if (boxes || autoTab) out.push({ key: "boxes", text: "\u2611 Tick boxes", btn: boxes ? "Hide" : "Show", run: boxes ? hideBoxes : showAc, tip: boxes ? "Tick a task to have it complete at its estimate" : "Show tick boxes in the task list, to mark tasks that complete at their estimate" });
     const ns = Object.keys(stops).length;
@@ -528,7 +532,7 @@
       const t = document.createElement("span"); t.textContent = it.text;
       if (!it.btn) { t.className = "xa-note"; p.append(t); bar.appendChild(p); continue; } // a message, nothing to switch off
       const b = document.createElement("button"); b.type = "button"; b.textContent = it.btn;
-      b.onclick = async (e) => { e.preventDefault(); e.stopPropagation(); b.disabled = true; await it.run(); };
+      b.onclick = async (e) => { e.preventDefault(); e.stopPropagation(); b.disabled = true; try { await it.run(); } catch (x) { b.disabled = false; setNote("didn't change - reload this page (F5) and try again"); } };
       p.append(t, b); bar.appendChild(p);
     }
     if (items.filter((i) => i.btn && i.btn !== "Show").length > 1) { const all = document.createElement("button"); all.type = "button"; all.className = "xa-all"; all.textContent = "All off"; all.title = "Turn every automation off (the running timer keeps going)"; all.onclick = async () => { all.disabled = true; await allOff(); }; bar.appendChild(all); }

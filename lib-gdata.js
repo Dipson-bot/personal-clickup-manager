@@ -400,7 +400,16 @@ export async function gcalRefresh(force) {
     const items = (j.items || []).map(gcalItem).filter(Boolean);
     // Declined by me: not in my calendar, but a team meeting still happens for my team (background meetsShare).
     const no = (j.items || []).filter((e) => e && (e.attendees || []).some((x) => x && x.self && x.responseStatus === "declined")).map((e) => gcalItem({ ...e, attendees: [] })).filter(Boolean);
-    await chrome.storage.local.set({ gcalEvents: { at: Date.now(), email: a.email, items, no, err: "" } });
+    // The last 5 weeks, for the calendar's past days only (kept apart: everything else works from today on). Read once a day.
+    let past = (old && old.past) || [], pastDay = (old && old.pastDay) || 0;
+    if (pastDay !== d0.getTime()) {
+      try {
+        const pq = new URLSearchParams({ timeMin: new Date(d0.getTime() - 35 * 86400000).toISOString(), timeMax: d0.toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "1000" });
+        past = ((await gget(token, "https://www.googleapis.com/calendar/v3/calendars/primary/events?" + pq)).items || []).map(gcalItem).filter((x) => x && x.start < d0.getTime()).map((x) => ({ start: x.start, end: x.end, title: x.title, allDay: !!x.allDay }));
+        pastDay = d0.getTime();
+      } catch (e) {} // the next read tries again
+    }
+    await chrome.storage.local.set({ gcalEvents: { at: Date.now(), email: a.email, items, no, past, pastDay, err: "" } });
     return { ok: true, n: items.length, news: old && old.email === a.email ? gcalNews({ ...old, at: old.okAt || old.at }, items, no, Date.now()) : [] };
   } catch (e) {
     const msg = e && e.status === 403 ? "Google Calendar isn't allowed for this sign-in yet (ask the admin to turn on the Calendar API)." : String((e && e.message) || e);

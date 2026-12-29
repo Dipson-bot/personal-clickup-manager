@@ -4,13 +4,13 @@
   "autoInstallAfterHours": 0,
   "important": false,
   "holdUntil": 0,
-  "notifyNonce": "my18bi2b",
-  "notifiedAllAt": 1798096649267,
+  "notifyNonce": "my8dix8k",
+  "notifiedAllAt": 1798528656836,
   "sitesAt": 1790937886566,
-  "updatedAt": 1798096649267,
-  "latest": "4.9.0",
-  "zip": "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/v4.9.0/personal-clickup-manager-v4.9.0.zip",
-  "url": "https://github.com/Dipson-bot/personal-clickup-manager/releases/tag/v4.9.0",
+  "updatedAt": 1798528656836,
+  "latest": "4.9.8",
+  "zip": "https://github.com/Dipson-bot/personal-clickup-manager/releases/download/v4.9.8/personal-clickup-manager-v4.9.8.zip",
+  "url": "https://github.com/Dipson-bot/personal-clickup-manager/releases/tag/v4.9.8",
   "hubUrl": "https://script.google.com/macros/s/AKfycbzdP7lz2TPLULw1-Om4zgzOLghUT5_YLrYWcCatIrPmY82gKmxR5w4PcUJPb920ebNW3Q/exec",
   "quietFor": "",
   "preview": null,
@@ -38,6 +38,28 @@
       "to": "2026-11-12",
       "kind": "holiday",
       "title": "Tihar holidays"
+    }
+  ],
+  "pausedClients": [
+    {
+      "name": "♨️ Mk Furnishing Ireland SEO",
+      "since": "2026-12-28",
+      "note": ""
+    },
+    {
+      "name": "♨️ Mk Furnishing UK SEO",
+      "since": "2026-12-28",
+      "note": ""
+    },
+    {
+      "name": "♨️ MK Furnishings Australia SEO",
+      "since": "2026-12-28",
+      "note": ""
+    },
+    {
+      "name": "Copperhead-plumbing",
+      "since": "2026-12-28",
+      "note": ""
     }
   ]
 }
