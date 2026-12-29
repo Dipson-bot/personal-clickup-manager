@@ -3466,7 +3466,7 @@ function renderClickupSettings(cu) {
   if ($("cuRelatedCap") && document.activeElement !== $("cuRelatedCap")) $("cuRelatedCap").value = String(cu.relatedCap || 25);
   if ($("cuRelatedIds") && document.activeElement !== $("cuRelatedIds")) $("cuRelatedIds").value = cu.relatedIds || "";
   if ($("cuHolidayHeadsUp")) $("cuHolidayHeadsUp").checked = cu.holidayHeadsUp !== false;
-  $("cuWrapUpTime").value = cu.wrapUpTime || "16:45";
+  $("cuWrapUpTime").value = cu.wrapUpTime || "16:49";
   $("cuTidyNotify").checked = cu.tidyNotify !== false;
   $("cuTidyTime").value = cu.tidyTime || "14:00";
   $("cuTidyDays").value = cu.tidyDays || "weekdays";
@@ -8078,7 +8078,7 @@ $("cuSave").onclick = async () => {
     cuMsg("cuSaveMsg", "\"Away for at least\" must be a whole number of minutes from 5 to 240.", false);
     return;
   }
-  const wrapUpTime = $("cuWrapUpTime").value || "16:45";
+  const wrapUpTime = $("cuWrapUpTime").value || "16:49";
   const tidyTime = $("cuTidyTime").value || "14:00";
   if (!/^\d{1,2}:\d{2}$/.test(tidyTime) || Number(tidyTime.split(":")[0]) > 23 || Number(tidyTime.split(":")[1]) > 59) {
     cuMsg("cuSaveMsg", "The \"needs tidying\" time must be a time of day, like 14:00.", false);

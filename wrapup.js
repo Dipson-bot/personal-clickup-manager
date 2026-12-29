@@ -276,14 +276,22 @@ initSend();
 async function initReminder() {
   const on = $("remOn"), at = $("remAt"), msg = $("remMsg");
   let s = {};
+  // Said only when today's time isn't the set one (the futsal day, a half day).
+  const today = () => {
+    const now = Date.now(), half = window.PcmCalendar.leaveHalf(now), t = window.PcmDays.wrapUpAt(now, s, half);
+    const early = on.checked && t < window.PcmDays.wrapUpAt(now, { ...s, futsalDay: "" }, "");
+    $("remToday").textContent = early ? "Today at " + new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + (half === "pm" ? " (half day)" : " (futsal day)") : "";
+  };
   try { s = (await chrome.storage.local.get("settings")).settings || {}; } catch (e) {}
   on.checked = s.clickupWrapUp !== false;
-  at.value = s.clickupWrapUpTime || "16:45";
+  at.value = s.clickupWrapUpTime || "16:49";
   at.disabled = !on.checked;
+  window.PcmCalendar.refresh().then(today).catch(() => {});
   const save = async () => {
     at.disabled = !on.checked;
     try {
-      await chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { clickupWrapUp: on.checked, clickupWrapUpTime: at.value || "16:45" } });
+      await chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { clickupWrapUp: on.checked, clickupWrapUpTime: at.value || "16:49" } });
+      s.clickupWrapUpTime = at.value || "16:49"; today();
       msg.textContent = "Saved ✓";
     } catch (e) { msg.textContent = "Couldn't save"; }
     setTimeout(() => { msg.textContent = ""; }, 1500);

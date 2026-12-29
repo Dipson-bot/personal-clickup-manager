@@ -3560,7 +3560,7 @@ const DEFAULT_SETTINGS = {
   stripAnim: true,
   // Task files: back the files' text up to Drive (hidden app data).
   taskFilesDrive: true,
-  clickupWrapUpTime: "16:45", // local "HH:MM"
+  clickupWrapUpTime: "16:49", // local "HH:MM"; earlier on the futsal day and a half day (PcmDays.wrapUpAt)
   // ---- Departments (Department Creator) ----
   // Each department holds a name + a list of ClickUp users { id, name }. The
   // Filter Tasks card can then scope its task queries to a department's users.
@@ -6493,7 +6493,7 @@ async function clickupPublic() {
     relatedIds: String(settings.clickupRelatedIds || ""),
     holidayHeadsUp: settings.clickupHolidayHeadsUp !== false,
     wnPlan: settings.clickupWnPlan !== false,
-    wrapUpTime: settings.clickupWrapUpTime || "16:45",
+    wrapUpTime: settings.clickupWrapUpTime || "16:49",
     // Daily "needs tidying" reminder (see maybeTidyNotify / lib-tidy.js).
     tidyNotify: settings.clickupTidyNotify !== false,
     tidyTime: settings.clickupTidyTime || "14:00",
@@ -9229,25 +9229,25 @@ function parseHM(str, def) {
   if (!m || +m[1] > 23 || +m[2] > 59) return def;
   return [+m[1], +m[2]];
 }
-function nextWrapUpAt(timeStr, now = Date.now()) {
-  const [h, m] = parseHM(timeStr, [16, 45]);
-  const d = new Date(now);
-  d.setHours(h, m, 0, 0);
-  if (d.getTime() <= now) d.setDate(d.getDate() + 1);
-  return d.getTime();
+const wrapUpAt = (s, ts) => PcmDays.wrapUpAt(ts, s, myLeaveHalf(ts));
+function nextWrapUpAt(s, now = Date.now()) {
+  const at = wrapUpAt(s, now);
+  return at > now ? at : wrapUpAt(s, new Date(now).setHours(36, 0, 0, 0)); // tomorrow noon: the day is what counts
 }
 async function scheduleWrapUpAlarm() {
   try {
-    const s = await getSettings();
+    await companyCalReady;
+    let s = await getSettings();
+    // Once: the old default (4:45 PM) saved in everyone's settings becomes the new one (4:49 PM).
+    if (!s.wrapUpDyn) s = await setSettings({ wrapUpDyn: true, ...(s.clickupWrapUpTime === "16:45" ? { clickupWrapUpTime: "16:49" } : {}) }, true);
     if (s.clickupWrapUp === false) { await chrome.alarms.clear(WRAPUP_ALARM); return; }
-    const when = nextWrapUpAt(s.clickupWrapUpTime);
+    const when = nextWrapUpAt(s);
     const ex = await chrome.alarms.get(WRAPUP_ALARM);
     if (ex && Math.abs(ex.scheduledTime - when) < 60000) return;
     // The worker wakes every minute; one that wakes just after the wrap-up
     // minute (before the alarm is delivered) used to push TODAY's pending alarm
     // to tomorrow. Leave an alarm for today's configured time alone.
-    const [h, m] = parseHM(s.clickupWrapUpTime, [16, 45]);
-    const todayAt = new Date().setHours(h, m, 0, 0);
+    const todayAt = wrapUpAt(s, Date.now());
     if (ex && Math.abs(ex.scheduledTime - todayAt) < 60000 && ex.scheduledTime > Date.now() - 10 * 60000) return;
     await chrome.alarms.create(WRAPUP_ALARM, { when });
   } catch (e) {}
@@ -9604,11 +9604,9 @@ async function maybeWrapUp() {
   const now = new Date();
   if (now.getDay() === 0 || now.getDay() === 6) return;
   if (isDayOff(now.getTime())) return; // company holiday or my leave
-  const [h, m] = parseHM(s.clickupWrapUpTime, [16, 45]);
-  const at = new Date(now);
-  at.setHours(h, m, 0, 0);
-  if (now.getTime() < at.getTime() - 5000) return; // not time yet today
-  if (now.getTime() > at.getTime() + WRAPUP_LATE_MS) return; // too late to be useful
+  const at = wrapUpAt(s, now.getTime());
+  if (now.getTime() < at - 5000) return; // not time yet today
+  if (now.getTime() > at + WRAPUP_LATE_MS) return; // too late to be useful
   const { cuWrapUpShown } = await chrome.storage.local.get("cuWrapUpShown");
   if (cuWrapUpShown === todayString()) return;
   const cfg = await getClickupConfig();
@@ -10304,12 +10302,20 @@ async function meetTickNow(now, force) {
   items.sort((a, b) => a.start - b.start);
   // Google Calendar's meetings win over the typed-in schedule: my own calendar when it's connected (read within the
   // last day), and my teams' meetings a teammate's calendar shared on the team hub (meetHub).
-  const own = g.gcalAuth && g.gcalEvents && !g.gcalEvents.err && now - (g.gcalEvents.at || 0) < 86400000 ? g.gcalEvents : null;
+  // Signed out of Google: its last list stays in the calendar (and reminds), so it counts here too, else every team
+  // meeting is there twice, once more from the hub. A time changed since then comes from the teammate's copy.
+  const ge = g.gcalAuth && g.gcalEvents, live = !!ge && !ge.err && now - (ge.at || 0) < 86400000, ahead = ((ge && ge.items) || []).filter((x) => x.end > now);
+  const own = live || ahead.length ? ge : null;
+  if (own && !live) {
+    const theirs = new Map(Object.values((g.meetHub && g.meetHub.teams) || {}).filter((t) => t && String(t.who) !== uid).flatMap((t) => t.items || []).map((e) => [e.id, e]));
+    const late = ahead.filter((x) => theirs.has(x.id) && theirs.get(x.id).start !== x.start);
+    if (late.length) { for (const x of late) { x.start = theirs.get(x.id).start; x.end = theirs.get(x.id).end; } await chrome.storage.local.set({ gcalEvents: ge }); }
+  }
   const mineG = own ? PM.shareable((own.items || []).concat(own.no || [])) : {}, hubT = (g.meetHub && g.meetHub.teams) || {}, byTeam = {};
   // A teammate's list adds the meetings I'm not invited to; my own list on the hub is only a copy of my calendar.
   for (const t of teams) byTeam[t] = PM.markLeads((mineG[t] || []).concat((hubT[t] && !(own && String(hubT[t].who) === uid) && hubT[t].items) || []), t, use);
   items = PM.dropTyped(items, byTeam, now);
-  if (own) items = PM.googleFirst(items, own.items);
+  if (own) items = PM.googleFirst(items, live ? own.items : ahead);
   const shared = [], got = new Set(), known = own ? (own.items || []).concat(own.no || []) : [];
   for (const t of teams) for (const e of byTeam[t]) {
     if ((e.lead && !lead) || got.has(e.id) || !(e.end > d0.getTime() - 86400000) || known.some((k) => k.id === e.id || (k.start === e.start && k.title === e.title))) continue;

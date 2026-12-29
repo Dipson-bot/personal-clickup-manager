@@ -65,7 +65,15 @@
     if (day === "" || !m || !(Number(at) > 0) || !isCheckOut(r) || d.getDay() !== Number(day)) return Number(at) || 0;
     return Math.min(Number(at), d.setHours(Number(m[1]), Number(m[2]), 0, 0));
   }
-  const api = { withSlack, namedDay, festivals, greetingOn, isCheckOut, ringAt };
+  // When Wrap up the day comes on the day of ts: my set time (4:49 PM), the futsal time on the futsal day, 11:59 AM on a
+  // day with only the morning worked (half: "pm" = afternoon off). Never later than my set time.
+  function wrapUpAt(ts, s, half) {
+    const at = (v, def) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || "").trim()), ok = m && +m[1] < 24 && +m[2] < 60; return new Date(Number(ts)).setHours(ok ? +m[1] : def[0], ok ? +m[2] : def[1], 0, 0); };
+    const day = s && s.futsalDay != null ? s.futsalDay : 3, own = at(s && s.clickupWrapUpTime, [16, 49]);
+    if (half === "pm") return Math.min(own, at("11:59"));
+    return day !== "" && new Date(Number(ts)).getDay() === Number(day) ? Math.min(own, at(s && s.futsalTime, [16, 45])) : own;
+  }
+  const api = { withSlack, namedDay, festivals, greetingOn, isCheckOut, ringAt, wrapUpAt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.PcmDays = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

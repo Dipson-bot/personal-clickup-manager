@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.0.0
+
+- Wrap up the day now comes at the right time for the day: 4:49 PM normally, 4:45 PM on the futsal day (Wednesday, or the day you picked on the Check out reminder) and 11:59 AM on a half day. If you had set your own time, it stays, and it still comes earlier on those two days.
+- Fixed: when the Google Calendar sign-in had run out, every team meeting was in the calendar twice (and reminded you twice). Each one is there once now, also while you're signed out.
+
 ## v4.9.9
 
 - Dashboard: the two What's Next notices above your tasks (tasks never sent to ClickUp, clients with nothing for you next week) are now in What's Next › Is it planned?. The number on What's Next in the sidebar counts them; point at it to see which, click it to go there.
