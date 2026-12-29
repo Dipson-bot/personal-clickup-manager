@@ -10373,6 +10373,23 @@ function noticeKeep(id, title, text, url) {
   }).catch(() => {});
   return noticeQ;
 }
+// Your own AI key stopped working (no credit left, or refused): one notification, at most once a day until you pick or
+// save a key in General › AI and work › AI, which removes aiOwnTrouble (written by lib-ai.js).
+async function aiStopped(t) {
+  if (!t) { await chrome.storage.local.remove("aiStoppedAt"); return; }
+  if (!t.stop) return;
+  const { aiOwn: o, aiStoppedAt } = await chrome.storage.local.get(["aiOwn", "aiStoppedAt"]);
+  if (!o || !o.on || Date.now() - (Number(aiStoppedAt) || 0) < 86400000 || notificationsMuted(await getSettings())) return;
+  await chrome.storage.local.set({ aiStoppedAt: Date.now() });
+  const host = (b) => { try { return new URL(b).hostname.replace(/^((api|integrate)\.)+/, ""); } catch (e) { return "your provider"; } };
+  const b = String(t.base || ""), keys = ((o.saved || {})[b] || {}).keys || [], acct = keys.find((k) => k && k.key === o.key);
+  const next = Object.entries(o.saved || {}).filter(([x, s]) => x !== b && s && s.key && s.model).map(([x]) => host(x));
+  await notify("ai-stopped", t.stop === "credit" ? "Your AI account is out of credit" : "Your AI key was refused",
+    (acct ? acct.name + " (" + host(b) + ")" : host(b)) + ". Tried instead: " + next.concat("Chrome's built-in AI").join(", then ") + ". Click to " + (keys.length > 1 ? "pick another account." : "check your key."),
+    undefined, chrome.runtime.getURL("options.html?find=My%20own%20AI%20key#general"));
+}
+let aiStopQ = Promise.resolve(); // one at a time: several AI answers can fail together
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.aiOwnTrouble) aiStopQ = aiStopQ.then(() => aiStopped(ch.aiOwnTrouble.newValue)).catch(() => {}); });
 async function notify(id, title, message, sound, targetUrl, opts) {
   // Bell menu: everything off, or paused (e.g. lunch), or this kind switched off. Update notices don't use notify().
   let ns = {};

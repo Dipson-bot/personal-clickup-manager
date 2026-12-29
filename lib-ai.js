@@ -68,8 +68,10 @@
       const res = await fetch(base(c) + "/chat/completions", { method: "POST", signal: j.signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + c.key }, body: JSON.stringify(body) });
       if (!res.ok) {
         let why = ""; try { why = (await res.text()).slice(0, 300); } catch (e) {}
-        const err = new Error(res.status === 401 || res.status === 403 ? "Your AI key was refused (" + res.status + "). Check it in General › AI and work › AI." : res.status === 429 ? "Your AI provider says: too many requests for now (429)." : res.status === 404 ? "Your AI provider doesn't know the model \"" + c.model + "\" (404)." : res.status === 503 || res.status === 502 || /overloaded|max_wait|capacity/i.test(why) ? "The model " + c.model + " is busy at the provider right now (" + res.status + "). Try again in a minute or pick another model." : "Your AI provider answered " + res.status + ". " + why);
-        err.status = res.status; throw err;
+        // out of credit: said with 402, or with 401 / 403 / 429 and words like these (a plain "too many requests" isn't it)
+        const broke = res.status === 402 || ([401, 403, 429].includes(res.status) && /insufficient.{0,20}(credit|balance|quota|fund)|credits?error|(out of|no|exceeded).{0,20}(credits?\b|quota)|monthly.{0,20}limit/i.test(why));
+        const err = new Error(broke ? "Your AI account is out of credit (" + res.status + "). Top it up, or pick another account in General › AI and work › AI." : res.status === 401 || res.status === 403 ? "Your AI key was refused (" + res.status + "). Check it in General › AI and work › AI." : res.status === 429 ? "Your AI provider says: too many requests for now (429)." : res.status === 404 ? "Your AI provider doesn't know the model \"" + c.model + "\" (404)." : res.status === 503 || res.status === 502 || /overloaded|max_wait|capacity/i.test(why) ? "The model " + c.model + " is busy at the provider right now (" + res.status + "). Try again in a minute or pick another model." : "Your AI provider answered " + res.status + ". " + why);
+        err.status = res.status; err.stop = broke ? "credit" : res.status === 401 ? "refused" : ""; throw err;
       }
       return { res, done: j.done };
     } catch (e) { j.done(); throw e; }
@@ -135,7 +137,7 @@
     // The provider failed (no credit, refused key, busy): the other providers you saved answer, each with its own models.
     async viaBackup(ask, sys, o, why) {
       const c = this.c, others = Object.entries(c.saved || {}).filter(([b, s]) => b !== base(c) && s && s.key && s.model);
-      try { await chrome.storage.local.set({ aiOwnTrouble: { base: base(c), why: String((why && why.message) || why).slice(0, 200), at: Date.now() } }); } catch (e) {}
+      try { await chrome.storage.local.set({ aiOwnTrouble: { base: base(c), why: String((why && why.message) || why).slice(0, 200), stop: (why && why.stop) || "", at: Date.now() } }); } catch (e) {}
       if (this.opts.pcmNoChrome) return null; // this feature asked for exactly this model
       for (const [b, s] of others) {
         try { const t = clean(await complete(pickModel({ ...s, base: b }, this.opts), [...this.history, ...sys, ...ask], { signal: o.signal, temperature: this.opts.temperature }), !!o.responseConstraint); if (t) return t; }

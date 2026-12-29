@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.9.7
+
+- General › AI and work › AI keeps several keys per provider, each with a name (for example the account's email). Pick one under Account to switch to it at once, add another, or forget one.
+- Fixed: a second click on a model box in General › AI and work › AI now closes its list.
+- New: a notification when your own AI account runs out of credit or its key is refused, at most once a day. Click it to pick another account.
+- General › AI and work › AI: an empty Writing or Pictures box now says which model is used instead.
+
 ## v4.9.6
 
 - New: dashboard styles. Tasks › ⋯ More › Dashboard style (or the theme button): Default, Split (tasks on the left; click one and its details open beside the list, with this week's numbers there until you do; each client in a box of its own, each task with a bar for the time tracked out of its estimate and a ClickUp ↗ button), Cards (one card per task, with a line for the time tracked) or Table (compact, like a sheet). It changes at once, only for you, in every light and dark palette, and every button works the same.

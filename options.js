@@ -13046,25 +13046,78 @@ if ($("showPet")) {
   // General › AI and work › AI: Chrome's built-in AI or your own key (lib-ai.js). The key is kept in "aiOwn", outside settings, so it never syncs.
   if ($("aiCard")) {
     const PRESETS = [...$("aiProv").options].map((o) => o.value).filter((v) => v !== "custom");
-    const msgAi = (t, kind) => { const m = $("aiMsg"); m.textContent = t; m.className = "hint" + (kind ? " " + kind : ""); };
+    // An empty model box says which model is used instead.
+    const HINT = { aiModelWrite: $("aiModelWrite").placeholder, aiModelPic: $("aiModelPic").placeholder };
+    const paintSame = () => {
+      const m = $("aiModel").value.trim(), w = $("aiModelWrite").value.trim();
+      $("aiModelWrite").placeholder = m ? "Same as Everyday: " + m : HINT.aiModelWrite;
+      $("aiModelPic").placeholder = w ? "Same as Writing: " + w : m ? "Same as Everyday: " + m : HINT.aiModelPic;
+    };
+    for (const ev of ["input", "change", "focusout"]) $("aiOwnBox").addEventListener(ev, paintSame);
+    const msgAi = (t, kind) => { const m = $("aiMsg"); m.textContent = t; m.className = "hint" + (kind ? " " + kind : ""); paintSame(); }; // Pick for me ends with a message
     const cur = () => ({ base: ($("aiProv").value === "custom" ? $("aiBase").value : $("aiProv").value).trim().replace(/\/+$/, ""), key: $("aiKey").value.trim(), model: $("aiModel").value.trim(), modelWrite: $("aiModelWrite").value.trim(), modelPic: $("aiModelPic").value.trim() });
     const paintUse = () => { const own = document.querySelector('input[name="aiUse"][value="own"]').checked; $("aiOwnBox").hidden = !own; };
     const paintProv = () => { $("aiBase").hidden = $("aiProv").value !== "custom"; };
-    // One key per provider is kept: the one saved last is used, the others are its backups.
+    // Every provider keeps its keys (saved[base].keys: [{ name, key }]) and the one it uses (.key). The provider saved last is used, the others are its backups.
     let saved = {}, mainBase = "";
+    // ai-keys-start (dev-tools/t_ai_keys.js runs this part)
+    const keysOf = (s) => { const l = ((s && s.keys) || []).filter((k) => k && k.key); return s && s.key && !l.some((k) => k.key === s.key) ? l.concat({ name: "Key " + (l.length + 1), key: s.key }) : l; }; // a key saved before there were names
+    // The list after Save: i = the account picked (its key is replaced or renamed), -1 = a new one. A key that is already there is only renamed.
+    const keepKey = (l, i, key, name) => {
+      const at = l.findIndex((k) => k.key === key), j = at >= 0 ? at : l[i] ? i : l.length, was = l[j];
+      const next = l.slice(); next[j] = { name: name || (was && was.name) || "Key " + (j + 1), key };
+      return next;
+    };
+    // ai-keys-end
+    const acctOf = () => keysOf(saved[cur().base]);
+    const paintAcct = (add) => {
+      const l = acctOf(), used = (saved[cur().base] || {}).key, i = add ? -1 : l.findIndex((k) => k.key === used);
+      $("aiAcct").innerHTML = l.map((k, n) => '<option value="' + n + '">' + escapeHtml(k.name) + "</option>").join("") + '<option value="-1">' + (l.length ? "+ Add another key" : "New key") + "</option>";
+      $("aiAcct").value = String(i); $("aiAcctName").value = i < 0 ? "" : l[i].name; $("aiAcctDel").hidden = i < 0;
+    };
+    // This provider uses another of its keys, at once: also when the provider is only a backup.
+    const useKey = async (b, l, key) => {
+      saved[b] = { ...saved[b], keys: l, key };
+      const g = (await chrome.storage.local.get("aiOwn")).aiOwn || {};
+      await chrome.storage.local.set({ aiOwn: { ...g, ...(b === mainBase ? { key } : {}), saved } });
+      if (b === mainBase) await chrome.storage.local.remove("aiOwnTrouble");
+      $("aiKey").value = key; paintAcct(); paintBackup();
+    };
+    $("aiAcct").onchange = async () => {
+      const k = acctOf()[Number($("aiAcct").value)];
+      if (!k) { paintAcct(true); $("aiKey").value = ""; $("aiKey").focus(); return msgAi("Paste the new key, give it a name, then Save."); }
+      const b = cur().base; await useKey(b, acctOf(), k.key);
+      msgAi((b === mainBase ? "Now using " : provName(b) + " now uses ") + k.name + ".", "ok");
+    };
+    $("aiAcctDel").onclick = async () => {
+      const b = cur().base, l = acctOf(), i = Number($("aiAcct").value), k = l[i];
+      if (!k || !confirm('Forget the key "' + k.name + '"? You can only get it back by pasting it again.')) return;
+      const rest = l.filter((x, n) => n !== i);
+      if (rest.length) { await useKey(b, rest, rest[0].key); return msgAi("Forgotten. " + provName(b) + " now uses " + rest[0].name + ".", "ok"); }
+      delete saved[b];
+      const g = (await chrome.storage.local.get("aiOwn")).aiOwn || {}, main = b === mainBase;
+      await chrome.storage.local.set({ aiOwn: { ...g, ...(main ? { on: false, key: "" } : {}), saved } });
+      if (main) mainBase = "";
+      $("aiKey").value = ""; paintAcct(); paintBackup(); msgAi("Forgotten." + (main ? " Chrome's built-in AI is used until you save a key." : ""), "ok");
+    };
+    $("aiBase").onchange = () => paintAcct();
     const provName = (b) => { const o = [...$("aiProv").options].find((x) => x.value === b); return o ? o.textContent.replace(/ \(.*/, "") : b.replace(/^https?:\/\//, "").split("/")[0]; };
-    const fillProv = (s) => { $("aiKey").value = s.key || ""; $("aiModel").value = s.model || ""; $("aiModelWrite").value = s.modelWrite || ""; $("aiModelPic").value = s.modelPic || ""; };
+    const fillProv = (s) => { $("aiKey").value = s.key || ""; $("aiModel").value = s.model || ""; $("aiModelWrite").value = s.modelWrite || ""; $("aiModelPic").value = s.modelPic || ""; paintSame(); };
     const paintBackup = async () => {
       const box = $("aiBackup"), others = Object.keys(saved).filter((b) => b !== mainBase && saved[b].key && saved[b].model);
       const bad = (await chrome.storage.local.get("aiOwnTrouble")).aiOwnTrouble;
       box.hidden = !mainBase;
-      box.innerHTML = "In use: " + escapeHtml(provName(mainBase)) + ". If it fails or runs out of credit: " + others.map((b) => escapeHtml(provName(b)) + ' <button type="button" class="secondary" data-forget="' + escapeHtml(b) + '" title="Forget this key" aria-label="Forget the ' + escapeHtml(provName(b)) + ' key" style="padding:0 6px;">✕</button>, then ').join("") + "Chrome's built-in AI." + (others.length ? "" : " To add a backup, save a key for another provider too; the one you save last is the one in use.")
-        + (bad && bad.base === mainBase && Date.now() - bad.at < 86400000 ? "<br>Last problem, " + new Date(bad.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ": " + escapeHtml(bad.why) : "");
+      const l = keysOf(saved[mainBase]), acct = l.length > 1 ? l.find((k) => k.key === saved[mainBase].key) : null;
+      box.innerHTML = "In use: " + escapeHtml(provName(mainBase) + (acct ? " (" + acct.name + ")" : "")) + ". If it fails or runs out of credit: " + others.map((b) => escapeHtml(provName(b)) + ' <button type="button" class="secondary" data-forget="' + escapeHtml(b) + '" title="Forget this provider\'s keys" aria-label="Forget the ' + escapeHtml(provName(b)) + ' keys" style="padding:0 6px;">✕</button>, then ').join("") + "Chrome's built-in AI." + (others.length ? "" : " To add a backup, save a key for another provider too; the one you save last is the one in use.")
+        + (bad && bad.base === mainBase && Date.now() - bad.at < 86400000 ? "<br>Last problem, " + new Date(bad.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ": " + escapeHtml(bad.why) + (l.length > 1 ? " You can pick another account above." : "") : "");
     };
     $("aiBackup").onclick = async (e) => {
       const b = e.target.closest("[data-forget]"); if (!b) return;
+      const n = keysOf(saved[b.dataset.forget]).length;
+      if (!confirm("Forget " + (n > 1 ? "all " + n + " " : "the ") + provName(b.dataset.forget) + (n > 1 ? " keys" : " key") + "? You can only get " + (n > 1 ? "them" : "it") + " back by pasting again.")) return;
       delete saved[b.dataset.forget];
       const g = (await chrome.storage.local.get("aiOwn")).aiOwn || {}; await chrome.storage.local.set({ aiOwn: { ...g, saved } });
+      if (cur().base === b.dataset.forget) { fillProv({}); paintAcct(); }
       paintBackup();
     };
     const nat = window.PcmAi && window.PcmAi.native();
@@ -13077,8 +13130,8 @@ if ($("showPet")) {
       if (PRESETS.includes(b)) $("aiProv").value = b; else { $("aiProv").value = "custom"; $("aiBase").value = b; }
       fillProv(o);
       saved = { ...(o.saved || {}) }; mainBase = o.key ? b : "";
-      if (o.key) saved[b] = { key: o.key, model: o.model, modelWrite: o.modelWrite, modelPic: o.modelPic };
-      paintUse(); paintProv(); paintBackup();
+      if (o.key) saved[b] = { ...saved[b], key: o.key, model: o.model, modelWrite: o.modelWrite, modelPic: o.modelPic };
+      paintUse(); paintProv(); paintAcct(); paintBackup();
     });
     const save = async (on) => {
       const c = cur();
@@ -13086,10 +13139,10 @@ if ($("showPet")) {
       if (on && !c.key) { msgAi("Paste your API key first.", "err"); return false; }
       if (on && !c.model) { msgAi("Pick the Everyday model first (Load models, then type to search, or ✨ Pick for me).", "err"); return false; }
       const { base, ...own } = c;
-      saved[base] = own; mainBase = base;
+      saved[base] = c.key ? { ...own, keys: keepKey(keysOf(saved[base]), Number($("aiAcct").value), c.key, $("aiAcctName").value.trim()) } : own; mainBase = base;
       await chrome.storage.local.set({ aiOwn: { on: !!on, ...c, saved } });
       await chrome.storage.local.remove("aiOwnTrouble");
-      paintBackup();
+      paintAcct(); paintBackup();
       return true;
     };
     document.querySelectorAll('input[name="aiUse"]').forEach((r) => (r.onchange = async () => {
@@ -13100,7 +13153,7 @@ if ($("showPet")) {
       paintProv(); $("aiModels").innerHTML = "";
       const v = $("aiProv").value, b = v === "custom" ? Object.keys(saved).find((x) => !PRESETS.includes(x)) || "" : v;
       if (v === "custom") $("aiBase").value = b;
-      fillProv(saved[b] || {}); msgAi("");
+      fillProv(saved[b] || {}); paintAcct(); msgAi("");
     };
     $("aiKeyShow").onclick = () => { const k = $("aiKey"); k.type = k.type === "password" ? "text" : "password"; $("aiKeyShow").textContent = k.type === "password" ? "Show" : "Hide"; };
     $("aiKeyCopy").onclick = async () => {
@@ -13130,7 +13183,9 @@ if ($("showPet")) {
       const inp = $(id), wrap = document.createElement("span"); wrap.className = "ai-mdlwrap";
       inp.parentElement.insertBefore(wrap, inp); wrap.appendChild(inp);
       inp.addEventListener("focus", () => mdlShow(inp, false));
-      inp.addEventListener("click", () => { if (!mdlOpen || mdlOpen.inp !== inp) mdlShow(inp, false); });
+      let was = false; // open before this click: the click closes it (the focus that comes first would have opened it)
+      inp.addEventListener("mousedown", () => { was = !!mdlOpen && mdlOpen.inp === inp; });
+      inp.addEventListener("click", () => { if (was) mdlClose(); else if (!mdlOpen || mdlOpen.inp !== inp) mdlShow(inp, false); });
       inp.addEventListener("input", () => mdlShow(inp, true));
       inp.addEventListener("blur", () => setTimeout(() => { if (mdlOpen && mdlOpen.inp === inp && document.activeElement !== inp) mdlClose(); }, 150));
       inp.addEventListener("keydown", (e) => {
