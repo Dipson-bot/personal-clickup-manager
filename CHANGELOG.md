@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.9.9
+
+- Dashboard: the two What's Next notices above your tasks (tasks never sent to ClickUp, clients with nothing for you next week) are now in What's Next › Is it planned?. The number on What's Next in the sidebar counts them; point at it to see which, click it to go there.
+- New: Ranky understands PC commands with a condition, for example "once my downloads are done, close everything and shut down my PC", "lock my PC when my timer stops" or "mute at 5 pm". It can wait for a time, your timer to stop, the task you are on to be completed, downloads to finish, a program to be closed or a new version of the extension. Ranky repeats what it understood and only sets it after your yes. Before closing apps, restarting or shutting down it counts down 15 seconds, and "stop" cancels. Not understood = nothing happens. Needs Allow PC commands in the desktop Ranky's right-click menu, and the new ClickUp Tracker.
+- Fixed: "stop my timer once ..." or "start my next task after lunch" in Ranky's chat no longer acts right away. Ranky says it can't wait for that.
+- Fixed: the desktop Ranky could stop changing looks and poses by itself. With the extension in two Chrome profiles, the second one replaced its look every minute; now the look you chose last stays, and the other profile only brings its notices. One look with a missing picture no longer ends Take turns for all of them.
+- Fixed: Play Moves "every 30 sec" and "non-stop" did nothing in the light ClickUp Tracker.
+- Wallpaper: text on Insights and Teams now sits on a soft sheet, and notices in the popup have a solid background, so both stay readable over any picture.
+- Ranky's PC commands now work in the light ClickUp Tracker on Mac and Linux too: lock, sleep, sound, open an app or website, close all apps, restart, shut down and sign out, also with a condition. Right-click Ranky › Allow PC commands.
+- Linux, light ClickUp Tracker: a click on Ranky opens a small chat. Hiding the timer strip is in Ranky's right-click menu.
+
 ## v4.9.8
 
 - New: a 🕘 History button at the top right of every page. It also lists Slack messages you mark done and tasks you complete, and can put both back: a message is open again, a task gets its old status and due date.

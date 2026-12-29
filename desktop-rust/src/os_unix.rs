@@ -35,6 +35,7 @@ pub fn unbase64(s: &str) -> Option<Vec<u8>> {
 pub fn home() -> PathBuf { PathBuf::from(std::env::var("HOME").unwrap_or_default()) }
 #[cfg(target_os = "macos")]
 pub fn documents() -> PathBuf { home().join("Documents") }
+pub fn downloads() -> PathBuf { home().join("Downloads") }
 #[cfg(not(target_os = "macos"))]
 pub fn documents() -> PathBuf { gtk::glib::user_special_dir(gtk::glib::UserDirectory::Documents).unwrap_or_else(|| home().join("Documents")) }
 

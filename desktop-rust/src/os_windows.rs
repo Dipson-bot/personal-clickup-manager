@@ -101,6 +101,9 @@ fn com<T>(f: impl FnOnce() -> T) -> T {
 }
 unsafe fn taken(p: PWSTR) -> String { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s }
 fn wpath(p: &Path) -> Vec<u16> { use std::os::windows::ffi::OsStrExt; p.as_os_str().encode_wide().chain([0]).collect() }
+pub fn downloads() -> PathBuf {
+    unsafe { SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).map(|p| PathBuf::from(taken(p))) }.unwrap_or_else(|_| PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Downloads"))
+}
 pub fn documents() -> PathBuf {
     unsafe { SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None).map(|p| PathBuf::from(taken(p))) }.unwrap_or_else(|_| PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Documents"))
 }

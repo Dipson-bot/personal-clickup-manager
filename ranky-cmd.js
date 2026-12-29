@@ -30,6 +30,7 @@
   // A request -> { act, when?, who?, about? } or null.
   //   act: stopnow | stop | complete | autoest | cancel | follow
   //   when: { scope: "today", ms } (its time today reaches ms) | { scope: "clock", atMs } (a time of day / from now)
+  const LATER = /\b(once|when|whenever|after|before|until|till|unless|if|as soon as)\b/;
   function parseCmd(q, now) {
     const s = String(q || "").toLowerCase().replace(/[’']/g, "'");
     if (/\bhow (do|can|to)\b/.test(s)) return null; // a how-to question, not a request
@@ -56,6 +57,7 @@
     else if (ms) when = /\b(after|in|from now|another|more)\b/.test(s) && !/\b(reaches|hits|at)\b/.test(s) ? { scope: "clock", atMs: now + ms } : { scope: "today", ms };
     if (compW) return when ? { act: "complete", when } : null; // "complete this task" alone: the normal Complete button, not Ranky
     if (!timer && !(when && /^\s*(please )?(stop|pause) (at|when|after)\b/.test(s)) && !/\bstop (it|this|tracking|the task|my task)\b/.test(s)) return null; // "stop at 1h 10m" is about the timer too
+    if (!when && LATER.test(s)) return { act: "wait" }; // "stop my timer once the release is done" is not now
     return when ? { act: "stop", when } : { act: "stopnow" };
   }
 
@@ -79,6 +81,7 @@
       const text = (s.match(/\bremind me\b.*?\b(?:to|about|that|of)\s+(.+)/) || [])[1] || s.replace(/\bremind me\b/, "");
       return { act: "remind", atMs, text: text.replace(/\b(?:at|by)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b|\b(?:in|after)\s+(?:\d+(?:\.\d+)?\s*(?:hours?|hrs|hr|h|minutes?|mins?|m)\b\s*)+|\b(?:in )?half an hour\b|\bin an hour\b/g, " ").replace(/\s+/g, " ").trim() };
     }
+    if (/^(start|begin|resume|pick up|work on|complete|finish|close|mark)\b/.test(s) && (/\b(once|when|whenever|until|unless|as soon as)\b/.test(s) || (/\bnext\b/.test(s) && LATER.test(s))) && !durOf(s) && !clockOf(s, now)) return { act: "wait" };
     if (/^(start|begin|pick up|work on)\b.*\bnext\b/.test(s)) return { act: "next" };
     let m = s.match(/^(?:start|begin|resume)\s+(?:working on |work on |tracking |the timer (?:on|for) |my timer (?:on|for) |a timer (?:on|for) |timer (?:on|for) )?(.+)$/);
     if (m) { const n = m[1].replace(/^(the |my )?(task|timer|tracking|it|that|this)( task)?$/, "").replace(/^(the |my )?task (called |named )?/, "").replace(/^(the|my) /, "").replace(/ task$/, "").replace(/["“”]/g, "").trim(); return { act: "start", name: n }; }
@@ -155,5 +158,5 @@
     if (zs.length > 1) return name.charAt(0).toUpperCase() + name.slice(1) + " has several time zones: " + zs.map((z) => z.split("/").pop().replace(/_/g, " ") + " " + fmt(z)).join("; ") + ".";
     return (isTime ? "In " + name + " it's " : "In " + name + " it's ") + fmt(zs[0]) + ".";
   }
-  g.PcmRankyCmd = { durOf, clockOf, parseCmd, parseAct, findTask, timeAnswer, zoneOf };
+  g.PcmRankyCmd = { CANT_WAIT: "I can't wait for that yet, so I've left your timer and tasks as they are. Ask me again when it's time.", durOf, clockOf, parseCmd, parseAct, findTask, timeAnswer, zoneOf };
 })(globalThis);

@@ -356,6 +356,7 @@
   .xa-bar button { font: inherit; font-size: 11px; font-weight: 600; padding: 1px 8px; border: 1px solid rgba(139,92,246,.5); border-radius: 6px; background: transparent; color: #7c3aed; cursor: pointer; }
   .xa-bar button:hover:not(:disabled) { background: #8b5cf6; color: #fff; }
   .xa-bar .xa-all { margin-left: auto; }
+  .xa-bar .xa-hot { font-weight: 700; } .xa-bar .xa-hot button { padding: 3px 14px; background: #7c3aed; border-color: #7c3aed; color: #fff; } .xa-bar .xa-warn > span { color: #b45309; }
   .ac-box { flex: none; width: 15px; height: 15px; margin: 0 6px 0 0; accent-color: #8b5cf6; cursor: pointer; }
   .ar-box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; margin: 0 6px 0 0; padding: 0; border: 1.5px solid #8b5cf6; border-radius: 5px; background: transparent; color: #7c3aed; font: inherit; font-size: 10px; font-weight: 800; line-height: 1; cursor: pointer; }
   .ar-box:hover:not(:disabled) { background: rgba(139,92,246,.18); }
@@ -369,7 +370,8 @@
   .ar-box.on { background: #8b5cf6; color: #fff; }
   .xa-bar .xa-note { color: #7c3aed; font-weight: 600; }
   /* Dark: a lighter purple, and the page's own dark buttons must not paint over the run boxes. */
-  html[data-theme="dark"] :is(.xa-now.on select, .xa-now .xa-apply:not(:hover), .xa-now .xa-msg, .xa-bar .xa-l, .xa-bar .xa-note, .xa-bar button:not(:hover), .xa-drop .xa-z, .ac-q.wait, .ac-chip) { color: #c4b5fd; }
+  html[data-theme="dark"] .xa-bar .xa-warn > span { color: #fbbf24; }
+  html[data-theme="dark"] :is(.xa-now.on select, .xa-now .xa-apply:not(:hover), .xa-now .xa-msg, .xa-bar .xa-l, .xa-bar .xa-note, .xa-bar :not(.xa-hot) > button:not(:hover), .xa-drop .xa-z, .ac-q.wait, .ac-chip) { color: #c4b5fd; }
   html[data-theme="dark"] .ar-box { border-color: #a78bfa; color: #ddd6fe; } html[data-theme="dark"] .ar-box:not(.on, :hover) { background: transparent; } html[data-theme="dark"] .ar-box.on { background: #8b5cf6; color: #fff; }
   .ac-q { flex: none; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #8b5cf6; color: #fff; white-space: nowrap; }
   .ac-q.wait { background: rgba(139,92,246,.15); color: #7c3aed; }
@@ -500,7 +502,9 @@
         tip: wait ? "The queue is waiting: task " + k + " (\u201C" + nm + "\u201D) isn't running. Press \u25B6 on it to carry on - it completes at its estimate and the next one starts. Stop ends the whole queue."
           : "Queue: task " + k + " of " + queue.total + " running (\u201C" + nm + "\u201D). Each completes at its estimate, then the next starts. Stop ends the whole queue." });
     }
-    if (picks.ids.length) out.push({ key: "arpick", text: "\u25B6 " + picks.ids.length + " to run", btn: queue && Array.isArray(queue.ids) && queue.ids.length ? "Add to queue" : "Start", run: async () => setNote(await startArPick()), tip: "In run order, waiting for Start:\n" + picks.ids.map((id, i) => i + 1 + ". " + (picks.names[id] || id)).join("\n") });
+    // A picked task running on its own \u25B6 (no run, no mark of its own) would go past its estimate: say so.
+    const lone = !qRunning() && runId && pickAt(runId) >= 0 && !marked[runId];
+    if (picks.ids.length) out.push({ key: "arpick", hot: true, warn: !!lone, text: lone ? "\u26A0 The running task won't complete by itself. Start the run? (" + picks.ids.length + " picked)" : picks.ids.length + " picked, not " + (qRunning() ? "in the queue yet" : "started"), btn: qRunning() ? "Add to queue" : "Start", run: async () => setNote(await startArPick()), tip: "In run order, waiting for Start:\n" + picks.ids.map((id, i) => i + 1 + ". " + (picks.names[id] || id)).join("\n") });
     if (n) out.push({ key: "marks", text: "\u23F1 " + n + " auto-complete", btn: "Off", run: clearMarks, tip: n + " task" + (n === 1 ? "" : "s") + " complete at " + (n === 1 ? "its" : "their") + " estimate:\n" + Object.values(marked).map((m) => m.name).filter(Boolean).join("\n") });
     // The boxes switch on and off right here (with the Automation tab on they are
     // always listed, so a Hide pressed by mistake is one click to undo). Only one
@@ -528,7 +532,7 @@
     bar.textContent = "";
     const lab = document.createElement("span"); lab.className = "xa-l"; lab.textContent = "Active:"; bar.appendChild(lab);
     for (const it of items) {
-      const p = document.createElement("span"); p.className = "xa-i"; p.title = it.tip || "";
+      const p = document.createElement("span"); p.className = "xa-i" + (it.hot ? " xa-hot" : "") + (it.warn ? " xa-warn" : ""); p.title = it.tip || "";
       const t = document.createElement("span"); t.textContent = it.text;
       if (!it.btn) { t.className = "xa-note"; p.append(t); bar.appendChild(p); continue; } // a message, nothing to switch off
       const b = document.createElement("button"); b.type = "button"; b.textContent = it.btn;
@@ -615,8 +619,10 @@
   function paintRows() {
     paintBar();
     paintDrop();
+    const fin = new Set();
     document.querySelectorAll(".cu-task").forEach((row) => {
       const t = row._cuTask;
+      if (t && t.done && pickAt(t.id) >= 0) fin.add(String(t.id));
       const on = !!(t && t.id != null && marked[String(t.id)]);
       row.classList.toggle("ac-on", on);
       const wrap = row.querySelector(".nmwrap");
@@ -693,6 +699,8 @@
           : "Click to put this task in the run order (number " + (picks.ids.length + 1) + ") - it starts when the one before it completes";
       }
     });
+    // Finished in the meantime: out of the run order, so Start can't open it again.
+    if (fin.size) savePicks(picks.ids.filter((id) => !fin.has(id)), Object.fromEntries(Object.entries(picks.names).filter(([id]) => !fin.has(id)))).catch(() => {});
   }
   let pend = 0;
   // Marked in the same frame the rows were drawn (a timer let the bare rows show first).

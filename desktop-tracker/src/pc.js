@@ -88,4 +88,4 @@ async function exec(cmd, os, openUrl) {
 
 const YES = /^(yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|do it|go ahead|yes please|yes do it|absolutely)\b/;
 const NO = /^(no|nope|nah|don't|do not|cancel|stop|wait|never ?mind|not now|abort)\b/;
-module.exports = { parse, exec, siteOf, RISKY, COUNTDOWN, WHAT, YES, NO };
+module.exports = { parse, exec, siteOf, APPS, RISKY, COUNTDOWN, WHAT, YES, NO };

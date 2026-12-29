@@ -91,5 +91,22 @@
     clientDesc(String(msg.text || "")).then(send, () => send({ error: "The AI couldn't write it just now." }));
     return true;
   });
+  // A PC command with a condition (background pcPlan): the AI only sorts the sentence, lib-pcplan.js checks what it says.
+  async function pcPlanAi(system, text, schema) {
+    if (typeof LanguageModel === "undefined") return "";
+    let ses = null;
+    try {
+      if ((await LanguageModel.availability(AI_OPTS)) === "unavailable") return "";
+      ses = await LanguageModel.create({ ...AI_OPTS, pcmTask: "chat", initialPrompts: [{ role: "system", content: system }] });
+      const ac = new AbortController(), stop = setTimeout(() => ac.abort(), 45000);
+      try { return String(await ses.prompt(text, { signal: ac.signal, responseConstraint: schema })); } finally { clearTimeout(stop); }
+    } catch (e) { return ""; }
+    finally { try { if (ses) ses.destroy(); } catch (e) {} }
+  }
+  chrome.runtime.onMessage.addListener((msg, sender, send) => {
+    if (!msg || msg.target !== "offscreen" || msg.type !== "PC_PLAN_AI") return;
+    pcPlanAi(String(msg.system || ""), String(msg.text || ""), msg.schema).then((text) => send({ text }), () => send({ text: "" }));
+    return true;
+  });
   window.PcmRankyDesk = { answer, clientDesc }; // dev-tools test
 })();

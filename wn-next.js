@@ -219,6 +219,5 @@
       const stale = !data || Date.now() - (data.at || 0) > 2 * 3600000;
       if (stale && !busy && Date.now() - tried > 20 * 60000 && v.range && v.range.toTs > new Date().setHours(23, 59, 59, 999) && document.visibilityState === "visible") chrome.storage.local.get("wnNext").then((g) => { if (!g.wnNext || Date.now() - g.wnNext.at > 2 * 3600000) refresh(!!g.wnNext); });
     },
-    lists: (url, n) => rowsAll().some((x) => x.r.n === n && x.c.url.replace(/^.*\/d\//, "") === String(url).replace(/^.*\/d\//, "")),
   };
 })();

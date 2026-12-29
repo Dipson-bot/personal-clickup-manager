@@ -2,7 +2,7 @@
 //! wherever it is empty; moving him only moves the window. No timer runs while he has nothing to do.
 #[cfg(not(windows))]
 use crate::w32::{self, *};
-use crate::{art::{self, Frame}, bubble, files, link, page, pc, pill, selfup, strip, win::{self, wide, write}, work, Look};
+use crate::{art::{self, Frame}, bubble, files, link, page, pc, pill, plan, selfup, strip, win::{self, wide, write}, work, Look};
 use serde_json::{json, Value};
 use std::{cell::{Cell, RefCell}, fs, ptr::{null, null_mut}, sync::{atomic::{AtomicIsize, Ordering}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 #[cfg(windows)]
@@ -54,7 +54,8 @@ struct Pet {
     /// on a visit to the screen in use: where he lives
     from: Option<(i32, i32)>,
     act_at: u64,
-    move_every: u64,
+    /// minutes; -1 = again and again, with a second between
+    move_every: f64,
     drag: Option<(POINT, (i32, i32), bool)>,
 }
 thread_local! {
@@ -169,7 +170,7 @@ fn go(hwnd: HWND) {
 pub fn open_menu() { menu(HWND_OF.load(Ordering::Relaxed) as HWND); }
 /// What a line of his menu does.
 #[derive(Clone)]
-enum Pick { None, Dashboard, Look(String), Voice, News, Hush, Sound(String, f64, f64), Calm, Bounce, Notices, Visit, Special, Size(f32), Strip, Time, #[cfg(windows)] Pc, PcStop, Reset, Hide, Update, Auto }
+enum Pick { None, Dashboard, Look(String), Voice, News, Hush, Sound(String, f64, f64), Calm, Bounce, Notices, Visit, Special, Size(f32), Strip, Time, Pc, PcStop, PlanStop, Reset, Hide, Update, Auto }
 /// The four styles of General › Ranky talks.
 const STYLES: [(&str, f64, f64); 4] = [("Bright", 1.3, 1.05), ("Tiny robot", 1.6, 1.12), ("Friendly", 1.1, 1.0), ("Calm", 0.95, 0.9)];
 struct Lines { picks: Vec<Pick>, names: Vec<String> }
@@ -215,9 +216,9 @@ fn build(m: HMENU, p: &Pet) -> Lines {
     l.add(m, "Show taskbar tracker", Some(bar), true, Pick::Strip);
     // the taskbar tracker shows it already: nothing to add while that is there
     l.add(m, if bar { "Show time under Ranky (when the taskbar tracker is hidden)" } else { "Show time under Ranky" }, Some(win::is("petTime", true)), true, Pick::Time);
-    #[cfg(windows)] // the others: with the chat, where they are asked for
     l.add(m, "Allow PC commands (lock, volume, open apps, shut down…)", Some(win::is("pcCmds", false)), true, Pick::Pc);
     if let Some((what, s)) = pc::counting(win::now()) { l.add(m, &format!("Cancel: {what} ({s} s)"), None, true, Pick::PcStop); }
+    if let Some(what) = plan::label() { l.add(m, &format!("Cancel the plan: {what}"), None, true, Pick::PlanStop); }
     l.add(m, "Reset position", None, true, Pick::Reset);
     l.line(m);
     l.add(m, "Hide Ranky", None, true, Pick::Hide);
@@ -281,8 +282,8 @@ fn picked(hwnd: HWND, pick: Pick) {
         Pick::Update => { selfup::check(); return; }
         Pick::Auto => { win::put("autoUpdate", json!(!selfup::on())); return; }
         Pick::Strip => { strip::toggle(); return; }
-        #[cfg(windows)]
-        Pick::Pc => { win::put("pcCmds", json!(!win::is("pcCmds", false))); pc::cancel(); return; }
+        Pick::Pc => { win::put("pcCmds", json!(!win::is("pcCmds", false))); pc::cancel(); plan::cancel(); return; }
+        Pick::PlanStop => { plan::cancel(); say("Okay, cancelled."); return; }
         Pick::PcStop => { pc::cancel(); say("Okay, cancelled."); return; }
         Pick::Time => { win::put("petTime", json!(!win::is("petTime", true))); pill::look(); return; }
         _ => PET.with_borrow_mut(|p| {
@@ -310,8 +311,8 @@ fn picked(hwnd: HWND, pick: Pick) {
 pub fn switch(key: &'static str, on: bool) {
     HOLD.with_borrow_mut(|h| { h.retain(|x| x.0 != key); h.push((key, on, now())); });
     PET.with_borrow_mut(|p| if let Some(p) = p { match key { "voice" => p.talk.on = on, "voiceNotify" => p.talk.news = on, "notify" => p.talk.notices = on, _ => p.calm = on } });
-    // every Chrome profile has its own copy of these two: said in each answer, not only to the one that asks first
-    if key.starts_with("voice") {
+    // every Chrome profile has its own copy of these: said in each answer, not only to the one that asks first
+    if key != "notify" {
         let mut all = win::get("petSaid");
         if !all.is_object() { all = json!({}); }
         all[key] = json!({ "on": on, "at": now() });
@@ -440,7 +441,7 @@ unsafe extern "system" fn on(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             if clicked && CLICKED.replace(Some(Instant::now())).is_none_or(|t| t.elapsed().as_millis() > GetDoubleClickTime() as u128) { page::ranky_clicked(); }
             go(hwnd);
         }
-        WM_CAPTURECHANGED => PET.with_borrow_mut(|p| if let Some(p) = p { if p.drag.take().is_some_and(|d| d.2) { p.clamp(); p.remember(); } }),
+        WM_CAPTURECHANGED => { PET.with_borrow_mut(|p| if let Some(p) = p { if p.drag.take().is_some_and(|d| d.2) { p.clamp(); p.remember(); } }); go(hwnd); } // the bounce stood still meanwhile
         WM_RBUTTONUP => menu(hwnd),
         WM_DPICHANGED | WM_DISPLAYCHANGE => { PostMessageW(hwnd, WM_SCREEN, 0, 0); } // can arrive in the middle of a move
 
@@ -469,13 +470,14 @@ fn special(hwnd: HWND) {
 }
 /// Take turns / Play its moves every N minutes: on the clock, the same moment as the sidebar Ranky.
 fn turn(hwnd: HWND, first: bool) {
-    let Some(((ms, keys), every, color)) = PET.with_borrow(|p| p.as_ref().map(|p| (p.turn.clone(), p.move_every, p.look.color.clone()))) else { return };
+    let Some(((ms, keys), every, color, long)) = PET.with_borrow(|p| p.as_ref().map(|p| (p.turn.clone(), p.move_every, p.look.color.clone(), (p.special_s * 1000.0) as u64))) else { return };
+    let every = if keys.len() > 1 && ms <= long + 1500 { 0 } else if every < 0.0 { long + 1000 } else { (every * 60000.0) as u64 }; // each new look plays its move anyway
     let (t, mut next, mut moved) = (now(), u64::MAX, false);
     if keys.len() > 1 {
         if let Ok(svg) = fs::read_to_string(link::look_file(&crate::dir(), &keys[(t / ms) as usize % keys.len()])) { moved = wear(hwnd, Look { svg, color }); }
         next = ms - t % ms;
     }
-    if every > 0 { let e = every * 60000; moved |= t % e < 1000; next = next.min(e - t % e); }
+    if every > 0 { moved |= t % every < 1000; next = next.min(every - t % every); }
     if moved && !first { special(hwnd); }
     unsafe { if next < u64::MAX { SetTimer(hwnd, TURN, next.min(3_600_000) as u32 + 20, None); } else { KillTimer(hwnd, TURN); } }
 }
@@ -506,10 +508,13 @@ pub fn spot() -> (RECT, i32, RECT, f32) {
 }
 pub fn voice() -> Value { json!({ "voice": PET.with_borrow(|p| p.as_ref().is_some_and(|p| p.talk.on)) }) }
 /// From any thread: an answer that came after the chat was closed.
-pub fn say(text: &str) {
+pub fn say(text: &str) { speak(text, false); }
+/// Said even over a reminder: the computer is about to be shut down.
+pub fn insist(text: &str) { speak(text, true); }
+fn speak(text: &str, over: bool) {
     let text = text.to_string();
     page::on_main(move || {
-        if !shown() || bubble::waiting() { return; }
+        if !shown() || bubble::waiting() && !over { return; }
         let dpi = PET.with_borrow(|p| p.as_ref().map_or(1.0, |p| p.dpi));
         bubble::say(&text, "", "", dpi, 8000);
         PET.with_borrow(|p| if let Some(p) = p { p.place_bubble(); });
@@ -520,6 +525,10 @@ pub fn color() -> String { PET.with_borrow(|p| p.as_ref().map_or(String::new(), 
 /// What the extension sent (background.js deskPet).
 fn hear(hwnd: HWND, v: Value) {
     let text = |k: &str, n: usize| v[k].as_str().unwrap_or("").chars().take(n).collect::<String>();
+    // a drag whose end never came (the lock screen, a permission question)
+    #[cfg(windows)]
+    PET.with_borrow_mut(|p| if let Some(p) = p { if p.drag.is_some() && unsafe { GetCapture() } != hwnd { p.drag = None; } });
+    if v["other"] == true { if v["on"] == true && shown() { notice(hwnd, &v); } return; }
     // shown or hidden here a moment ago: that holds until the extension has it too
     let want = WANT.with_borrow_mut(|w| { if w.is_some_and(|(on, at)| on == (v["on"] == true) || now() > at + 120_000) { *w = None; } w.map(|w| w.0) });
     if v["on"] != true || want == Some(false) {
@@ -529,7 +538,7 @@ fn hear(hwnd: HWND, v: Value) {
     let svg = v["svg"].as_str().filter(|s| s.len() <= 1_500_000).unwrap_or("");
     let turning = v["turn"]["keys"].as_array().is_some_and(|k| k.len() > 1);
     let look = Look { svg: svg.into(), color: text("color", 60) };
-    let Some((changed, act_new, dpi)) = PET.with_borrow_mut(|p| p.as_mut().map(|p| {
+    let Some(changed) = PET.with_borrow_mut(|p| p.as_mut().map(|p| {
         let key = text("lookKey", 90);
         let changed = !p.look_key.is_empty() && !key.is_empty() && key != p.look_key;
         p.look_key = key;
@@ -538,13 +547,10 @@ fn hear(hwnd: HWND, v: Value) {
         if now_told != p.kept { write("menu.json", &now_told); p.kept = now_told; }
         let beat = if v["state"] == "over" { 0.8 } else { 1.1 }; // quicker over the estimate, as always
         if beat != p.beat { p.beat = beat; p.since = Instant::now(); }
-        p.move_every = v["moveEvery"].as_u64().unwrap_or(0).min(240);
+        p.move_every = v["moveEvery"].as_f64().unwrap_or(0.0).clamp(-1.0, 240.0);
         p.special_s = v["moveMs"].as_f64().filter(|m| (500.0..=10000.0).contains(m)).unwrap_or(4000.0) as f32 / 1000.0;
         p.turn = if turning { (v["turn"]["ms"].as_u64().unwrap_or(0).clamp(1000, 3_600_000), v["turn"]["keys"].as_array().unwrap().iter().filter_map(|k| k.as_str().map(String::from)).take(500).collect()) } else { (0, Vec::new()) };
-        let at = v["actAt"].as_u64().unwrap_or(0);
-        let new = at > p.act_at && now().saturating_sub(at) < 90_000;
-        p.act_at = p.act_at.max(at);
-        (changed, new, p.dpi)
+        changed
     })) else { return };
     page::tell(page::Kind::Chat, "pet", voice());
     // remembered, so he is himself at the next start, before the extension's first word
@@ -557,7 +563,14 @@ fn hear(hwnd: HWND, v: Value) {
     turn(hwnd, true);
     go(hwnd); // Light Ranky switched off: the bounce goes on
     if changed && !turning { special(hwnd); }
-    if !act_new { return; }
+    notice(hwnd, &v);
+}
+/// What just happened: his move, and the words in his bubble (each once).
+fn notice(hwnd: HWND, v: &Value) {
+    let text = |k: &str, n: usize| v[k].as_str().unwrap_or("").chars().take(n).collect::<String>();
+    let at = v["actAt"].as_u64().unwrap_or(0);
+    let new = PET.with_borrow_mut(|p| p.as_mut().and_then(|p| { let new = at > p.act_at && now().saturating_sub(at) < 90_000; p.act_at = p.act_at.max(at); new.then_some(p.dpi) }));
+    let Some(dpi) = new else { return };
     let (kind, say) = (text("act", 20), text("actText", 2000));
     match kind.as_str() {
         "done" if v["moveDone"] != false => special(hwnd),
@@ -596,7 +609,7 @@ pub fn run(look: Look) {
         }
         let hwnd = win::window("PcmRanky", "Ranky", Some(on), null_mut());
         if hwnd.is_null() { return; }
-        let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), special: None, special_s: 4.0, head: Cell::new(0), calm: false, beat: 1.1, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), talk: Talk::default(), kept: String::new(), from: None, act_at: 0, move_every: 0, drag: None };
+        let mut p = Pet { look, frame: Frame::Idle, dpi: GetDpiForWindow(hwnd) as f32 / 96.0, home: (0, 0), lift: 0, since: Instant::now(), special: None, special_s: 4.0, head: Cell::new(0), calm: false, beat: 1.1, turn: (0, Vec::new()), looks: Vec::new(), worn: String::new(), look_key: String::new(), talk: Talk::default(), kept: String::new(), from: None, act_at: 0, move_every: 0.0, drag: None };
         if let Some(v) = fs::read_to_string(crate::dir().join("menu.json")).ok().and_then(|t| { p.kept = t; serde_json::from_str::<Value>(&p.kept).ok() }) { p.told(&v); }
         let t = win::get("petTurn");
         if let (Some(ms), Some(k)) = (t["ms"].as_u64(), t["keys"].as_array()) {

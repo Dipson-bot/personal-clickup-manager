@@ -118,7 +118,10 @@ fn answer(mut m: Value, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says
     let mut have = Vec::new();
     if m["pet"].is_object() {
         let mut pet = m["pet"].take();
-        have = keep_looks(&mut pet, dir);
+        if follows(&pet) { have = keep_looks(&mut pet, dir); } else {
+            pet["other"] = json!(true);
+            have = pet["turn"]["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(String::from)).collect(); // nothing to send
+        }
         on_pet(pet);
     }
     if main { MET.store(true, Ordering::Relaxed); on_rest(&m); }
@@ -149,6 +152,20 @@ pub fn look_file(dir: &Path, key: &str) -> PathBuf {
     let mut h = DefaultHasher::new();
     key.hash(&mut h);
     dir.join("looks").join(format!("{:016x}.svg", h.finish()))
+}
+
+/// Two Chrome profiles with the extension: the one where a look was chosen last says how he looks, the other one only
+/// brings its notices. It takes over when it chooses a look itself, or when the first one wasn't here for a day.
+fn follows(pet: &Value) -> bool {
+    static SEEN: Mutex<i64> = Mutex::new(0);
+    let Some(who) = pet["who"].as_str().filter(|w| !w.is_empty() && w.len() <= 60) else { return true };
+    let mut seen = SEEN.lock().unwrap();
+    let (f, at, now) = (win::get("petFollow"), pet["setAt"].as_i64().unwrap_or(0), win::now());
+    let same = f["who"] == who;
+    if !same && f["who"].is_string() && at <= f["at"].as_i64().unwrap_or(0) && now - (*seen).max(f["seen"].as_i64().unwrap_or(0)) < 86_400_000 { return false; }
+    *seen = now;
+    if !same || f["at"] != at || now - f["seen"].as_i64().unwrap_or(0) > 3_600_000 { win::put("petFollow", json!({ "who": who, "at": at, "seen": now })); }
+    true
 }
 
 /// Take turns: each look is sent once and kept on disk, not in memory. Returns the ones that are here.

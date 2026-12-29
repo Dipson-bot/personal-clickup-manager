@@ -413,7 +413,7 @@
   .cnote-card .cn-task a { color: var(--text); }
   .cnote-card .cn-acts { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
   .cnote-card .cn-btn, .cn-bar a { font: inherit; font-size: 11.5px; padding: 2px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; text-decoration: none; }
-  .cn-bar { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; margin: 0 0 10px; font-size: 12px; line-height: 1.45; border: 1px solid rgba(234, 88, 12, .45); background: rgba(234, 88, 12, .1); }
+  .cn-bar { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; margin: 0 0 10px; font-size: 12px; line-height: 1.45; border: 1px solid rgba(234, 88, 12, .45); background: linear-gradient(rgba(234, 88, 12, .1), rgba(234, 88, 12, .1)), var(--card); } /* on the card colour: readable over a wallpaper */
   .cn-bar .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .cn-bar .cn-bacts { display: flex; flex-direction: column; gap: 4px; flex: none; }
   .cn-bar .cn-bacts a { text-align: center; }

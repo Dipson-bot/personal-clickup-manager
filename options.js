@@ -7205,23 +7205,11 @@ function renderClickupPreview(st) {
   });
 }
 var cuViewLoading = false; // set while the view being drawn is still loading (cuCustomView)
-// Dashboard: What's Next rows for me (this week or the last four) that were never sent to ClickUp, so
-// they aren't in any list here. Checked at most every 30 minutes (↻ on the strip checks now).
-let dashWnBusy = false;
+// What's Next › Is it planned?: rows for me (this week or the last four) that were never sent to ClickUp, so
+// they aren't in any list here. Checked at most every 30 minutes (↻ on the box checks now). The sidebar counts them (nav-badges.js).
+let dashWnBusy = false, dashWnSt = null;
 // A What's Next tab link that opens with that row selected (Sheets reads range= after #gid=).
 function wnRowUrl(url, n) { return window.PcmWnSync.wnRowUrl(url, n); }
-// Next week has nothing for me in some clients' What's Next tabs (read by the background, What's Next › Is it planned?).
-// ✕ hides it until the week after. No reads here: only what was kept.
-async function dashWnPlan() {
-  const box = $("dashWnPlan"), W = window.PcmWnSync; if (!box || !W) return;
-  const g = await chrome.storage.local.get(["wnPlan", "wnPlanHid"]).catch(() => ({})), p = g.wnPlan, start = W.planWeeksOf(Date.now()).weeks[0].start;
-  const l = p && p.start === start && g.wnPlanHid !== start ? W.planGaps({ ...p, clients: p.clients.filter((c) => !c.other) }).week : [];
-  box.hidden = !l.length; if (!l.length) { box.innerHTML = ""; return; }
-  box.innerHTML = "<b>📅 Next week (" + escapeHtml(p.label) + ") has nothing for you in " + l.length + (l.length === 1 ? " client's plan" : " clients' plans") + '</b> <span class="hint">' + escapeHtml(l.slice(0, 4).map((c) => c.name).join(", ") + (l.length > 4 ? " and " + (l.length - 4) + " more" : "")) + '</span><button type="button" class="cu-filter-btn" data-wnp="open">See the plan ›</button><button type="button" class="cu-filter-btn" data-wnp="hide" title="Hide until next week" aria-label="Hide until next week">✕</button>';
-  box.querySelector('[data-wnp="open"]').onclick = () => { localStorage.setItem("wnTab", "plan"); location.hash = "whatsnext"; };
-  box.querySelector('[data-wnp="hide"]').onclick = async () => { await chrome.storage.local.set({ wnPlanHid: start }); dashWnPlan(); };
-}
-chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.wnPlan && !(ch.wnPlan.newValue && ch.wnPlan.newValue.busy)) dashWnPlan(); });
 // Every ClickUp task of mine this page knows, freshest lists first (to tell which sheet rows were sent).
 function cuKnownTasks(st) {
   const out = new Map(), add = (l) => { for (const t of l || []) if (t && t.id != null && !out.has(String(t.id))) out.set(String(t.id), t); };
@@ -7230,35 +7218,41 @@ function cuKnownTasks(st) {
   add(insCache && insCache.data);
   return [...out.values()];
 }
+// The box is in the What's Next page, which is built when it is first opened (whats-next.js calls this then).
+function wnUnsentPaint() {
+  const box = $("dashWnUnsent"), list = window.PcmWnUnsent || []; if (!box) return;
+  box.hidden = !list.length; if (!list.length) { box.innerHTML = ""; return; }
+  box.innerHTML = "<b>⚠ " + list.length + " What's Next task" + (list.length === 1 ? "" : "s") + " for you " + (list.length === 1 ? "isn't" : "aren't") + " in ClickUp yet</b>"
+    + ' <span class="hint">- in the sheet but never sent, so ' + (list.length === 1 ? "it shows" : "they show") + " in no list here. Send " + (list.length === 1 ? "it" : "them") + " from the tab (Send?) or ask whoever plans the week.</span>"
+    + '<button type="button" class="cu-filter-btn dash-wnre" title="Check the What\u2019s Next tabs again now">↻</button><ul>'
+    + list.slice(0, 12).map((r) => "<li><b>" + escapeHtml(r.client) + "</b> · " + escapeHtml(r.task) + ' <span class="hint">(' + escapeHtml((r.week ? r.week + ", " : "") + "row " + r.n) + ")</span> "
+      + '<a href="' + escapeHtml(wnRowUrl(r.url, r.n)) + '" target="_blank" rel="noopener" data-gprof="1" data-find-name="' + escapeHtml(r.task) + '" title="Opens the tab at this task, highlighted">Open row ' + r.n + ' ↗</a></li>').join("") + (list.length > 12 ? "<li>… and " + (list.length - 12) + " more</li>" : "") + "</ul>";
+  const re = box.querySelector(".dash-wnre"); re.onclick = () => dashWnUnsent(dashWnSt, true);
+  if (dashWnBusy) { re.disabled = true; re.textContent = "Checking…"; }
+}
 async function dashWnUnsent(st, force) {
-  const box = $("dashWnUnsent"); if (!box || !window.PcmTaskPanel || !window.PcmTaskPanel.wnUnsent) return;
+  if (!window.PcmTaskPanel || !window.PcmTaskPanel.wnUnsent) return;
+  dashWnSt = st;
   const rows = [].concat(st.tasks || [], st.deadlineTasks || [], st.trackedTasks || [], ...(((st.weekly && st.weekly.perDay) || []).map((d) => d.tasks || [])));
   const clients = [...new Set(rows.map((t) => String((t && t.client) || "").trim()).filter((c) => c && !/^(extra tasks?|daily tracking)$/i.test(c.replace(/^[^a-z0-9]+/i, ""))))].sort();
   const key = clients.join("|");
   const show = (c) => {
     const all = (c && c.rows) || [], sent = window.PcmWnSync.cuTwins(all, cuKnownTasks(st));
-    const list = all.filter((r) => !sent.has(r) && !(window.PcmWnNext && window.PcmWnNext.lists(r.url, r.n))); // listed under Not in ClickUp yet already
-    box.hidden = !list.length; if (!list.length) { box.innerHTML = ""; return; }
-    box.innerHTML = "<b>⚠ " + list.length + " What's Next task" + (list.length === 1 ? "" : "s") + " for you " + (list.length === 1 ? "isn't" : "aren't") + " in ClickUp yet</b>"
-      + ' <span class="hint">- in the sheet but never sent, so ' + (list.length === 1 ? "it shows" : "they show") + " nowhere here. Send " + (list.length === 1 ? "it" : "them") + " from the tab (Send?) or ask whoever plans the week.</span>"
-      + '<button type="button" class="cu-filter-btn dash-wnre" title="Check the What\u2019s Next tabs again now">↻</button><ul>'
-      + list.slice(0, 12).map((r) => "<li><b>" + escapeHtml(r.client) + "</b> · " + escapeHtml(r.task) + ' <span class="hint">(' + escapeHtml((r.week ? r.week + ", " : "") + "row " + r.n) + ")</span> "
-        + '<a href="' + escapeHtml(wnRowUrl(r.url, r.n)) + '" target="_blank" rel="noopener" data-gprof="1" data-find-name="' + escapeHtml(r.task) + '" title="Opens the tab at this task, highlighted">Open row ' + r.n + ' ↗</a></li>').join("") + (list.length > 12 ? "<li>… and " + (list.length - 12) + " more</li>" : "") + "</ul>";
-    const re = box.querySelector(".dash-wnre"); re.onclick = () => dashWnUnsent(st, true);
-    if (dashWnBusy) { re.disabled = true; re.textContent = "Checking…"; }
+    window.PcmWnUnsent = all.filter((r) => !sent.has(r)); wnUnsentPaint();
+    if (window.PcmNavBadges) window.PcmNavBadges.refresh();
   };
   const g = await chrome.storage.local.get("wnUnsent").catch(() => ({})), c = g.wnUnsent;
   if (c && c.key === key) show(c);
   if (!clients.length || dashWnBusy || (!force && c && c.key === key && Date.now() - c.at < 30 * 60000)) return;
   dashWnBusy = true;
-  const re = box.querySelector(".dash-wnre"); if (re) { re.disabled = true; re.textContent = "Checking…"; }
+  wnUnsentPaint();
   try {
     const me = await send({ type: "GET_STATE" }).then((s) => (s && s.clickup && s.clickup.user && s.clickup.user.username) || "").catch(() => "");
     const out = await window.PcmTaskPanel.wnUnsent(clients, me, !!force);
     const next = { key, at: Date.now(), rows: out };
     await chrome.storage.local.set({ wnUnsent: next }).catch(() => {});
     dashWnBusy = false; show(next);
-  } finally { if (dashWnBusy) { dashWnBusy = false; const b = box.querySelector(".dash-wnre"); if (b) { b.disabled = false; b.textContent = "↻"; } } }
+  } finally { if (dashWnBusy) { dashWnBusy = false; wnUnsentPaint(); } }
 }
 function renderClickupPreviewBody(st) {
   if (cuEstEditingOpt || cuDraggingOpt) { cuRenderPendingOpt = true; return; }
@@ -7554,7 +7548,6 @@ function renderClickupPreviewBody(st) {
     // The dates only: the clients ticked are on the Clients button (and each has
     // its own heading below) - listing them here ran to three lines.
     dashWnUnsent(st);
-    dashWnPlan();
     if ($("dashTasksScope")) { $("dashTasksScope").textContent = scopeTxt.toLowerCase(); $("dashTasksScope").title = clientsSel.length ? "Clients: " + clientsSel.join(", ") : ""; }
     const chip = $("dashTodayChip");
     if (chip) {
@@ -12695,7 +12688,7 @@ const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
   "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "file-find.js", "frame-esc.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "week-plan.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "lib-audit.js", "site-audit.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "dash-style.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "week-plan.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "lib-audit.js", "site-audit.js", "ranky-art.js", "lib-pcplan.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "dash-style.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png", "icons/install-more-info.png", "icons/install-run-anyway.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -13806,11 +13799,11 @@ if ($("admCalCard")) {
 // Where the timer shows (Floating window / Taskbar / Both / Neither) is picked once
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
-const DESK_TAG = "desktop-v0.7.1";
-const DESK_TAG_RUST = "light-v0.7.7"; // the Rust version on Windows
-const DESK_TAG_RUST_UNIX = "light-v0.7.7"; // and on Linux: set to an older tag when a release has no file for it
-const DESK_TAG_RUST_MAC = "light-v0.7.7"; // and on Mac, the same (it then updates itself)
-const DESK_TAG_MAC = "desktop-v0.7.1"; // set to an older tag when a release has no Mac files
+const DESK_TAG = "desktop-v0.7.2";
+const DESK_TAG_RUST = "light-v0.7.8"; // the Rust version on Windows
+const DESK_TAG_RUST_UNIX = "light-v0.7.8"; // and on Linux: set to an older tag when a release has no file for it
+const DESK_TAG_RUST_MAC = "light-v0.7.8"; // and on Mac, the same (it then updates itself)
+const DESK_TAG_MAC = "desktop-v0.7.2"; // set to an older tag when a release has no Mac files
 const RUST_FILE = { win: "ClickUp-Tracker-Light-Setup.exe", mac: "ClickUp-Tracker-Light-mac.zip", linux: "ClickUp-Tracker-Light-linux.tar.gz" };
 const rustFile = (os) => RUST_FILE[os.replace(/-.*/, "")] || "";
 const deskTag = (osOrFile) => (osOrFile === RUST_FILE.win ? DESK_TAG_RUST : osOrFile === RUST_FILE.mac ? DESK_TAG_RUST_MAC : /^ClickUp-Tracker-Light-/.test(osOrFile) ? DESK_TAG_RUST_UNIX : /^mac|\.dmg$/.test(osOrFile) ? DESK_TAG_MAC : DESK_TAG);
@@ -13918,11 +13911,11 @@ async function deskRefresh() {
   if ($("deskOnRust")) $("deskOnRust").hidden = !have(true);
   if ($("deskOnFull")) $("deskOnFull").hidden = !have(false);
   if ($("deskOptRust") && os.startsWith("mac")) $("deskRustWhere").textContent = "Timer strip and menu bar icon, with Stop and Done";
-  if ($("deskOptRust") && os === "linux") { // no chat window there yet
+  if ($("deskOptRust") && os === "linux") { // a small chat; no Task or New task window there yet
     $("deskRustWhere").textContent = "Floating timer strip with Stop and Done";
-    $("deskRustRanky").textContent = "Ranky with your looks and notices"; $("deskRustTasks").textContent = "Client folders";
-    $("deskRustNo").textContent = "No chat, Task or New task window yet, and no “Hi Ranky”, dances or glow";
-    $("deskFullAll").textContent = "Everything in the Rust version, plus the chat, Task and New task";
+    $("deskRustRanky").textContent = "Ranky with your looks, notices, a small chat and PC commands"; $("deskRustTasks").textContent = "Client folders";
+    $("deskRustNo").textContent = "No Task or New task window yet, and no “Hi Ranky”, dances or glow";
+    $("deskFullAll").textContent = "Everything in the Rust version, plus the full chat, Task and New task";
   }
   if ($("deskFullUpd") && os === "linux") $("deskFullUpd").textContent = "Updates itself (the AppImage; .deb and .rpm by hand)";
   if ($("deskPickNote")) $("deskPickNote").textContent = "Only one runs at a time. " + (win ? "Installing the other one takes over; you can switch back whenever you like." : "To switch, quit the one you have and open the other; you can switch back whenever you like.");

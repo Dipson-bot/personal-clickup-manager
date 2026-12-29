@@ -115,7 +115,7 @@ pub fn asked(ver: &str) {
 
 fn tried(v: &str) -> i64 { let t = win::get("updTry"); if t["v"] == v { t["n"].as_i64().unwrap_or(0) } else { 0 } }
 /// Nothing is open, waiting for an answer or being saved. On the main thread.
-fn quiet() -> bool { !page::any_open() && !bubble::waiting() && pc::counting(win::now()).is_none() && !working() }
+fn quiet() -> bool { !page::any_open() && !bubble::waiting() && pc::counting(win::now()).is_none() && crate::plan::label().is_none() && !working() }
 fn working() -> bool { link::working() || !work::state().busy.is_empty() }
 fn idle_secs() -> u32 {
     if let Some(s) = test() { return s; }

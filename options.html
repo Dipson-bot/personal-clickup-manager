@@ -2415,7 +2415,7 @@
 <link rel="stylesheet" href="theme-studio.css" />
 <script src="ui-theme.js"></script>
 <style id="dashLayout">
-  .dash-wnunsent { margin: 0 0 10px; padding: 8px 12px; border: 1px solid #f59e0b; border-radius: 10px; background: color-mix(in srgb, #f59e0b 10%, var(--card, #fff)); font-size: 13px; }
+  .dash-wnunsent[hidden] { display: none; } .dash-wnunsent { margin: 0 0 12px; padding: 8px 12px; border: 1px solid #f59e0b; border-radius: 10px; background: color-mix(in srgb, #f59e0b 10%, var(--card, #fff)); font-size: 13px; }
   .dash-wnunsent b { color: #b45309; } .dash-wnunsent ul { margin: 6px 0 0; padding-left: 18px; } .dash-wnunsent li { margin: 2px 0; }
   .dash-wnnext { margin: 0 0 10px; padding: 8px 12px; border: 1px dashed var(--indigo, #6366f1); border-radius: 10px; font-size: 12.5px; }
   .dash-wnnext[hidden] { display: none; }
@@ -2700,8 +2700,6 @@
       </div>
       <div class="pcm-note pcm-chnote" id="optCuPlanNote" hidden style="margin:6px 0 8px"></div>
       <div id="cuNow" class="cu-now" hidden></div>
-      <div id="dashWnUnsent" class="dash-wnunsent" hidden></div>
-      <div id="dashWnPlan" class="dash-wnunsent" hidden></div>
       <div id="dashWnNext" class="dash-wnnext" hidden></div>
       <div id="dashTasks" class="dash-tasks"></div>
     </div>
@@ -3383,7 +3381,7 @@
       <div class="gd-ospane" data-gd-pane="linux" hidden>
         <ol class="gd-steps">
           <li><b>Rust version</b> (recommended, the lightest; Ubuntu 22.04, Mint 21, Fedora 36 or newer): download <a data-desk-asset="ClickUp-Tracker-Light-linux.tar.gz" href="#" target="_blank" rel="noopener"><b>ClickUp Tracker Light</b></a>, right-click › <b>Extract</b>, move <b>clickup-tracker-light</b> to a folder where it can stay and double-click it. That's all: the steps below are for the other version.</li>
-          <li><b>Electron version</b> (adds the chat, Task and New task windows, voice, dances and glow; much heavier): download <a data-desk-asset="ClickUp-Tracker-linux.AppImage" href="#" target="_blank" rel="noopener"><b>AppImage</b></a> (any Linux), or <a data-desk-asset="ClickUp-Tracker-linux.deb" href="#" target="_blank" rel="noopener"><b>.deb</b></a> (Ubuntu / Debian) or <a data-desk-asset="ClickUp-Tracker-linux.rpm" href="#" target="_blank" rel="noopener"><b>.rpm</b></a> (Fedora).</li>
+          <li><b>Electron version</b> (adds the full chat, Task and New task windows, voice, dances and glow; much heavier): download <a data-desk-asset="ClickUp-Tracker-linux.AppImage" href="#" target="_blank" rel="noopener"><b>AppImage</b></a> (any Linux), or <a data-desk-asset="ClickUp-Tracker-linux.deb" href="#" target="_blank" rel="noopener"><b>.deb</b></a> (Ubuntu / Debian) or <a data-desk-asset="ClickUp-Tracker-linux.rpm" href="#" target="_blank" rel="noopener"><b>.rpm</b></a> (Fedora).</li>
           <li>AppImage: make it runnable once, then open it:
             <div class="gd-cmd"><code>chmod +x ClickUp-Tracker-linux.AppImage</code><button type="button" data-gd-copy="chmod +x ClickUp-Tracker-linux.AppImage">Copy</button></div></li>
           <li>.deb / .rpm: double-click to install with your software centre.</li>

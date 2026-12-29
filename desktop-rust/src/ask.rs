@@ -1,5 +1,5 @@
 //! What is asked of the extension: the chat's questions (its AI answers them), the mic, the Client Description.
-use crate::{link, page::{self, Kind, Reply}, pc::{self, Take}, pet, win};
+use crate::{link, page::{self, Kind, Reply}, pc::{self, Take}, pet, plan, win};
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::{atomic::{AtomicI64, Ordering}, LazyLock, Mutex}, time::Duration};
 
@@ -31,8 +31,14 @@ pub fn chat(q: &str, past: &str, files: &Value) -> i64 {
         }
     }).collect();
     let cut = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
-    if files.is_empty() && win::is("pcCmds", false) { if let Some(t) = pc::take(&cut(q, 2000), win::now()) { return command(t); } }
-    let id = put(What::Chat, json!({ "q": cut(q, 2000), "past": cut(past, 1500), "files": files }));
+    let pc = files.is_empty() && win::is("pcCmds", false);
+    if pc {
+        let q = cut(q, 2000);
+        if let Some(s) = plan::take(&pc::plain(&q), win::now()) { pc::cancel(); return command(Take::Say(s)); }
+        if let Some(t) = pc::take(&q, win::now()) { return command(t); }
+    }
+    // pc: a command with a condition comes back as a plan (plan.rs)
+    let id = put(What::Chat, json!({ "q": cut(q, 2000), "past": cut(past, 1500), "files": files, "pc": pc }));
     later(45, move || if link::unask(id) { answer(id, NO_CHROME); });
     later(180, move || answer(id, "No answer came back this time. Ask me again in a moment."));
     id
@@ -89,6 +95,12 @@ pub fn answered(list: &Value) {
     for a in list.as_array().into_iter().flatten().take(5) {
         let Some(id) = a["id"].as_i64() else { continue };
         let s = |k: &str| a[k].as_str().unwrap_or("");
-        if a.get("heard").is_some() || a.get("listenErr").is_some() { heard(id, s("heard"), s("listenErr")); } else { answer(id, s("text")); }
+        if a.get("heard").is_some() || a.get("listenErr").is_some() { heard(id, s("heard"), s("listenErr")); }
+        else if a["plan"].is_object() {
+            // only for a question of the chat that is still open, with PC commands allowed
+            if !win::is("pcCmds", false) || !matches!(OPEN.lock().unwrap().get(&id), Some(What::Chat)) { continue; }
+            let v = a["plan"].clone();
+            std::thread::spawn(move || answer(id, &plan::offer(&v)));
+        } else { answer(id, s("text")); }
     }
 }

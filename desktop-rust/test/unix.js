@@ -71,6 +71,7 @@ const srv = http.createServer((q, r) => {
 const post = (body, origin = "chrome-extension://" + ID) => new Promise((res) => { const q = http.request({ host: "127.0.0.1", port, method: "POST", path: "/pcm", headers: { Origin: origin, "Content-Type": "text/plain" } }, (r) => { let t = ""; r.on("data", (c) => t += c); r.on("end", () => { try { res(JSON.parse(t)); } catch (e) { res(r.statusCode); } }); }); q.on("error", () => res(null)); q.end(JSON.stringify({ ext: ID, ...body })); });
 const read = (n) => JSON.parse(fs.readFileSync(path.join(shots, n + ".json"), "utf8"));
 const size = (n) => { const b = fs.readFileSync(path.join(shots, n + ".png")); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+const done = () => { try { return fs.readFileSync(path.join(shots, "pc.log"), "utf8"); } catch (e) { return ""; } };
 const words = (n) => read(n).words.join(" | ");
 const start = (dir, env) => { const p = cp.spawn(exe, [], { env: { ...process.env, PCM_PORT: String(port), PCM_USERDATA: dir, ...env } }); p.stderr.on("data", (d) => console.log("  app: " + String(d).trim().slice(0, 400))); return p; };
 const gone = (p) => until(() => p.exitCode !== null || p.signalCode !== null);
@@ -133,7 +134,7 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
   if (mac) {
     const [W, Hi] = size("screen-end").map((v) => v / k), px = Math.round(W / 2), py = Math.round(Hi - 400), sx = 40, sy = 60;
     tasks.t1.status = { status: "in progress" }; S.cur = { id: "t1", start: Date.now() - 27 * 60000 };
-    p = start(folder({ floatAt: { x: sx * k, y: sy * k }, dock: false, petUp: true, petBounds: { x: px * k, y: py * k }, petScale: 1 }), { PCM_HIDDEN: "here", PCM_API: String(api), PCM_SHOTS: shots, PCM_KEPT: "1500" });
+    p = start(folder({ floatAt: { x: sx * k, y: sy * k }, dock: false, petUp: true, petBounds: { x: px * k, y: py * k }, petScale: 1, pcCmds: true }), { PCM_HIDDEN: "here", PCM_API: String(api), PCM_SHOTS: shots, PCM_KEPT: "1500", PCM_COUNT: "1500" });
     const wins = () => run(swift, ["windows", String(p.pid)]).trim().split("\n").map((l) => l.split(" ").map(Number));
     const at = (w, h) => until(() => wins().find((b) => b[2] === w && b[3] === h)), none = (w, h) => until(() => !wins().some((b) => b[2] === w && b[3] === h));
     const click = (x, y) => run(swift, ["click", String(x), String(y)]), type = (t) => run(swift, ["type", t]), key = (n, m) => run(swift, ["key", String(n), m || ""]);
@@ -151,6 +152,10 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
       if (q) await post({ chatAnswers: [{ id: q.id, text: "The maintenance plan page is next." }] }); await wait(600); photo("chat-answer");
       cp.execFileSync("pbcopy", { input: "pasted question" }); q = await ask(() => key(9, "cmd")); ok(q && q.q === "pasted question", "a copied question can be pasted", q);
       if (q) await post({ chatAnswers: [{ id: q.id, text: "Got it." }] });
+      const say = async (t) => { await wait(700); await type(t); key(36); }; // PC commands: written down here, never done
+      await say("lock my computer"); ok(await until(() => /^Lock /m.test(done())), "a PC command is taken here", done());
+      await say("shut down my pc"); await wait(700); photo("chat-pc"); await say("no"); await wait(2500); ok(!/Shutdown/.test(done()), "nothing without a yes", done());
+      await say("shut down my pc"); await say("yes"); ok(await until(() => /^Shutdown /m.test(done())), "with a yes and the countdown it is", done());
       console.log("  chat open: " + cost(p));
       await ranky(); ok(await none(340, 540) && (await post({})).chat === false, "a second click closes it");
       await wait(2500); await ranky(); ok(await at(340, 540), "it opens again after its page was dropped"); await wait(1500); photo("chat-again");
@@ -166,6 +171,32 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
       if (cw) click(cw[0] + big.x / k, cw[1] + big.y / k); ok(await at(460, 640), "expand on the strip opens the bigger view", [big, wins()]); await wait(1200); photo("expand");
       ok((await post({})).app === "clickup-tracker", "still answers");
     } catch (e) { ok(false, String(e.message || e), wins()); photo("stopped"); } finally { p.kill(); await gone(p); }
+  }
+  // ---- 3b. Linux: the small chat ----
+  if (!mac) {
+    fs.rmSync(path.join(shots, "pc.log"), { force: true });
+    p = start(folder({ petUp: true, petBounds: { x: 500, y: 520 }, petScale: 1, pcCmds: true }), { PCM_HIDDEN: "here", PCM_API: String(api), PCM_SHOTS: shots, PCM_COUNT: "1500" });
+    const place = () => { try { const o = cp.execFileSync("xdotool", ["search", "--onlyvisible", "--name", "^Ask Ranky$", "getwindowgeometry", "--shell"], { stdio: ["ignore", "pipe", "ignore"] }).toString(), g = (n) => Number(new RegExp("^" + n + "=(\\d+)", "m").exec(o)[1]); return { x: g("X"), y: g("Y"), w: g("WIDTH"), h: g("HEIGHT") }; } catch (e) { return null; } };
+    const said = () => read("chat").map((l) => (l[0] ? "me: " : "ranky: ") + l[1]).join("\n");
+    const say = async (t) => { await wait(400); run("xdotool", ["type", "--delay", "25", t]); run("xdotool", ["key", "Return"]); };
+    const ranky = async () => { await wait(700); pointer("click", 590, 685); };
+    try {
+      const hello = { token: TOK, teamId: "9", style: "B", show: true, pet: { on: true, svg: "", color: "#22c55e", look: "plain", state: "idle", looks: [{ id: "plain", name: "Ranky" }] } };
+      ok(await until(async () => { const r = await post({}); if (!r.signedIn) await post(hello); return r.signedIn && r.rankyUp; }, 15000), "connected, Ranky up");
+      await ranky(); const w = await until(place); ok(w && w.w === 320 && w.x >= 0 && w.y >= 0 && w.x + w.w <= 1280 && w.y + w.h <= 800, "a click on Ranky opens the chat, whole on the screen", w); if (!w) throw new Error("no chat window");
+      ok((await post({})).chat === true, "the extension knows it is open");
+      await wait(600); photo("linux-chat"); pointer("click", w.x + 160, w.y + w.h - 26); // no window manager here: the keys go where the pointer is
+      const poll = post({ chatPoll: true }); await say("What is next?"); const r = await Promise.race([poll, wait(8000)]), q = r && r.asks && r.asks[0];
+      ok(q && q.q === "What is next?" && q.pc === true, "typed words reach the extension", q);
+      if (q) await post({ chatAnswers: [{ id: q.id, text: "The maintenance plan page is next. It is due on Friday, and nobody has started it yet." }] });
+      ok(await until(() => /ranky: The maintenance plan/.test(said())), "the answer is in the chat");
+      await say("lock my computer"); ok(await until(() => /^Lock /m.test(done()) && /ranky: Test: Lock/.test(said())), "a PC command is taken here", [done(), said()]);
+      await say("shut down my pc"); ok(await until(() => /shut down the computer\? Save your work first/.test(said())), "it asks first, and says to save", said()); await wait(300); photo("linux-chat-pc");
+      await say("no"); await wait(2500); ok(!/Shutdown/.test(done()), "nothing without a yes", done());
+      await say("shut down my pc"); await say("yes"); ok(await until(() => /^Shutdown /m.test(done())), "with a yes and the countdown it is", done());
+      run("xdotool", ["key", "Escape"]); ok(await until(async () => !place() && (await post({})).chat === false), "Esc closes it");
+      await ranky(); ok(await until(place), "it opens again"); await wait(400); photo("linux-chat-again"); await ranky(); ok(await until(() => !place()), "a second click closes it");
+    } catch (e) { ok(false, String(e.message || e)); photo("linux-chat-stopped"); } finally { p.kill(); await gone(p); }
   }
   srv.close();
   console.log(pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);

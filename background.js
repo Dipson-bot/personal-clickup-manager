@@ -8,6 +8,7 @@ import "./lib-render.js"; // globalThis.PcmRender (Rendering check: page groups,
 import "./lib-audit.js"; // globalThis.PcmAudit (SEO audit: page reader, checks, score)
 import "./lib-meetings.js"; // globalThis.PcmMeetings (team meetings from Slack)
 import "./lib-slackwatch.js"; // globalThis.PcmSlackWatch (Ranky watching Slack)
+import "./lib-pcplan.js"; // globalThis.PcmPcPlan (a PC command with a condition -> a plan for the Tracker)
 import "./ranky-cmd.js"; // globalThis.PcmRankyCmd (Ranky's plain-word commands: the desktop chat and Hi Ranky)
 import "./ranky-art.js"; // globalThis.PcmRankyArt (Ranky's drawing, for the desktop Ranky in ClickUp Tracker)
 import { encryptJSON, decryptJSON, encryptWithPassphrase, decryptWithPassphrase, generateTOTP, totpSecondsRemaining } from "./lib-crypto.js";
@@ -4661,7 +4662,7 @@ async function deskPost(body, waitMs) {
 // talks by its own setting. The Tracker repeats the last switch in every answer; each profile takes it once.
 async function deskPicks(p) {
   const at = { ...((await chrome.storage.local.get("deskPickAt")).deskPickAt || {}) }, patch = {};
-  for (const [k, name] of [["voice", "rankyVoice"], ["voiceNotify", "rankyVoiceNotify"]]) {
+  for (const [k, name] of [["voice", "rankyVoice"], ["voiceNotify", "rankyVoiceNotify"], ["calm", "petDeskCalm"]]) {
     const x = p[k], when = x && typeof x.on === "boolean" ? Number(x.at) || 0 : 0;
     if (when <= (Number(at[k]) || 0)) continue;
     at[k] = when;
@@ -4766,7 +4767,7 @@ async function deskPet(s) {
   // Take turns: the Tracker gets the marked looks once (keyed) and switches them on its own clock, so both Rankys change together
   let turn = null; const turnSvgs = {};
   { const o = g0.petOwnLook || {}, tm = Number(o.turns) || 0, ch = A.ownChain(o);
-    if (own && hq && tm > 0 && !o.byDay && ch.length > 1) {
+    if (oi >= 0 && hq && tm > 0 && !o.byDay && ch.length > 1) {
       const keys = []; let room = deskBig ? 30000000 : 2500000;
       for (const i of ch.slice(0, 500)) { const x0 = ownAll[i], k = [x0.set || "", x0.name || i, A.picLen(x0.src), s.petLogo === false ? 0 : 1, Number(x0.stay) || 0, 3].join("|"); keys.push(k);
         if ((deskTurnKnown || deskResending) && !deskTurnHave.has(k) && !deskTurnFly.has(k) && room > 0 && Object.keys(turnSvgs).length < 20) { deskTurnFly.add(k); const x = await A.fillPics(x0), again = deskTurnSent.has(k); let v = again ? "" : nl(A.ownSvg(x, "happy")); const pic = String(x.small || x.mini || "");
@@ -4786,7 +4787,7 @@ async function deskPet(s) {
   const voiceName = await rankyVoiceName(s, "");
   const faces = own ? {} : { listen: nl(A.svg("alert", "", av, 0)), think: nl(A.svg("worried", "", av, 0)), talk: nl(A.svg("happy", "", av, 0)), yay: nl(A.svg("party", "", av, 0)), sad: nl(A.svg("sad", "", av, 0)) };
   return { on: petDeskOn(s), rankyOnly: s.rankyOnly !== false, faces, voices, voiceName, voicePitch: Number(s.rankyVoicePitch) || 1.3, voiceRate: Number(s.rankyVoiceRate) || 1.05, svg: own ? nl(A.ownSvg(own, mood)) : nl(A.svg(mood, "", av, 0)), svgDrag: own ? "" : nl(A.svg("alert", "", av, 0)), css: A.css, line, state: over ? "over" : run ? "working" : "idle",
-    act: fresh ? ra.kind : "", actAt: fresh ? ra.at : 0, actText: fresh ? ra.text : "", actUrl: fresh ? ra.url || "" : "", actRem: ra.remId && ra.at && Date.now() - ra.at < 30 * 60000 ? ra.remId : "", turn, turnSvgs, lookKey: own ? "own:" + oi + ":" + String((oIt && oIt.name) || "").slice(0, 40) : "", look: own ? (oi >= 0 && (ownAll[oi] || {}).pin ? "pin:" + oi : "own") : av === "ranky" ? "plain" : "c:" + av, looks,
+    act: fresh ? ra.kind : "", actAt: fresh ? ra.at : 0, actText: fresh ? ra.text : "", actUrl: fresh ? ra.url || "" : "", actRem: ra.remId && ra.at && Date.now() - ra.at < 30 * 60000 ? ra.remId : "", turn, turnSvgs, lookKey: own ? "own:" + oi + ":" + String((oIt && oIt.name) || "").slice(0, 40) : "", look: own || turn ? (oi >= 0 && (ownAll[oi] || {}).pin ? "pin:" + oi : "own") : av === "ranky" ? "plain" : "c:" + av, looks,
     color: /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(g0.rankyColor || "")) ? g0.rankyColor : "", calm: !!s.petDeskCalm, moveEvery: Number(s.petMoveEvery) === -1 ? -1 : Math.max(0, Math.min(240, Number(s.petMoveEvery) || 0)), moveDone: s.petMoveDone !== false, moveOver: s.petMoveOver !== false, moveMs: [900, 1500, 2500, 4000].includes(Number(s.petMoveMs)) ? Number(s.petMoveMs) : 4000, voice: !!s.rankyVoice, move: own && own.note ? String(own.note).slice(0, 120) : A.moveOf(av)[1], notify: s.petNotify !== false, voiceNotify: s.rankyVoiceNotify !== false }; // the palette's colour (pet.js keeps it) and Calm Ranky
 }
 // The sidebar Ranky's face or the palette changed: the desktop Ranky follows at once (not at the next minute's post).
@@ -4845,7 +4846,8 @@ async function deskPetCmds(r) {
     if (c && c.type === "petVoice" && typeof c.on === "boolean") patch.rankyVoice = c.on;
     if (c && c.type === "petVoiceNotify" && typeof c.on === "boolean") patch.rankyVoiceNotify = c.on;
   }
-  if (pinPick >= 0) { const o = (await chrome.storage.local.get("petOwnLook")).petOwnLook; if (o && Array.isArray(o.list) && o.list[pinPick]) await chrome.storage.local.set({ petOwnLook: Object.assign({}, o, { pick: pinPick, turns: 0, byDay: false, at: Date.now() }) }); }
+  if (pinPick >= 0) { const o = (await chrome.storage.local.get("petOwnLook")).petOwnLook; if (o && Array.isArray(o.list) && o.list[pinPick]) await chrome.storage.local.set({ petOwnLook: Object.assign({}, o, { pick: pinPick, turns: 0, byDay: false, at: Date.now() }) }); else delete patch.petLook; } // not one of this profile's looks
+  if (patch.petLook) await chrome.storage.local.set({ rankySetAt: Date.now() });
   if (Object.keys(patch).length) { await setSettings(patch).catch(() => {}); return true; }
   return false;
 }
@@ -4862,7 +4864,7 @@ async function deskChatLoop() {
       let r = null; try { r = await deskPost({ ext: chrome.runtime.id, chatPoll: true }, 25000); } catch (e) {}
       if (r && (await deskPetCmds(r))) await deskLink().catch(() => {}); // a look / Calm picked on the desktop while the chat is open
       const asks = (r && Array.isArray(r.asks) ? r.asks : []).slice(0, 3);
-      for (const a of asks) { if (a.listen) { const h = await deskListen(a.id); await deskPost({ ext: chrome.runtime.id, chatAnswers: [{ id: a.id, heard: h.text, listenErr: h.error }] }).catch(() => {}); continue; } const text = await deskAnswer(a.q, a.past, a.files, a.spoken === true); await deskPost({ ext: chrome.runtime.id, chatAnswers: [{ id: a.id, text }] }).catch(() => {}); const sv = await getSettings(); if (sv.rankyVoice && a.q !== "\u0001clientdesc") rankySpeak(text, sv); }
+      for (const a of asks) { if (a.listen) { const h = await deskListen(a.id); await deskPost({ ext: chrome.runtime.id, chatAnswers: [{ id: a.id, heard: h.text, listenErr: h.error }] }).catch(() => {}); continue; } const pp = a.pc === true ? await pcPlan(a.q) : null; if (pp && pp.plan) { await deskPost({ ext: chrome.runtime.id, chatAnswers: [{ id: a.id, plan: pp.plan, text: "" }] }).catch(() => {}); continue; } const text = (pp && pp.text) || await deskAnswer(a.q, a.past, a.files, a.spoken === true); await deskPost({ ext: chrome.runtime.id, chatAnswers: [{ id: a.id, text }] }).catch(() => {}); const sv = await getSettings(); if (sv.rankyVoice && a.q !== "\u0001clientdesc") rankySpeak(text, sv); }
       if (!r || (!r.chat && !asks.length)) break;
     }
   } finally { deskChatOn = false; setTimeout(() => deskPetPoll().catch(() => {}), 500); }
@@ -4942,6 +4944,7 @@ async function rankyCmd(q) {
     return a.act === "no" ? "Okay, I left it as it is." : rankyDo(pend.act, { id: pend.id, name: pend.name }, true, null);
   }
   if (!a && !c) return "";
+  if ((a || c).act === "wait") return C.CANT_WAIT;
   const g = await chrome.storage.local.get(["clickupState", "insOpenCache", "automationTab", "autoCompleteTasks", "autoStopTasks"]);
   const st = g.clickupState || {}, run = st.running && st.running.taskId ? { id: String(st.running.taskId), name: String(st.running.taskName || "the task") } : null;
   const all = [].concat(st.tasks || [], st.deadlineTasks || [], st.trackedTasks || [], (g.insOpenCache && g.insOpenCache.tasks) || []).filter((t) => t && t.id && t.name);
@@ -5050,6 +5053,18 @@ async function clientDescAI(text) {
   } catch (e) {}
   return { ok: false, error: "The AI didn't answer. Try again in a moment." };
 }
+// Allow PC commands is on there and the sentence may hold a condition: understood here (lib-pcplan.js), asked about and done by the Tracker.
+async function pcPlan(q) {
+  return globalThis.PcmPcPlan.understand(String(q || ""), Date.now(), async (system, text, schema) => {
+    await ensureOffscreenDocument();
+    for (let i = 0; i < 4; i++) {
+      const r = await new Promise((ok) => chrome.runtime.sendMessage({ target: "offscreen", type: "PC_PLAN_AI", system, text, schema }, (x) => { void chrome.runtime.lastError; ok(x); }));
+      if (r) return String(r.text || "");
+      await new Promise((ok) => setTimeout(ok, 400));
+    }
+    return "";
+  }).catch(() => null);
+}
 // The desktop chat and Hi Ranky: a command is done (and said), anything else is answered by the AI.
 async function deskAnswer(q, past, files, spoken) {
   if (!(Array.isArray(files) && files.length)) { const t = await rankyCmd(q).catch(() => ""); if (t) return t; }
@@ -5095,6 +5110,13 @@ let deskTurnT = 0; // Take turns under a minute: alarms can fire up to 30 s late
 let deskAutoT = 0;
 function deskAutoSoon() { clearTimeout(deskAutoT); deskAutoT = setTimeout(() => { deskLink().catch(() => {}); }, 600); }
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.autoCompleteTasks || ch.autoStopTasks || ch.autoCompleteLead || ch.automationTab)) deskAutoSoon(); });
+// Which Chrome profile this is, and when a look was last chosen in it: with the extension in two profiles, the Tracker keeps
+// the look chosen last instead of changing to the other profile's every minute.
+async function deskWho(pet) {
+  const q = await chrome.storage.local.get(["deskWho", "rankySetAt", "petOwnLook"]);
+  if (!q.deskWho) { q.deskWho = crypto.randomUUID(); await chrome.storage.local.set({ deskWho: q.deskWho }); }
+  return Object.assign(pet, { who: q.deskWho, setAt: Math.max(Number(q.rankySetAt) || 0, Number((q.petOwnLook || {}).at) || 0) });
+}
 async function deskLink(force) {
   const s = await getSettings();
   const place = s.timerPlace || "float";
@@ -5132,7 +5154,7 @@ async function deskLink(force) {
   }
   const auto = (await isHelperOnly()) ? undefined : { ids: Object.keys(setup).slice(0, 200), lead: ag.autoCompleteLead || null, setup, v: 2, tab: !!ag.automationTab }; // v 2: "stop" rules are understood; tab: the Tracker shows its part only while this is on
   const notices = (await isHelperOnly()) ? undefined : (await cnoteLive().catch(() => [])).slice(0, 30);
-  const pet = await deskPet(s);
+  const pet = await deskWho(await deskPet(s));
   const big = !!(pet && pet.turnSvgs && Object.keys(pet.turnSvgs).length); // looks attached: a few MB, more than the usual 2.5 s
   const sentKeys = big ? Object.keys(pet.turnSvgs) : [], t0 = Date.now(); let postErr = "";
   try { r = await deskPost({ show, style, anim, warnEmpty, auto, notices, pet, ext: chrome.runtime.id, ver: chrome.runtime.getManifest().version /* a newer one than last time: the Tracker looks for its own update at once */ }, big ? 20000 : 0); } catch (e) { r = null; postErr = String((e && e.name) || e).slice(0, 40); }
@@ -5153,7 +5175,7 @@ async function deskLink(force) {
     deskTurnMiss = miss || Infinity;
   }
   if (r && r.chat) deskChatLoop();
-  if (r && r.app === "clickup-tracker" && (await deskPetCmds(r))) { const pet2 = await deskPet(await getSettings()); let r2 = null; try { r2 = await deskPost({ show, style, anim, warnEmpty, pet: pet2, ext: chrome.runtime.id }); } catch (e) {} deskTurnDone(pet2, r2); r = r2 || r; }
+  if (r && r.app === "clickup-tracker" && (await deskPetCmds(r))) { const pet2 = await deskWho(await deskPet(await getSettings())); let r2 = null; try { r2 = await deskPost({ show, style, anim, warnEmpty, pet: pet2, ext: chrome.runtime.id }); } catch (e) {} deskTurnDone(pet2, r2); r = r2 || r; }
   if (!r || r.app !== "clickup-tracker") {
     const out = { ...da, running: false, checkedAt: Date.now() };
     await chrome.storage.local.set({ deskApp: out });
@@ -8608,11 +8630,17 @@ async function maybeNotifyClickup(state, { viaAlarm }) {
 // total, current }. Each task runs until its tracked time reaches its estimate,
 // is completed (the auto-complete path below), and the next one starts. Its time
 // entries carry no note: a label here showed on every entry in ClickUp's timesheet.
+// The queue from its first task that is still open: one finished by hand while it waited must not be opened again.
+async function queueOpenFrom(cfg, ids) {
+  let i = 0;
+  for (; i < ids.length; i++) { const t = await getTaskById(cfg.token, ids[i]).catch(() => null); if (!t || !isTaskDone(t)) break; }
+  return ids.slice(i);
+}
 async function startQueuedTask(cfg, taskId) {
   const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId).catch(() => null);
   if (cur && String(cur.taskId) !== String(taskId)) { await stopTimer(cfg.token, cfg.teamId).catch(() => {}); cuStoppedToDo(cfg, cur.taskId, 0); }
   await setTaskStatus(cfg.token, taskId, "in progress").catch(() => {});
-  await startTimer(cfg.token, cfg.teamId, taskId);
+  if (!cur || String(cur.taskId) !== String(taskId)) await startTimer(cfg.token, cfg.teamId, taskId); // already on it: its time goes on
   // A task already warned about today must still complete when it reaches its estimate.
   const { clickupNotified: cn } = await chrome.storage.local.get("clickupNotified");
   if (cn && cn.runningMet && cn.runningMet[String(taskId)]) { delete cn.runningMet[String(taskId)]; await chrome.storage.local.set({ clickupNotified: cn }); }
@@ -8622,9 +8650,12 @@ async function startQueuedTask(cfg, taskId) {
 // The queue's current task was just completed (automatically or by hand): start the next.
 async function advanceAutoRun(cfg, doneId) {
   try {
-    const { autoRunQueue: q } = await chrome.storage.local.get("autoRunQueue");
-    if (!q || !Array.isArray(q.ids) || !q.ids.length || String(q.current || "") !== String(doneId)) return;
-    const rest = q.ids.filter((id) => String(id) !== String(doneId));
+    const mine = async () => { const { autoRunQueue: x } = await chrome.storage.local.get("autoRunQueue"); return x && Array.isArray(x.ids) && x.ids.length && String(x.current || "") === String(doneId) ? x : null; };
+    const wait = (x) => x.ids.filter((id) => String(id) !== String(doneId));
+    const q0 = await mine(); if (!q0) return;
+    const open0 = await queueOpenFrom(cfg, wait(q0)), past = new Set(wait(q0).slice(0, wait(q0).length - open0.length));
+    const q = await mine(); if (!q) return; // read again: changed, or moved on by another completion, while ClickUp was asked
+    const rest = wait(q).filter((id) => !past.has(id));
     if (!rest.length) {
       await chrome.storage.local.remove("autoRunQueue");
       await notify("autorun-done-" + Date.now(), "Queue finished ✓", "All " + q.total + " queued task" + (q.total === 1 ? "" : "s") + " ran and were completed.");
@@ -8633,6 +8664,7 @@ async function advanceAutoRun(cfg, doneId) {
     const next = rest[0], k = q.total - rest.length + 1;
     const { autoCompleteTasks: ac } = await chrome.storage.local.get("autoCompleteTasks");
     const marks = { ...(ac || {}) };
+    for (const id of past) if (marks[id] && marks[id].q) delete marks[id];
     if (!marks[next]) marks[next] = { name: (q.names && q.names[next]) || "", at: Date.now(), q: true };
     await chrome.storage.local.set({ autoRunQueue: { ...q, ids: rest, current: next }, autoCompleteTasks: marks });
     try {
@@ -17528,6 +17560,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         break;
       }
       case "DESK_RESEND_LOOKS": { // one batch per round, progress in storage deskSyncProgress (shown next to the button), stops when a round brings nothing new
+        await chrome.storage.local.set({ rankySetAt: Date.now() }); // this profile's looks are the ones wanted
         deskTurnHave = new Set(); deskTurnMiss = Infinity; deskTurnSent = new Set(); deskTurnLost = {}; deskTurnFly = new Set(); deskResending = true; deskTurnSize = {}; deskTurnLog = []; let prev = -1, st = null, why = "", stuck = 0;
         for (let round = 1; round <= 12; round++) { deskTurnState = null; const t0 = Date.now(); await deskLink(true).catch(() => {}); st = deskTurnState;
           if (!st || !st.ok) { why = Date.now() - t0 > 19000 ? "timeout" : "noanswer"; break; }
@@ -17663,6 +17696,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
       case "SET_SETTINGS": {
         const prevSettings = await getSettings();
         const next = await setSettings(msg.patch || {});
+        if (msg.patch && ["petLook", "petDesktop", "petLogo", "petOff", "petMoveEvery", "petMoveMs", "petDeskCalm"].some((k) => k in msg.patch)) await chrome.storage.local.set({ rankySetAt: Date.now() });
         if (msg.patch && ("futsalDay" in msg.patch || "futsalTime" in msg.patch)) scheduleReminders().catch(() => {});
         if (msg.patch && ("rankyWake" in msg.patch || "rankyLang" in msg.patch)) wakeEnsure(next).catch(() => {});
         if (msg.patch && ("petLook" in msg.patch || "petDesktop" in msg.patch || "rankyOnly" in msg.patch || "petLogo" in msg.patch || "petOff" in msg.patch || "petMoveEvery" in msg.patch || "petMoveMs" in msg.patch || "petMoveDone" in msg.patch || "petMoveOver" in msg.patch || "petNotify" in msg.patch || "rankyVoice" in msg.patch || "rankyVoiceNotify" in msg.patch)) deskLink(true).catch(() => {}); // the desktop Ranky follows at once
@@ -19979,9 +20013,11 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         }
         if (cmd === "autorun-start") {
           const cfg = await getClickupConfig().catch(() => null);
-          const ids = (Array.isArray(msg.ids) ? msg.ids : []).map(String).filter(Boolean).slice(0, 30);
+          let ids = (Array.isArray(msg.ids) ? msg.ids : []).map(String).filter(Boolean).slice(0, 30);
           if (!cfg || !cfg.token || !cfg.teamId) { sendResponse({ ok: false, error: "Connect ClickUp first." }); break; }
           if (!ids.length) { sendResponse({ ok: false, error: "No tasks picked." }); break; }
+          ids = await queueOpenFrom(cfg, ids);
+          if (!ids.length) { sendResponse({ ok: false, error: "The picked tasks are finished already." }); break; }
           const names = msg.names && typeof msg.names === "object" ? msg.names : {};
           const { autoCompleteTasks: ac } = await chrome.storage.local.get("autoCompleteTasks");
           const marks = { ...(ac || {}) };
