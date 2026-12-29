@@ -117,7 +117,7 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
 const DATA_HUB_BASE = "2026-12-25b";
-const HUB_VERSION = "2026-12-25b";
+const HUB_VERSION = "2026-12-29a";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -1614,7 +1614,7 @@ function schemaSrcPut(q, meRow, owner) {
   bigPropSet("SCHEMA_SRC", s);
   return { ok: true, entry: d[k] || null };
 }
-// Insights > Teams, the same for everyone: TEAMS { teams: [{ id, name, color, members: [ClickUp user id], pending: [names], projects: [names] }], by, at }.
+// Insights > Teams, the same for everyone: TEAMS { teams: [{ id, name, color, members: [ClickUp user id], pending: [names], projects: [names], roles: { role: ClickUp user id } }], by, at }.
 // Anyone on the team reads it; only a hub admin saves it.
 function teamsGet(known) { const d = js(bigPropGet("TEAMS"), {}); return { ok: true, teams: d.teams || [], by: d.by || "", at: d.at || 0, meet: d.meet || null, leave: known ? leaveDates() : {} }; }
 // Who is or was on leave, by ClickUp id: dates (and "am" / "pm" for half a day) only, never the reason.
@@ -1685,7 +1685,8 @@ function teamsPut(q, meRow, owner) {
   if (!Array.isArray(list) || list.length > 30) return { ok: false, error: "not a team list" };
   const str = (x, n) => String(x == null ? "" : x).slice(0, n);
   const arr = (a, n) => (Array.isArray(a) ? a : []).slice(0, 200).map(function (x) { return str(x, n); }).filter(function (x) { return x; });
-  const teams = list.map(function (t) { return { id: str(t.id, 40), name: str(t.name, 40) || "Team", color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#6366f1", members: arr(t.members, 20), pending: arr(t.pending, 60), projects: arr(t.projects, 80), out: arr(t.out, 20) }; });
+  const roles = function (o) { const r = {}; Object.keys(o && typeof o === "object" ? o : {}).slice(0, 12).forEach(function (k) { if (o[k]) r[str(k, 20)] = str(o[k], 20); }); return r; };
+  const teams = list.map(function (t) { return { id: str(t.id, 40), name: str(t.name, 40) || "Team", color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#6366f1", members: arr(t.members, 20), pending: arr(t.pending, 60), projects: arr(t.projects, 80), out: arr(t.out, 20), roles: roles(t.roles) }; });
   const d = { teams: teams, by: str((meRow && meRow.name) || (owner ? "admin" : ""), 80), at: now(), meet: js(bigPropGet("TEAMS"), {}).meet || null };
   bigPropSet("TEAMS", JSON.stringify(d));
   return { ok: true, teams: d.teams, by: d.by, at: d.at };

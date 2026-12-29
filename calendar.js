@@ -162,6 +162,14 @@
   const isLeave = (ts) => { const lv = leaveOn(ts); return !!lv && !lv.half; };
   const leaveHalf = (ts) => { const lv = leaveOn(ts); return lv && (lv.half === "am" || lv.half === "pm") ? lv.half : isHalfDay(ts) ? "pm" : ""; };
   const isDayOff = (ts) => isHoliday(ts) || isLeave(ts);
+  // For planning: a possible holiday (from Slack) is left out too. Everything else still treats it as a working day.
+  const isPlanOff = (ts) => isDayOff(ts) || eventsOn(ts).some((e) => e.maybeOff);
+  // Working days in a range: weekends, days off and possible holidays left out, a half day counts half.
+  function workDays(fromTs, toTs) {
+    let n = 0; const d = new Date(fromTs); d.setHours(12, 0, 0, 0);
+    for (let i = 0; d.getTime() <= toTs && i < 400; i++, d.setDate(d.getDate() + 1)) if (d.getDay() % 6 && !isPlanOff(d.getTime())) n += leaveHalf(d.getTime()) ? 0.5 : 1;
+    return n;
+  }
   const fmtShort = (ts) => new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   // ---- times, for the date+time fields (reminders, a notice's "until") ----
   // These fields used to be impossible with a mouse: the calendar takes over
@@ -200,7 +208,7 @@
         if (e.allDay) t = 0;
         const end = t ? e.endTs || t + 30 * 60000 : 0;
         if (end && end <= now) continue;
-        items.push({ kind: e.kind, ic: icon(e.kind), title: e.title, t, end, url: e.kind === "meet" ? e.url || "" : "", note: e.note || "" });
+        items.push({ kind: e.kind, ic: icon(e.kind), title: e.title, t, end, url: e.kind === "meet" ? e.url || "" : "", note: e.note || "", ...(e.slack ? { slack: e.slack, link: e.link } : {}) });
       }
       const f = festivalOn(ts); if (f) items.push({ kind: "fest", ic: icon("fest"), title: f[0], t: 0 });
       const lv = leaveOn(ts); if (lv) items.push({ kind: "leave", ic: "\uD83C\uDF34", title: "Your leave" + (lv.half ? lv.half === "am" ? " (morning)" : " (afternoon)" : ""), t: 0 });
@@ -459,6 +467,7 @@
     .pcal-ev .gt { line-height: 1.5; font-size: 12px; }
     .pcal-ev .gt b { font-weight: 700; }
     .pcal-ev .gt span, .pcal-ev .gt b + b { white-space: nowrap; }
+    .pcal-slk { display: flex; gap: 12px; padding: 0 8px 4px 30px; } .pcal-slk .pcal-more { margin: 0; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 11.5px; color: var(--muted); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; } .pcal-slk .pcal-more:hover { color: var(--text); }
     .pcal-ev .pcal-more { justify-content: center; color: var(--muted); font-size: 11.5px; }
     .pcal-day .fd { position: absolute; left: 5px; bottom: 4px; width: 6px; height: 6px; border-radius: 50%; background: #d97706; }
     /* Browsing the calendar: the month, and what is coming up beside it (below it in the popup and side panel). */
@@ -870,6 +879,12 @@
           row.title = x.title + (x.note ? "\n" + x.note : "") + "\n" + (x.url ? "Open the meeting" : x.kind === "due" ? "List these tasks" : "Show the day");
           row.onclick = (e) => { e.stopPropagation(); if (x.url) window.open(x.url, "_blank", "noopener"); else if (x.kind === "due") { close(); sendDay(day.ts); } else goTo(ymd(day.ts)); };
           box.appendChild(row);
+          if (x.slack) { // a day off found in Slack: where it's from, or take it off
+            const s = el("div", "pcal-slk"), but = (t, f) => { const b = el("button", "pcal-more", t); b.type = "button"; b.onclick = (e) => { e.stopPropagation(); f(); }; s.append(b); return b; };
+            if (x.link) but("Open in Slack \u2197", () => window.open(x.link, "_blank", "noopener"));
+            const no = but("Not a holiday", async () => { const g = await chrome.storage.local.get("slackHols"); await chrome.storage.local.set({ slackHols: (g.slackHols || []).map((h) => (h.id === x.slack ? { ...h, off: true } : h)) }); });
+            no.title = "Takes it off your calendar and stops its reminders. Ctrl+Z brings it back"; box.appendChild(s);
+          }
         }
       }
       if (!ahead.length) box.appendChild(el("div", "pcal-hint", "Nothing in the next two weeks."));
@@ -1171,7 +1186,7 @@
   }
   async function load() {
     try {
-      const g = await chrome.storage.local.get(["companyCalendar", "clickupState", "reminders", "insOpenCache", "settings", "gcalAuth", "gcalEvents", "meetMine", "meetSched", "cuDoneHistory", "meetStatus"]);
+      const g = await chrome.storage.local.get(["companyCalendar", "slackHols", "clickupState", "reminders", "insOpenCache", "settings", "gcalAuth", "gcalEvents", "meetMine", "meetSched", "cuDoneHistory", "meetStatus"]);
       meetStatus = g.meetStatus || null;
       finished = new Map();
       for (const x of Array.isArray(g.cuDoneHistory) ? g.cuDoneHistory : []) if (x && x.exact && x.doneAt) { const k = ymd(x.doneAt); finished.set(k, (finished.get(k) || 0) + 1); }
@@ -1195,7 +1210,7 @@
       openAll = g.insOpenCache && Array.isArray(g.insOpenCache.tasks) ? g.insOpenCache : openAll;
       // A time (or cancel) announced in Slack for a company event wins over the calendar's (meetMine.moved, background meetTick).
       const moved = (g.meetMine && g.meetMine.moved) || {};
-      company = (Array.isArray(g.companyCalendar) ? g.companyCalendar : []).map((e) => {
+      company = window.PcmDays.withSlack(g.companyCalendar, g.slackHols).map((e) => {
         const mv = e && e.kind === "event" && moved[e.id || e.from + "|" + e.title];
         if (!mv) return e;
         return mv.cancelled ? { ...e, title: e.title + " - cancelled (Slack)", time: undefined } : { ...e, time: mv.time, note: "Time from Slack: " + mv.from + (e.note ? " · " + e.note : ""), ...(mv.link ? { url: mv.link } : {}) };
@@ -1208,7 +1223,7 @@
     if (pop) paintMonth();
     repaintInline(); paintLives();
   }
-  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.teamsShared || ch.pcmTeams)) meetNow(true); if (area === "local" && (ch.companyCalendar || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.clickupState || ch.reminders || ch.insOpenCache || ch.cuDoneHistory || (ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)))) load(); }); } catch (e) {}
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.teamsShared || ch.pcmTeams)) meetNow(true); if (area === "local" && (ch.companyCalendar || ch.slackHols || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.clickupState || ch.reminders || ch.insOpenCache || ch.cuDoneHistory || (ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)))) load(); }); } catch (e) {}
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.calMode && (ch.calMode.newValue === "bs" || ch.calMode.newValue === "ad")) calMode = ch.calMode.newValue; }); } catch (e) {}
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.meetStatus) { meetStatus = ch.meetStatus.newValue || null; paintLives(); } }); } catch (e) {}
   setInterval(() => { paintChip(); paintLives(); }, 60000); // the date rolls over at midnight
@@ -1323,5 +1338,5 @@
     return ib;
   }
   function repaintInline() { for (const ib of inlines) if (ib.box.isConnected) ib.paint(); }
-  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isHalfDay, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount, live, liveText, meetings: () => ({ list: meetings, gcal, team }) };
+  window.PcmCalendar = { toBS, fromBS, festivalOn, bsLabel, isHoliday, isHalfDay, isWfh, isLeave, leaveHalf, leaveOn, isDayOff, isPlanOff, workDays, eventsOn, remindersOn, open, pick: pickDate, pickFor, refresh: load, mount, live, liveText, meetings: () => ({ list: meetings, gcal, team }) };
 })();

@@ -20,6 +20,7 @@
     sun: svg("<circle cx='12' cy='12' r='4'/><path d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/>"),
     play: svg("<circle cx='12' cy='12' r='9'/><path d='M10 8.5l5.5 3.5-5.5 3.5z'/>"),
     timer: svg("<circle cx='12' cy='14' r='7'/><path d='M12 14V10.5M10 3h4M12 3v4M18.5 7.5l1.5-1.5'/>"),
+    history: svg("<path d='M3.5 12a8.5 8.5 0 1 0 2.8-6.3L3.5 8'/><path d='M3.5 3.5V8H8M12 7.5V12l3 2'/>"),
     dash: svg("<rect x='3' y='3' width='7' height='7' rx='1.5'/><rect x='14' y='3' width='7' height='7' rx='1.5'/><rect x='14' y='14' width='7' height='7' rx='1.5'/><rect x='3' y='14' width='7' height='7' rx='1.5'/>"),
   };
   const isPopup = !!document.querySelector(".header .header-actions");
@@ -53,6 +54,7 @@
     wrapBtn: ["wrap", "Wrap up the day"], optWrapBtn: ["wrap", "Wrap up the day"],
     optVideoBtn: ["play", "Watch a short video about this page"],
     plainTimerBtn: ["timer", "Timer: stopwatch and countdown"], optPlainTimerBtn: ["timer", "Timer: stopwatch and countdown"],
+    optHistBtn: ["history", "History: what you changed, and put it back"],
     remBtn: ["alarm", ""], notifyBell: ["bell", ""],
     themeToggle: ["moon", "Switch light / dark"],
     manage: ["dash", "Open the dashboard (all settings)"],

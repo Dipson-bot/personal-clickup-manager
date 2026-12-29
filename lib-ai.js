@@ -233,6 +233,7 @@
   }
   // The text files, ready to put in a prompt.
   const filesNote = (atts) => (atts || []).filter((a) => a && a.kind === "text").map((a) => "Attached file \"" + a.name + "\":\n" + a.text).join("\n\n");
+  const canPay = new Set(); // accounts seen paying since this page opened; one without credit is asked again each time
   g.PcmAi = {
     readFile, filesNote,
     native: () => native,
@@ -262,19 +263,32 @@
       }
       return Shim.create(opts);
     },
+    // Models that cost money are listed only when the account can pay for them (one tiny request asks the cheapest one).
+    // The list's .note says why paid ones are missing: "credit" = none left, "unsure" = it couldn't be checked.
     async models(c) {
       const res = await fetch(base(c) + "/models", { headers: { Authorization: "Bearer " + c.key } });
       if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "The key was refused (" + res.status + ")." : "The provider answered " + res.status + ".");
       const d = await res.json();
       // only models that chat: embedding, safety-filter, retrieval, translation, detector and code-completion models can't answer
-      const NOT_CHAT = /embed|retriev|rerank|guard|safety|content-safety|detector|gliner|pii|nvclip|clip\b|riva|translate|starcoder|calibration|reward|parse|ocr|whisper|asr|tts|cosmos/i;
+      const NOT_CHAT = /embed|retriev|rerank|guard|safety|content-safety|detector|gliner|pii|nvclip|clip\b|riva|lyria|translate|starcoder|calibration|reward|parse|ocr|whisper|asr|tts|cosmos/i;
       // OpenCode's list says how each model is called: only the ones that answer /chat/completions, without the free ones (those work in OpenCode's own app only)
       const usable = (m) => { const t = m.cost && m.cost.text; return !(m.api && m.recommended_api) || (!!m.api["chat-completions"] && !(t && t.input && t.output && !t.input.price && !t.output.price)); };
-      return ((d && d.data) || []).filter(usable).map((m) => String(m.id || "")).filter((id) => id && !NOT_CHAT.test(id)).sort((a, b) => a.localeCompare(b));
+      const all = ((d && d.data) || []).filter((m) => m && m.id && !NOT_CHAT.test(m.id) && usable(m));
+      const openai = /^https:\/\/api\.openai\.com\//.test(base(c) + "/"); // its list has no prices, and nothing in it is free
+      const price = (m) => { const t = m.cost && m.cost.text, p = m.pricing; return t && t.input && t.output ? Number(t.input.price) + Number(t.output.price) : p ? (Number(p.prompt) + Number(p.completion)) * 1e6 : openai ? (/^gpt-[\w.]*-(mini|nano)$/.test(m.id) ? 1 : 2) : 0; };
+      const paid = all.filter((m) => price(m) !== 0), who = base(c) + " " + c.key;
+      let note = "";
+      if (paid.length && !canPay.has(who)) {
+        const cheap = paid.filter((m) => price(m) > 0).sort((a, b) => price(a) - price(b))[0] || paid[0]; // a price below 0 = "it depends"
+        try { const r = await call({ ...c, model: cheap.id }, [{ role: "user", content: "Hi" }], { stream: true, maxTokens: 16 }); try { await r.res.body.cancel(); } catch (e) {} r.done(); canPay.add(who); }
+        catch (e) { if (e.stop === "refused") throw new Error("The key was refused (401)."); note = e.stop === "credit" ? "credit" : "unsure"; }
+      }
+      const ids = (note ? all.filter((m) => !paid.includes(m)) : all).map((m) => String(m.id)).sort((a, b) => a.localeCompare(b));
+      ids.note = note; return ids;
     },
-    async test(c) {
+    async test(c, ms) {
       const t0 = Date.now();
-      const text = clean(await complete(c, [{ role: "user", content: "Say hello to the user in one short, friendly sentence." }], { maxTokens: 200 }), false);
+      const text = clean(await complete(c, [{ role: "user", content: "Say hello to the user in one short, friendly sentence." }], { maxTokens: ms ? 1024 : 200, ...(ms ? { signal: AbortSignal.timeout(ms) } : {}) }), false);
       return { text, ms: Date.now() - t0 };
     },
   };

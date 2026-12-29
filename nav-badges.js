@@ -21,7 +21,7 @@
     .sidenav button .nb-badge + .au-x { margin-left: 6px; }
     /* Sticky already; on a short or zoomed-in window it scrolls inside itself so
        the last items (General, Automation) can always be reached. */
-    @media (min-width: 881px) { .sidenav { max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; } }
+    @media (min-width: 881px) { html:not([data-ui="studio"]) .sidenav { max-height: calc(100vh - 32px); } .sidenav { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; } }
   `;
   document.head.appendChild(css);
   const TABS = ["sites", "insights", "whatsnext", "agent", "hub", "reminders"];

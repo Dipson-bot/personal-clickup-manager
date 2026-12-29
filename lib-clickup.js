@@ -3116,6 +3116,24 @@ export async function fetchExtendedTaskEstimate({ token, teamId, taskUrl, todayB
 // estimate / 5 (7h -> 1h 24m) instead of the weekly-budget share above.
 let extraEven = false;
 export function setExtraEvenSplit(on) { extraEven = !!on; }
+// Days not worked (holidays, my leave, possible holidays - set by the background): the Extra Task has no hours there,
+// the working days of its week share them.
+let extraOff = () => false;
+export function setExtraDayOff(fn) { extraOff = fn; }
+// shares: Map(day -> ms) of one occurrence -> the same total on its working days only.
+export function extraOffDays(shares) {
+  const off = [...shares.keys()].filter((ts) => extraOff(ts)), n = shares.size - off.length;
+  for (const ts of off) shares.delete(ts);
+  if (off.length && n) for (const [ts, v] of shares) shares.set(ts, Math.round((v * (n + off.length)) / n));
+  return shares;
+}
+// One day of it: the plain share, raised for the days off in its span (its week when it has no span).
+function extraOffShare(task, day, base) {
+  if (extraOff(day)) return 0;
+  const s = Number(task.startDateMs) || 0, e = Number(task.dueDateMs) || 0, mon = new Date(day); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+  const span = (s && e > s ? dayStartsInRange(s, e) : dayStartsInRange(mon.getTime(), new Date(mon).setDate(mon.getDate() + 4))).filter(isWeekday), n = span.filter((ts) => !extraOff(ts)).length;
+  return n && n < span.length ? Math.round((base * span.length) / n) : base;
+}
 export function extraLeftShares(days, estimateMs, spentBefore, spentToday, today) {
   const out = new Map();
   const live = [...new Set(days || [])].filter((d) => d >= today).sort((a, b) => a - b);
@@ -3140,7 +3158,7 @@ function extraDaysLeft(task, today) {
   const dueDay = Number(task && task.dueDateMs) ? new Date(Number(task.dueDateMs)).setHours(0, 0, 0, 0) : 0;
   const end = dueDay >= from ? dueDay : fri.getTime();
   const out = [];
-  for (let d = new Date(from), i = 0; d.getTime() <= end && i < 14; d.setDate(d.getDate() + 1), i++) if (isWeekday(d.getTime())) out.push(new Date(d).setHours(0, 0, 0, 0));
+  for (let d = new Date(from), i = 0; d.getTime() <= end && i < 14; d.setDate(d.getDate() + 1), i++) if (isWeekday(d.getTime()) && !extraOff(d.getTime())) out.push(new Date(d).setHours(0, 0, 0, 0));
   return out;
 }
 // One day's Extra Task share with what's already used taken off (see
@@ -3148,10 +3166,10 @@ function extraDaysLeft(task, today) {
 // spentToday: today's tracked time, or null when it isn't known (then what's left
 // after everything tracked is shared evenly by the days left, today included).
 function extraShareLeft(task, dayTs, base, spentToday) {
-  if (extraEven) return base;
   if (!task || !EXTRA_TASK_NAME_RE.test(task.name || "") || task.done || isTaskDone(task) || !(Number(base) > 0)) return base;
   const today = new Date().setHours(0, 0, 0, 0), day = new Date(dayTs).setHours(0, 0, 0, 0);
-  if (day < today) return base;
+  base = extraOffShare(task, day, base);
+  if (extraEven || !base || day < today) return base;
   const days = extraDaysLeft(task, today);
   if (spentToday == null) {
     if (!days.includes(day)) return base;
@@ -3505,6 +3523,7 @@ export async function fetchWeeklySummary({ token, teamId, userId, taskUrls = [],
         if (share != null) extraByDay.set(p.ts, share);
       }
     }
+    extraOffDays(extraByDay);
     const exDone = extraTask ? !!extraTask.done : !!(extraCfg && extraCfg.done);
     const today0 = new Date().setHours(0, 0, 0, 0);
     if (!exDone && !extraEven && perDay.some((p) => p.ts === today0)) {
@@ -3763,7 +3782,7 @@ export async function fetchTodayEstimate({ token, teamId, userId, targetHours = 
     if (t._spanning && !(est > 0)) continue; // no share today: not today's work
     const spent = entriesOk ? (todayByTask.get(t.id) || 0) : (Number(t.time_spent) || 0);
     // The Extra Task: today's part of what is left of the week's hours (extraLeftShares).
-    if (isExtra && entriesOk) est = extraShareLeft({ name: t.name, done: isTaskDone(t), estimateMs: Number(t.time_estimate) || 0, spentMs: Number(t.time_spent) || 0, dueDateMs: tDue }, now, est, spent);
+    if (isExtra && entriesOk) est = extraShareLeft({ name: t.name, done: isTaskDone(t), estimateMs: Number(t.time_estimate) || 0, spentMs: Number(t.time_spent) || 0, startDateMs: tStart, dueDateMs: tDue }, now, est, spent);
     const paused = isPausedTask(t);
     estimateMs += countedEst(est, spent, paused);
     spentMs += spent;

@@ -138,9 +138,9 @@
     const saved = (await chrome.storage.local.get("renderAi").catch(() => ({}))).renderAi || "";
     const o = (v, t, dis) => '<option value="' + esc(v) + '"' + (dis ? " disabled" : "") + ">" + esc(t) + "</option>";
     const own = c.own, ownName = own ? own.host : "";
-    let models = own ? own.models.slice() : [], listed = false;
+    let models = own ? own.models.slice() : [], listed = false, broke = false;
     if (own && window.PcmAi.models) {
-      try { const raw = (await chrome.storage.local.get("aiOwn")).aiOwn; models = [...new Set([...(await window.PcmAi.models(raw)), ...models])]; listed = true; } catch (e) {}
+      try { const raw = (await chrome.storage.local.get("aiOwn")).aiOwn; const ms = await window.PcmAi.models(raw); broke = !!ms.note; models = broke ? ms : [...new Set([...ms, ...models])]; listed = true; } catch (e) {}
     }
     const best = own ? bestModel(models) : "";
     const chromeOk = c.chrome !== "unavailable";
@@ -153,7 +153,7 @@
     sel.innerHTML = h;
     const usable = (v) => [...sel.options].some((x) => x.value === v && !x.disabled);
     sel.value = saved && usable(saved) ? saved : best ? "own:" + best : chromeOk ? "chrome" : "none";
-    hint.textContent = own ? (listed ? "" : "Couldn't list " + ownName + "'s models just now; the ones set in General › AI and work › AI are shown.")
+    hint.textContent = own ? (broke ? "Paid models are hidden: " + ownName + " has no credit, or it couldn't be checked." : listed ? "" : "Couldn't list " + ownName + "'s models just now; the ones set in General › AI and work › AI are shown.")
       : "To use another AI (NVIDIA, OpenRouter, Groq…), add its key in General › AI and work › AI; its models then show here.";
     sel.onchange = () => { chrome.storage.local.set({ renderAi: sel.value }).catch(() => {}); };
   }

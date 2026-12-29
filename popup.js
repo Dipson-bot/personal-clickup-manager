@@ -2448,7 +2448,7 @@ function renderWeekly() {
   }
   const fromD = new Date(agg.fromTs);
   const toD = new Date(agg.toTs);
-  const cnt = agg.count || 0;
+  const cnt = window.PcmCalendar && window.PcmCalendar.workDays ? window.PcmCalendar.workDays(agg.fromTs, agg.toTs) : agg.count || 0;
   $("weekSub").textContent =
     "Accumulated " + fromD.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
     " → " + toD.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
@@ -2649,7 +2649,7 @@ function cuScopeTargetMs(dailyMs, st, f) {
   const d = new Date(r.fromTs); d.setHours(12, 0, 0, 0);
   const end = new Date(r.toTs); end.setHours(12, 0, 0, 0);
   // Company holidays and my leave (Settings › My leave) are days off.
-  const holiday = (x) => !!(window.PcmCalendar && (window.PcmCalendar.isDayOff || window.PcmCalendar.isHoliday)(x.getTime()));
+  const holiday = (x) => !!(window.PcmCalendar && (window.PcmCalendar.isPlanOff || window.PcmCalendar.isDayOff || window.PcmCalendar.isHoliday)(x.getTime()));
   let weekdays = 0;
   // A half-day leave counts half a day.
   const half = (x) => (window.PcmCalendar && window.PcmCalendar.leaveHalf && window.PcmCalendar.leaveHalf(x.getTime()) ? 0.5 : 1);

@@ -408,5 +408,38 @@
     "KPI check (every 2 weeks on Wednesday from 23 Dec, 45 min)", "• Team A 10:30, Team B 11:15, Team C 14:00, Global 14:45",
     "Team feedback (every 2 weeks on Monday from 21 Dec, 30 min)", "• Team A lead 11:00, Team B lead 11:30, Team C lead 14:00, Global team 14:30"].join("\n") };
   const builtIn = () => { const p = parse(BUILT_IN.text, BUILT_IN.at); return { ts: "0", at: BUILT_IN.at, link: "", meetings: p.meetings }; };
-  globalThis.PcmMeetings = { parseRoom, roomMeets, parseDayMove, moveDays, teamMoves, slackMoves, googleFirst, teamEvent, shareable, markLeads, dropTyped, parseOneOff, oneOffs, matchEvent, evKey, parse, dates, mine, occurrences, teamOf, builtIn, builtInText: () => BUILT_IN.text };
+  // ---- A day off for the whole office, announced to a channel ----
+  // "We can plan for a holiday this Friday for New Year if each team's planned work is fully completed by the end of
+  // Thursday" -> { from, to (day starts), kind: "holiday" | "half", maybe, by (day start or 0), named } · "No holiday
+  // this Friday" -> { from, to, cancel: true } · null: not about a day off, a question, one person's leave, or no day in it.
+  const OFF_RE = /\bholidays?\b(?!\s+(?:posts?|campaigns?|banners?|sales?|season|schedules?|hours|promos?|promotions?|content|themes?|greetings?|e?-?mails?|offers?|marketing|lists?|pages?|calendars?|blogs?|specials?|lights?|graphics?|designs?|creatives?))|\bhalf[- ]?day\b|\b(?:day off|off day|no work)\b|\boffice\b[^.?!\n]{0,40}\b(?:closed|off)\b|\b(?:we|everyone)\b[^.?!\n]{0,25}\b(?:closed|off)\b/i;
+  const CANCEL_RE = /\b(?:no|not (?:be )?an?|isn'?t an?|won'?t be an?) (?:holiday|day off|half[- ]?day)\b|\b(?:holiday|day off|half[- ]?day)\b[^.?!\n]{0,40}\b(?:cancel|called off|not (?:possible|happening|approved))|\boffice\b[^.?!\n]{0,25}\b(?:open|as usual)\b|\b(?:regular|normal|usual) working day\b/i;
+  const IF_RE = /\b(?:if|unless|might|possibl[ey]|possibility|tentative(?:ly)?|could|depend(?:s|ing)?|consider(?:ing)?|propos(?:e|ed|ing)|(?:can|to) (?:plan|have|take|get)|planning)\b/i;
+  const SOLO_RE = /\b(?:I|I'm|I'll|[Mm]y|[Hh]e|[Ss]he|[Hh]is|[Hh]er)\b/;
+  const DAYISH = "(?:(?:this|next|coming)\\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\\b|\\btoday\\b|\\btomorrow\\b|" + DATE_RE.source;
+  function parseHoliday(text, postedAt, named) {
+    const t = clean(text).replace(/\b([a-z]{3,9}\.?\s+\d{1,2})(?:st|nd|rd|th)?\s*[-–—]\s*(\d{1,2})(?:st|nd|rd|th)?\b/gi, (m, a, b) => (DATE_RE.lastIndex = 0, DATE_RE.test(a) ? a + " to " + a.replace(/\d+/, b) : m));
+    if (!OFF_RE.test(t)) return null;
+    const day = (s) => { const n = /^next\s/i.test(s); return dayIn(s + (n ? " next week" : ""), postedAt); };
+    // "by the end of Thursday": when the work must be done, never the day off itself.
+    const BY = new RegExp("\\b(?:by|before|until|till)\\s+(?:the\\s+)?(?:end\\s+of\\s+)?(?:the\\s+)?(?:day\\s+)?(?:on\\s+)?(" + DAYISH + ")", "gi");
+    let by = 0; for (const m of t.matchAll(BY)) by = by || day(m[1]) || 0;
+    const rest = t.replace(BY, " "), days = (s) => [...s.matchAll(new RegExp(DAYISH, "gi"))].map((m) => ({ s: m[0], i: m.index, d: day(m[0]) })).filter((x) => x.d);
+    const lines = rest.split(/(?<=[.!?])\s+|\n+/).filter((l) => OFF_RE.test(l) && !SOLO_RE.test(l) && !/\b(?:after|since|during|back from)\s+(?:the\s+|our\s+)?(?:\w+\s+)?(?:holidays?|day off)\b/i.test(l));
+    if (!lines.length) return null;
+    const line = lines.find((l) => days(l).length) || lines[0], cancel = CANCEL_RE.test(line);
+    if (/\?\s*$/.test(line) && !IF_RE.test(line)) return null;
+    let ds = days(line), src = line;
+    if (!ds.length) { ds = days(rest); src = rest; if (new Set(ds.map((x) => x.d)).size !== 1) ds = []; } // named elsewhere in the message, and only one
+    if (!ds.length && named) { const d = named(t); if (d) ds = [{ s: "", i: 0, d }]; }
+    if (!ds.length) return null;
+    // Two days joined ("Thursday and Friday", "Jan 1 to Jan 3") are a range; "Friday, January 1" is one day.
+    const joined = ds.slice(1).some((x, i) => x.d > ds[i].d && /^[\s,]*(?:to|and|&|through|[-–—])\s*$/i.test(src.slice(ds[i].i + ds[i].s.length, x.i)));
+    const all = ds.map((x) => x.d), dated = ds.find((x) => /\d/.test(x.s)) || ds[0], from = joined ? Math.min(...all) : dated.d, to = joined ? Math.max(...all) : dated.d;
+    if (from < dayOf(postedAt) || from > postedAt + 60 * DAY || to > from + 14 * DAY) return null;
+    if (cancel) return { from, to, cancel: true };
+    const maybe = IF_RE.test(line) || /\bmay\b/.test(line) || /\b(?:to be confirmed|not confirmed|will confirm|can be done or not|tbc)\b/i.test(t);
+    return { from, to, kind: /\bhalf[- ]?day\b/i.test(line) ? "half" : "holiday", maybe, by: by && by < from ? by : 0 };
+  }
+  globalThis.PcmMeetings = { parseHoliday, parseRoom, roomMeets, parseDayMove, moveDays, teamMoves, slackMoves, googleFirst, teamEvent, shareable, markLeads, dropTyped, parseOneOff, oneOffs, matchEvent, evKey, parse, dates, mine, occurrences, teamOf, builtIn, builtInText: () => BUILT_IN.text };
 })();

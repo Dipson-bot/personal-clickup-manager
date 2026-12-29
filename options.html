@@ -447,6 +447,9 @@
   .wk-gauge.ok { color: #15803d; background: rgba(34,197,94,.14); }
   .wk-gauge.early { color: #15803d; background: transparent; border: 1px solid rgba(34,197,94,.45); }
   html[data-theme="dark"] .wk-gauge.low { color: #fbbf24; } html[data-theme="dark"] .wk-gauge.over { color: #f87171; } html[data-theme="dark"] .wk-gauge.ok, html[data-theme="dark"] .wk-gauge.early { color: #4ade80; }
+  .wk-gauge.off { color: var(--muted); background: transparent; border: 1px solid var(--border); }
+  .wk-plan { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--indigo, #6366f1) 6%, transparent); font-size: 12.5px; line-height: 1.5; }
+  .wk-plan > div { flex: 1; min-width: 0; } .wk-plan p { margin: 2px 0 0; color: var(--muted); }
   .wk-fill { font: inherit; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 7px; border: 1px solid #d97706; background: rgba(245,158,11,.1); color: #b45309; cursor: pointer; white-space: nowrap; }
   .wk-fill:hover { background: rgba(245,158,11,.2); }
   html[data-theme="dark"] .wk-fill { color: #fbbf24; }
@@ -1694,6 +1697,7 @@
   .wn-lp { scroll-margin-top: 80px; } .wn-vai { margin-top: 6px; }
   .wn-ldep { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; } .wn-ldep .wn-seg { flex-wrap: wrap; } .wn-ldep .hint { margin: 0; } .wn-ldep b { font-size: 11px; opacity: .75; }
   .wn-lok { color: var(--green); font-weight: 600; white-space: nowrap; }
+  .wn-lact { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 420px; } .wn-lview { color: var(--link, var(--indigo)) !important; } .wn-loks li { margin: 4px 0; } @media (max-width: 1000px) { .wn-ll li { flex-wrap: wrap; } .wn-ll li label { flex-basis: 100%; } .wn-lact { max-width: none; margin-left: auto; } }
   .wn-lsay { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text); opacity: .85; margin-top: 2px; } .wn-lwait { font-style: normal; font-weight: 600; font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid #d97706; }
   .wn-ladd .wn-pick { margin: 0; } .wn-ladd, .wn-lgo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; } .wn-ladd input[type=url] { flex: 1; min-width: 200px; max-width: 460px; margin: 0; } .wn-lgo { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); } .wn-lgo label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; } .wn-lgo select { width: auto; margin: 0; } .wn-lgo input { width: 64px; margin: 0; } .wn-lp details { margin-top: 12px; } .wn-lwarn { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; border: 1px solid #f59e0b; background: color-mix(in srgb, #f59e0b 9%, var(--card, #fff)); }
   /* What's Next rows drawn like the Google Sheet itself: always on white, as the sheet is */
@@ -2504,6 +2508,7 @@
       <button id="optWrapBtn" class="hdr-pill" type="button" title="Wrap up the day: move leftovers to tomorrow, copy your standup">📋</button>
       <button id="optVideoBtn" class="hdr-pill" type="button" title="Watch a short video about this page">▶</button>
       <button id="optPlainTimerBtn" class="hdr-pill" type="button" title="Timer: stopwatch and countdown">⏱</button>
+      <button id="optHistBtn" class="hdr-pill" type="button" data-pcm-history title="History: what you changed from the extension in the last 90 days - look at it and put it back">🕘</button>
       <button id="themeToggle" class="ghost themeBtn" title="Toggle dark mode">🌙 Dark</button>
     </span>
   </div>
@@ -2725,6 +2730,7 @@
         <span class="wk-nav" id="optWeekNav" role="group" aria-label="Which week"><button type="button" data-wn="-1" title="The week before">&#8249;</button><button type="button" data-wn="0" id="optWeekNavLbl" title="Back to this week">This week</button><button type="button" data-wn="1" title="The week after - plan next week or any week ahead">&#8250;</button></span>
         <span class="hint">click a day to expand it</span><span class="spacer"></span>
         <span class="opt-toggle sm" id="optWeekAssign" role="group" aria-label="Whose tasks"><button type="button" data-wa="all" title="Every task of yours">All</button><button type="button" data-wa="me" title="Only tasks you alone are assigned to">Only me</button><button type="button" data-wa="shared" title="Only tasks a teammate is assigned to as well">Shared</button></span>
+        <button type="button" class="cu-filter-btn" id="optWeekPlanBtn" title="Fills each working day to your daily target: gives tasks without an estimate a time, deals this week's open tasks out over the working days whatever their due dates, and adjusts the times a little to land on the target. Only this week's tasks: nothing comes from another week. Holidays, leave and possible holidays are left out. You check it first - nothing changes in ClickUp until you press Apply.">&#129517; Plan my week</button>
         <button type="button" class="cu-collapse-btn" data-optcollapse="weekly" data-optcolltarget="optWeekColl" title="Show / hide the per-day breakdown">▸ Show</button>
       </div>
       <div class="opt-coll" id="optWeekColl">
@@ -4874,6 +4880,7 @@
 <script src="esc-back.js"></script>
 <script src="notices.js"></script>
 <script src="plan-apply.js"></script>
+<script src="week-plan.js"></script>
 <script src="chart-explain.js"></script>
 <script src="site-detail.js"></script>
 <script src="report-export.js"></script>
@@ -4889,6 +4896,7 @@
 <script src="desc-check.js"></script>
 <script src="teams.js"></script>
 <script src="reports.js"></script>
+<script src="file-find.js"></script>
 <script src="viewer.js"></script>
 <script src="phone-timer.js"></script>
 <script src="bulk-edit.js"></script>

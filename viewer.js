@@ -161,6 +161,7 @@
       if (!back.isConnected) return window.removeEventListener("message", onFrame);
       const fr = view.querySelector("iframe"), d = e.data || {};
       if ((d.pcmFrameEsc && /^https:\/\/(docs|drive)\.google\.com$/.test(e.origin)) || (d.reportFrame === "esc" && fr && e.source === fr.contentWindow)) close();
+      if (d.reportFrame === "found" && fr && e.source === fr.contentWindow) foundSay(d.how);
     };
     window.addEventListener("message", onFrame);
     back.addEventListener("click", (e) => { if (e.target === back) close(); });
@@ -244,20 +245,25 @@
     };
     // The report's own scripts (tabs, buttons, charts) run in the extension's sandbox page; without it: shown with scripts off.
     const SANDBOX = (() => { try { return chrome.runtime.getManifest().sandbox ? chrome.runtime.getURL("report-frame.html") : ""; } catch (e) { return ""; } })();
-    const live = (html, title) => {
+    const live = (html, title, find) => {
       const fr = document.createElement("iframe"); fr.title = title;
       fr.setAttribute("sandbox", "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals");
       const doc = linkFix(html, true);
-      const got = (e) => { if (e.source === fr.contentWindow && e.data && e.data.reportFrame === "ready") { window.removeEventListener("message", got); fr.contentWindow.postMessage({ html: doc }, "*"); } };
+      const got = (e) => { if (e.source === fr.contentWindow && e.data && e.data.reportFrame === "ready") { window.removeEventListener("message", got); fr.contentWindow.postMessage({ html: doc, ...(find ? { find: { texts: find.texts || [find.name], parent: find.parent || "" } } : {}) }, "*"); } };
       window.addEventListener("message", got);
       fr.src = SANDBOX;
       return fr;
     };
-    const safe = (html, title, find) => { if (SANDBOX && /<script\b/i.test(html)) return live(html, title); const fr = document.createElement("iframe"); fr.srcdoc = linkFix(html); fr.title = title; fr.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox allow-same-origin"); fr.onload = () => { try { fr.contentWindow.addEventListener("keydown", onKey, true); } catch (e) {} if (find) mark(fr, find); }; return fr; }; // no scripts (same origin only to find the task and to hear Esc); its links open a tab
+    const safe = (html, title, find) => { if (SANDBOX && /<script\b/i.test(html)) return live(html, title, find); const fr = document.createElement("iframe"); fr.srcdoc = linkFix(html); fr.title = title; fr.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox allow-same-origin"); fr.onload = () => { try { fr.contentWindow.addEventListener("keydown", onKey, true); } catch (e) {} if (find) mark(fr, find); }; return fr; }; // no scripts (same origin only to find the task and to hear Esc); its links open a tab
     // Opened from a task: its row (What's Next: the ClickUp Task ID, else the name) or paragraph is scrolled to and lit up.
+    const foundSay = (how) => {
+      const tt = back.querySelector(".tt"), note = document.createElement("small"); tt.querySelectorAll(".rp-find").forEach((x) => x.remove()); note.className = "rp-find";
+      note.textContent = how === "part" ? "· highlighted below" : how === "none" ? "· Google's preview can't jump to the item, use Ctrl+F" : how === "section" ? "· its section is highlighted (the item's own words aren't in here)" : "· not found in this file"; tt.appendChild(note);
+    };
     const mark = (fr, find) => {
       let d; try { d = fr.contentDocument; } catch (e) { return; }
       if (!d || !d.body) return;
+      if (find.texts && window.PcmFileFind) return foundSay(window.PcmFileFind.light(d, find));
       const keys = [find.id && String(find.id).toLowerCase(), normTxt(find.name)].filter((k) => k && k.length >= 4);
       const els = [...d.querySelectorAll("tr, p, li, h1, h2, h3, h4, h5, h6")];
       let hit = null;
@@ -322,7 +328,7 @@
       saveB.hidden = !save;
       saveB.title = f.kind === "doc" ? "Download it as a Word file" : f.kind === "sheet" ? "Download the whole sheet as an Excel file" : "Save this file on your computer";
       const fail = (e) => msg(esc(e) + '<br><br><a href="' + esc(href) + '" data-noview target="_blank" rel="noopener">Open it in a new tab ↗</a>');
-      if (f.kind === "frame") return put(frame(f.src, title));
+      if (f.kind === "frame") { put(frame(f.src, title)); if (c.find && c.find.texts) foundSay("none"); return; }
       if (f.kind === "b-image") return picture(href, title, () => my === token && fail("The image couldn't be shown here."));
       if (f.kind === "b-pdf") { const fr = frame(href, title); fr._ownZoom = true; return put(fr); }
       if (f.kind === "b-html" || f.kind === "b-text") { const tx = await c.blob.text(); if (my !== token || !back.isConnected) return; return put(safe(f.kind === "b-html" ? tx : '<pre style="white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;margin:16px">' + esc(tx) + "</pre>", title, c.find), f.kind === "b-html" ? { html: tx } : { text: tx }); }
@@ -364,12 +370,19 @@
         if (!r.ok) { if (my === token && back.isConnected && !slow) fail(r.error); return; }
         keep(k, page(r.text));
         if (my !== token || !back.isConnected) return;
-        if (slow) { mode.hidden = false; return; } // already showing Google's view: the clean copy is one click away
+        if (slow && !(c.find && c.find.texts)) { mode.hidden = false; return; } // already showing Google's view: the clean copy is one click away
         return showClean(cache.get(k));
       }
       // A sheet: the live one first. The plain table (lighter, needs no edit access) is one click away; the last choice is kept.
       const plainFirst = (() => { try { return localStorage.getItem("pcmSheetView") === "plain"; } catch (e) { return false; } })();
       const pickView = (v) => { try { localStorage.setItem("pcmSheetView", v); } catch (e) {} };
+      const getTabs = async () => {
+        let tabs = cache.get(f.id + "|tabs");
+        if (tabs) return { tabs };
+        const r = await send({ type: "REPORTS_FETCH", what: "tabs", id: f.id, au: f.au }, 180000);
+        if (!r.ok) return { err: r.error };
+        return { tabs: keep(f.id + "|tabs", (P().parseTabs ? P().parseTabs(r.text) : [])) };
+      };
       const showLive = () => {
         const my2 = ++token, fr = frame(liveSheet(f, f.gid, f.row, f.to), title); sawSheet = true; sel.hidden = true; put(fr);
         const at = (n, to) => { if (/#gid=/.test(href)) op.href = href.replace(/&range=[^&]*/, "") + "&range=" + n + ":" + (to || n); const s = document.createElement("small"); s.className = "rp-find"; s.textContent = to > n ? "· rows " + n + "-" + to : "· row " + n; back.querySelectorAll(".tt .rp-find").forEach((x) => x.remove()); back.querySelector(".tt").appendChild(s); };
@@ -377,8 +390,18 @@
         if (f.row) return at(f.row, f.to);
         if (f.gid && c.find) send({ type: "REPORTS_FETCH", what: "sheet", id: f.id, gid: f.gid, au: f.au }, 180000).then((r) => {
           if (my2 !== token || !back.isConnected || !r.ok) return;
-          const n = rowIn(r.text, c.find); if (n) { fr.src = liveSheet(f, f.gid, n); at(n); }
+          const n = rowIn(r.text, c.find); if (n) { fr.src = liveSheet(f, f.gid, n); at(n); } else if (c.find.texts) foundSay("");
         });
+        // No tab in the link: the tab the item was read from (by name), else the first few.
+        else if (c.find && c.find.texts) (async () => {
+          const t = await getTabs(), tabs = [...(t.tabs || [])].sort((a, b) => (b.name === c.find.tab) - (a.name === c.find.tab)).slice(0, 4);
+          for (const x of tabs) {
+            const r = await send({ type: "REPORTS_FETCH", what: "sheet", id: f.id, gid: x.gid, au: f.au }, 180000);
+            if (my2 !== token || !back.isConnected) return;
+            const n = r.ok && rowIn(r.text, c.find); if (n) { fr.src = liveSheet(f, x.gid, n); at(n); return; }
+          }
+          if (my2 === token && back.isConnected) foundSay("");
+        })();
       };
       const showPlain = () => { my = ++token; back.querySelectorAll(".tt .rp-find").forEach((x) => x.remove()); mode.hidden = false; mode.textContent = "Live sheet"; mode.title = "The real Google Sheet, which you can edit here"; mode.onclick = () => { pickView("live"); showLive(); }; return plain(); };
       const plain = async () => {
@@ -388,13 +411,6 @@
         sel.innerHTML = tabs.map((t) => '<option value="' + esc(t.gid) + '"' + (t.gid === gid ? " selected" : "") + ">" + esc(t.name) + "</option>").join("");
         sel.hidden = false;
         sel.onchange = () => sheetTab(f, sel.value, ++token, title, href, c.find);
-      };
-      const getTabs = async () => {
-        let tabs = cache.get(f.id + "|tabs");
-        if (tabs) return { tabs };
-        const r = await send({ type: "REPORTS_FETCH", what: "tabs", id: f.id, au: f.au }, 180000);
-        if (!r.ok) return { err: r.error };
-        return { tabs: keep(f.id + "|tabs", (P().parseTabs ? P().parseTabs(r.text) : [])) };
       };
       if (f.gid) {
         sheetTab(f, f.gid, my, title, href, c.find);
@@ -421,7 +437,7 @@
   // Chrome's Slack sign-in and shown here. Anything else, or if it can't be read, opens in Slack as before.
   const SLACK_FILE = /^https:\/\/[a-z0-9-]+\.slack\.com\/files\/[A-Z0-9]+\/(F[A-Z0-9]+)\/([^/?#]+)/i;
   const SLACK_SHOWN = /\.(html?|pdf|png|jpe?g|gif|webp|txt|md|csv|json)$/i;
-  async function slackOpen(id, name, href) {
+  async function slackOpen(id, name, href, find, kept) {
     const tip = document.createElement("div");
     tip.className = "rp-view-tip"; tip.setAttribute("role", "status"); tip.textContent = "Opening " + name + "…";
     document.body.appendChild(tip);
@@ -430,8 +446,9 @@
     if (r && r.ok && r.b64) {
       const bin = atob(r.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       const type = r.type && !/octet-stream/.test(r.type) ? r.type : /\.html?$/i.test(name) ? "text/html" : "";
-      if (openBlob(new Blob([u8], { type }), r.name || name)) return;
+      if (openBlob(new Blob([u8], { type }), r.name || name, find)) return;
     }
+    if (kept && await kept()) return;
     wopen.call(window, href, "_blank", "noopener"); // not readable here: Slack's own page
   }
   const normTxt = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -483,5 +500,13 @@
   };
   // A file kept in the extension or read from a folder: shown here when it's a picture, HTML, PDF or text.
   const openBlob = (blob, name, find) => !!blob && open([{ blob, t: name || "", find: find || (Date.now() - lastAt < 3000 && lastHit ? taskOf(lastHit) : null) }], 0);
-  window.PcmViewer = { open, openBlob, fileOf };
+  // A link opened at one item (find: { name, texts, parent, tab }). html() = the copy kept in the extension, shown when the
+  // file itself can't be read here: Google's preview of a Drive file can't be searched, and Slack may not answer.
+  const openAt = async (href, name, find, html) => {
+    const kept = async () => { const t = html ? await html() : ""; return !!t && openBlob(new Blob([t], { type: "text/html" }), name, find); };
+    const sf = SLACK_FILE.exec(href); if (sf && SLACK_SHOWN.test(decodeURIComponent(sf[2]))) return slackOpen(sf[1], decodeURIComponent(sf[2]), href, find, kept);
+    const f = fileOf(href); if ((!f || f.kind === "frame") && await kept()) return;
+    if (!f || !open([{ t: name || "", href, find }], 0)) wopen.call(window, href, "_blank", "noopener");
+  };
+  window.PcmViewer = { open, openBlob, openAt, fileOf };
 })();

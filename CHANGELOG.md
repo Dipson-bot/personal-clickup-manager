@@ -1,5 +1,24 @@
 # Changelog
 
+## v4.9.8
+
+- New: a 🕘 History button at the top right of every page. It also lists Slack messages you mark done and tasks you complete, and can put both back: a message is open again, a task gets its old status and due date.
+- Slack: Mark done, Mark all done and Reply now mark the conversation as read in Slack too, up to that message. Newer messages stay unread. If Slack refuses, it says so.
+- New: a day off or half day announced to a whole Slack channel goes into your calendar by itself. One that isn't certain yet shows as Possible holiday, with a daily reminder of your open tasks until the day they must be done. A later message confirms it or takes it off. Wrong? Press Not a holiday in the calendar.
+- New: 🧭 Plan my week on This week by day. It fills each working day to your daily target: tasks without an estimate get a realistic time, all open tasks of the week are dealt out over the working days whatever their due dates, nothing stays on a holiday or possible holiday (shared tasks too), and the times are adjusted a little so each day lands on the target. Only that week's tasks are used. It uses your AI for the times and says what it couldn't fill. Nothing changes in ClickUp until you press Apply.
+- This week by day always shows Monday to Friday, with the week's target beside the total. Holidays, your leave, half days and possible holidays are left out of it, so a week with a Friday off is 28h, not 35h. Week progress, the Tasks card and Insights › Plan use the same target.
+- The Extra Task has no hours on a holiday, your leave or a possible holiday any more. The working days of that week share them.
+- What's Next › Left in files: every item has 👁 View in the file, which opens the strategy, roadmap or KPI file here, scrolled to that item and highlighted. New ✓ Already done takes finished work off the list; it stays under "Already done" and can be put back.
+- What's Next › Left in files: an item the file gives to two departments (for example On-page and Local) now gets both people as assignees in the preview.
+- New: Insights › Teams › Edit teams has Who does: one person per role (Technical, Developer, On-Page, Off-Page, Content, Design) for each team. What's Next › Left in files uses it to fill the Assignee of every department's items, from the team that has the client. Where a team has nobody, a team without projects helps out. Everyone else on the team can have a role too (Strategist as well): it is shown on their card, and new tasks still go to the main person. Team hub admins: update the team hub script once so everyone gets the roles.
+- Teams: a person's card shows their team and role next to the name; the role is also on the team cards, By person and the People ranking. The card opens below the top bars instead of partly behind them, and its five number boxes stay in one row on smaller windows.
+- The sidebar reaches the bottom of the window: there was a small gap under it.
+- Task lists: the column headings no longer have a box behind each word, and Time sits over its numbers on a person's card.
+- AI model lists show models that cost money only when the account in use has credit. Without credit you see the free ones, or a line saying why the list is empty. Switching account loads that account's own list.
+- General › AI and work › AI: saving another key adds it as a new account and never replaces the one already there. A key that doesn't fit the chosen provider is pointed out before it is used.
+- ✨ Pick for me asks each model first and picks the best one that answers for your account. Before, it could pick one your account can't use, or one that takes minutes.
+- Site monitor: free practice sites (TasteWP, InstaWP) that came with the team's site list are no longer checked. Antivirus programs warned about them. One you added yourself stays.
+
 ## v4.9.7
 
 - General › AI and work › AI keeps several keys per provider, each with a name (for example the account's email). Pick one under Account to switch to it at once, add another, or forget one.

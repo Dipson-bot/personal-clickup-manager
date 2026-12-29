@@ -83,25 +83,32 @@
   }
   // "Team A: Ann, Bo" / "Projects A: Acme, Zed" lines (or tab-separated columns
   // with those words as headers) -> [{ name, names, projects }]. Projects X go to
-  // the team named X or ending in X.
+  // the team named X or ending in X. "Roles A: On-Page = Ann, Content = Bo" says who does which work there; with only
+  // Roles lines (a role named twice: the first person gets its tasks, the next ones only show it) each entry is { name, roles, only: true }, for the teams already in the list.
+  const roleName = (s) => { const k = key(s); return /^dev/.test(k) ? "Developer" : /^tech/.test(k) ? "Technical" : /^on/.test(k) ? "On-Page" : /^(off|local)/.test(k) ? "Off-Page" : /^content/.test(k) ? "Content" : /^design/.test(k) ? "Design" : /^strateg/.test(k) ? "Strategist" : ""; };
   function parseTeamList(text) {
     let lines = String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (lines.length > 1 && lines[0].includes("\t")) { // a table copied from a sheet: one column each
       const head = lines[0].split("\t").map((x) => x.trim()), rows = lines.slice(1).map((l) => l.split("\t"));
       lines = head.map((hd, c) => hd + ": " + rows.map((r) => (r[c] || "").trim()).filter(Boolean).join(", ")).filter((l) => !/^:/.test(l));
     }
-    const teams = [], projs = [];
+    const teams = [], projs = [], roles = [];
     for (const l of lines) {
       const m = l.match(/^([^:]{1,40}):\s*(.*)$/);
       if (!m) continue;
       const list = m[2].split(/[,;]/).map((x) => x.trim()).filter(Boolean);
       const pm = m[1].trim().match(/^projects?\s+(.+)$/i);
-      if (pm) projs.push([pm[1].trim(), list]); else teams.push({ name: m[1].trim(), names: list, projects: [] });
+      const rm = m[1].trim().match(/^roles?\s+(.+)$/i);
+      if (rm) roles.push([rm[1].trim(), list.map((x) => x.split("=").map((y) => y.trim())).map(([r, who]) => [roleName(r), who]).filter((x) => x[0] && x[1]).reduce((o, [r, who]) => { o[r === "Strategist" || o[r] ? "@" + who : r] = r === "Strategist" || o[r] ? r : who; return o; }, {})]);
+      else if (pm) projs.push([pm[1].trim(), list]); else teams.push({ name: m[1].trim(), names: list, projects: [] });
     }
+    const teamOf = (tag) => teams.find((x) => key(x.name) === key(tag)) || teams.find((x) => key(x.name).endsWith(key(tag)) && !/^in[\s-]?house/i.test(x.name));
     for (const [tag, list] of projs) {
-      const t = teams.find((x) => key(x.name) === key(tag)) || teams.find((x) => key(x.name).endsWith(key(tag)) && !/^in[\s-]?house/i.test(x.name));
+      const t = teamOf(tag);
       if (t) t.projects.push(...list); else teams.push({ name: "Projects " + tag, names: [], projects: list });
     }
+    const only = !teams.length;
+    for (const [tag, r] of roles) { const t = only ? null : teamOf(tag); if (t) t.roles = { ...t.roles, ...r }; else if (only) teams.push({ name: tag, names: [], projects: [], roles: r, only: true }); }
     return teams;
   }
   // A typed name -> the ClickUp member it means: full name, or first name (+ last
@@ -239,6 +246,7 @@
       T.members = T.members.filter((u) => u !== uid); T.out.push(uid); return L;
     }
     if (F === T) return null;
+    if (F && F.roles && F.roles["@" + uid]) T.roles = { ...T.roles, ["@" + uid]: F.roles["@" + uid] }; // the role they show goes along
     if (F) { F.members = F.members.filter((u) => u !== uid); if (!F.out.includes(uid)) F.out.push(uid); }
     T.out = T.out.filter((u) => u !== uid); if (!T.members.includes(uid)) T.members.push(uid);
     return L;
@@ -322,6 +330,8 @@
   }
   const pic = (uid, name, cls) => { const u = uid !== NONE && data && data.pics && data.pics[uid]; return '<span class="tm-av' + (cls ? " " + cls : "") + '"' + (pres[uid] ? ' title="' + esc((name || nameOf(uid)) + " · " + pres[uid].label) + '"' : "") + ">" + esc(uid === NONE ? "–" : initials(name)) + (u && !badPics.has(u) ? '<img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : "") + dot(uid) + "</span>"; };
   const stack = (ppl, max) => '<span class="tm-faces" title="' + esc(ppl.map((p) => p[1]).join(", ")) + '">' + ppl.slice(0, max).map((p) => pic(p[0], p[1])).join("") + (ppl.length > max ? '<span class="tm-av more">+' + (ppl.length - max) + "</span>" : "") + "</span>";
+  // What someone does (Edit teams › Who does), on any team: ["On-Page"], [] when not set.
+  const rolesOf = (uid) => { const main = PcmFair.ROLES.filter((r) => teamsNow.some((t) => String((t.roles || {})[r] || "") === String(uid))); return main.length ? main : teamsNow.map((t) => (t.roles || {})["@" + uid]).filter(Boolean).slice(0, 1); };
   const whoOf = (x) => (x.who || []).map((u, k) => [String(u), (x.people || [])[k] || nameOf(u)]);
   const chips = (key, cur, list) => '<div class="td-chips" role="group">' + list.map(([k, l, n, tip]) => '<button type="button" data-' + key + '="' + k + '" class="' + (cur === k ? "on" : "") + '" aria-pressed="' + (cur === k) + '"' + (tip ? ' title="' + esc(tip) + '"' : "") + ">" + esc(l) + " <span>" + n + "</span></button>").join("") + "</div>";
   const progCell = (d, n) => ({ v: n ? d / n : -1, t: d + " / " + n, h: '<span class="td-prog"><i style="width:' + pct(d, n) + '%"></i></span><b>' + (n ? pct(d, n) + "%" : "—") + '</b> <span class="ip-meta">' + d + "/" + n + "</span>" });
@@ -380,11 +390,11 @@
     // 4. The team hub's list is everyone's; this browser's own list is only the fallback.
     if (hub && hub.ok && Array.isArray(hub.teams) && hub.teams.length) { teams = JSON.parse(JSON.stringify(hub.teams)); shared = { source: "hub", by: hub.by || "", at: hub.setAt || 0 }; }
     else { teams = (g.pcmTeams && Array.isArray(g.pcmTeams.teams)) ? g.pcmTeams.teams : []; shared = { source: "local", by: "", at: 0, hubOk: !!(hub && hub.ok) }; }
-    teams = PcmFair.foldInhouse(teams); teams.forEach(norm);
+    teams = PcmFair.withRoles(PcmFair.foldInhouse(teams), g.pcmTeams && g.pcmTeams.teams); teams.forEach(norm);
     if (settle(teams) && shared.source === "local") chrome.storage.local.set({ pcmTeams: { teams, at: Date.now() } });
   }
-  const cleanTeam = (t) => ({ id: t.id, name: String(t.name || "").trim() || "Team", color: t.color, members: [...new Set(t.members.map(String))], pending: t.pending || [], projects: [...new Set((t.projects || []).map((p) => String(p).trim()).filter(Boolean))], out: [...new Set((t.out || []).map(String))] });
-  let hubKeepsOut = true;
+  const cleanTeam = (t) => ({ id: t.id, name: String(t.name || "").trim() || "Team", color: t.color, members: [...new Set(t.members.map(String))], pending: t.pending || [], projects: [...new Set((t.projects || []).map((p) => String(p).trim()).filter(Boolean))], out: [...new Set((t.out || []).map(String))], roles: Object.fromEntries(Object.entries(t.roles || {}).filter((x) => { const u = x[0][0] === "@" ? x[0].slice(1) : String(x[1]); return x[1] && !(t.out || []).map(String).includes(u) && !(x[0][0] === "@" && PcmFair.ROLES.some((r) => String((t.roles || {})[r]) === u)); }).sort((a, b) => (a[0][0] === "@") - (b[0][0] === "@"))) });
+  let hubKeepsOut = true, hubKeepsRoles = true;
   // Saves the team list (this browser, and the team hub for its admins). true, or the message to show.
   async function persistTeams(clean) {
     clean = PcmFair.foldInhouse(clean);
@@ -393,12 +403,13 @@
       const r = await ask({ type: "TEAMS_SHARED", put: true, teams: clean }, 60000);
       if (!(r && r.ok)) return "Saved in this browser only - the team hub said: " + ((r && r.error) || "no answer") + (/unknown action/i.test((r && r.error) || "") ? " (update the team hub script)" : "");
       hubKeepsOut = !clean.some((x) => x.out.length) || (Array.isArray(r.teams) && r.teams.some((x) => Array.isArray(x.out)));
+      hubKeepsRoles = !clean.some((x) => Object.keys(x.roles || {}).length) || (Array.isArray(r.teams) && r.teams.some((x) => x.roles));
       shared = { source: "hub", by: r.by || "", at: r.at || Date.now() };
     }
     teams = clean.map(norm);
     return true;
   }
-  function norm(t) { t.out = t.out || []; t.members = t.members || []; t.pending = t.pending || []; t.projects = t.projects || []; return t; }
+  function norm(t) { t.out = t.out || []; t.roles = t.roles || {}; t.members = t.members || []; t.pending = t.pending || []; t.projects = t.projects || []; return t; }
   // Names typed or pasted before the member list was there: match them now. True when any moved.
   function settle(list) {
     const all = roster();
@@ -481,7 +492,7 @@
     const pRow = (pp, id, color, tot, tn, o) => { const nm = o.nm || nameOf(pp.uid), q = pct(pp.done, pp.due);
       const tip = pp.done + " of their own " + pp.due + " tasks done (" + q + "%). By estimated time: " + hrs(pp.estDone) + " of " + hrs(pp.est) + "." + (tot ? " That is " + pct(pp.done, tot) + "% of all tasks " + tn + " finished." : "");
       const left = pp.due - pp.done, who = ' data-person="' + esc(pp.uid) + '" data-tid="' + esc(id) + '"', st = !pp.due ? ["", "—", "No tasks in this period"] : pp.late ? ["bad", pp.late + " late", pp.late + " late, " + left + " left in all"] : left ? ["", left + " left", left + " still to do, none late"] : ["ok", "✓", "All done"];
-        return '<div class="tm-p' + (o.ext ? " ext" : "") + '"' + (o.drag || "") + '>' + pic(pp.uid, nm) + '<button type="button" class="tm-pn"' + who + ' title="' + esc(o.title || "Show " + nm + "’s tasks") + '">' + esc(nm) + '</button><button type="button" class="tm-lf ' + st[0] + '"' + who + ' title="' + esc(st[2]) + '">' + st[1] + '</button><small title="' + esc(tip) + '">' + pp.done + "/" + pp.due + " done" + (!o.ext && pp.trackedKnown ? " · " + hrs(pp.tracked) + " tracked" : "") + (o.ext && pp.home ? " · " + esc(pp.home) : "") + "</small>" + bar(q, color) + "</div>"; };
+        return '<div class="tm-p' + (o.ext ? " ext" : "") + '"' + (o.drag || "") + '>' + pic(pp.uid, nm) + '<button type="button" class="tm-pn"' + who + ' title="' + esc(o.title || "Show " + nm + "’s tasks") + '">' + esc(nm) + '</button><button type="button" class="tm-lf ' + st[0] + '"' + who + ' title="' + esc(st[2]) + '">' + st[1] + '</button><small title="' + esc(tip) + '">' + (rolesOf(pp.uid).length ? '<span class="rl">' + esc(rolesOf(pp.uid).join(", ")) + "</span> " : "") + "<span>" + pp.done + "/" + pp.due + " done" + (!o.ext && pp.trackedKnown ? " · " + hrs(pp.tracked) + " tracked" : "") + (o.ext && pp.home ? " · " + esc(pp.home) : "") + "</span></small>" + bar(q, color) + "</div>"; };
     // Side by side: who still has work first (late, then most left), the finished ones after, by name.
     const byLeft = (l) => (l.slice().sort((a, b) => b.late - a.late || (b.due - b.done) - (a.due - a.done) || (b.due > 0) - (a.due > 0) || pName(a).localeCompare(pName(b))));
     const dg = (uid, from) => (canDrag ? ' draggable="true" data-dragp="' + esc(uid) + '" data-from="' + esc(from) + '" title="Drag to another team or Not on this team"' : "");
@@ -638,7 +649,7 @@
         const nm = pName(pp), L = tasksOf.get(pp), isOpen = personOpen === String(pp.uid), tag = pp.ext ? (pp.uid === NONE ? "no one assigned" : pp.home ? "on " + pp.home : "not on a team") : "";
         const nc = new Set(L.map(projOf).filter(Boolean)).size;
         const pgo = (k, c) => (c.v === -1 ? c : { ...c, h: '<button type="button" class="td-link td-go" data-person="' + esc(pp.uid) + '" data-pcgo="' + PCGO[k][0] + '" title="' + esc(nm + ": " + PCGO[k][1]) + '">' + c.h + "</button>" });
-        return { ext: !!pp.ext, cls: (isOpen ? "sel" : "") + (pp.ext ? " ext" : ""), under: isOpen ? pPanel : "", cells: { name: { v: nm, t: nm + (tag ? " (" + tag + ")" : ""), h: '<button type="button" class="td-link td-who" aria-expanded="' + isOpen + '" data-person="' + esc(pp.uid) + '" title="Show ' + esc(nm) + '’s tasks"><i class="td-chev" aria-hidden="true">▸</i>' + pic(pp.uid, nm, "big") + '<span class="td-nm">' + esc(nm) + "<small>" + esc([tag, nc + (nc === 1 ? " client" : " clients")].filter(Boolean).join(" · ")) + "</small></span></button>" },
+        return { ext: !!pp.ext, cls: (isOpen ? "sel" : "") + (pp.ext ? " ext" : ""), under: isOpen ? pPanel : "", cells: { name: { v: nm, t: nm + (tag ? " (" + tag + ")" : ""), h: '<button type="button" class="td-link td-who" aria-expanded="' + isOpen + '" data-person="' + esc(pp.uid) + '" title="Show ' + esc(nm) + '’s tasks"><i class="td-chev" aria-hidden="true">▸</i>' + pic(pp.uid, nm, "big") + '<span class="td-nm">' + esc(nm) + "<small>" + esc([rolesOf(pp.uid).join(", "), tag, nc + (nc === 1 ? " client" : " clients")].filter(Boolean).join(" · ")) + "</small></span></button>" },
           done: pgo("done", progCell(pp.done, pp.due)), left: pgo("left", numCell(pp.due - pp.done - pp.late)), late: pgo("late", numCell(pp.late, true)), dl: pgo("on", numCell(dlOf(L, pp.uid).length, true)), on: pgo("on", onCell(pp.onTime, pp.done)), file: pgo("fl", fileCell(L)),
           tr: pgo("tr", { v: pp.trackedKnown ? pp.tracked : -1, t: pp.trackedKnown ? hrs(pp.tracked) : "", h: pp.trackedKnown ? '<span class="td-prog sm" title="' + pct(pp.tracked, pp.target) + '% of the daily target so far"><i style="width:' + Math.min(100, pct(pp.tracked, pp.target)) + '%"></i></span><b>' + hrs(pp.tracked) + "</b>" + (pp.target ? ' <span class="ip-meta">of ' + hrs(pp.target) + "</span>" : "") : '<span class="ip-meta">—</span>' }) } };
       }), { tools: chips("pfilter", pFilter, pKinds), split: "Helping out: not on this team, but with tasks in its clients' lists", none: "No one matches this filter." }) : "";
@@ -744,7 +755,7 @@
     if (top.length < 3 || !rk || s.dir > 0) return "";
     return '<div class="pod">' + top.map((r, i) => { const pp = r.pp, sc = scoreOf(pp), gp = gapOf(pp), nm = pName(pp), c = r.cells;
       return '<button type="button" class="pod-c p' + (i + 1) + " g" + c.no.v + (rankOpen === String(pp.uid) ? " on" : "") + '" style="--tc:' + r.tc + '" data-rankp="' + esc(pp.uid) + '" aria-expanded="' + (rankOpen === String(pp.uid)) + '" title="Show ' + esc(nm) + '’s tasks">' + medal(c.no.v) + '<span class="pod-av">' + pic(pp.uid, nm) + "</span>" +
-        '<span class="pod-n">' + esc(nm) + '</span><span class="tm-tn"><i></i>' + esc(r.team) + '</span><span class="pod-v"><b>' + esc(c[s.k].t) + "</b> " + (s.k === "score" ? "of 100" : s.k === "p" ? "done" : esc(rk[1].toLowerCase())) + "</span>" + scoreBar(sc) +
+        '<span class="pod-n">' + esc(nm) + '</span><span class="tm-tn"><i></i>' + esc([r.team, ...rolesOf(pp.uid)].join(" · ")) + '</span><span class="pod-v"><b>' + esc(c[s.k].t) + "</b> " + (s.k === "score" ? "of 100" : s.k === "p" ? "done" : esc(rk[1].toLowerCase())) + "</span>" + scoreBar(sc) +
         '<span class="pod-s"><span><b>' + pp.done + "/" + pp.due + "</b> done</span><span><b>" + (pp.done ? pct(pp.onTime, pp.done) + "%" : "—") + "</b> on time</span>" + (pp.trackedKnown ? "<span><b>" + hrs(pp.tracked) + "</b> tracked</span>" : "") + (gp.ms != null ? '<span class="pod-g" title="' + esc(gapSay(pp, gp) + ". With equal scores, the smaller gap is ahead") + '"><b>' + hrs(gp.ms) + "</b> gap</span>" : "") + "</span></button>"; }).join("") + "</div>";
   }
   // By team, as cards next to each other: the team's place and numbers, then its people ranked. rows: a team row, its people, the next team row...
@@ -755,7 +766,7 @@
     return '<div class="tc-g">' + teams.map(({ h, l }) => '<article class="tc" style="--tc:' + h.tc + '"><header>' + (h.cells.no.v ? '<span class="tc-no" title="Place ' + h.cells.no.v + '">' + h.cells.no.v + "</span>" : "") + '<div class="tc-t">' + h.cells.name.h + h.cells.team.h + '</div><span class="tc-v"><b>' + esc(val(h)) + "</b> " + unit + "</span></header>" + (h.x && scoreOf(h.x).v >= 0 ? scoreBar(scoreOf(h.x)) : "") +
       '<div class="tc-s"><span><b>' + h.x.done + "/" + h.x.due + "</b> done</span>" + st(h, "on", "on time") + st(h, "tr", "tracked") + (h.x.late ? '<span class="c-bad"><b>' + h.x.late + "</b> late</span>" : "") + "</div><ol>" +
       l.map((r) => { const pp = r.pp, nm = pName(pp), n = r.cells.no.v, on = rankOpen === String(pp.uid), sc = scoreOf(pp);
-        return '<li><button type="button" class="tc-p' + (/\bme\b/.test(r.cls) ? " me" : "") + (on ? " on" : "") + '" data-rankp="' + esc(pp.uid) + '" aria-expanded="' + on + '" title="Show ' + esc(nm) + '’s tasks"><span class="tc-m">' + (n && n <= 3 ? medal(n) : n || "—") + "</span>" + pic(pp.uid, nm) + '<span class="tc-n"><b>' + esc(nm) + (/\bme\b/.test(r.cls) ? '<span class="td-you">You</span>' : "") + "</b><small>" + (pp.due ? pp.done + "/" + pp.due + " done" : "no tasks") + (pp.trackedKnown ? " · " + hrs(pp.tracked) + " tracked" : "") + (pp.late ? ' · <em class="c-bad">' + pp.late + " late</em>" : "") + "</small>" + (sc.v < 0 ? "" : scoreBar(sc)) + '</span><span class="tc-x">' + esc(val(r)) + "</span></button></li>"; }).join("") + "</ol></article>").join("") + "</div>" + (open ? '<div class="tc-u" style="--tc:' + open.tc + '">' + open.under + "</div>" : "");
+        return '<li><button type="button" class="tc-p' + (/\bme\b/.test(r.cls) ? " me" : "") + (on ? " on" : "") + '" data-rankp="' + esc(pp.uid) + '" aria-expanded="' + on + '" title="Show ' + esc(nm) + '’s tasks"><span class="tc-m">' + (n && n <= 3 ? medal(n) : n || "—") + "</span>" + pic(pp.uid, nm) + '<span class="tc-n"><b>' + esc(nm) + (/\bme\b/.test(r.cls) ? '<span class="td-you">You</span>' : "") + "</b><small>" + esc(rolesOf(pp.uid).map((r) => r + " · ").join("")) + (pp.due ? pp.done + "/" + pp.due + " done" : "no tasks") + (pp.trackedKnown ? " · " + hrs(pp.tracked) + " tracked" : "") + (pp.late ? ' · <em class="c-bad">' + pp.late + " late</em>" : "") + "</small>" + (sc.v < 0 ? "" : scoreBar(sc)) + '</span><span class="tc-x">' + esc(val(r)) + "</span></button></li>"; }).join("") + "</ol></article>").join("") + "</div>" + (open ? '<div class="tc-u" style="--tc:' + open.tc + '">' + open.under + "</div>" : "");
   }
   // 💡 Why this order?: one person (or team) next to the one they are compared with, in bars. whyAt = { id, k: who }.
   let whyAt = null;
@@ -807,7 +818,7 @@
       const seen = new Set(), rows = [];
       for (const t of list) for (const pp of t.people) { if (seen.has(String(pp.uid))) continue; seen.add(String(pp.uid)); const nm = pName(pp), isOpen = rankOpen === String(pp.uid), me = !!data && String(pp.uid) === String(data.me);
         rows.push({ pp, team: t.name, tc: t.color, cls: (me ? "me" : "") + (isOpen ? " sel" : ""), under: isOpen ? '<div id="tm-rankcard">' + personCard(t, pp, cardCtx(t), 'data-rankp=""', true) + "</div>" : "",
-          cells: { name: txt(nm, link('data-rankp="' + esc(pp.uid) + '" aria-expanded="' + isOpen + '"', '<i class="td-chev" aria-hidden="true">▸</i>' + pic(pp.uid, nm) + esc(nm) + (me ? '<span class="td-you">You</span>' : ""), "Show " + nm + "’s tasks here")), team: { ...team(t), v2: scoreOf(pp).v + gapOf(pp).tie }, ...goPerson(pp) }, g: t.id }); }
+          cells: { name: txt(nm, link('data-rankp="' + esc(pp.uid) + '" aria-expanded="' + isOpen + '"', '<i class="td-chev" aria-hidden="true">▸</i>' + pic(pp.uid, nm) + esc(nm) + (me ? '<span class="td-you">You</span>' : ""), "Show " + nm + "’s tasks here")), team: { ...((c) => ({ ...c, h: c.h + (rolesOf(pp.uid).length ? ' <span class="ip-meta">' + esc(rolesOf(pp.uid).join(", ")) + "</span>" : "") }))(team(t)), v2: scoreOf(pp).v + gapOf(pp).tie }, ...goPerson(pp) }, g: t.id }); }
       const heads = byTeam ? list.filter((t) => rows.some((r) => r.g === t.id)).map((t) => ({ x: t, tc: t.color, cls: "grp", g: t.id, cells: { name: txt(t.name, teamLink(t)), team: txt(t.name, '<span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + "</span>"), ...goTeam(t) } })) : null;
       return tableHtml("allpeople", "Everyone", "each person's own tasks · click a name for their tasks", [["no", "#"], ["name", "Person"], ["team", "Team"]].concat(COLS), rows, { rank: true, heads, podium: !byTeam });
     }
@@ -1514,9 +1525,11 @@
       file: fileT + (k === 1 ? "This one has" : "These " + k + " have") + " none." + fileN, link: fileT + (k === 1 ? "This is the one with a link." : "These " + k + " have one.") + fileN,
       est: "Planned " + hrs(est + (pp.extra || 0)) + " = the estimates of " + (k === 1 ? "this task" : "these " + k + " tasks") + (pp.extra ? " (" + hrs(est) + ") + " + hrs(pp.extra) + " tracked on the Extra Task" : "") + "." + (n > k ? " " + s(n - k, "task") + (n - k === 1 ? " has" : " have") + " no estimate." : "") }[cur[0]];
     const timeWhy = '<p class="pc-why">' + esc("Tracked " + hrs(pp.tracked) + " = every time entry below added together." + (pp.target ? " Expected " + hrs(pp.target) + " = " + s(pp.days, "working day") + " so far × " + hrs(pp.target / pp.days) + "; holidays, leave" + (pp.early ? " and " + s(pp.early, "day") + " after finishing early" : "") + " aren't counted." : "")) + "</p>";
-    const where = pp.uid === NONE ? "in this team's clients' lists" : pp.ext ? (pp.home ? "on " + pp.home : "not on a team") + ", tasks for this team only" : t.name;
+    const home = pp.uid === NONE ? null : pp.ext ? teamsNow.find((x) => x.name === pp.home) : t;
+    const tags = (home ? '<span class="pc-tag tm" style="--tc:' + home.color + '"><i></i>' + esc(home.name) + "</span>" : pp.uid === NONE ? "" : '<span class="pc-tag">Not on a team</span>') + rolesOf(pp.uid).map((r) => '<span class="pc-tag">' + esc(r) + "</span>").join("");
+    const where = n + (n === 1 ? " task" : " tasks") + (pp.uid === NONE ? " in " + t.name + "'s client lists" : pp.ext ? " for " + t.name : "") + " this period";
     return '<div class="pc"><div class="pc-top"><span class="pc-ring" style="--p:' + pct(done, n) + '" title="' + done + " of " + n + ' done">' + pic(pp.uid, nm) + "</span>" +
-      '<div class="pc-who"><b>' + esc(nm) + "</b><span>" + esc(where) + " · " + n + (n === 1 ? " task" : " tasks") + " this period</span>" + (n && done === n && !dl.length ? '<em>✓ Everything done, on time</em>' : lo.length ? '<em class="bad">' + lo.length + " late and still open</em>" : td.length ? "<em class=\"left\">" + td.length + " left, nothing late</em>" : "") + "</div>" +
+      '<div class="pc-who"><div class="pc-nm"><b>' + esc(nm) + "</b>" + tags + '</div><div class="pc-nm"><span>' + esc(where) + "</span>" + (n && done === n && !dl.length ? '<em>✓ Everything done, on time</em>' : lo.length ? '<em class="bad">' + lo.length + " late and still open</em>" : td.length ? "<em class=\"left\">" + td.length + " left, nothing late</em>" : "") + "</div></div>" +
       '<div class="pc-act">' + (inRank ? '<button type="button" class="ip-btn sm" data-person="' + esc(pp.uid) + '" data-tid="' + esc(t.id) + '" title="Open the team page at this person">Open in ' + esc(t.name) + " ›</button>" : "") + '<button type="button" class="ip-btn sm" ' + closeAttr + ' title="Close">✕ Close</button></div></div>' +
       '<div class="pc-sts">' + stat("Done", pct(done, n) + "%", done + " of " + n + " tasks", pct(done, n), "", "all", "Show all their tasks") + stat("On time", done ? onP + "%" : "—", done ? ok.length + " of " + done + " finished" : "nothing finished yet", done ? onP : 0, col(onP), dl.length ? "dl" : ok.length ? "ok" : "", dl.length ? "Show what was finished late" : "Show what was finished on time") +
         stat("Tracked", pp.trackedKnown ? hrs(pp.tracked) : "—", pp.trackedKnown ? (pp.target ? "of " + hrs(pp.target) + " expected by today" : pp.early ? "no hours expected" : "this period") + (pp.early ? " · " + pp.early + (pp.early === 1 ? " day" : " days") + " after finishing early not counted" : "") : "not shared yet", pp.trackedKnown && pp.target ? pct(pp.tracked, pp.target) : 0, "", pp.trackedKnown ? "time" : "", "Time the ClickUp timer really ran. Click for every time entry, day by day") + 
@@ -1545,11 +1558,13 @@
           '<div class="tm-chips">' + (t.members.length ? t.members.map((u) => '<span class="tm-chip">' + esc(nameOf(u)) + '<button type="button" data-i="' + i + '" data-rm="' + esc(u) + '" aria-label="Remove ' + esc(nameOf(u)) + '">×</button></span>').join("") : (t.pending.length ? "" : '<span class="ip-meta">No people yet</span>')) + t.pending.map((n) => '<span class="tm-chip warn" title="No single ClickUp member matches this name - pick the person below">' + esc(n) + ' ?<button type="button" data-i="' + i + '" data-rmp="' + esc(n) + '" aria-label="Remove ' + esc(n) + '">×</button></span>').join("") + "</div>" +
           '<input class="tm-in tm-q" data-i="' + i + '" data-k="q" value="' + esc(t.q || "") + '" placeholder="Add people: type a name" aria-label="Find people" />' +
           (q || !t.members.length ? '<div class="tm-picks">' + (pick.length ? pick.map((m) => '<button type="button" data-i="' + i + '" data-add="' + esc(m.id) + '">+ ' + esc(m.name || m.email) + ((o) => (o ? " <em>· in " + esc(o.name) + "</em>" : ""))(edit.find((o, j) => j !== i && o.members.includes(String(m.id)))) + "</button>").join("") : '<span class="ip-meta">' + (all.length ? "No one else matches" : "The ClickUp member list isn't loaded yet - open the Dashboard once, then come back.") + "</span>") + "</div>" : "") +
+          '<div class="ip-meta" title="What\'s Next gives a new task to the person picked here for its department, for this team\'s projects. A team without projects (such as Global) helps out where a team has nobody.">Who does:</div><div class="tm-roles">' + PcmFair.ROLES.map((r) => { const cur = String(t.roles[r] || ""), ids = [...new Set(t.members.concat(((eff().teams.find((x) => x.id === t.id)) || { members: [] }).members, cur || []).map(String))].filter((u) => !t.out.includes(u)); return '<label class="tm-role"><span class="ip-meta">' + r + '</span><select class="tm-in" data-i="' + i + '" data-role="' + r + '"><option value="">nobody</option>' + ids.map((u) => '<option value="' + esc(u) + '"' + (u === cur ? " selected" : "") + ">" + esc(nameOf(u)) + "</option>").join("") + "</select></label>"; }).join("") + "</div>" +
+          ((l) => (!l.length ? "" : '<div class="ip-meta" title="Shown on their card and in the lists. New tasks still go to the person picked above.">Everyone else, the role to show:</div><div class="tm-roles fill">' + l.map((u) => '<label class="tm-role"><span class="ip-meta">' + esc(nameOf(u)) + '</span><select class="tm-in" data-i="' + i + '" data-role="@' + esc(u) + '"><option value="">not set</option>' + PcmFair.ROLES.concat("Strategist").map((r) => "<option" + (t.roles["@" + u] === r ? " selected" : "") + ">" + r + "</option>").join("") + "</select></label>").join("") + "</div>"))([...new Set(t.members.concat(((eff().teams.find((x) => x.id === t.id)) || { members: [] }).members).map(String))].filter((u) => !t.out.map(String).includes(u) && !PcmFair.ROLES.some((r) => String(t.roles[r] || "") === u))) +
           '<div class="tm-chips tm-pjs"><span class="ip-meta">Projects:</span>' + t.projects.map((p) => '<span class="tm-chip pj">' + (pausedProject(p, pausedAll, data) ? '<span title="Paused for everyone in Admin › Clients, so it isn\'t shown in Teams. Resume it there and it is back on this team.">⏸ </span>' : "") + esc(p) + '<button type="button" data-i="' + i + '" data-rmj="' + esc(p) + '" aria-label="Remove ' + esc(p) + '">×</button></span>').join("") +
           '<input class="tm-in tm-pin" data-i="' + i + '" data-k="pq" value="' + esc(t.pq || "") + '" placeholder="+ project, Enter" aria-label="Add a project" /></div>' +
           "</div>";
       }).join("") +
-      (paste != null ? '<div class="tm-paste"><b>Paste a list</b><span class="ip-meta">One line per team, e.g. <code>Team A: Ann Lee, Bo Park</code> and <code>Projects A: Acme, Zed Heating</code> - or a table copied from a sheet with those headings. It replaces the teams above.</span><textarea class="tm-in" data-k="paste" rows="7" placeholder="Team A: Ann Lee, Bo Park\nTeam B: Cy Dahl\nProjects A: Acme, Zed Heating">' + esc(paste) + '</textarea><div class="tm-eb"><span class="sp"></span><button type="button" class="ip-btn" data-pastex>Close</button><button type="button" class="ip-btn pri" data-pastego>Use this list</button></div></div>' : "") +
+      (paste != null ? '<div class="tm-paste"><b>Paste a list</b><span class="ip-meta">One line per team, e.g. <code>Team A: Ann Lee, Bo Park</code> and <code>Projects A: Acme, Zed Heating</code> - or a table copied from a sheet with those headings. It replaces the teams above. <code>Roles A: On-Page = Ann Lee, Content = Bo Park</code> says who does which work; only Roles lines keep the teams as they are. A role named twice: the first person gets its tasks, the next one only shows it.</span><textarea class="tm-in" data-k="paste" rows="7" placeholder="Team A: Ann Lee, Bo Park\nTeam B: Cy Dahl\nProjects A: Acme, Zed Heating">' + esc(paste) + '</textarea><div class="tm-eb"><span class="sp"></span><button type="button" class="ip-btn" data-pastex>Close</button><button type="button" class="ip-btn pri" data-pastego>Use this list</button></div></div>' : "") +
       '<div class="tm-eb"><button type="button" class="ip-btn" data-addteam>+ Add a team</button><button type="button" class="ip-btn" data-pasteopen>📋 Paste a list</button><span class="sp"></span><span class="ip-meta">' + esc(saveMsg) + '</span><button type="button" class="ip-btn" data-cancel>Cancel</button><button type="button" class="ip-btn pri" data-save>Save teams</button></div></div>';
   }
 
@@ -1636,6 +1651,7 @@
   }
   function wire() {
     host.addEventListener("change", (e) => {
+      if (edit && e.target.dataset && e.target.dataset.role) { const t = edit[Number(e.target.dataset.i)]; if (e.target.value) t.roles[e.target.dataset.role] = e.target.value; else delete t.roles[e.target.dataset.role]; return paint(); }
       if (e.target.matches && e.target.matches("select[data-every]")) { every = e.target.value; localStorage.setItem("teamsEvery", every); triedAt = 0; return tick(); }
       if (e.target.dataset && "tkc" in e.target.dataset) { tkC = e.target.value; return paint(); }
       if (e.target.dataset && "tkp" in e.target.dataset) { tkP = e.target.value; return paint(); }
@@ -1741,7 +1757,7 @@
       if (d.metric) { tfOpt.metric = d.metric; localStorage.setItem("teamsTraffic", JSON.stringify(tfOpt)); return paint(); }
       if (d.jump) return jumpTo(d.jump);
       if ("warnx" in d) { warnMsg = ""; return paint(); }
-      if ("edit" in d) { edit = JSON.parse(JSON.stringify(teams)).map(norm); settle(edit); if (!edit.length) edit.push(newTeam(0)); saveMsg = ""; return paint(); }
+      if ("edit" in d) { edit = JSON.parse(JSON.stringify(teams)).map(norm); settle(edit); if (!edit.length) edit.push(newTeam(0)); saveMsg = ""; moveMsg = ""; return paint(); }
       if (!edit) return;
       if ("addteam" in d) { edit.push(newTeam(edit.length)); return paint(); }
       if (d.del != null) { if (confirm("Remove " + (edit[d.del].name || "this team") + "?")) edit.splice(Number(d.del), 1); return paint(); }
@@ -1754,19 +1770,24 @@
       if ("pastego" in d) {
         const got = parseTeamList(paste);
         if (!got.length) { saveMsg = "Nothing to use - write lines like Team A: Ann, Bo"; return paint(); }
-        edit = got.map((g, n) => norm({ ...newTeam(n), name: g.name, pending: g.names, projects: g.projects }));
+        const bad = [], ids = (o) => Object.fromEntries(Object.entries(o || {}).map(([r, w]) => { const also = r[0] === "@", n = also ? r.slice(1) : w, u = resolveName(n, roster()); if (!u) bad.push(n); return !u ? [r, ""] : also ? ["@" + u, w] : [r, u]; }).filter((x) => x[1]));
+        if (got[0].only) {
+          for (const g of got) { const t = edit.find((x) => key(x.name) === key(g.name)) || edit.find((x) => key(x.name).endsWith(key(g.name))); if (t) t.roles = { ...t.roles, ...ids(g.roles) }; else bad.push("team " + g.name); }
+          paste = null; saveMsg = (bad.length ? "Not found: " + bad.join(", ") + " - pick them, then" : "Roles filled in -") + " press Save teams"; return paint();
+        }
+        edit = got.map((g, n) => norm({ ...newTeam(n), name: g.name, pending: g.names, projects: g.projects, roles: ids(g.roles) }));
         settle(edit); paste = null;
         const miss = edit.reduce((a, t) => a + t.pending.length, 0);
         saveMsg = miss ? miss + " name" + (miss === 1 ? "" : "s") + " not matched (amber) - pick them, then Save" : "All names matched - press Save teams";
         return paint();
       }
-      if (d.rm) { edit[i].members = edit[i].members.filter((u) => u !== d.rm); return paint(); }
+      if (d.rm) { edit[i].members = edit[i].members.filter((u) => u !== d.rm); for (const r in edit[i].roles) if (String(edit[i].roles[r]) === d.rm || r === "@" + d.rm) delete edit[i].roles[r]; return paint(); }
       if ("cancel" in d) { edit = null; return paint(); }
       if ("save" in d) {
         saveMsg = hubAdmin ? "Saving to the team hub…" : "Saving…"; paint();
         const r = await persistTeams(edit.map(cleanTeam));
         if (r !== true) { saveMsg = r; paint(); return; }
-        edit = null; saveMsg = "";
+        edit = null; saveMsg = ""; if (!hubKeepsRoles) moveMsg = "Teams saved. Who does which work stays in this browser until the team hub script is updated.";
         return fetchData(false);
       }
     });
@@ -1906,6 +1927,9 @@
   #insTeamView .tm-chip.warn { background: rgba(217,119,6,.16); color: var(--amber); }
   #insTeamView .tm-chip.pj { background: rgba(99,102,241,.1); }
   #insTeamView .tm-pjs { align-items: center; }
+  #insTeamView .tm-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px 12px; }
+  #insTeamView .tm-roles.fill { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  #insTeamView .tm-role { display: grid; gap: 4px; margin: 0; } #insTeamView .tm-role select { width: 100%; margin: 0; }
   #insTeamView .tm-pin { width: 150px; font-size: 12px; padding: 3px 8px; }
   #insTeamView .tm-paste { border: 1px dashed var(--border); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; }
   #insTeamView .tm-paste textarea { width: 100%; box-sizing: border-box; font: 12px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
@@ -1966,12 +1990,14 @@
   #insTeamView .td-sec details[open] > summary::before { content: "▾"; }
   #insTeamView .td-n { font-size: 11px; font-weight: 700; background: var(--bg2, rgba(0,0,0,.06)); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
   #insTeamView .td-list { border: 1px solid var(--border); border-radius: 10px; margin-top: 6px; max-height: 420px; overflow: auto; }
-  #insTeamView .td-sec { scroll-margin-top: 130px; }
+  #insTeamView .td-sec { scroll-margin-top: 130px; } #insTeamView #td-personpanel, #insTeamView .pc { scroll-margin-top: calc(var(--st-toph, 0px) + 120px); } /* below the sticky bars, with the person's row still in view */
   #insTeamView .td-fh { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--tc) 6%, var(--card)); } #insTeamView .td-fh:first-child { border-top: 0; } #insTeamView .td-fh b { font-weight: 600; font-size: 13px; }
   #insTeamView .td-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 1px; padding: 7px 12px; border-top: 1px solid var(--border); align-items: baseline; }
   #insTeamView .td-row:first-child { border-top: 0; }
   #insTeamView .td-rolist { padding: 0 10px; }
   #insTeamView .td-rolist .cu-task:last-child { border-bottom: 0; }
+  /* view only: one short number, so the Time heading sits over it */
+  #insTeamView .td-rolist .cu-task .estpairs { width: 60px !important; min-width: 60px !important; } #insTeamView .pcs-sorthead:has(+ .td-rolist) { margin: 10px 0 4px; border-bottom: 0; } #insTeamView .pcs-sorthead:has(+ .td-rolist) .pcs-grip[data-col="time"] { display: none; }
   /* narrow window: the name keeps room and wraps under itself instead of shrinking to a few letters */
   #insTeamView .td-rolist .nmwrap { flex-wrap: wrap; row-gap: 4px; }
   #insTeamView .td-rolist .nmwrap .nm { flex: 1 1 180px; min-width: 180px; }
@@ -2235,7 +2261,7 @@
   /* One set of columns per card, as wide as its longest number, so the time can't leave the card and only the name gives way. */
   #insTeamView .side .tm-dz { gap: 0; } #insTeamView .side .tm-people { gap: 0; padding: 0; border: 0; margin-top: -8px; }
   #insTeamView .side .tm-p { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 2px 11px; padding: 10px 0; border-radius: 0; } #insTeamView .side .tm-p + .tm-p { box-shadow: 0 -1px 0 color-mix(in srgb, var(--border) 65%, transparent); } #insTeamView .side .tm-p:hover { background: color-mix(in srgb, var(--tc) 7%, transparent); }
-  #insTeamView .side .tm-p > .tm-av { grid-area: 1 / 1 / 4 / 2; width: 34px; height: 34px; font-size: 12px; } #insTeamView .side .tm-p > .tm-pn { grid-area: 1 / 2; font-size: 13px; font-weight: 600; } #insTeamView .side .tm-p > .tm-lf { grid-area: 1 / 3 / 3 / 4; } #insTeamView .side .tm-p > small { grid-area: 2 / 2; margin: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #insTeamView .side .tm-p > .tm-bar { grid-area: 3 / 2 / 4 / -1; height: 4px; margin-top: 5px; }
+  #insTeamView .side .tm-p > .tm-av { grid-area: 1 / 1 / 4 / 2; width: 34px; height: 34px; font-size: 12px; } #insTeamView .side .tm-p > .tm-pn { grid-area: 1 / 2; font-size: 13px; font-weight: 600; } #insTeamView .side .tm-p > .tm-lf { grid-area: 1 / 3 / 3 / 4; } #insTeamView .side .tm-p > small { grid-area: 2 / 2; margin: 0; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; column-gap: 8px; } #insTeamView .tm-p .rl { color: var(--text); } #insTeamView .side .tm-p > .tm-bar { grid-area: 3 / 2 / 4 / -1; height: 4px; margin-top: 5px; }
   #insTeamView button.tm-lf { all: unset; box-sizing: border-box; cursor: pointer; font-size: 12px; font-weight: 700; white-space: nowrap; padding: 2px 8px; border-radius: 99px; color: var(--text); background: color-mix(in srgb, var(--muted) 14%, transparent); } #insTeamView button.tm-lf.ok { color: var(--green); background: none; font-size: 14px; } #insTeamView button.tm-lf.bad { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); } #insTeamView button.tm-lf:focus-visible { outline: 2px solid var(--tc); }
   #insTeamView .side .tm-exth { margin-top: 4px; padding: 9px 6px 5px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; } #insTeamView .side .tm-exth .tm-faces { float: right; padding-left: 6px; } #insTeamView .side .tm-exth .tm-av { width: 22px; height: 22px; font-size: 9px; }
   /* one line per number: name, figure, what it is out of - the same columns down the card */
@@ -2272,7 +2298,7 @@
   #insTeamView .td-tab tbody .td-under > td { padding: 0; white-space: normal; text-align: left; } #insTeamView .tm-all .td-tw { container-type: inline-size; } #insTeamView .tm-all .td-tab tbody tr.td-under.td-under td { background: color-mix(in srgb, var(--tc) 5%, var(--card)); }
   #insTeamView .pc { padding: 14px 10px 6px; font-weight: 400; } #insTeamView .td-under .td-projpanel { padding: 0; margin: 0; } #insTeamView .pc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
   #insTeamView .pc-ring { display: grid; place-items: center; width: 76px; height: 76px; flex: none; border-radius: 50%; background: radial-gradient(closest-side, var(--card) 86%, transparent 87%), conic-gradient(var(--tc) calc(var(--p) * 1%), color-mix(in srgb, var(--muted) 22%, transparent) 0); } #insTeamView .pc-ring .tm-av { width: 60px; height: 60px; font-size: 19px; margin: 0; background: var(--tc); color: #fff; }
-  #insTeamView .pc-who { flex: 1; min-width: 180px; display: grid; gap: 3px; justify-items: start; } #insTeamView .pc-who b { font-size: 18px; } #insTeamView .pc-who span { font-size: 12.5px; color: var(--muted); } #insTeamView .pc-who em { font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 99px; color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); } #insTeamView .pc-who em.bad { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); } #insTeamView .pc-who em.left { color: var(--text); background: color-mix(in srgb, #3b82f6 16%, transparent); } #insTeamView .pc-act { display: flex; gap: 8px; align-self: flex-start; }
+  #insTeamView .pc-who { flex: 1; min-width: 180px; display: grid; gap: 7px; } #insTeamView .pc-nm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; } #insTeamView .pc-nm > .pc-tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border: 1px solid var(--border); border-radius: 99px; background: var(--card); color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap; } #insTeamView .pc-tag.tm i { width: 8px; height: 8px; border-radius: 50%; background: var(--tc); } #insTeamView .pc-who b { font-size: 18px; } #insTeamView .pc-who span { font-size: 12.5px; color: var(--muted); } #insTeamView .pc-who em { font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 99px; color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); } #insTeamView .pc-who em.bad { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); } #insTeamView .pc-who em.left { color: var(--text); background: color-mix(in srgb, #3b82f6 16%, transparent); } #insTeamView .pc-act { display: flex; gap: 8px; align-self: flex-start; }
   #insTeamView .pc-st:disabled { cursor: default; } #insTeamView .pc-st:not(:disabled):hover, #insTeamView .pc-st.on { border-color: var(--tc, var(--indigo)); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
   #insTeamView .td-go { font: inherit; color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 5px; margin: -3px -5px; border-radius: 6px; } #insTeamView .td-go:hover { background: color-mix(in srgb, var(--tc, var(--indigo)) 14%, transparent); }
   #insTeamView .pc-time { border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 12px 14px; margin: 0 0 14px; } #insTeamView .pc-th { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; } #insTeamView .pc-th > b { font-size: 15px; } #insTeamView .pc-th .sp { flex: 1; }
@@ -2280,7 +2306,7 @@
   #insTeamView .pc-tr { display: grid; grid-template-columns: minmax(130px, auto) minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 4px 0; font-size: 13px; } #insTeamView .pc-tr a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #insTeamView .pc-tw { color: var(--muted); font-size: 12px; } #insTeamView .pc-tr.long b { color: var(--red); }
   #insTeamView .pc-tl { display: grid; gap: 3px; margin-top: 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--red) 45%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--red) 7%, var(--card)); font-size: 13px; } #insTeamView .pc-tl > b { color: var(--red); }
   @media (max-width: 560px) { #insTeamView .pc-tr { grid-template-columns: 1fr auto; } #insTeamView .pc-tr .pc-tw { grid-column: 1 / -1; } }
-  #insTeamView .pc-sts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; } #insTeamView .pc-st { font: inherit; color: inherit; text-align: left; cursor: pointer; display: grid; gap: 3px; align-content: start; padding: 10px 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); } #insTeamView .pc-st span, #insTeamView .pc-st small { font-size: 12px; color: var(--muted); } #insTeamView .pc-st b { font-size: 20px; line-height: 1.2; }
+  #insTeamView .pc-sts { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin: 14px 0; } #insTeamView .pc-st { font: inherit; color: inherit; text-align: left; cursor: pointer; display: grid; gap: 3px; align-content: start; padding: 10px 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); } #insTeamView .pc-st span, #insTeamView .pc-st small { font-size: 12px; color: var(--muted); } #insTeamView .pc-st b { font-size: 20px; line-height: 1.2; }
   #insTeamView .pc-m { display: block; height: 6px; border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--muted) 18%, transparent); } #insTeamView .pc-m > i { display: block; height: 100%; border-radius: 99px; background: var(--tc); } #insTeamView .pc-m > i.ok { background: var(--green); } #insTeamView .pc-m > i.dl { background: var(--amber, #d97706); } #insTeamView .pc-m > i.late { background: var(--red); }
   #insTeamView .pc-cs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0 0 14px; } #insTeamView button.pc-c { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 8px 12px 9px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font-size: 12.5px; } #insTeamView .pc-c span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #insTeamView .pc-c .pc-m { grid-column: 1 / -1; height: 4px; } #insTeamView button.pc-c:hover:not(:disabled) { border-color: var(--tc); box-shadow: 0 3px 10px rgba(0,0,0,.08); } #insTeamView button.pc-c:disabled { cursor: default; } #insTeamView button.pc-c:focus-visible, #insTeamView .pc-tabs button:focus-visible { outline: 2px solid var(--tc); outline-offset: 1px; }
   #insTeamView .pc-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; } #insTeamView .pc-tabs button { all: unset; box-sizing: border-box; cursor: pointer; padding: 5px 13px; border: 1px solid var(--border); border-radius: 99px; background: var(--card); color: var(--text); font-size: 12.5px; } #insTeamView .pc-tabs button:hover { border-color: var(--tc); } #insTeamView .pc-tabs button.on { border-color: var(--tc); background: color-mix(in srgb, var(--tc) 18%, var(--card)); font-weight: 600; } #insTeamView .pc-tabs .k-late b { color: var(--red); }

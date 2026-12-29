@@ -20,7 +20,7 @@
   // Your own data worth looking back at. Settings, colours and the like stay out: Ctrl+Z covers
   // them, and a setting can hold a key.
   const LOCAL = { taskNotes: "My notes", clientNotes: "Client notes", reminders: "Reminder", localTasks: "Draft task" };
-  const keep = (e) => !!e && Array.isArray(e.ops) && e.ops.length > 0 && (e.kind === "cu" || e.ops.every((o) => o.key in LOCAL));
+  const keep = (e) => !!e && Array.isArray(e.ops) && e.ops.length > 0 && (e.kind === "cu" || e.kind === "slack" || e.ops.every((o) => o.key in LOCAL));
   async function put(e) {
     if (!keep(e)) return;
     await run("readwrite", (s) => s.put({ ...e, tasks: [...new Set(e.ops.flatMap((o) => [o.taskId, o.toId, ...(o.key === "taskNotes" ? Object.keys(o.sub || {}) : [])]).filter(Boolean).map(String))] }));
@@ -61,12 +61,15 @@
     return out.join("\n");
   }
   const DID = { start: "Timer started", stop: "Timer stopped", complete: "Completed" };
+  const slackText = (it, open) => (open ? "Open" : "Done / answered") + "\n" + (it.whoName || "Someone") + (it.kind === "dm" ? " (DM)" : it.channel ? " in #" + it.channel : "") + "\n" + (it.text || "");
+  const slackOpen = (it) => !it.doneAt && !it.answeredAt;
   // One change -> { before, after (undefined when not known) } as texts; now(v) -> the same for how it is now.
   function texts(op) {
     if (op.t === "made") return { before: op.name + "\n" + (op.client ? op.client + "\n" : "") + (op.dueDateMs ? "Due " + day(op.dueDateMs) : "Created with no due date, so it isn't in Today, This week or any other dated list until you give it one."), after: undefined, now: () => "" };
-    if (op.t === "did") return { before: op.name + (op.ms ? "\nTracked " + dur(op.ms) + " this time" : ""), after: undefined, now: () => "" };
+    if (op.t === "slack") return { before: slackText(op.item, slackOpen(op.item)), after: undefined, now: (v) => slackText(op.item, v.open) };
+    if (op.t === "did" && !op.before) return { before: op.name + (op.ms ? "\nTracked " + dur(op.ms) + " this time" : ""), after: undefined, now: () => "" };
     if (op.t === "desc") return { before: op.before || "", after: op.after, now: (v) => v.text || "" };
-    if (op.t === "fields") {
+    if (op.t === "fields" || op.t === "did") {
       const line = (v) => (v ? op.fields.filter((f) => FIELD[f] && NEED[f] in v).map((f) => FIELD[f][0] + ": " + FIELD[f][1](v)).join("\n") : undefined);
       return { before: line(op.before), after: line(op.after), now: line };
     }
@@ -76,12 +79,13 @@
     if (op.mode === "item") return { before: words((op.items || []).map((x) => x.old)), after: undefined, now: (v) => words((op.items || []).map((x) => (Array.isArray(v.val) ? v.val : []).find((y) => y && String(y.id) === String(x.id)))) };
     return { before: words(op.old), after: undefined, now: (v) => words(v.val) };
   }
-  const kindOf = (op) => (op.t === "made" || op.t === "did" ? op.t : op.t === "desc" ? "desc" : op.t === "time" ? "time" : op.t ? "field" : "own");
-  const ICON = { made: "➕", did: "▶", desc: "📝", field: "🗓", time: "⏱", own: "🗒" };
-  const taskOf = (op) => (op.t === "person" ? op.task : op.name) || "";
+  const kindOf = (op) => (op.t === "made" || op.t === "did" ? op.t : op.t === "desc" ? "desc" : op.t === "slack" ? "slack" : op.t === "time" ? "time" : op.t ? "field" : "own");
+  const ICON = { made: "➕", did: "▶", desc: "📝", field: "🗓", time: "⏱", slack: "💬", own: "🗒" };
+  const taskOf = (op) => (op.t === "person" ? op.task : op.t === "slack" ? (op.item.whoName || "Someone") + ": " + String(op.item.text || "").replace(/\s+/g, " ").slice(0, 90) : op.name) || "";
   function title(e, op) {
     if (op.t === "made") return "Task created" + (op.dueDateMs ? "" : " (no due date)");
     if (op.t === "did") return DID[op.what] + (op.what === "stop" && op.ms ? " · " + dur(op.ms) : "");
+    if (op.t === "slack") return slackOpen(op.item) ? "Slack message marked done" : "Slack message back to open";
     if (op.t === "desc") return "Description changed";
     if (op.t === "person") return (op.added ? "Added " : "Took off ") + op.name;
     if (op.t === "time") return { add: "Time added", change: "Tracked time changed", remove: "Tracked time removed", move: "Tracked time moved" }[op.act] || "Tracked time";
@@ -138,7 +142,7 @@
   .ph-t em { color: var(--muted); }
   .ph-a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .ph-box .ph-b { margin: 0; padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
-  .ph-box .ph-b.go { background: var(--indigo, #6366f1); border-color: var(--indigo, #6366f1); color: #fff; }
+  .ph-box .ph-b.go { background: var(--indigo, #6366f1); border-color: var(--indigo, #6366f1); color: var(--on-accent, #fff); }
   .ph-box .ph-b:disabled { opacity: .5; cursor: default; }
   .ph-ok { color: var(--green, #16a34a); font-weight: 600; } .ph-err { color: var(--red, #dc2626); font-weight: 600; }
   .ph-none { max-width: 460px; display: flex; flex-direction: column; gap: 10px; line-height: 1.55; } .ph-none ul { margin: 0; padding-left: 18px; }
@@ -156,7 +160,7 @@
     card.setAttribute("role", "dialog"); card.setAttribute("aria-modal", "true"); card.setAttribute("aria-label", "History of your changes");
     const q = el("input"); q.type = "search"; q.placeholder = "Search"; q.setAttribute("aria-label", "Search your changes");
     const k = el("select"); k.setAttribute("aria-label", "Kind of change");
-    for (const [v, t] of [["", "Everything"], ["made", "Tasks you created"], ["desc", "Descriptions"], ["field", "Dates, status, people"], ["time", "Tracked time"], ["did", "Started, stopped, completed"], ["own", "Notes, reminders, drafts"]]) { const x = el("option", "", t); x.value = v; k.appendChild(x); }
+    for (const [v, t] of [["", "Everything"], ["made", "Tasks you created"], ["desc", "Descriptions"], ["field", "Dates, status, people"], ["time", "Tracked time"], ["did", "Started, stopped, completed"], ["slack", "Slack messages marked done"], ["own", "Notes, reminders, drafts"]]) { const x = el("option", "", t); x.value = v; k.appendChild(x); }
     const shut = () => { close(); try { if (from) from.focus(); } catch (e) {} };
     const x = btn("ph-b", "✕", shut); x.title = "Close (Esc)"; x.setAttribute("aria-label", "Close");
     h.append(el("h3", "", o.taskId ? "🕘 History · " + (o.name || "task") : "🕘 History of your changes"), q, k, x);
@@ -182,7 +186,7 @@
         if (rows.length) { list.appendChild(el("div", "ph-e", "Nothing matches.")); return; }
         list.appendChild(el("div", "ph-e", o.taskId ? "Nothing done on this task from the extension yet." : "Nothing here yet."));
         const w = el("div", "ph-none"), ul = el("ul");
-        for (const t of ["Starting, stopping and completing a task", "Changes to a description, date, estimate, status, priority, people or tracked time", "Notes, reminders, drafts and tasks you create"]) ul.appendChild(el("li", "", t));
+        for (const t of ["Starting, stopping and completing a task", "Changes to a description, date, estimate, status, priority, people or tracked time", "Slack messages you mark done", "Notes, reminders, drafts and tasks you create"]) ul.appendChild(el("li", "", t));
         w.append(el("h4", "", "What shows up here"), ul, el("div", "ph-w", "Only what you do in the extension, on this computer, from now on. Changes made in ClickUp itself aren't listed. Kept for " + DAYS + " days."));
         if (!o.taskId && window.PcmSearch && window.PcmSearch.goGuide) { const a = el("div", "ph-a"); a.append(el("span", "", "Looking for tasks you finished?"), btn("ph-b", "Recently completed", () => { close(); window.PcmSearch.goGuide("donehistory"); })); w.appendChild(a); }
         pane.appendChild(w); return;
@@ -211,7 +215,7 @@
       const t = texts(r.op), W = window.PcmWnSync && window.PcmWnSync.diffWords;
       pane.textContent = "";
       pane.append(el("h4", "", title(r.e, r.op)), el("div", "ph-w", (taskOf(r.op) ? taskOf(r.op) + " · " : "") + day(r.e.at) + ", " + clock(r.e.at)));
-      if (r.op.t === "made" || r.op.t === "did") { // nothing to put back: where it is
+      if (r.op.t === "made" || (r.op.t === "did" && !r.op.before)) { // nothing to put back: where it is
         const a = el("div", "ph-a"); a.appendChild(btn("ph-b go", "Open in ClickUp ↗", () => window.open(r.op.url, "_blank", "noopener")));
         pane.append(side("n", "The task", [{ t: t.before }]), a); return;
       }

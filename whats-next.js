@@ -415,6 +415,12 @@
     }
     return out;
   }
+  // Whose work a row is, by the client's team and its roles (Insights › Teams › Edit teams). t.share = { cats: its departments,
+  // me: my own one, who?, team? }; two departments = one row with both people. role(department) -> a name, or "".
+  function shareWho(t, role) {
+    const who = t.share.cats.map((d) => [d, t.share.me.includes(d) ? t.asg : role(d)]);
+    t.asg = [...new Set(who.map((x) => x[1]).filter(Boolean))].join(", "); t.share.who = who;
+  }
   // The What's Next tabs' own chip options (the hub also matches each value to the tab's chip spelling).
   const DEPTS = [["Technical", "Technical"], ["On-Page", "On-Page"], ["Off-Page", "Off-Page & Local"], ["Content", "Content"], ["Design", "Design"], ["all", "All departments"]];
   const deptHint = (n, to) => "From a strategy or roadmap file, only the " + n + " items are taken. From an audit, every finding is taken and goes under " + (to || n) + ".";
@@ -546,7 +552,7 @@
       (f.added && !noNext ? '<span class="wn-okn">' + (orig ? "Next: send " + (one ? "it" : "them") + " to ClickUp from the sheet when ready." : "Next: copy " + (one ? "that row" : "those rows") + " into the original at the same week.") + "</span>" : "") +
       (bad.length ? '<span class="wn-okn wn-warn">Not one of the tab\u2019s choices, so left as typed: ' + E(bad.slice(0, 6).map((u) => u.column + " \u201c" + u.value + "\u201d (" + String(u.task).slice(0, 40) + ")").join("; ")) + (bad.length > 6 ? " and " + (bad.length - 6) + " more" : "") + ".</span>" : "") + (f.note ? '<span class="wn-okn">' + E(f.note) + "</span>" : "") + "</span>";
   }
-  const api = { rowList, doneCard, factsFor, roadFacts, taskDesc, rowGaps, leftMatch, leftParts, leftIn, leftOnce, leftKpi, HEADER, clean, fromHtml, fromStrategy, fromTable, xlsxSheet, estimate, taskType, weeks, weekLabel, monday, ymd, toCsv, clientOk, buildTasks, taskDesc, WORK_FILE, cnorm, parseClientSheet, matchClient, fillRow, checkJob, catOf, CATEGORIES: WS.LISTS.cat, weekOf, moveTo, closeGaps, dragTo, parseOrig, sortByWeek, dropTasks, dupTasks, blankTask, pickTab, trackTab, isWn, tabScore, withGid, gidOf, replaceIn, srcOf };
+  const api = { shareWho, rowList, doneCard, factsFor, roadFacts, taskDesc, rowGaps, leftMatch, leftParts, leftIn, leftOnce, leftKpi, HEADER, clean, fromHtml, fromStrategy, fromTable, xlsxSheet, estimate, taskType, weeks, weekLabel, monday, ymd, toCsv, clientOk, buildTasks, taskDesc, WORK_FILE, cnorm, parseClientSheet, matchClient, fillRow, checkJob, catOf, CATEGORIES: WS.LISTS.cat, weekOf, moveTo, closeGaps, dragTo, parseOrig, sortByWeek, dropTasks, dupTasks, blankTask, pickTab, trackTab, isWn, tabScore, withGid, gidOf, replaceIn, srcOf };
   if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
 
   // ================= The What's Next page (options › What's Next) =================
@@ -613,7 +619,7 @@
 
   let force = false, lastUndo = ""; // force = fill without asking about empty fields (wnPrefs.force)
   let wcfg = {}; // wnCfg, kept in step for the review cards (per-client staging links)
-  let root = null, built = false, names = [], clients = [], jobs = {}, pending = "", first = monday(new Date()), groups = [];
+  let root = null, built = false, names = [], people = {}, clients = [], jobs = {}, pending = "", first = monday(new Date()), groups = [];
   const sel = {}, tabCache = {}, undo = {}, jobOpen = {};
   const $ = (s) => root.querySelector(s);
   // One or more people on a task, written "Ann Lee, Bo Ray" as the sheet's Assignee chips are.
@@ -624,6 +630,13 @@
     d.querySelector(".wn-aadd").onchange = (e) => { if (e.target.value) set(i, now.concat(e.target.value).join(", ")); };
     d.querySelectorAll(".wn-arm").forEach((b) => { b.onclick = () => set(i, now.filter((n) => n !== b.dataset.n).join(", ")); });
   });
+  // The client's team and who does each department there, as names.
+  async function rolesFor(client) {
+    const g = await chrome.storage.local.get(["teamsShared", "pcmTeams", "teamListNames"]).catch(() => ({})), own = (g.pcmTeams && g.pcmTeams.teams) || [], hub = (g.teamsShared && g.teamsShared.teams) || [];
+    const has = (p) => [String(p).split("=")[0].trim(), String(p).split("=").pop().trim()].concat((g.teamListNames || {})[p] || []).some((x) => window.PcmTeamsCalc.nameMatch(x, client));
+    const F = PcmFair.roleFinder(PcmFair.withRoles(hub.length ? hub : own, own), has);
+    return { team: F.team, who: (d) => people[F.who(d)] || "" };
+  }
   const optsAsg = (selv) => '<option value="">(nobody)</option>' + names.map((n) => '<option value="' + esc(n) + '"' + (n === selv ? " selected" : "") + ">" + esc(n) + "</option>").join("");
   const findClient = (name) => clients.find((c) => c.key === cnorm(name)) || null;
 
@@ -905,12 +918,13 @@
       '</div><button type="button" class="primary wn-minesave">Save</button> <button type="button" class="wn-minex">Cancel</button> <span class="hint wn-minemsg" role="status"></span></div>';
   }
   // ---- 🔎 Left in files: the client's strategy, roadmap, audit and KPI files against its What's Next tab and ClickUp ----
-  // storage wnLeft { [client key]: { at, dept, cu, srcs: [{ label, note, n, there, like, left, err }], items: [{ f, src, st, like }], link } }; wnLeftHide { [key]: [title] } = not needed.
-  let leftAll = {}, leftHide = {}, leftOpen = "", leftBusy = {}, leftMsg = {}, leftRun = false, leftAdd = "", leftDept = {}; // leftAdd: the client whose picked tasks are being put in the review
+  // storage wnLeft { [client key]: { at, dept, cu, srcs: [{ label, note, n, there, like, left, err }], items: [{ f, src, st, like }], link } }; wnLeftHide { [key]: [title] } = not needed;
+  // wnLeftOk { [key]: { title: when } } = ticked off by me as already done.
+  let leftAll = {}, leftHide = {}, leftOk = {}, leftFile = new Map(), leftOpen = "", leftBusy = {}, leftMsg = {}, leftRun = false, leftAdd = "", leftDept = {}; // leftAdd: the client whose picked tasks are being put in the review
   const LEFT_TAB = /strateg|road ?map|audit|finding|action plan/i;
   const planDept = (cat) => (cat === "Developer" ? "Technical" : DEPTS.some((d) => d[0] === cat) ? cat : deptNow());
   const leftView = (key) => leftDept[key] || (leftAll[key] || {}).dept || "Technical";
-  const leftItems = (key) => { const l = leftAll[key], hid = new Set(leftHide[key] || []); return l ? l.items.map((x, i) => ({ ...x, i })).filter((x) => !hid.has(leftFlat(x.f.title))) : []; };
+  const leftItems = (key) => { const l = leftAll[key], hid = new Set((leftHide[key] || []).concat(Object.keys(leftOk[key] || {}))); return l ? l.items.map((x, i) => ({ ...x, i })).filter((x) => !hid.has(leftFlat(x.f.title))) : []; };
   // Every row of the tab and the client's ClickUp list (closed tasks too).
   async function leftHave(url, say2) {
     const W = window.PcmWnSync;
@@ -938,7 +952,7 @@
         const label = d.label + ": " + (d.title || "sent in Slack"), more = { url: d.url, when: d.at, by: d.byName || "" };
         if (d.kind === "kpi") { const k = d.text && T.parseKpi(d.text) ? Object.keys(KPI_DEPT).filter((x) => x !== "all").flatMap((x) => leftKpi(T, d.text, x, new Date()).map((f) => ({ ...f, cat: x, cats: [x] }))) : null; if (k) take(label, k, { ...more, kpi: true }); else bad(label, d.err || "no targets table could be read in it", more); continue; }
         if (/<div class="(?:brief|finding)/.test(d.text || "")) { take(label, fromHtml(d.text, "all"), more); continue; }
-        if (/^(sheet|file):/.test(d.id || "")) { say2("Reading " + d.label.toLowerCase() + "…"); books.add(d.id.split(":")[1]); const r = await send({ type: "WN_FILE", link: d.url }); if (r && r.ok) await read(label, [], [r], more); else bad(label, (r && r.error) || "no answer", more); continue; }
+        if (/^(sheet|file):/.test(d.id || "")) { say2("Reading " + d.label.toLowerCase() + "…"); books.add(d.id.split(":")[1]); const r = await send({ type: "WN_FILE", link: d.url }); if (r && r.ok) await read(label, [], [r], { ...more, tab: r.tab || "" }); else bad(label, (r && r.error) || "no answer", more); continue; }
         bad(label, d.err || "it has no task list the extension can read (plain text, a picture or a video), so check this one yourself", more);
       }
       say2("Looking for strategy tabs in the workbook…");
@@ -953,7 +967,7 @@
         await read("Workbook tab: " + got, [], [r], { url });
       }
       if (link) { say2("Reading the link you added…"); const r = await send({ type: "WN_FILE", link }); if (r && r.ok) await read("Your link: " + (r.name || "file"), [], [r], { url: link, mine: true }); else bad("Your link", (r && r.error) || "no answer", { url: link, mine: true }); }
-      for (const f of (extra && extra.files) || []) await read("Your file: " + f.name, [f], [], {});
+      for (const f of (extra && extra.files) || []) { leftFile.set(key + "|Your file: " + f.name, f); await read("Your file: " + f.name, [f], [], {}); }
       // Everything that exists already: every row of the tab, and the client's ClickUp list (closed tasks too).
       say2("Comparing with the What's Next tab…");
       const { have, cu, more: cuMore, err: cuErr } = await leftHave(c.url, say2);
@@ -1022,11 +1036,12 @@
   const pill = (v) => (v ? '<span class="gp"' + dv(v) + ">" + esc(v) + "</span>" : ""), whoPills = (v) => asgList(v).map((n) => '<span class="gp who">' + esc(n) + "</span>").join("");
   // A row the sheet already has: the columns that were read.
   const oldRow = (o, wk, last) => '<tr class="wn-orow"' + (wk ? ' data-wk="' + esc(wk) + '"' : "") + '><td class="gn">' + (o.n || "") + '</td><td><span class="wn-otag">in the sheet</span></td><td>' + esc(o.task) + "</td><td>" + pill(o.category) + "</td><td>" + pill(o.priority) + "</td><td>" + whoPills(o.asg) + "</td><td>" + pill(o.status) + "</td><td></td><td></td><td></td><td></td><td>" + esc(o.est) + "</td>" + (last ? "<td></td>" : "") + "</tr>";
+  const shareSay = (t) => { const s = t.share, w = (s && s.who) || []; return !w.length ? "" : '<small class="wn-dup">' + w.map((x) => (x[1] ? esc(DEPT_NAME(x[0]) + ": " + x[1]) : '<span class="wn-vgap">⚠ ' + esc(DEPT_NAME(x[0]) + (s.team ? ": nobody has this role in " + s.team + ". Pick someone, or set it in Insights › Teams › Edit teams" : ": this client isn't in a team yet (Insights › Teams). Pick someone")) + "</span>")).join("<br>") + "</small>"; };
   function draftHtml(c, j) {
     const key = leftJob(c), tab = ((j.tabs || []).find((t) => String(t.gid) === String(j.gid)) || {}).name, inp = (k, v, ph) => '<input class="wn-v" data-f="' + k + '"' + ' value="' + esc(v) + '"' + (ph ? ' placeholder="' + ph + '"' : "") + " />";
     const ta = (k, v, tip) => '<textarea class="wn-v" data-f="' + k + '" aria-label="' + tip + '">' + esc(v) + "</textarea>";
     const row = (t, i) => '<tr class="wn-vrow" data-i="' + i + '"><td class="gn">new</td><td><button type="button" class="wn-vwk" title="Pick another week">📅 ' + esc(t.week.label) + '</button><span class="wn-vst" role="status">' + gapsHtml(t) + '</span><button type="button" class="wn-vdel" title="Don\'t add this one">Leave out</button></td><td>' + ta("task", t.task, "Task") + (t.dup ? '<small class="wn-dup">' + (t.dup.st === "there" ? "✓ already a task: " : "looks like: ") + (t.dup.url ? '<a href="' + esc(t.dup.url) + '" target="_blank" rel="noopener">' + esc(t.dup.task) + " ↗</a>" : esc(t.dup.task)) + " (" + esc(t.dup.where) + ")</small>" : "") + "</td><td>" + chipSel("category", catOf(t), j, "wn-v") +
-      '</td><td>' + chipSel("priority", t.priority || "Normal", j, "wn-v") + '</td><td>' + asgCell(t.asg) + "</td><td>" + chipSel("status", t.status || "To Do", j, "wn-v") +
+      '</td><td>' + chipSel("priority", t.priority || "Normal", j, "wn-v") + '</td><td>' + asgCell(t.asg) + shareSay(t) + "</td><td>" + chipSel("status", t.status || "To Do", j, "wn-v") +
       '</td><td><label class="wn-vcd"><input type="checkbox" class="wn-v" data-f="noCd"' + (t.noCd ? "" : " checked") + " /> " + (t.noCd ? "Add <small>(empty)</small>" : "Add") + "</label>" + (t.noCd ? "" : ta("client", t.client, "Client Description") + '<button type="button" class="wn-vai">✨ Write it</button>') + "</td><td>" + ta("desc", t.desc, "Task Description") + '</td><td class="wn-vwf">' + esc(WORK_FILE).replace(/\n/g, "<br>") + '</td><td></td><td>' + inp("est", t.est, "1h 30m") + "</td></tr>";
     const weeks = [...new Set(j.tasks.map((t) => t.week.start))].sort().map((st) => {
       const own = j.tasks.map((t, i) => [t, i]).filter(([t]) => t.week.start === st), old = (j.orig || []).filter((o) => o.week.start === st), show = origOpen[key];
@@ -1048,7 +1063,7 @@
       if (k === "noCd") t.noCd = !e.checked; else t[k] = e.value; if (e.dataset.v != null) e.dataset.v = e.value.toLowerCase();
       j.edited = true; leftSure = false; saveJobs(); if (k === "noCd") return paintPlan(); row.querySelector(".wn-vst").innerHTML = gapsHtml(t);
     }); });
-    asgWire(p, ".wn-vrow", (i, v) => { j.tasks[i].asg = v; j.edited = true; leftSure = false; saveJobs(); paintPlan(); });
+    asgWire(p, ".wn-vrow", (i, v) => { j.tasks[i].asg = v; delete j.tasks[i].share; j.edited = true; leftSure = false; saveJobs(); paintPlan(); });
     p.querySelectorAll(".wn-vai").forEach((b) => { b.onclick = async () => {
       const t = j.tasks[Number(b.closest(".wn-vrow").dataset.i)], flags = []; b.disabled = true;
       await describe([{ t, f: srcOf(t) }], true, (x) => { b.textContent = x; }, flags); j.edited = true; saveJobs(); leftSaid = flags.join("; "); paintPlan();
@@ -1100,9 +1115,12 @@
     const src = l.srcs.map((s, i) => { const al = l.items.filter((x) => x.src === i), m = al.filter((x) => leftIn(x.f, dv)), oth = al.length - m.length, n = (st) => m.filter((x) => x.st === st).length;
       return '<li class="' + (s.err ? "bad" : "ok") + '"><b>' + (s.err ? "✕" : "✓") + "</b><span>" + (s.url ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.label) + " ↗</a>" : esc(s.label)) + "<small>" + esc([s.when ? "sent " + when(s.when) + (s.by ? " by " + s.by : "") : "", s.err ? "Not read: " + s.err : s.kpi ? m.length + (m.length === 1 ? " measure" : " measures") + (dv === "all" ? "" : " for " + DEPT_NAME(dv)) + " under this month's target" + (oth ? " · " + oth + " for other departments" : "") : s.n + (s.n === 1 ? " item" : " items") + " in the file" + (al.length > s.n ? ", " + al.length + " jobs when split" : "") + (dv === "all" ? "" : " · " + DEPT_NAME(dv) + ": " + m.length) + (m.length ? " (" + n("there") + " already a task, " + n("like") + " similar, " + n("left") + " with no task)" : "") + (oth ? " · " + oth + " for other departments" : "") + (al.length < s.n ? " · " + (s.n - al.length) + " also in another file" : "")].filter(Boolean).join(" · ")) + "</small></span></li>"; }).join("");
     const says = (f) => { const t = String(f.fix || f.ev || "").replace(/\n/g, " ").trim(); return !t || leftFlat(t) === leftFlat(f.title) ? "" : '<br><span class="wn-lsay" title="' + esc(t.slice(0, 1200)) + '">' + esc(t.slice(0, 400)) + "</span>"; };
-    const row = (x, on) => '<li><label><input type="checkbox" class="wn-lt" value="' + x.i + '"' + (on ? " checked" : "") + " /><span>" + esc(x.f.title) + "<small>" + (x.f.wait ? '<i class="wn-lwait">' + esc(x.f.wait) + "</i> " : "") + (dv === "all" ? esc(x.f.cats.map((d) => DEPT_NAME(d)).join(" + ")) + " · " : "") + esc(x.f.kpi ? x.f.ev : [x.f.parent ? "Part of: " + x.f.parent : "", (l.srcs[x.src] || {}).label].filter(Boolean).join(" · ")) + (x.f.kpi ? "" : says(x.f)) + (x.st === "like" ? x.like.map((h) => "<br>looks like: " + (h.url ? '<a href="' + esc(h.url) + '" target="_blank" rel="noopener">' + esc(h.task) + " ↗</a>" : "<b>" + esc(h.task) + "</b>") + " (" + esc(h.where) + ")" + (h.done ? ' <b class="wn-lok">✓ finished</b>' : "")).join("") : "") + '</small></span></label>' + (x.parts ? '<button type="button" class="wn-lsplit" data-i="' + x.i + '" title="' + esc(x.parts.map((q) => q.f.title).join("\n")) + '">Split into ' + x.parts.length + "</button>" : "") + '<button type="button" class="wn-lno" data-i="' + x.i + '" title="Not needed: don\'t list this one again">Not needed</button></li>';
+    // The file an item came from: opened here at that item.
+    const fileKind = (s) => (s.kpi ? "KPI file" : /^Strategy/i.test(s.label) ? "strategy file" : /^Roadmap/i.test(s.label) ? "roadmap" : /^Workbook tab/.test(s.label) ? "workbook tab" : "file");
+    const viewBtn = (x) => { const s = l.srcs[x.src] || {}; return s.url || leftFile.has(k + "|" + s.label) ? '<button type="button" class="wn-lview" data-i="' + x.i + '" title="' + esc("Open " + s.label + " here, at this item") + '">👁 View in the ' + fileKind(s) + "</button>" : ""; };
+    const row = (x, on) => '<li><label><input type="checkbox" class="wn-lt" value="' + x.i + '"' + (on ? " checked" : "") + " /><span>" + esc(x.f.title) + "<small>" + (x.f.wait ? '<i class="wn-lwait">' + esc(x.f.wait) + "</i> " : "") + (dv === "all" || (x.f.cats.length > 1 && !x.f.kpi) ? esc(x.f.cats.map((d) => DEPT_NAME(d)).join(" + ")) + " · " : "") + esc(x.f.kpi ? x.f.ev : [x.f.parent ? "Part of: " + x.f.parent : "", (l.srcs[x.src] || {}).label].filter(Boolean).join(" · ")) + (x.f.kpi ? "" : says(x.f)) + (x.st === "like" ? x.like.map((h) => "<br>looks like: " + (h.url ? '<a href="' + esc(h.url) + '" target="_blank" rel="noopener">' + esc(h.task) + " ↗</a>" : "<b>" + esc(h.task) + "</b>") + " (" + esc(h.where) + ")" + (h.done ? ' <b class="wn-lok">✓ finished</b>' : "")).join("") : "") + '</small></span></label>' + (x.parts ? '<button type="button" class="wn-lsplit" data-i="' + x.i + '" title="' + esc(x.parts.map((q) => q.f.title).join("\n")) + '">Split into ' + x.parts.length + "</button>" : "") + '<span class="wn-lact">' + viewBtn(x) + '<button type="button" class="wn-lyes" data-i="' + x.i + '" title="This work is finished already: take it off this list (you can put it back below)">✓ Already done</button><button type="button" class="wn-lno" data-i="' + x.i + '" title="Not needed: don\'t list this one again">Not needed</button></span></li>';
     const sec = (t, hint, a, on) => (a.length ? "<h4>" + t + " <span>" + a.length + "</span></h4>" + (hint ? '<p class="hint">' + hint + "</p>" : "") + '<ul class="wn-ll">' + a.map((x) => row(x, on)).join("") + "</ul>" : "");
-    const left = G("left", false), like = G("like", false), kpi = G("left", true).concat(G("like", true)), there = its.filter((x) => x.st === "there"), hold = its.filter((x) => x.f.wait && !x.f.kpi && x.st !== "there"), hid = (leftHide[k] || []).length;
+    const left = G("left", false), like = G("like", false), kpi = G("left", true).concat(G("like", true)), there = its.filter((x) => x.st === "there"), hold = its.filter((x) => x.f.wait && !x.f.kpi && x.st !== "there"), hid = (leftHide[k] || []).length, oks = l.items.filter((x) => (leftOk[k] || {})[leftFlat(x.f.title)]);
     const wk = c.weeks.find((w) => !w.mine) || c.weeks[0], staged = leftStaged(c), lj = jobs[leftJob(c)] || {}, lf = lj.filled;
     const done = leftDone[k] || (lj.write && lf && lf.fillId && Date.now() - lf.at < 864e5 ? doneSay(lf) : ""); // kept a day, also after a reload: that is where Take out is
     return wrap('<div class="wn-lh"><b>' + esc(c.name) + ': files and what is left</b><span class="hint">Checked ' + esc(new Date(l.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })) + " · compared with the What's Next tab" + (l.cu ? " and ClickUp, finished tasks too" : "") + ' · adds to its <a href="' + esc(c.url) + '" target="_blank" rel="noopener">What\'s Next tab ↗</a></span>' + again + "</div>" + tabs + (staged ? '<p class="wn-ldone" role="status">In staging only: <b>' + esc(staged.tasks.filter((t) => !t.skip).map((t) => t.task).join(", ")) + "</b>" + (staged.filled.url ? ' · <a href="' + esc(staged.filled.url) + '" target="_blank" rel="noopener">Open ↗</a>' : "") + " " + ORIG_BTN + (staged.filled.fillId ? ' <button type="button" class="wn-lundo">↶ Take out of staging</button>' : "") + "</p>" : done ? '<p class="wn-ldone" role="status">' + done + (((jobs[leftJob(c)] || {}).filled || {}).fillId ? ' <button type="button" class="wn-lundo">↶ Take them out again</button>' : "") + "</p>" : "") +
@@ -1111,9 +1129,10 @@
       (src ? '<ul class="wn-ls">' + src + "</ul>" : "<p>No strategy, roadmap, audit or KPI file found: none was sent in Slack in the last 60 days, and the workbook has no such tab. Add one below.</p>") +
       '<div class="wn-ladd"><input type="url" class="wn-llink" placeholder="Another file: its Drive link…" value="' + esc(l.link || "") + '" aria-label="Drive link of another file" /><button type="button" class="wn-llgo">Check it</button><label class="wn-pick">or choose a file<input type="file" class="wn-lfile" multiple accept=".html,.htm,.xlsx" hidden /></label></div></details>' +
       (left.length || like.length || kpi.length || hold.length ? '<div class="wn-lgo wn-ltop"><label>Start in <select class="wn-lweek">' + c.weeks.map((w) => '<option value="' + w.start + '"' + (w === wk ? " selected" : "") + ">" + esc(w.label) + (w.mine ? " (" + w.mine + " already)" : w.mine === 0 ? " (nothing for you yet)" : "") + '</option>').join("") + '</select></label><label>Tasks a week <input type="number" class="wn-lper" min="1" max="50" value="' + (Number($(".wn-per").value) || 3) + '" /></label><button type="button" class="primary wn-ladd2">Preview</button><span class="hint">You see every What\'s Next column first; nothing is written yet.' + (dv === l.dept ? "" : " Tasks for another department have no assignee: pick one there.") + '</span></div>' : "") +
-      sec("Left to add", "", left, true) + sec("Look at these first", "They read like tasks you have, or their steps do. Open those tasks: tick the item only if work is still left in it. If a finished one covers it, press Not needed.", like, false) + sec("On hold or waiting", "The file says these wait for an answer or access. Tick one only when that has come.", hold, false) + sec("KPI targets not reached yet", "Not tasks from a file: measures under this month's target. Tick one to plan work for it, then write what to do in the review.", kpi, false) +
+      sec("Left to add", "", left, true) + sec("Look at these first", "They read like tasks you have, or their steps do. Open those tasks: tick the item only if work is still left in it. If a finished one covers it, press Already done.", like, false) + sec("On hold or waiting", "The file says these wait for an answer or access. Tick one only when that has come.", hold, false) + sec("KPI targets not reached yet", "Not tasks from a file: measures under this month's target. Tick one to plan work for it, then write what to do in the review.", kpi, false) +
       (!left.length && !like.length && !hold.length && l.srcs.some((s) => !s.err && !s.kpi) ? "<p>✓ " + (there.length ? "Everything in the files that could be read is a task already." : "The files that could be read have nothing for this department.") + "</p>" : "") +
       (there.length ? "<details><summary>Already a task <b>" + there.length + "</b></summary><ul>" + there.map((x) => "<li>" + esc(x.f.title) + " <small>= " + (x.like[0].url ? '<a href="' + esc(x.like[0].url) + '" target="_blank" rel="noopener">' + esc(x.like[0].task) + " ↗</a>" : esc(x.like[0].task)) + " (" + esc(x.like[0].where) + ")" + (x.like[0].done ? ' <b class="wn-lok">✓ finished</b>' : "") + "</small></li>").join("") + "</ul></details>" : "") +
+      (oks.length ? '<details class="wn-loks"><summary>Already done, ticked off by you <b>' + oks.length + "</b></summary><ul>" + oks.map((x) => "<li>" + esc(x.f.title) + " <small>" + esc(new Date(leftOk[k][leftFlat(x.f.title)]).toLocaleDateString([], { month: "short", day: "numeric" })) + '</small> <button type="button" class="wn-lunok" data-t="' + esc(leftFlat(x.f.title)) + '">↶ Put back</button></li>').join("") + "</ul></details>" : "") +
       (hid ? '<p class="hint">' + hid + ' marked not needed. <button type="button" class="wn-lback">Show them again</button></p>' : ""));
   }
   // 📥 Create tasks › From a client's own files: the same panel, for any client with a saved sheet.
@@ -1158,6 +1177,15 @@
     p.querySelectorAll("[data-ldep]").forEach((b) => { b.onclick = () => { leftDept[k] = b.dataset.ldep; paintPlan(); }; });
     p.querySelectorAll(".wn-lsplit").forEach((b) => { b.onclick = async () => { const i = Number(b.dataset.i), l = leftAll[k]; l.items.splice(i, 1, ...l.items[i].parts); await store.set("wnLeft", leftAll); paintPlan(); }; });
     p.querySelectorAll(".wn-lno").forEach((b) => { b.onclick = async () => { const t = leftFlat(leftAll[k].items[Number(b.dataset.i)].f.title); leftHide[k] = [...new Set((leftHide[k] || []).concat(t))]; await store.set("wnLeftHide", leftHide); paintPlan(); }; });
+    const okSave = async (f) => { const o = { ...(leftOk[k] || {}) }; f(o); leftOk = { ...leftOk, [k]: o }; await store.set("wnLeftOk", leftOk); paintPlan(); };
+    p.querySelectorAll(".wn-lyes").forEach((b) => { b.onclick = () => okSave((o) => { o[leftFlat(leftAll[k].items[Number(b.dataset.i)].f.title)] = Date.now(); }); });
+    p.querySelectorAll(".wn-lunok").forEach((b) => { b.onclick = () => okSave((o) => { delete o[b.dataset.t]; }); });
+    p.querySelectorAll(".wn-lview").forEach((b) => { b.onclick = () => {
+      const x = leftAll[k].items[Number(b.dataset.i)], s = leftAll[k].srcs[x.src], f = x.f, V = window.PcmViewer, file = leftFile.get(k + "|" + s.label);
+      const find = f.kpi ? { name: f.parent, texts: [f.parent] } : { name: f.parent || f.title, texts: [f.parent ? f.fix : "", f.title, f.title.replace(/\s*\([^)]*\)\s*$/, ""), String(f.fix || f.ev).split("\n")[0]], parent: f.parent || "" }; find.tab = s.tab || "";
+      const html = async () => { const td = await send({ type: "TEAM_DOCS" }), d = ((td && td.list) || []).find((y) => y.url === s.url); return d && /<(?:div|p|table)\b/i.test(d.text || "") ? d.text : ""; };
+      if (!V) window.open(s.url, "_blank", "noopener"); else if (file) V.openBlob(file, file.name, find); else V.openAt(s.url, s.label, find, html);
+    }; });
     on(".wn-lback", async () => { delete leftHide[k]; await store.set("wnLeftHide", leftHide); paintPlan(); });
     on(".wn-ladd2", async () => {
       const btn = q(".wn-ladd2"), idx = [...p.querySelectorAll(".wn-lt:checked")].map((x) => Number(x.value)), day = monday(new Date(q(".wn-lweek").value + "T12:00:00")), per = Math.max(1, Math.min(50, Number(q(".wn-lper").value) || 3)), l = leftAll[k], dv = leftView(k), me = (leftAt === "create" && $(".wn-asg").value) || cur.me || $(".wn-asg").value;
@@ -1166,7 +1194,13 @@
       leftAdd = k; btn.disabled = true;
       try {
         const job = await jobFrom(c.name, c.url, { findings: idx.map((i) => ({ ...l.items[i].f, cat: catFor(l.items[i].f), from: (l.srcs[l.items[i].src] || {}).label + (l.items[i].f.parent && !l.items[i].f.kpi ? ", item " + l.items[i].f.parent : "") })), notes: [], used: "what was left in the files" }, per, me, () => {}, day, dv, true); // Client Description stays empty unless ticked, so no wait for the AI
-        job.tasks.forEach((t, n) => { if (!mine(l.items[idx[n]].f)) t.asg = ""; }); // somebody else's work: the review asks who
+        const R = await rolesFor(c.name);
+        job.tasks.forEach((t, n) => {
+          const f = l.items[idx[n]].f, me = t.asg, own = mine(f) && l.dept !== "all", two = !f.kpi && f.cats.length > 1;
+          if (own && !two) return; // only my department: me
+          t.share = { cats: two ? f.cats.map((d) => (d === "Technical" && f.cat === "Developer" && !(own && l.dept === d) ? "Developer" : d)) : [t.category], me: own ? [l.dept] : [], team: R.team };
+          shareWho(t, R.who); if (!t.asg && mine(f)) { t.asg = me; delete t.share; } // I do all departments and no roles are set
+        });
         job.write = true; job.lk = k; job.tasks.forEach((t, n) => { t.left = leftFlat(l.items[idx[n]].f.title); }); jobs[leftJob(c)] = job; await store.set("wnJobs", jobs); leftSaid = ""; leftSure = false; delete leftDone[k];
       } catch (e) { leftMsg[k] = "Couldn't prepare them: " + ((e && e.message) || e); leftAdd = ""; paintPlan(); return; }
       leftAdd = ""; renderReview(); await paintPlan();
@@ -1180,8 +1214,8 @@
   }
   async function paintPlan() {
     const box = $(".wn-plan"), W = window.PcmWnSync; if (!box || !W) return;
-    const g = await chrome.storage.local.get(["wnPlan", "settings", "wnPlanAll", "wnLeft", "wnLeftHide"]).catch(() => ({})), p = g.wnPlan, now = W.planWeeksOf(Date.now());
-    leftAll = Object.fromEntries(Object.entries(g.wnLeft || {}).filter((x) => x[1].v === 4)); leftHide = g.wnLeftHide || {}; leftSync();
+    const g = await chrome.storage.local.get(["wnPlan", "settings", "wnPlanAll", "wnLeft", "wnLeftHide", "wnLeftOk"]).catch(() => ({})), p = g.wnPlan, now = W.planWeeksOf(Date.now());
+    leftAll = Object.fromEntries(Object.entries(g.wnLeft || {}).filter((x) => x[1].v === 4)); leftHide = g.wnLeftHide || {}; leftOk = g.wnLeftOk || {}; leftSync();
     const own = p && p.start === now.weeks[0].start ? p : null; paintPick(own);
     const busy = p && p.busy && Date.now() - p.busy.at < 180000 ? p.busy : null, cur = p && p.start === now.weeks[0].start && p.ym === now.ym && p.clients.length ? p : null;
     const remind = !(g.settings && g.settings.clickupWnPlan === false);
@@ -1940,6 +1974,7 @@
         const b = k && root.querySelector('.wn-job[data-k="' + CSS.escape(k) + '"] .wn-bundo'); if (b) { e.preventDefault(); b.click(); }
       });
       send({ type: "CLICKUP_DEPT_DATA" }).then((r) => {
+        people = Object.fromEntries(((r && r.members) || []).map((m) => [String(m.id), String(m.name || m.username || m.email || "")]));
         names = [...new Set(((r && r.members) || []).map((m) => String(m.name || m.username || m.email || "")).filter(Boolean))].sort((a, b) => a.localeCompare(b));
         $(".wn-asg").innerHTML = optsAsg(p.asg || "");
         renderReview();

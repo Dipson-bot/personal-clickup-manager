@@ -97,7 +97,9 @@
     .pcs-sorthead { overflow: hidden; } /* a label measured at another width never pushes the page sideways */
     .pcs-sorthead { position: relative; height: 18px; margin: 8px 0 3px; padding-bottom: 3px; border-bottom: 1px solid var(--border); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); user-select: none; }
     .pcs-sorthead button { position: absolute; top: 0; background: none; border: 0; padding: 0 2px; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; white-space: nowrap; line-height: 18px; overflow: hidden; text-overflow: ellipsis; }
-    .pcs-sorthead button:hover, .pcs-sorthead button.on { color: var(--indigo, #6366f1); }
+    /* repeated class: the theme's own button style put a box behind each label */
+    html .pcs-sorthead.pcs-sorthead.pcs-sorthead button { background: none; box-shadow: none; color: var(--muted); }
+    html .pcs-sorthead.pcs-sorthead.pcs-sorthead button:is(:hover, .on) { color: var(--indigo, #6366f1); }
     .pcs-sorthead .pcs-undo { position: absolute; top: 0; line-height: 16px; padding: 0 7px; border: 1px solid currentColor; border-radius: 999px; color: var(--indigo, #6366f1); text-transform: none; letter-spacing: 0; font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap; background: var(--card); }
     .pcs-sorthead .pcs-undo[hidden] { display: none; }
     .pcs-sorthead .pcs-grip { position: absolute; top: 1px; width: 7px; height: 16px; cursor: col-resize; border-radius: 2px; }

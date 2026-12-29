@@ -44,7 +44,7 @@ import {
 import { driveFree, newMoveJob, moveStep, remapSyncState, readMoved, writeMoved } from "./lib-drivemove.js"; // two Google accounts in Drive Sync
 import { runAllAccounts, runAccountLogin, readAgentRouterLogin, URLS, GITHUB_KEEP_COOKIES } from "./lib-automation.js";
 import { runTechChecks, bestGscProperty, accountForSite, normUrl as techNormUrl } from "./lib-techcheck.js";
-import { deleteTask, getMembersActive, EXTRA_TASK_NAME_RE, getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, getListOpenTasks, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer as cuStartTimer, stopTimer as cuStopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus as cuSetTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, fetchTeamProgress, fetchPersonTime, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, taskHandover, taskTeamOwn, projectMatchesName, projectListName, setPausedClients, setExtraEvenSplit, fileFieldLinks, isDoneStatusName } from "./lib-clickup.js";
+import { deleteTask, getMembersActive, EXTRA_TASK_NAME_RE, getTaskRaw, getListTasksRaw, fetchTodayTimeEntriesByTask, addRunningTimerToTodayMap, getCommentRepliesLite, getTaskShareInfo, getTaskHoldInfo, getListOpenTasks, fetchArchivedMine, unarchiveTask, getLatestCommentBy, getTaskCommentsLite, getTaskTimeEntries, deleteTimeEntry, getUserGroups, getUser, verifyToken, getTeams, fetchTodayEstimate, fetchWeeklySummary, fetchDateRangeEstimate, createTaskCache, fetchTeamMembers, fetchWorkspaceTags, cuTagNames, fmtDuration, findExtraTaskByName, parseTaskIdFromUrl, getCurrentTimeEntry, getRunningTaskProgress, startTimer as cuStartTimer, stopTimer as cuStopTimer, isLocalEntryId, addTimeEntryOrKeep, builtinGet, builtinUpdate, builtinSave, builtinDelete, builtinSend, builtinKept, mergeBuiltin, getTaskById, setTaskStatus as cuSetTaskStatus, setTaskDates, taskUrlFor, clientLabelFromContainer, resolveSpaceNamesFor, taskContainer, cuPriorityName, isTaskDone, getSubtasksOfParent, getTaskTree, getTaskDetail, updateTimeEntry, setTaskDueDate, setTaskStartDate, clearTaskTreeCache, listWorkspaceClients, cuRowAssignees, fetchDoneBetween, fetchDoneLite, fetchTrackedHistory, fetchTeamProgress, fetchPersonTime, getTaskPanel, addTaskComment, postTaskComment, setTaskDescription, getTaskCommentLinks, getTaskCommentsFull, getListStatuses, createTask, relateTasks, removeTaskAssignee, addTaskAssignee, postAssignedComment, addTimeEntry, weeklyWithToday, listClientFieldOptions, listReachableClients, bgToken, patientToken, cuRawFetch, getRelatedTasks, slimIndexTask, fetchTeamTasksPage, listAllLists, taskHandover, taskTeamOwn, projectMatchesName, projectListName, setPausedClients, setExtraEvenSplit, setExtraDayOff, fileFieldLinks, isDoneStatusName } from "./lib-clickup.js";
 import { resolveRelayKey, pickProbeModel, probeRelay } from "./lib-availability.js";
 import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly, gdataMoves, gcalConnect, gcalDisconnect, gcalRefresh, gcalAnswer, gcalDue } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
 import { tidyCollect, tidyLines, tidyResolved, tidyDayOk, tidyUrgent, tidyDateShort, tidyComments, tidyClip } from "./lib-tidy.js";
@@ -127,6 +127,15 @@ const teamSitesPass = (teamId) => "pcm-team-sites:" + String(teamId);
 function siteHostKey(url) {
   try { return new URL(url).hostname.toLowerCase().replace(/^www\./, ""); } catch (e) { return ""; }
 }
+// Free practice sites (TasteWP, InstaWP): not a business's website, and antivirus programs warn about their addresses.
+const PRACTICE_SITE = /(^|[.-])(tastewp\.com|instawp\.(xyz|co|link|site))$/;
+// One was handed out with the team list once: taken off the monitor again. One added by hand stays.
+async function dropPracticeSites() {
+  const { siteDirSeen } = await chrome.storage.local.get("siteDirSeen"), cfg = await getSiteMonitorConfig();
+  const seen = new Set(Array.isArray(siteDirSeen) ? siteDirSeen : []), list = Array.isArray(cfg.sites) ? cfg.sites : [];
+  const kept = list.filter((s) => { const h = siteHostKey(s && s.url); return !(PRACTICE_SITE.test(h) && seen.has(h)); });
+  if (kept.length < list.length) await setSiteMonitorConfig({ ...cfg, sites: kept });
+}
 function cleanTeamSites(list) {
   const out = [];
   const seen = new Set();
@@ -138,7 +147,7 @@ function cleanTeamSites(list) {
     try { u = new URL(url); } catch (e) { continue; }
     if (!/\.[a-z]{2,}$/i.test(u.hostname)) continue;
     const k = siteHostKey(u.origin);
-    if (seen.has(k)) continue;
+    if (seen.has(k) || PRACTICE_SITE.test(k)) continue;
     seen.add(k);
     out.push({ name: String((s && s.name) || "").trim().slice(0, 120), url: u.origin });
   }
@@ -228,6 +237,7 @@ async function applyTeamSites(sites) {
 // Run from the once-a-minute update check. Cheap when nothing changed: one
 // storage read.
 async function maybeApplyTeamSites(policy) {
+  await dropPracticeSites().catch(() => {});
   const want = Number(policy && policy.sitesAt) || 0;
   if (!want) return;
   const cfg = await getClickupConfig().catch(() => null);
@@ -7768,6 +7778,7 @@ async function refreshClickupImpl({ includeTasks = false, viaAlarm = false, forc
   if (!cfg.teamId || cfg.userId == null) return { ok: false, reason: "incomplete-setup" };
   const settings = await getSettings();
   setExtraEvenSplit(settings.clickupExtraEven === true);
+  await companyCalReady; // the split leaves days off out
   // A half-day leave today: half of today's target (the gauge, the badge and the nudges
   // follow it). fullTargetMs keeps the normal day, for weeks and other days.
   const fullTargetMs = (Number(settings.clickupTargetHours) || 0) * 3600000;
@@ -8232,12 +8243,73 @@ chrome.storage.onChanged.addListener((ch, area) => {
 });
 // Keep storage (read by the pages' calendar) and memory in step.
 async function loadCompanyCal() {
-  const { companyCalendar } = await chrome.storage.local.get("companyCalendar");
-  if (Array.isArray(companyCalendar)) companyCal = normalizeCompanyCal(companyCalendar);
+  const { companyCalendar, slackHols } = await chrome.storage.local.get(["companyCalendar", "slackHols"]);
+  if (Array.isArray(companyCalendar)) companyCal = PcmDays.withSlack(normalizeCompanyCal(companyCalendar), slackHols);
   else await chrome.storage.local.set({ companyCalendar: companyCal });
 }
-loadCompanyCal().catch(() => {});
-chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.companyCalendar) companyCal = normalizeCompanyCal(ch.companyCalendar.newValue); });
+const companyCalReady = loadCompanyCal().catch(() => {});
+// Days without Extra Task hours: days off and possible holidays. When they change (a holiday found, taken back, my
+// leave), every estimate of this and next week is counted again. offDaysSig (storage) = the days last counted with.
+const isPlanOff = (ts) => isDayOff(ts) || companyOn(ts).some((e) => e.maybeOff);
+setExtraDayOff(isPlanOff);
+async function offDaysTick() {
+  const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  const list = []; for (let i = 0; i < 14; i++, d.setDate(d.getDate() + 1)) if (d.getDay() % 6 && isPlanOff(d.getTime())) list.push(calYmd(d.getTime()));
+  const sig = list.join(), { offDaysSig = "" } = await chrome.storage.local.get("offDaysSig");
+  if (sig === offDaysSig) return;
+  await chrome.storage.local.set({ offDaysSig: sig });
+  clearFilterCache();
+  await rebuildListsFor("Days off", { includeTasks: true, forceWeeks: true, forceWeekly: true });
+}
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.companyCalendar || ch.slackHols)) loadCompanyCal().catch(() => {}); });
+// ---- Days off announced in Slack (@channel, @here or @everyone in one of the office's own channels, never a client's) ----
+// storage slackHols [{ id, from, to, kind, maybe, by, who, text, link, at, off }] (off = removed by me), added to the
+// calendar by PcmDays.withSlack and never to the shared settings file. slackHolState { seen: [keys read], told: { key: at } }.
+// The newest message about a day wins: a possible holiday becomes a real one, or is taken off again.
+async function slackHolidayTick(now = Date.now()) {
+  const g = await chrome.storage.local.get(["slackMentions", "slackHols", "slackHolState"]), st = g.slackHolState || {}, seen = new Set(st.seen || []), today = calYmd(now);
+  const items = ((g.slackMentions || {}).items || []).filter((x) => x && !seen.has(x.k)).sort((a, b) => a.at - b.at);
+  let list = Array.isArray(g.slackHols) ? g.slackHols : [], changed = false;
+  for (const it of items) {
+    seen.add(it.k);
+    if (it.client || it.kind === "dm" || !/<!(?:channel|here|everyone)\b/.test(it.raw || "")) continue;
+    const h = globalThis.PcmMeetings.parseHoliday(it.raw, it.at, (t) => PcmDays.namedDay(t, it.at, companyCal));
+    if (!h || calYmd(h.to) < today) continue;
+    const from = calYmd(h.from), to = calYmd(h.to);
+    list = list.filter((x) => x.to < from || x.from > to); changed = true;
+    if (!h.cancel) list.push({ id: it.k, from, to, kind: h.kind, maybe: h.maybe, by: h.by ? calYmd(h.by) : "", who: it.whoName || "", link: it.link || "", at: it.at,
+      text: String(it.text || "").replace(/^\s*@(?:channel|here|everyone)\b/i, "").replace(/\s+/g, " ").trim().slice(0, 240) });
+  }
+  const keep = list.filter((x) => x.to >= calYmd(now - 60 * 86400000));
+  if (changed || keep.length !== list.length) { await chrome.storage.local.set({ slackHols: keep }); await loadCompanyCal(); }
+  if (items.length) { st.seen = [...seen].slice(-400); await chrome.storage.local.set({ slackHolState: st }); }
+  await slackHolidayTell(keep, st, now);
+}
+// Said once when it is found; then, when the work has a day to be done by, once each working day while some of mine is
+// left, and again from 2 PM on that day.
+async function slackHolidayTell(list, st, now) {
+  const live = list.filter((h) => !h.off && h.from > calYmd(now)), d = new Date(now);
+  if (!live.length || !insideOfficeHours(await getSettings(), d) || d.getDay() % 6 === 0 || isDayOff(now)) return;
+  const told = { ...(st.told || {}) }, today = calYmd(now), f = (k) => new Date(k + "T12:00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  let said = false;
+  for (const h of live) {
+    const first = !told[h.id], slot = h.id + "@" + today + (h.by === today && d.getHours() >= 14 ? "pm" : "");
+    if (first ? false : !h.by || h.by < today || told[slot]) continue;
+    let due = null;
+    if (h.by) try {
+      const cfg = await getClickupConfig(), r = cfg && cfg.token ? await getOpenTasks(cfg, false) : null, end = new Date(h.to + "T23:59:59").getTime();
+      if (r && r.ok) due = ((r.data && r.data.tasks) || []).filter((t) => t && !t.done && Number(t.dueDateMs) > 0 && Number(t.dueDateMs) <= end);
+    } catch (e) {}
+    if (!first && !due) continue; // ClickUp gave no list: asked again next minute
+    told[h.id] = told[h.id] || now; told[slot] = now; said = true;
+    if (!first && !due.length) continue;
+    const day = f(h.from) + (h.to !== h.from ? " \u2013 " + f(h.to) : ""), what = (h.maybe ? "Possible " : "") + (h.kind === "half" ? "half day" : "holiday");
+    const left = !due ? "" : due.length ? due.length + " of your tasks " + (due.length === 1 ? "is" : "are") + " still open:\n" + due.slice(0, 3).map((t) => "\u2022 " + String(t.name || "").slice(0, 60)).join("\n") + (due.length > 3 ? "\n\u2026 and " + (due.length - 3) + " more" : "") : "Nothing of yours is left \u2713";
+    await notify("company-hol-" + slot, first ? "\uD83C\uDF89 " + what[0].toUpperCase() + what.slice(1) + ": " + day : "Finish by " + (h.by === today ? "today" : f(h.by)) + " for the " + what.toLowerCase() + " on " + day,
+      first ? (h.by ? (h.maybe ? "If the planned work is done by " : "Finish your work by ") + f(h.by) + ". " : "") + (left || "It's in your calendar.") : left, undefined, first && h.link ? h.link : chrome.runtime.getURL("options.html#dashboard")).catch(() => {});
+  }
+  if (said) { const ids = new Set(list.map((h) => h.id)); for (const k of Object.keys(told)) if (!ids.has(k.split("@")[0])) delete told[k]; await chrome.storage.local.set({ slackHolState: { ...st, told } }); }
+}
 // From the settings file: replace the list when it has one.
 function normalizePausedClients(list) {
   const seen = new Set();
@@ -15133,9 +15205,10 @@ if (chrome.notifications && chrome.notifications.onButtonClicked) chrome.notific
   if (!id.startsWith(SLACK_SLA_PREFIX)) return;
   const k = id.slice(SLACK_SLA_PREFIX.length);
   chrome.notifications.clear(id).catch(() => {});
+  if (btn === 0) { slackMarkDone([k], false, { addressedAt: Date.now() }).catch(() => {}); return; }
   chrome.storage.local.get(["slackMentions", "slackSla"]).then((g) => {
     const sm = g.slackMentions || { items: [] }, snooze = Math.max(5, Number((g.slackSla || {}).snoozeMin) || 15) * 60000;
-    const items = (sm.items || []).map((x) => (x.k !== k ? x : btn === 0 ? { ...x, doneAt: Date.now(), addressedAt: Date.now() } : { ...x, snoozeUntil: Date.now() + snooze }));
+    const items = (sm.items || []).map((x) => (x.k !== k ? x : { ...x, snoozeUntil: Date.now() + snooze }));
     return chrome.storage.local.set({ slackMentions: { ...sm, items } });
   }).catch(() => {});
 });
@@ -15345,6 +15418,7 @@ async function slackQuickAct(k, act) {
   const latest = ((await chrome.storage.local.get("slackMentions")).slackMentions) || { items: [] };
   const items = (latest.items || []).map((x) => (x.k !== it.k ? x : a.reply ? { ...x, answeredAt: Date.now(), repliedText: a.reply } : { ...x, reacted: [...new Set([...(x.reacted || []), a.react])] }));
   await chrome.storage.local.set({ slackMentions: { ...latest, items } });
+  if (a.reply) slackMarkRead([it]);
   return { ok: true };
 }
 async function slackQuickNotify(it) {
@@ -15972,6 +16046,9 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await slackPoll(false).catch(() => {}); // Slack channels matched to clients: new documents, every 20 min
     await slackQuickCheck().catch(() => {}); // messages that tag you / DMs, every slackNotify.min minutes (default 2)
     await slackMeetsCheck().catch(() => {}); // new meeting times in the Slack meetings channel, every 5 minutes
+    await companyCalReady;
+    await slackHolidayTick().catch((e) => diagLog("slack holidays", String((e && e.message) || e)));
+    offDaysTick().catch((e) => diagLog("days off", String((e && e.message) || e)));
     await maybeCompanyHeadsUp().catch(() => {});
     await companyEventReminders().catch(() => {});
     await maybeSpecialDay().catch((e) => diagLog("special day", String((e && e.message) || e)));
@@ -16150,14 +16227,14 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
 });
 // ---------- Started, stopped and completed: listed in 🕘 History ----------
 // Every start, stop and completion made from here goes through these three. Not a Ctrl+Z step; a failure never stops the change.
-async function histDid(what, taskId, name, ms) {
+async function histDid(what, taskId, name, ms, change) {
   try {
     const id = String(taskId || "");
     if (!id) return;
     if (!name) name = cuTaskNameIn((await getClickupState().catch(() => null)) || {}, id);
     if (!name) { const cfg = await getClickupConfig(); const t = await getTaskById(cfg.token, id); name = (t && t.name) || ""; }
     const at = Date.now();
-    await globalThis.PcmHist.put({ id: "did" + at.toString(36) + Math.random().toString(36).slice(2, 6), at, kind: "cu", ops: [{ t: "did", what, taskId: id, name: String(name || "A task"), url: taskUrlFor(id), ms: Number(ms) > 0 ? Number(ms) : 0 }] });
+    await globalThis.PcmHist.put({ id: "did" + at.toString(36) + Math.random().toString(36).slice(2, 6), at, kind: "cu", ops: [{ t: "did", what, taskId: id, name: String(name || "A task"), url: taskUrlFor(id), ms: Number(ms) > 0 ? Number(ms) : 0, ...(change || {}) }] });
   } catch (e) {}
 }
 async function startTimer(token, teamId, taskId, description) {
@@ -16171,9 +16248,13 @@ async function stopTimer(token, teamId) {
   return r;
 }
 async function setTaskStatus(token, taskId, statusName, dueMs) {
+  const done = isDoneStatusName(statusName);
+  // What it was, so History can reopen one completed by mistake. No answer in 4 s: completed anyway, just not put-back-able.
+  const was = done ? await Promise.race([getTaskById(token, taskId).catch(() => null), new Promise((x) => setTimeout(x, 4000, null))]) : null;
   const r = await cuSetTaskStatus(token, taskId, statusName, dueMs);
-  if (isDoneStatusName(statusName)) {
-    histDid("complete", taskId, r && r.name);
+  if (done) {
+    const old = was && was.status && !isDoneStatusName(was.status) ? { fields: ["status", "due"], before: { status: was.status, dueDateMs: was.dueDateMs || null, dueDateHasTime: was.dueDateHasTime != null ? !!was.dueDateHasTime : null } } : null;
+    histDid("complete", taskId, r && r.name, 0, old);
     setTimeout(() => runScheduledComments(true).catch(() => {}), 1500); // a comment still waiting on it (✓ here has already sent or asked)
   }
   return r;
@@ -16299,6 +16380,7 @@ const timeSpan = (e) => (e && Number(e.startMs) > 0 && Number(e.endMs) > Number(
 // How the thing a change touched is now (History shows it next to how it was).
 async function histNow(op) {
   if (!op.t) return { val: (await chrome.storage.local.get(op.key))[op.key] };
+  if (op.t === "slack") { const it = await slackItem(op.item.k); return { open: !!it && slackIsOpen(it) }; } // gone from the list = it was done
   const cfg = await getClickupConfig();
   if (!cfg || !cfg.token) throw new Error("ClickUp isn't connected");
   if (op.t === "desc") return { text: (await getTaskPanel(cfg.token, op.taskId, true)).description || "" };
@@ -16326,7 +16408,8 @@ async function histBack(id, i, shown) {
     const now = await histNow(op), T = globalThis.PcmHist.texts(op);
     if (T.now(now) !== T.now(shown || {})) return { ok: false, changed: true, error: "it was changed after this preview. Pick this change again to see how it is now." };
     const r = await undoRunOp(op);
-    if (op.t === "fields") await undoPush({ kind: "cu", label: undoFieldWord(op.fields) + " put back \u00b7 " + undoShort(op.name), ops: [{ ...op, before: now, after: op.before }] });
+    if (op.t === "slack") await undoPush({ kind: "slack", label: "Slack message put back", ops: [{ t: "slack", item: r }] });
+    else if (op.t === "fields" || op.t === "did") await undoPush({ kind: "cu", label: undoFieldWord(op.fields) + " put back \u00b7 " + undoShort(op.name), ops: [{ ...op, t: "fields", before: now, after: op.before }] });
     else if (op.t === "person") await undoPush({ kind: "cu", label: (op.added ? "Took off " : "Added ") + op.name, ops: [{ ...op, added: !op.added }] });
     else if (op.t === "time") {
       if (op.act === "add") await undoTime({ ...op, act: "remove", was: now.entry, now: null });
@@ -16337,10 +16420,58 @@ async function histBack(id, i, shown) {
     // Notes, reminders, drafts: undo.js on the page records them, as for any change there.
   }
   await globalThis.PcmHist.mark(id, Number(i) || 0).catch(() => {});
-  if (op.t) refreshClickup({ includeTasks: true, forceWeeks: true }).catch(() => {});
+  if (op.t && op.t !== "slack") refreshClickup({ includeTasks: true, forceWeeks: true }).catch(() => {});
   return { ok: true };
 }
+// ---------- Slack tab › Mark done / Back to open: undoable, and read in Slack too ----------
+const slackIsOpen = (x) => !x.doneAt && !x.answeredAt;
+const slackItem = async (k) => ((((await chrome.storage.local.get("slackMentions")).slackMentions || {}).items) || []).find((x) => x.k === k) || null;
+async function slackMarkDone(ks, undo, extra) {
+  const sm = (await chrome.storage.local.get("slackMentions")).slackMentions || { items: [] }, set = new Set(ks), ops = [];
+  const items = (sm.items || []).map((x) => {
+    if (!set.has(x.k)) return x;
+    const n = undo ? (({ doneAt, answeredAt, ...r }) => r)(x) : { ...x, doneAt: Date.now(), ...(extra || {}) };
+    if (slackIsOpen(x) !== slackIsOpen(n)) ops.push({ t: "slack", item: x });
+    return n;
+  });
+  await chrome.storage.local.set({ slackMentions: { ...sm, items } });
+  if (!ops.length) return "";
+  const one = ops.length === 1 ? " \u00b7 " + undoShort(String(ops[0].item.text || "").replace(/\s+/g, " ")) : "";
+  await undoPush({ kind: "slack", label: undo ? "Slack message back to open" + one : one ? "Slack message marked done" + one : ops.length + " Slack messages marked done", ops }).catch(() => {});
+  return undo ? "" : slackMarkRead(ops.map((o) => o.item));
+}
+// Slack keeps one "read up to here" point per conversation. It is only ever moved forward: moving it back
+// would turn read messages unread. Returns "" or why it didn't work.
+async function slackMarkRead(items) {
+  try {
+    const s = (await chrome.storage.local.get("slackSession")).slackSession;
+    if (!s) return "Slack isn't connected";
+    const upTo = new Map(); let err = "";
+    for (const it of items) if (it.cid && it.ts && Number(it.ts) > Number(upTo.get(it.cid) || 0)) upTo.set(it.cid, String(it.ts));
+    const cc = await slackApi("client.counts", { thread_counts_by_channel: "false" }, s).catch(() => null);
+    const read = new Map(cc && cc.ok ? [...(cc.channels || []), ...(cc.ims || []), ...(cc.mpims || [])].filter((c) => c && c.last_read).map((c) => [c.id, c.last_read]) : []);
+    for (const [cid, ts] of upTo) {
+      let at = read.get(cid);
+      if (at == null) { const i = await slackApi("conversations.info", { channel: cid }, s); at = i && i.ok && i.channel && i.channel.last_read; if (at == null) { err = (i && i.error) || "Slack didn't say what is already read"; continue; } }
+      if (Number(at) >= Number(ts)) continue;
+      const r = await slackApi("conversations.mark", { channel: cid, ts }, s);
+      if (!r || !r.ok) err = (r && r.error) || "no answer";
+      if (upTo.size > 1) await new Promise((x) => setTimeout(x, 300));
+    }
+    return err && (SLACK_AUTH_ERR.test(err) ? "Slack signed you out" : err === "no_slack_tab" ? "open Slack in a Chrome tab first" : err);
+  } catch (e) { return String((e && e.message) || e); }
+}
 async function undoRunOp(op) {
+  if (op.t === "slack") { // done / answered as it was; one that has left the list since comes back on it
+    const sm = (await chrome.storage.local.get("slackMentions")).slackMentions || { items: [] }, items = (sm.items || []).slice(), i = items.findIndex((x) => x.k === op.item.k);
+    if (i < 0 && Date.now() - op.item.at > SLACK_TAG_KEEP_MS) throw new Error("that message is too old for the Slack list. Open it in Slack instead");
+    const was = i < 0 ? { ...op.item, doneAt: Date.now() } : items[i], { doneAt, answeredAt, ...n } = was;
+    if (op.item.doneAt) n.doneAt = op.item.doneAt;
+    if (op.item.answeredAt) n.answeredAt = op.item.answeredAt;
+    if (i < 0) items.unshift(n); else items[i] = n;
+    await chrome.storage.local.set({ slackMentions: { ...sm, items } });
+    return was;
+  }
   if (op.t === "desc") {
     const cfg = await getClickupConfig();
     if (!cfg || !cfg.token) throw new Error("ClickUp isn't connected");
@@ -16357,7 +16488,7 @@ async function undoRunOp(op) {
     clearFilterCache();
     return id;
   }
-  if (op.t === "person" || op.t === "fields") {
+  if (op.t === "person" || op.t === "fields" || op.t === "did") {
     const cfg = await getClickupConfig();
     if (!cfg || !cfg.token) throw new Error("ClickUp isn't connected");
     if (op.t === "person") {
@@ -18627,13 +18758,8 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
       }
       case "SLACK_MENTION_DONE": {
         // Insights › Slack: tagged, no reply yet › Done (answered somewhere the check can't see, or nothing to say).
-        const g = await chrome.storage.local.get("slackMentions");
-        const sm = g.slackMentions || { items: [] };
-        // msg.undo: back on the list.
-        const ks = new Set(Array.isArray(msg.ks) ? msg.ks.map(String) : [String(msg.k || "")]); // ks: Mark all done
-        const items = (sm.items || []).map((x) => (ks.has(x.k) ? (msg.undo ? (({ doneAt, answeredAt, ...r }) => r)(x) : { ...x, doneAt: Date.now() }) : x));
-        await chrome.storage.local.set({ slackMentions: { ...sm, items } });
-        sendResponse({ ok: true });
+        // msg.undo: back on the list. ks: Mark all done. notRead: why Slack still shows it unread.
+        sendResponse({ ok: true, notRead: await slackMarkDone(Array.isArray(msg.ks) ? msg.ks.map(String) : [String(msg.k || "")], !!msg.undo) });
         break;
       }
       case "SLACK_MENTION_PIN": {
@@ -18715,6 +18841,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         const latest = ((await chrome.storage.local.get("slackMentions")).slackMentions) || sm;
         const items = (latest.items || []).map((x) => (x.k === it.k ? { ...x, answeredAt: Date.now(), repliedText: text.slice(0, 300) } : x));
         await chrome.storage.local.set({ slackMentions: { ...latest, items } });
+        slackMarkRead([it]);
         sendResponse({ ok: true });
         break;
       }

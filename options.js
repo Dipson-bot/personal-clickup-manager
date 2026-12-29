@@ -3700,6 +3700,15 @@ const optWeekUndone = new Set(); // batches already undone (no second Undo)
 let optWeekPending = [];
 const readWeekPending = () => chrome.storage.local.get("cuPendingMoves").then((g) => { optWeekPending = (g && g.cuPendingMoves && Array.isArray(g.cuPendingMoves.items)) ? g.cuPendingMoves.items : []; }).catch(() => {});
 readWeekPending().then(() => { if (optWeekPending.length && optClickup) renderOptionsWeekly(optClickup); });
+// Working days in a week's range as they are planned: holidays, leave, half days and possible holidays taken off.
+const cuWorkDays = (r) => (window.PcmCalendar && window.PcmCalendar.workDays ? window.PcmCalendar.workDays(r.fromTs, r.toTs) : Number(r.count) || 0);
+// Why a weekday isn't worked ("" = it is), for This week by day: { label, title }.
+function cuDayOff(ts) {
+  const C = window.PcmCalendar;
+  if (!cuIsWorkday(ts) || !C || !C.isPlanOff || !C.isPlanOff(ts)) return null;
+  const e = C.eventsOn(ts).find((x) => x.kind === "holiday") || (!C.isLeave(ts) && C.eventsOn(ts).find((x) => x.maybeOff));
+  return e ? { label: e.kind === "holiday" ? (/holiday/i.test(e.title || "") ? e.title : "Holiday: " + (e.title || "office closed")) : e.title, title: (e.maybeOff ? "Not certain yet, so it is planned as a day off. If you do work, press Not a holiday in the calendar.\n" : "") + (e.note || "") } : { label: "My leave", title: "" };
+}
 // This week's tracked number and bar going on with the running timer - only the
 // numbers: re-drawing the whole card every 30 s made the lists flicker.
 function cuWeekLiveNumbers() {
@@ -3710,7 +3719,7 @@ function cuWeekLiveNumbers() {
   const v = Number(agg.spentMs) || 0;
   const el = $("optWeekTrk");
   if (el) el.textContent = fmtDurOpt(v);
-  const wTarget = (Number(cu.state && (cu.state.fullTargetMs || cu.state.targetMs)) || 0) * (Number(agg.count) || 0);
+  const wTarget = (Number(cu.state && (cu.state.fullTargetMs || cu.state.targetMs)) || 0) * cuWorkDays(agg);
   const f = $("optWeekTrkFill");
   if (f && wTarget > 0) { f.style.width = Math.min(100, Math.round((v / wTarget) * 100)) + "%"; f.classList.toggle("met", v >= wTarget); }
 }
@@ -3920,13 +3929,8 @@ function cuWireWeekDrag(box, cu) {
     // Same time of day on the new date (5 PM when it had no due date); a start
     // date that would come after it moves too.
     const moves = items.map(({ t, from }) => {
-      const old = Number(t.dueDateMs) > 0 ? new Date(Number(t.dueDateMs)) : null;
-      const nd = new Date(day); nd.setHours(old ? old.getHours() : 17, old ? old.getMinutes() : 0, 0, 0);
-      let startMs = 0;
-      if (Number(t.startDateMs) > nd.getTime()) { const os = new Date(Number(t.startDateMs)); const ns = new Date(day); ns.setHours(os.getHours(), os.getMinutes(), 0, 0); startMs = Math.min(ns.getTime(), nd.getTime()); }
       optWeekSel.delete(cuWeekId(t)); cuListSel.delete(cuWeekId(t));
-      return { taskId: cuWeekId(t), name: t.name || "task", dueMs: nd.getTime(), startMs, fromTs: from, toTs: day, t,
-        oldDueMs: Number(t.dueDateMs) || 0, oldStartMs: startMs ? Number(t.startDateMs) || 0 : 0 };
+      return cuMoveTo(t, from, day);
     });
     document.querySelectorAll("#dashTasks .tl-sel").forEach((x) => x.classList.remove("tl-sel"));
     // Kept here only (marked "not applied yet") until Apply to ClickUp - so a
@@ -3959,6 +3963,14 @@ const cuStagedLoad = (v) => {
 };
 chrome.storage.local.get("cuStagedMoves").then((g) => { if (cuStagedLoad(g && g.cuStagedMoves) && optClickup) renderOptionsWeekly(optClickup); }).catch(() => {});
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.cuStagedMoves && cuStagedLoad(ch.cuStagedMoves.newValue) && optClickup) renderOptionsWeekly(optClickup); });
+function cuMoveTo(t, from, day) {
+  const old = Number(t.dueDateMs) > 0 ? new Date(Number(t.dueDateMs)) : null;
+  const nd = new Date(day); nd.setHours(old ? old.getHours() : 17, old ? old.getMinutes() : 0, 0, 0);
+  let startMs = 0;
+  if (Number(t.startDateMs) > nd.getTime()) { const os = new Date(Number(t.startDateMs)); const ns = new Date(day); ns.setHours(os.getHours(), os.getMinutes(), 0, 0); startMs = Math.min(ns.getTime(), nd.getTime()); }
+  return { taskId: cuWeekId(t), name: t.name || "task", dueMs: nd.getTime(), startMs, fromTs: from, toTs: day, t,
+    oldDueMs: Number(t.dueDateMs) || 0, oldStartMs: startMs ? Number(t.startDateMs) || 0 : 0 };
+}
 function cuStageMoves(moves) {
   const dayOf = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).setHours(0, 0, 0, 0) : 0);
   for (const m of moves) {
@@ -3966,7 +3978,7 @@ function cuStageMoves(moves) {
     const first = prev || m; // where it really is in ClickUp
     if (dayOf(first.oldDueMs) === m.toTs) { optWeekStaged.delete(m.taskId); continue; } // back home: nothing to change
     const t = { ...(prev && prev.t ? prev.t : m.t), dueDateMs: first.oldDueMs || null, startDateMs: (prev && prev.t ? prev.t.startDateMs : m.t && m.t.startDateMs) };
-    optWeekStaged.set(m.taskId, { taskId: m.taskId, name: m.name, dueMs: m.dueMs, startMs: m.startMs, toTs: m.toTs, fromTs: first.fromTs, oldDueMs: first.oldDueMs, oldStartMs: m.startMs ? Number(t.startDateMs) || 0 : 0, at: Date.now(), t });
+    optWeekStaged.set(m.taskId, { ...(m.plan ? { plan: true } : {}), taskId: m.taskId, name: m.name, dueMs: m.dueMs, startMs: m.startMs, toTs: m.toTs, fromTs: first.fromTs, oldDueMs: first.oldDueMs, oldStartMs: m.startMs ? Number(t.startDateMs) || 0 : 0, at: Date.now(), t });
   }
   cuStagedSave();
   const n = optWeekStaged.size;
@@ -4025,6 +4037,120 @@ async function cuApplyStaged(ids) {
     renderOptionsWeekly(optClickup);
   }
 }
+// ---------- This week by day › Plan my week (week-plan.js) ----------
+// Gives each task without an estimate a time, takes your own tasks off a day off,
+// evens out overfull days and brings later tasks forward until each day reaches the
+// target. All of it is kept here like a drag: Apply to ClickUp or Discard.
+let optWeekPlan = null, optWeekPlanning = false; // the last plan's summary { off, at, text, notes } / one is being made
+const cuDayTarget = (ts) => (Number(optClickup && optClickup.state && (optClickup.state.fullTargetMs || optClickup.state.targetMs)) || 0) * (window.PcmCalendar && window.PcmCalendar.leaveHalf && window.PcmCalendar.leaveHalf(ts) ? 0.5 : 1);
+// " of 28h": the shown days' target, with why on hover.
+function cuWeekTargetTxt(days, byAssign) {
+  const wk = days.filter((d) => cuIsWorkday(d.ts)), off = wk.filter((d) => cuDayOff(d.ts));
+  const ms = wk.reduce((a, d) => a + (cuDayOff(d.ts) ? 0 : cuDayTarget(d.ts)), 0);
+  return byAssign || !ms ? "" : ' <span title="' + escapeHtml(wk.length - off.length + " working days" + (off.length ? ". Left out: " + off.map((d) => weekdayNameOpt(new Date(d.ts).getDay()) + " (" + cuDayOff(d.ts).label + ")").join(", ") : "")) + '">of <b>' + fmtDurOpt(ms) + "</b></span>";
+}
+async function cuPlanWeek() {
+  const cu = optClickup, off = optWeekOffset;
+  const wv = off ? optWeekAt && optWeekAt.offset === off && optWeekAt.weekly : cu && cu.state && cu.state.weekly;
+  if (optWeekPlanning || !wv || !Array.isArray(wv.perDay)) return;
+  optWeekPlanning = true; optWeekPlan = null; cuPlanBtnPaint();
+  try {
+    if (!(insCache && insCache.status === "ok") || Date.now() - insCache.at > 600000) await insFetchOpen();
+    const open = insCache && insCache.status === "ok" ? insCache.data : [], openById = new Map(open.map((r) => [String(r.id), r]));
+    const N = window.PcmTaskNotes, waiting = (cu.state && cu.state.waiting) || {};
+    const today = new Date().setHours(0, 0, 0, 0), dayOf = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).setHours(0, 0, 0, 0) : 0);
+    const isExtra = (t) => t.type === "extra" || t.isExtra || EXTRA_TASK_NAME_RE.test(String(t.name || ""));
+    const skipped = (id) => !!(N && N.isSkipped && N.isSkipped(id)), early = (id) => !!(N && N.isEarly && N.isEarly(id));
+    const shared = (t) => { const o = openById.get(cuWeekId(t)); return Math.max(Number(t.assigneeCount) || 0, (t.assignees || []).length, (o && o.assigneeCount) || 0) > 1; };
+    const held = (id) => { const o = openById.get(id); return !!(waiting[id] && waiting[id].blockers && waiting[id].blockers.length) || !!(o && (o.dependsOn || []).some((d) => openById.has(String(d)))); };
+    const usual = (t, ctx) => { const g = cuGuessEst(t, ctx); return !g ? 5400000 : g.none || g.covered ? 0 : g.ms || 0; }; // no guess = a bigger job without history: 1h 30m
+    const days = [], here = [], src = new Map();
+    let lateToday = 0;
+    // Planned before and not applied: that plan is replaced. What you moved or set yourself stays.
+    const wkDays = new Set(wv.perDay.map((d) => d.ts)), again = new Set(wv.perDay.flatMap((d) => (d.tasks || []).map(cuWeekId)));
+    for (const [id, s] of [...optWeekStaged]) if (s.plan && wkDays.has(s.toTs)) { again.add(id); optWeekStaged.delete(id); }
+    for (const id of again) if (cuEstStaged[id] && cuEstStaged[id].plan) delete cuEstStaged[id];
+    cuStagedSave(); cuEstSave();
+    const run = cu.state.running ? String(cu.state.running.taskId || "") : "";
+    const leftOut = []; // on a day off, but marked as not doable now
+    for (const d of wv.perDay) {
+      const rows = dedupeExtraRows(Array.isArray(d.tasks) ? d.tasks : []);
+      if (!cuIsWorkday(d.ts) || d.ts < today) continue;
+      // As the card shows it: moves and times you already kept here count, and stay as you set them.
+      const gone = rows.filter((t) => { const s = optWeekStaged.get(cuWeekId(t)); return s && s.toTs !== d.ts; });
+      const stay = rows.filter((t) => !gone.includes(t)), came = [...optWeekStaged.values()].filter((s) => s.toTs === d.ts && s.t && !rows.some((t) => cuWeekId(t) === s.taskId)).map((s) => s.t);
+      const all = stay.concat(came), ctx = cuGuessCtx(all), sum = (l) => l.reduce((a, t) => a + (Number(t.estimateMs) || 0), 0);
+      const drafts = window.PcmLocalTasks && window.PcmLocalTasks.onDay ? sum(window.PcmLocalTasks.onDay(d.ts)) : 0;
+      const planned = Math.max(0, (Number(d.estimateMs) || 0) - sum(gone) + sum(came)) + all.reduce((a, t) => a + (cuEstStaged[cuId(t)] ? cuGuessMs(t, ctx) : 0), 0) + drafts;
+      let room = cuDayTarget(d.ts) - planned;
+      if (d.ts === today) { // only what still fits before 5 PM
+        const todo = all.reduce((a, t) => a + (t.done ? 0 : Math.max(0, (cuEstStaged[cuId(t)] ? cuGuessMs(t, ctx) : Number(t.estimateMs) || 0) - (Number(t.spentMs) || 0))), 0);
+        const fits = Math.min(room, new Date().setHours(17, 0, 0, 0) - Date.now() - todo);
+        lateToday = Math.min(room - fits, cuDayTarget(d.ts)); room = fits;
+      }
+      const offDay = !!cuDayOff(d.ts);
+      days.push({ ts: d.ts, room, off: offDay, today: d.ts === today });
+      for (const t of all) {
+        const id = cuWeekId(t);
+        if (t.done || t.local || t.type === "cfg" || isExtra(t)) continue;
+        if (skipped(id)) { if (offDay) leftOut.push(t.name); continue; }
+        // Done early: it took what was tracked on it, no judging needed.
+        const took = early(id) ? Number(t.totalSpentMs != null ? t.totalSpentMs : t.spentMs) || 0 : 0;
+        const noEst = !(Number(t.estimateMs) > 0) && !cuEstStaged[id], ms = noEst ? (took >= 300000 ? cuRound5(took) : usual(t, ctx)) : Number((cuEstStaged[id] || {}).ms || t.estimateMs) || 0;
+        if (!ms && !offDay) continue; // counted in its parent (or its subtasks): only a day off moves it
+        src.set(id, { t, from: d.ts });
+        // Whatever its due date, any open task may get another day - but on a working day one that waits, or a report, keeps its own.
+        const wait = held(id) || window.PcmWeekPlan.isReport(t.name), now = run === id || (d.ts === today && Number(t.spentMs) > 0);
+        here.push({ id, name: t.name, day: d.ts, ms, noEst: noEst && ms > 0, took: took >= 300000, priority: t.priority, wait, now, fixed: !cuWeekMovable(t, d.ts) || optWeekStaged.has(id) || (wait && !offDay) });
+      }
+    }
+    // The AI: how long each task takes. Without one (or without an answer) the usual times stand.
+    const ask = here.filter((t) => t.noEst && !t.took).slice(0, 60);
+    const ai = await window.PcmWeekPlan.judge(ask.map((t) => ({ id: t.id, name: t.name, usual: t.ms, max: cuTaskKind(t.name) === "quick" ? 2700000 : 4 * 3600000 })));
+    // How far a time may be adjusted to land on the target: a time given here three quarters to one and a half of the usual
+    // one (a quick change 45m at most), an estimate already in ClickUp a quarter up, only on a task that's mine alone.
+    for (const t of here) {
+      const row = src.get(t.id).t, u = t.ms, most = cuTaskKind(t.name) === "quick" ? 2700000 : 4 * 3600000;
+      if (t.noEst && ai && ai.has(t.id) && !t.took) t.ms = ai.get(t.id);
+      if (t.took || !u || cuEstStaged[t.id]) continue; // took that long, or a time you set
+      if (t.noEst) { t.lo = Math.max(300000, Math.min(t.ms, u * 0.75)); t.hi = Math.max(t.ms, Math.min(most, u * 1.5)); }
+      else if (!shared(row) && !early(t.id) && cuWeekId(row) === cuId(row)) t.hi = Math.max(t.ms, Math.min(most, t.ms * 1.25));
+    }
+    const p = window.PcmWeekPlan.build({ days, here });
+    if (optWeekOffset !== off) return; // another week was opened meanwhile
+    for (const e of p.ests) cuEstStaged[e.id] = { ms: e.ms, name: src.get(e.id).t.name || "", plan: true, ...(Number(src.get(e.id).t.estimateMs) > 0 ? { was: Number(src.get(e.id).t.estimateMs) } : {}) };
+    if (p.ests.length) cuEstSave();
+    if (p.moves.length) cuStageMoves(p.moves.map((m) => ({ ...cuMoveTo(src.get(m.id).t, src.get(m.id).from, m.to), plan: true })));
+    optWeekMsg = null;
+    for (const m of p.moves) optWeekDayOpen.set(String(m.to), true);
+    for (const e of p.ests) { const h = here.find((t) => t.id === e.id); if (h) optWeekDayOpen.set(String(h.day), true); }
+    const n = (w) => p.moves.filter((m) => m.why === w).length, few = (k, one) => k + " " + one + (k === 1 ? "" : "s"), nameDay = (ts) => weekdayNameOpt(new Date(ts).getDay());
+    const given = p.ests.filter((e) => !(Number(src.get(e.id).t.estimateMs) > 0)).length, raised = p.ests.length - given;
+    const did = [given && "gave " + few(given, "task") + " a time", raised && "raised " + few(raised, "estimate") + " a little", n("off") && "moved " + few(n("off"), "task") + " off the day off", n("even") && "gave " + few(n("even"), "task") + " another day"].filter(Boolean);
+    const notes = [];
+    const gaps = days.filter((d) => !d.off && p.room.get(d.ts) >= 900000).map((d) => nameDay(d.ts) + " " + fmtDurOpt(cuRound5(p.room.get(d.ts))));
+    if (gaps.length && !days.some((d) => !d.off && p.room.get(d.ts) <= -900000)) notes.push("Still open: " + gaps.join(", ") + ". This week's tasks don't hold more without unrealistic times.");
+    const over = days.filter((d) => !d.off && p.room.get(d.ts) <= -900000), much = over.reduce((a, d) => a - p.room.get(d.ts), 0);
+    if (over.length) notes.push("There is " + fmtDurOpt(cuRound5(much)) + " more work than your target holds, so it is spread: " + over.map((d) => nameDay(d.ts) + " +" + fmtDurOpt(cuRound5(-p.room.get(d.ts)))).join(", ") + ".");
+    if (lateToday >= 900000) notes.push("Today: " + fmtDurOpt(cuRound5(lateToday)) + " of the target no longer fits before 5:00 PM.");
+    const withOthers = p.moves.filter((m) => shared(src.get(m.id).t)).length;
+    if (withOthers) notes.push(few(withOthers, "moved task") + " " + (withOthers === 1 ? "is" : "are") + " shared: Apply changes the due date for your teammates too.");
+    if (p.stuck.length) notes.push("Still due on the day off, move by hand: " + p.stuck.map((id) => "\u201C" + src.get(id).t.name + "\u201D").join(", ") + ".");
+    if (leftOut.length) notes.push("Left on the day off, because their colour is left out of planning: " + leftOut.map((x) => "\u201C" + x + "\u201D").join(", ") + ".");
+    const late = open.filter((r) => Number(r.dueDateMs) > 0 && dayOf(r.dueDateMs) < wv.perDay[0].ts).length;
+    if (late) notes.push(few(late, "task") + " from earlier weeks " + (late === 1 ? "is" : "are") + " overdue and not counted here.");
+    if (ask.length) notes.push(ai ? "Times: judged by the AI from your similar finished tasks." : "Times: from your similar finished tasks (no AI answered).");
+    optWeekPlan = { off, at: Date.now(), text: did.length ? "Planned: " + did.join(", ") + "." : "Nothing to change: no task needs a time and none can move.", notes };
+  } catch (e) { optWeekMsg = { at: Date.now(), err: true, text: "Couldn't plan the week: " + String((e && e.message) || e) }; }
+  finally { optWeekPlanning = false; cuPlanBtnPaint(); renderOptionsWeekly(optClickup); }
+}
+function cuPlanBtnPaint() {
+  const b = $("optWeekPlanBtn"); if (!b) return;
+  b.hidden = optWeekOffset < 0; b.disabled = optWeekPlanning; b.textContent = optWeekPlanning ? "\uD83E\uDDED Planning\u2026" : "\uD83E\uDDED Plan my week";
+}
+if ($("optWeekPlanBtn")) $("optWeekPlanBtn").onclick = () => { const h = document.querySelector('[data-optcollapse="weekly"]'); if (h && h.getAttribute("aria-expanded") !== "true") h.click(); cuPlanWeek(); };
+// A holiday found, confirmed or taken off: the days and their target follow (calendar.js reads it first).
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.slackHols || ch.companyCalendar)) setTimeout(() => { if (optClickup) renderOptionsWeekly(optClickup); }, 500); });
 // This week by day: its own All / Only me / Shared switch (remembered), apart
 // from the Tasks card's filter.
 let optWeekAssign = "all";
@@ -4077,6 +4203,7 @@ function optWeekNavLabel(off) {
 }
 function optWeekNavPaint() {
   const lbl = $("optWeekNavLbl"), t = $("optWeekDaysTitle");
+  cuPlanBtnPaint();
   const name = optWeekNavLabel(optWeekOffset);
   if (lbl) { lbl.textContent = name; lbl.classList.toggle("off", !!optWeekOffset); lbl.title = optWeekOffset ? "Back to this week" : "This week"; }
   if (t) t.textContent = name + " by day";
@@ -4120,7 +4247,7 @@ let cuLastWeekSig = "";
 function cuWeekSig(cu) {
   try {
     return cuPaintSig(cu && cu.state) + "|" + JSON.stringify([cu && cu.configured, cu && cu.weeklyTo, optWeekOffset, optWeekAssign, [...optWeekStaged.keys()],
-      Object.keys(cuEstStaged), [...cuEstApplying], [...cuEstPendingOpt.keys()], optWeekMsg && optWeekMsg.at, optWeekPending.length, new Date().toDateString()]);
+      optWeekPlan && optWeekPlan.at, optWeekPlanning, [0, 1, 2, 3, 4, 5, 6].map((i) => { const x = new Date(); x.setDate(x.getDate() - ((x.getDay() + 6) % 7) + i + optWeekOffset * 7); const f = cuDayOff(x.getTime()); return f ? f.label : cuDayTarget(x.getTime()); }), Object.keys(cuEstStaged), [...cuEstApplying], [...cuEstPendingOpt.keys()], optWeekMsg && optWeekMsg.at, optWeekPending.length, new Date().toDateString()]);
   } catch (e) { return ""; }
 }
 function renderOptionsWeekly(cu) {
@@ -4155,7 +4282,7 @@ function renderOptionsWeeklyBody(cu) {
     $("optWeekTrk").textContent = fmtDurOpt(agg.spentMs);
   }
   {
-    const wTarget = (Number(cu.state && (cu.state.fullTargetMs || cu.state.targetMs)) || 0) * (Number(agg.count) || 0);
+    const wTarget = (Number(cu.state && (cu.state.fullTargetMs || cu.state.targetMs)) || 0) * cuWorkDays(agg);
     const setBar = (fillId, ofId, v) => {
       const f = $(fillId), o = $(ofId);
       if (o) o.textContent = wTarget > 0 ? "/ " + fmtDurOpt(wTarget) : "";
@@ -4195,7 +4322,7 @@ function renderOptionsWeeklyBody(cu) {
   }
   const fromD = new Date(agg.fromTs);
   const toD = new Date(agg.toTs);
-  const n = agg.count || 0;
+  const n = cuWorkDays(agg);
   $("optWeekSub").textContent =
     "Accumulated " + fromD.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
     " → " + toD.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
@@ -4235,12 +4362,12 @@ function renderOptionsWeeklyBody(cu) {
     b.onclick = () => { optWeekAssign = b.dataset.wa; chrome.storage.local.set({ optWeekAssign }).catch(() => {}); renderOptionsWeekly(cu); };
   });
   const listBox = $("optWeekList");
-  // Another week picked with ‹ / ›: its own days (every day of it); this week: up to "To today / Friday".
+  // Every day of the week shown, whatever Week progress's To today / Friday says.
   optWeekNavPaint();
   const wvAt = optWeekOffset && optWeekAt && optWeekAt.offset === optWeekOffset ? optWeekAt : null;
   const wv = optWeekOffset ? (wvAt && wvAt.weekly) || null : w;
   const days = wv && Array.isArray(wv.perDay) ? wv.perDay : [];
-  const showDays = days.filter((d) => (optWeekOffset || d.ts <= agg.toTs) && (cuIsWorkday(d.ts) || Number(d.estimateMs) > 0 || Number(d.spentMs) > 0));
+  const showDays = days.filter((d) => (cuIsWorkday(d.ts) || Number(d.estimateMs) > 0 || Number(d.spentMs) > 0));
   // A moved task's new due date: read that week again so the days agree with ClickUp.
   if (optWeekOffset && wv && !optWeekAtRefresh && optWeekPending.some((x) => x.status === "done" && (x.doneAt || 0) > (Number(wv.at) || 0))) {
     optWeekAtRefresh = true;
@@ -4322,6 +4449,13 @@ function renderOptionsWeeklyBody(cu) {
         }
         listBox.appendChild(m);
       }
+      if (optWeekPlan && optWeekPlan.off === optWeekOffset) {
+        const b = document.createElement("div"); b.className = "wk-plan"; b.setAttribute("role", "status");
+        b.innerHTML = "<div><b>" + escapeHtml(optWeekPlan.text) + "</b>" + optWeekPlan.notes.map((x) => "<p>" + escapeHtml(x) + "</p>").join("") + "</div>";
+        const x = document.createElement("button"); x.type = "button"; x.className = "wk-selclear"; x.textContent = "\u2715"; x.title = "Hide this note"; x.setAttribute("aria-label", x.title);
+        x.onclick = () => { optWeekPlan = null; renderOptionsWeekly(optClickup); };
+        b.appendChild(x); listBox.appendChild(b);
+      }
       // Changes kept here, not in ClickUp yet: Apply all / Discard.
       const estKept = Object.keys(cuEstStaged);
       if (optWeekStaged.size || estKept.length || cuEstSaving) {
@@ -4337,7 +4471,7 @@ function renderOptionsWeeklyBody(cu) {
         ap.onclick = () => { ap.disabled = true; if (optWeekStaged.size) cuApplyStaged([...optWeekStaged.keys()]); if (estKept.length) cuApplyEsts(estKept); };
         const dc = document.createElement("button"); dc.type = "button"; dc.className = "wk-selclear"; dc.textContent = "Discard";
         dc.title = "Forget these changes - the tasks go back to their days (nothing changes in ClickUp)";
-        dc.onclick = () => { optWeekStaged = new Map(); cuStagedSave(); cuEstStaged = {}; cuEstSave(); optWeekMsg = { at: Date.now(), text: "Changes discarded - nothing was changed in ClickUp." }; renderOptionsWeekly(optClickup); };
+        dc.onclick = () => { optWeekStaged = new Map(); cuStagedSave(); cuEstStaged = {}; cuEstSave(); optWeekPlan = null; optWeekMsg = { at: Date.now(), text: "Changes discarded - nothing was changed in ClickUp." }; renderOptionsWeekly(optClickup); };
         bar.append(tx, ap, dc);
         listBox.appendChild(bar);
       }
@@ -4345,7 +4479,7 @@ function renderOptionsWeeklyBody(cu) {
       const waF = { onlyMe: optWeekAssign === "me", sharedTasks: optWeekAssign === "shared" };
       const byAssign = optWeekAssign !== "all";
       const waLabel = optWeekAssign === "me" ? "only me" : "shared";
-      let wkEst = 0, wkTrk = 0, wkDraftMs = 0, wkDrafts = 0;
+      let wkEst = 0, wkTrk = 0, wkKept = 0, wkDraftMs = 0, wkDrafts = 0;
       const wkIds = new Set();
       // Where each task is drawn: staged moves (here only), then real moves in progress.
       const wkMoves = new Map();
@@ -4392,19 +4526,21 @@ function renderOptionsWeeklyBody(cu) {
         const dDrafts = window.PcmLocalTasks && window.PcmLocalTasks.onDay ? window.PcmLocalTasks.onDay(d.ts) : [];
         const draftMs = dDrafts.reduce((a, x) => a + (Number(x.estimateMs) || 0), 0);
         wkDraftMs += draftMs; wkDrafts += dDrafts.length;
+        wkKept += rows.reduce((a, t) => a + (cuEstStaged[cuId(t)] ? cuGuessMs(t, dayCtx) : 0), 0);
         wkEst += dEst; wkTrk += dTrk; rows.forEach((t) => wkIds.add(String(t.id || t.name)));
         // Against the daily target (a working day): ClickUp's estimates plus the
         // ones you kept here - "2h 30m to fill" / "1h over" / "✓ 7h".
-        const dayTarget = Number(cu.state && (cu.state.fullTargetMs || cu.state.targetMs)) || 0;
+        const dayTarget = cuDayTarget(d.ts);
+        const dayOff = cuDayOff(d.ts);
         const keptPart = rows.reduce((a, t) => a + (cuEstStaged[cuId(t)] ? cuGuessMs(t, dayCtx) : 0), 0);
         const planned = dEst + keptPart + draftMs;
         const gap = dayTarget - planned;
-        const isWork = cuIsWorkday(d.ts) && !(typeof insOnHoliday === "function" && insOnHoliday(d.ts));
+        const isWork = cuIsWorkday(d.ts) && !dayOff;
         const nEarly = window.PcmTaskNotes && window.PcmTaskNotes.isEarly ? rows.filter((t) => !t.done && window.PcmTaskNotes.isEarly(cuId(t))).length : 0;
         // The Extra Task's share (1h 24m of a 7h week) is part of the day's estimate already.
         const extraMs = rows.filter((t) => t.type === "extra" || t.isExtra || EXTRA_TASK_NAME_RE.test(String(t.name || ""))).reduce((a, t) => a + (Number(t.estimateMs) || 0), 0);
         const extraNote = extraMs > 0 ? " (" + fmtDurOpt(extraMs) + " of it is the Extra Task)" : "";
-        const gauge = !dayTarget || !isWork ? "" : gap > 300000
+        const gauge = dayOff ? ' <span class="wk-gauge off" title="' + escapeHtml(dayOff.title) + '">' + escapeHtml(dayOff.label) + "</span>" : !dayTarget || !isWork ? "" : gap > 300000
           ? ' <span class="wk-gauge low" title="Estimates for this day (with the ones you kept here) add up to ' + fmtDurOpt(planned) + extraNote + " of your " + fmtDurOpt(dayTarget) + ' a day">' + fmtDurOpt(gap) + " to fill</span>"
           : gap < -300000 ? ' <span class="wk-gauge over" title="' + fmtDurOpt(planned) + " planned" + extraNote + " - more than your " + fmtDurOpt(dayTarget) + ' a day">' + fmtDurOpt(-gap) + " over</span>"
           : ' <span class="wk-gauge ok" title="This day adds up to about your daily ' + fmtDurOpt(dayTarget) + extraNote + '">\u2713 ' + fmtDurOpt(dayTarget) + "</span>";
@@ -4584,7 +4720,7 @@ function renderOptionsWeeklyBody(cu) {
           };
         }
       }
-      wkTot.innerHTML = "<b>" + (optWeekOffset ? optWeekNavLabel(optWeekOffset) : cu.weeklyTo === "friday" ? "This week" : "This week so far") + "</b> - est <b>" + fmtDurOpt(wkEst) + "</b>" + (wkDrafts ? ' <span class="wk-draftest">+ ' + (wkDraftMs ? fmtDurOpt(wkDraftMs) + " in " : "") + wkDrafts + (wkDrafts === 1 ? " draft" : " drafts") + "</span>" : "") + " · tracked <b>" + fmtDurOpt(wkTrk) + "</b> · " + wkIds.size + (wkIds.size === 1 ? " task" : " tasks") + (byAssign ? ' <span class="hint">· ' + waLabel + "</span>" : "");
+      wkTot.innerHTML = "<b>" + optWeekNavLabel(optWeekOffset) + "</b> - est <b>" + fmtDurOpt(wkEst) + "</b>" + (wkKept ? ' <span title="With the estimates kept here, not in ClickUp yet">(<b>' + fmtDurOpt(wkEst + wkKept) + "</b> with your changes)</span>" : "") + cuWeekTargetTxt(showDays, byAssign) + (wkDrafts ? ' <span class="wk-draftest">+ ' + (wkDraftMs ? fmtDurOpt(wkDraftMs) + " in " : "") + wkDrafts + (wkDrafts === 1 ? " draft" : " drafts") + "</span>" : "") + " · tracked <b>" + fmtDurOpt(wkTrk) + "</b> · " + wkIds.size + (wkIds.size === 1 ? " task" : " tasks") + (byAssign ? ' <span class="hint">· ' + waLabel + "</span>" : "");
       // Picked rows survive the redraw; the "N picked" line follows.
       listBox.querySelectorAll("[data-wk-move]").forEach((r) => r.classList.toggle("wk-sel", optWeekSel.has(cuWeekId(r._cuTask))));
       cuWeekSelBar(listBox);
@@ -6057,7 +6193,7 @@ function cuScopeTargetMs(dailyMs, st, f) {
   const d = new Date(r.fromTs); d.setHours(12, 0, 0, 0);
   const end = new Date(r.toTs); end.setHours(12, 0, 0, 0);
   // Company holidays and my leave (Settings › My leave) are days off.
-  const holiday = (x) => !!(window.PcmCalendar && (window.PcmCalendar.isDayOff || window.PcmCalendar.isHoliday)(x.getTime()));
+  const holiday = (x) => !!(window.PcmCalendar && (window.PcmCalendar.isPlanOff || window.PcmCalendar.isDayOff || window.PcmCalendar.isHoliday)(x.getTime()));
   let weekdays = 0;
   // A half-day leave counts half a day.
   const half = (x) => (window.PcmCalendar && window.PcmCalendar.leaveHalf && window.PcmCalendar.leaveHalf(x.getTime()) ? 0.5 : 1);
@@ -9769,6 +9905,8 @@ function skZoom(src) {
   document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { e.preventDefault(); d.remove(); document.removeEventListener("keydown", esc, true); } }, true);
   document.body.appendChild(d);
 }
+// Marked done here, but Slack itself wouldn't mark it read: say so.
+function slackNotRead(r) { if (r && r.notRead && window.PcmUndo) window.PcmUndo.show("Marked done here, but still unread in Slack: " + r.notRead, { err: true, ms: 9000 }); }
 function renderSlackTab() {
   var box = document.getElementById("slackWait");
   if (!box) return;
@@ -9840,7 +9978,7 @@ function renderSlackTab() {
     allBtn.onclick = function () {
       if (!allBtn._sure) { allBtn._sure = true; renderSlackTab(); clearTimeout(allBtn._t); allBtn._t = setTimeout(function () { allBtn._sure = false; renderSlackTab(); }, 5000); return; }
       clearTimeout(allBtn._t); allBtn._sure = false; allBtn.disabled = true; allBtn.textContent = "Marking " + openKs.length + " done…";
-      send({ type: "SLACK_MENTION_DONE", ks: openKs.slice() }).catch(function () {}).then(function () { allBtn.disabled = false; });
+      send({ type: "SLACK_MENTION_DONE", ks: openKs.slice() }, 120000).then(slackNotRead).catch(function () {}).then(function () { allBtn.disabled = false; });
     };
   }
   var list = box.querySelector(".sk-list");
@@ -9923,7 +10061,7 @@ function renderSlackTab() {
         b.disabled = true;
         var m = d === "pin" ? { type: "SLACK_MENTION_PIN", k: k, on: !row.classList.contains("pinned") } : d === "follow" ? { type: "SLACK_FOLLOW", k: k, on: !b.classList.contains("on") } : { type: "SLACK_MENTION_DONE", k: k, undo: d === "undo" };
         if (d === "follow") b.textContent = b.classList.contains("on") ? "Stopping…" : "Following…";
-        send(m).then(function (r) { if (r && r.ok === false) { b.disabled = false; b.textContent = "🐾 Follow"; b.title = r.error || ""; if (r.full) { slackF.kind = "follow"; slackF.client = slackF.chan = slackF.q = ""; var q0 = document.querySelector("#slackWait .sk-q"); if (q0) q0.value = ""; renderSlackTab(); } alert(r.error || "Couldn't follow it."); } }).catch(function () { b.disabled = false; });
+        send(m).then(function (r) { slackNotRead(r); if (r && r.ok === false) { b.disabled = false; b.textContent = "🐾 Follow"; b.title = r.error || ""; if (r.full) { slackF.kind = "follow"; slackF.client = slackF.chan = slackF.q = ""; var q0 = document.querySelector("#slackWait .sk-q"); if (q0) q0.value = ""; renderSlackTab(); } alert(r.error || "Couldn't follow it."); } }).catch(function () { b.disabled = false; });
       };
     });
     var sendBtn = row.querySelector(".sk-send");
@@ -10289,8 +10427,8 @@ function insRowAction(btn) {
     return;
   }
   if (btn.getAttribute("data-act") === "slackdone") {
-    row._busy = true;
-    send({ type: "SLACK_MENTION_DONE", k: id }).catch(function () {}).then(function () { insRowDone(row, "done"); });
+    row._busy = true; btn.textContent = "Marking…";
+    send({ type: "SLACK_MENTION_DONE", k: id }).then(slackNotRead).catch(function () {}).then(function () { insRowDone(row, "done"); });
     return;
   }
   if (btn.getAttribute("data-act") === "cmtdone") {
@@ -12555,9 +12693,9 @@ function arVisible(st) {
 // the browser. The GitHub token lives encrypted in the background, never here.
 const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
-  "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "frame-esc.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
+  "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "file-find.js", "frame-esc.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "lib-audit.js", "site-audit.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "dash-style.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "week-plan.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "lib-audit.js", "site-audit.js", "ranky-art.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "dash-style.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "lib-dailyupdate.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png", "icons/install-more-info.png", "icons/install-run-anyway.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -13062,12 +13200,16 @@ if ($("showPet")) {
     let saved = {}, mainBase = "";
     // ai-keys-start (dev-tools/t_ai_keys.js runs this part)
     const keysOf = (s) => { const l = ((s && s.keys) || []).filter((k) => k && k.key); return s && s.key && !l.some((k) => k.key === s.key) ? l.concat({ name: "Key " + (l.length + 1), key: s.key }) : l; }; // a key saved before there were names
-    // The list after Save: i = the account picked (its key is replaced or renamed), -1 = a new one. A key that is already there is only renamed.
+    // The list after Save (i = the account picked, -1 = a new one): a key already there is only renamed, another one is always added.
+    // Pasting over an account's key used to replace it, and the old key was gone; Forget is the way to remove one.
     const keepKey = (l, i, key, name) => {
-      const at = l.findIndex((k) => k.key === key), j = at >= 0 ? at : l[i] ? i : l.length, was = l[j];
+      const at = l.findIndex((k) => k.key === key), j = at >= 0 ? at : l.length, was = l[j];
+      if (at < 0 && l[i] && name === l[i].name) name = ""; // the name in the box is the picked account's
       const next = l.slice(); next[j] = { name: name || (was && was.name) || "Key " + (j + 1), key };
       return next;
     };
+    // "" or what's wrong: these providers' keys always start the same way.
+    const oddKey = (b, key) => { const s = b.includes("//integrate.api.nvidia.com/") ? "nvapi-" : b.includes("//openrouter.ai/") ? "sk-or-" : b.includes("//api.groq.com/") ? "gsk_" : ""; return s && !key.startsWith(s) ? "This doesn't look like a key for this provider (they start with " + s + "). Is the right Provider picked?" : ""; };
     // ai-keys-end
     const acctOf = () => keysOf(saved[cur().base]);
     const paintAcct = (add) => {
@@ -13138,6 +13280,7 @@ if ($("showPet")) {
       if (on && !/^https:\/\/[^\s/]+/.test(c.base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(c.base + "/")) { msgAi("Enter the provider's https:// address.", "err"); return false; }
       if (on && !c.key) { msgAi("Paste your API key first.", "err"); return false; }
       if (on && !c.model) { msgAi("Pick the Everyday model first (Load models, then type to search, or ✨ Pick for me).", "err"); return false; }
+      const odd = on && oddKey(c.base, c.key); if (odd && !confirm(odd + " Save it anyway?")) { msgAi(odd, "err"); return false; }
       const { base, ...own } = c;
       saved[base] = c.key ? { ...own, keys: keepKey(keysOf(saved[base]), Number($("aiAcct").value), c.key, $("aiAcctName").value.trim()) } : own; mainBase = base;
       await chrome.storage.local.set({ aiOwn: { on: !!on, ...c, saved } });
@@ -13162,20 +13305,30 @@ if ($("showPet")) {
     };
     $("aiLoad").onclick = async () => {
       const c = cur(); if (!c.key) return msgAi("Paste your API key first.", "err");
-      msgAi("Loading models…");
-      try { const ms = await window.PcmAi.models(c); $("aiModels").innerHTML = ms.map((m) => '<option value="' + escapeHtml(m) + '"></option>').join(""); msgAi(ms.length + " models. Click a model box to pick one, or type to search.", "ok"); }
-      catch (e) { msgAi("Couldn't load the models: " + (e.message || e), "err"); }
+      msgAi("Loading models…"); listFor = c.base + " " + c.key; listNote = ""; $("aiModels").innerHTML = "";
+      const mine = listFor; listNote = oddKey(c.base, c.key); if (listNote) return msgAi(listNote, "err"); // never sent to the wrong provider
+      try {
+        const ms = await window.PcmAi.models(c); if (listFor !== mine) return; // another account was picked meanwhile
+        $("aiModels").innerHTML = ms.map((m) => '<option value="' + escapeHtml(m) + '"></option>').join("");
+        if (ms.note) listNote = (ms.note === "credit" ? "This account has no credit, so paid models are hidden." : "Couldn't check this account's credit, so paid models are hidden. Press Load models to try again.")
+          + (ms.length ? "" : /^https:\/\/opencode\.ai\//.test(c.base) ? " OpenCode's free models only answer inside its own app. NVIDIA and Groq have free ones for here." : " This provider has no free ones.");
+        msgAi((ms.length ? ms.length + " models. " : "") + (listNote || "Click a model box to pick one, or type to search."), ms.length ? "ok" : "err");
+      } catch (e) { if (listFor === mine) { listFor = ""; msgAi("Couldn't load the models: " + (e.message || e), "err"); } }
     };
+    // The list belongs to one account: another one may have credit, or none.
+    let listFor = "", listNote = "";
+    const sameAcct = () => { const c = cur(); if (listFor !== c.base + " " + c.key) { $("aiModels").innerHTML = ""; listNote = ""; } };
     // Each model box opens the full loaded list (loading it first if needed); typing narrows it; ↑ ↓ Enter work.
     let mdlOpen = null;
     const mdlClose = () => { if (mdlOpen) { mdlOpen.list.remove(); mdlOpen = null; } };
     const mdlShow = async (inp, typed) => {
-      if (!$("aiModels").options.length && cur().key && !mdlShow.loading) { mdlShow.loading = true; try { await $("aiLoad").onclick(); } finally { mdlShow.loading = false; } }
+      sameAcct();
+      if (!$("aiModels").options.length && !listNote && cur().key && !mdlShow.loading) { mdlShow.loading = true; try { await $("aiLoad").onclick(); } finally { mdlShow.loading = false; } }
       if (document.activeElement !== inp && !typed) return;
       const q = typed ? inp.value.trim().toLowerCase() : "", all = [...$("aiModels").options].map((o) => o.value), ids = all.filter((m) => !q || m.toLowerCase().includes(q));
       if (!mdlOpen || mdlOpen.inp !== inp) { mdlClose(); const list = document.createElement("div"); list.className = "ai-mdllist"; inp.parentElement.appendChild(list); mdlOpen = { inp, list, i: -1 }; }
       mdlOpen.i = -1;
-      mdlOpen.list.innerHTML = all.length ? (ids.length ? ids.slice(0, 300).map((m) => '<button type="button" data-m="' + escapeHtml(m) + '"' + (m === inp.value.trim() ? ' class="on"' : "") + ">" + escapeHtml(m) + "</button>").join("") : "<small>No model matches. Clear the box to see all " + all.length + ".</small>") : "<small>Paste your API key above, then the list loads here.</small>";
+      mdlOpen.list.innerHTML = all.length ? (ids.length ? ids.slice(0, 300).map((m) => '<button type="button" data-m="' + escapeHtml(m) + '"' + (m === inp.value.trim() ? ' class="on"' : "") + ">" + escapeHtml(m) + "</button>").join("") : "<small>No model matches. Clear the box to see all " + all.length + ".</small>") : "<small>" + (listNote || "Paste your API key above, then the list loads here.") + "</small>";
       mdlOpen.list.onmousedown = (e) => { const b = e.target.closest("button[data-m]"); if (!b) return; e.preventDefault(); inp.value = b.dataset.m; mdlClose(); inp.dispatchEvent(new Event("change", { bubbles: true })); };
       const on = mdlOpen.list.querySelector("button.on"); if (on) on.scrollIntoView({ block: "nearest" });
     };
@@ -13204,10 +13357,11 @@ if ($("showPet")) {
     const SKIP = /reasoning|preview|decider|laguna|coder|code|instruct-v\d+-safety/i;
     const best = (ids, tests) => { for (const t of tests) { const hit = ids.find((id) => t.test(id)); if (hit) return hit; } return ""; };
     $("aiAuto").onclick = async () => {
+      sameAcct();
       let ids = loaded();
       if (!ids.length) { await $("aiLoad").onclick(); ids = loaded(); }
       ids = ids.filter((id) => !SKIP.test(id));
-      if (!ids.length) return msgAi("Load the models first.", "err");
+      if (!ids.length) return listNote ? msgAi(listNote, "err") : msgAi("Load the models first.", "err");
       if ($("aiProv").value === "https://api.openai.com/v1") { // its list also has speech, image and search models: only the plain chat ones, newest first; they all see pictures
         const chat = ids.filter((id) => /^gpt-(4o|4\.1|[5-9][\d.]*)(-mini)?$/.test(id)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
         const mini = chat.find((id) => /-mini$/.test(id)) || chat[0] || "", big = chat.find((id) => !/-mini$/.test(id)) || mini;
@@ -13220,11 +13374,23 @@ if ($("showPet")) {
         $("aiModel").value = f; $("aiModelWrite").value = w; $("aiModelPic").value = "";
         msgAi("Picked - check them, ▶ Test, then Save.", "ok"); return;
       }
-      const fast = best(ids, [/flash/i, /lightning/i, /mini|small|haiku|8b\b|12b/i, /./]);
-      const write = best(ids, [/nemotron-3-ultra/i, /mistral-large|kimi.*pro|llama.*(405|70)b|qwen.*(72|235)b|deepseek.*v\d/i, /large|pro\b|ultra|super(?!-vl)|120b|405b|70b/i]) || fast;
-      const pic = best(ids, [/super-vl|[-_]vl[-_]|vision|pixtral|llava/i, /gemma-3-(27|12)b/i, /gemma-3/i]);
+      // A list can hold models this account can't use, or that take minutes: each candidate is asked first, and the best one that answers in 15 s is picked.
+      // Qwen 4 first: compared on 2026-12-29 (chat, sorting, writing, planning), all right and among the fastest.
+      const tried = {}, c = cur(), say = (id) => (tried[id] = tried[id] || window.PcmAi.test({ ...c, model: id }, 15000).then((r) => !!r.text, () => false));
+      const alive = async (tests) => {
+        const l = [...new Set(tests.flatMap((t) => ids.filter((id) => t.test(id))))].slice(0, 9);
+        for (let i = 0; i < l.length; i += 3) { const part = l.slice(i, i + 3), ok = await Promise.all(part.map(say)), at = ok.indexOf(true); if (at >= 0) return part[at]; }
+        return "";
+      };
+      msgAi("Asking which models answer… (up to a minute)");
+      const fast = await alive([/qwen4-/i, /lightning/i, /flash/i, /mini|small|haiku|8b\b|12b/i, /./]);
+      if (cur().base !== c.base || cur().key !== c.key) return; // another account was picked meanwhile
+      if (!fast) return msgAi("None of the models tried answered. Try again in a few minutes, or pick one yourself.", "err");
+      const write = await alive([/qwen4-/i, /super-vl/i, /nemotron-3-ultra/i, /mistral-large|kimi.*pro|llama.*(405|70)b|qwen.*(72|235)b|deepseek.*v\d/i, /large|pro\b|ultra|super(?!-vl)|120b|405b|70b/i]) || fast;
+      const pic = await alive([/super-vl|[-_]vl[-_]|vision|pixtral|llava/i, /gemma-3-(27|12)b/i, /gemma-3/i]);
+      if (cur().base !== c.base || cur().key !== c.key) return;
       $("aiModel").value = fast; $("aiModelWrite").value = write === fast ? "" : write; $("aiModelPic").value = pic;
-      msgAi("Picked - check them, ▶ Test, then Save.", "ok");
+      msgAi("Picked, and they answer - check them, ▶ Test, then Save.", "ok");
     };
     // Keep the page where it is while you use this card (the page was seen jumping to the top here).
     let keepY = null;

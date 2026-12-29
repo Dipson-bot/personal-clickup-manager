@@ -89,6 +89,21 @@
     }
     return list;
   }
+  // ---- Who does which work: each team can name one person per role (Insights › Teams › Edit teams), roles: { role: ClickUp id } ----
+  const ROLES = ["Technical", "Developer", "On-Page", "Off-Page", "Content", "Design"];
+  // Everyone else's role is only shown, never assigned: roles["@" + id] = role (Strategist too).
+  // shortcut: the hub keeps 12 entries a team (6 + 6 others), raise it in teamsPut when a team needs more.
+  // A team hub script from before roles drops them: the ones kept in this browser are used then.
+  const withRoles = (teams, own) => (teams || []).map((t) => (t.roles ? t : { ...t, roles: ((own || []).find((x) => String(x.id) === String(t.id)) || {}).roles || {} }));
+  // The team a client belongs to, and who does a role there: that team's person, else one from a team without clients
+  // (it helps everyone). Nobody for Developer: the team's Technical person. has(project) = is it this client?
+  function roleFinder(teams, has) {
+    const team = (teams || []).find((t) => (t.projects || []).some(has)) || null;
+    const pick = (t, r) => { const u = t && t.roles && t.roles[r]; return u && !(t.out || []).map(String).includes(String(u)) ? String(u) : ""; };
+    const all = (teams || []).filter((t) => t !== team && !(t.projects || []).length);
+    const find = (r) => pick(team, r) || all.map((t) => pick(t, r)).find(Boolean) || "";
+    return { team: team ? team.name : "", who: (r) => (team ? find(r) || (r === "Developer" ? find("Technical") : "") : "") };
+  }
   // ---- The Teams periods (teams.js shows them, background.js gets them ready) ----
   function periodRange(kind, now) {
     const today = new Date(dayStart(now));
@@ -133,7 +148,7 @@
     if (same.length || me.length < 2) return one(same);
     return one(users.filter((u) => names(u).some((n) => n.length > 1 && n[0] === me[0] && n[n.length - 1] === me[me.length - 1])));
   }
-  const api = { presence, slackIdFor, periodRange, prevRange, freeDays, freeDaysOf, estScore, myPart, notMine, foldInhouse };
+  const api = { presence, slackIdFor, periodRange, prevRange, freeDays, freeDaysOf, estScore, myPart, notMine, foldInhouse, ROLES, withRoles, roleFinder };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.PcmFair = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

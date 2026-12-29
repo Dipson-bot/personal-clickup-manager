@@ -41,6 +41,22 @@
     const f = festivals(company)[ymd];
     return f && (f[3] || !f[2]) ? { title: f[4] || f[0] + " 🎉", name: f[0] } : null;
   }
+  // The office's calendar with the days off announced in Slack (storage slackHols) added. A possible one is shown but is
+  // still a working day; a day the office's calendar already has off stays as it is there.
+  function withSlack(company, hols) {
+    const list = Array.isArray(company) ? company : [], off = (e) => e && (e.kind === "holiday" || e.kind === "half");
+    return list.concat((Array.isArray(hols) ? hols : []).filter((h) => h && !h.off && !list.some((e) => off(e) && h.from >= e.from && h.from <= (e.to || e.from))).map((h) => {
+      const f = festivals(list)[h.from], name = (h.kind === "half" ? "half day" : "holiday") + (f ? ": " + f[1] : "");
+      return { from: h.from, to: h.to, kind: h.maybe ? "event" : h.kind, title: h.maybe ? "Possible " + name : name[0].toUpperCase() + name.slice(1), ...(h.maybe && h.kind !== "half" ? { maybeOff: true } : {}), slack: h.id, link: h.link || "",
+        note: (h.by ? (h.maybe ? "If the planned work is done by " : "Finish your work by ") + new Date(h.by + "T12:00:00").toLocaleDateString([], { weekday: "long" }) + ". " : "") + "From Slack" + (h.who ? ", " + h.who : "") + ": " + (h.text || "") };
+    }));
+  }
+  // "holiday for Dashain" with no date: that festival's main day, when it is within 60 days.
+  function namedDay(text, at, company) {
+    const t = String(text || "").toLowerCase(), d0 = new Date(at).setHours(0, 0, 0, 0);
+    for (const [k, v] of Object.entries(festivals(company)).sort()) { const d = new Date(k + "T00:00:00").getTime(); if (v[3] && d >= d0 && d < d0 + 60 * 864e5 && [v[1], v[2]].some((n) => n && t.includes(String(n).toLowerCase()))) return d; }
+    return 0;
+  }
   const isCheckOut = (r) => !!r && !!r.repeat && r.repeat !== "none" && (r.id === "default-checkout" || /^check[\s-]?out\b/i.test(String(r.text || "").trim()));
   // When a reminder due at `at` really rings: the check-out one comes earlier on the futsal day. The reminder keeps
   // its own time (5:00 PM), so every other day stays as it is. s: settings { futsalDay 0-6 or "", futsalTime "16:45" }
@@ -49,7 +65,7 @@
     if (day === "" || !m || !(Number(at) > 0) || !isCheckOut(r) || d.getDay() !== Number(day)) return Number(at) || 0;
     return Math.min(Number(at), d.setHours(Number(m[1]), Number(m[2]), 0, 0));
   }
-  const api = { festivals, greetingOn, isCheckOut, ringAt };
+  const api = { withSlack, namedDay, festivals, greetingOn, isCheckOut, ringAt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.PcmDays = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

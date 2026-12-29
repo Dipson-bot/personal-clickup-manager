@@ -470,13 +470,16 @@
     const mon = planWeek === "next" ? addDays(monday(now), 7) : monday(now);
     const fri = addDays(mon, 4), weekEnd = addDays(mon, 5) - 1;
     const daysAll = [0, 1, 2, 3, 4].map((i) => addDays(mon, i));
-    const days = daysAll.filter((d) => isWorkday(d) && d >= today);
-    const holidays = daysAll.filter((d) => isHoliday(d));
+    // A possible holiday (from Slack) is planned as a day off.
+    const planOff = (d) => { try { return !!(window.PcmCalendar && window.PcmCalendar.isPlanOff && window.PcmCalendar.isPlanOff(d)); } catch (e) { return false; } };
+    const planDay = (d) => isWorkday(d) && !planOff(d);
+    const days = daysAll.filter((d) => planDay(d) && d >= today);
+    const holidays = daysAll.filter((d) => isHoliday(d) || (planOff(d) && !isLeave(d)));
     const tMs = targetMs();
     const bundle = planWeek === "next" ? st.nextWeek : (st.thisWorkweek || st.thisWeek);
     const cfgTasks = (bundle && Array.isArray(bundle.deadlineTasks) ? bundle.deadlineTasks : []).filter((d) => d && d.id);
     const cfgIds = new Set(cfgTasks.map((d) => String(d.id)));
-    const workdaysInWeek = daysAll.filter(isWorkday).length || 1;
+    const workdaysInWeek = daysAll.filter(planDay).length || 1;
     const cfgWeekMs = cfgTasks.reduce((a, d) => a + (Number(d.dayEstimateMs) || 0), 0);
     const cfgPerDay = cfgWeekMs / workdaysInWeek;
     const hasKids = new Set(rows.filter((r) => r.parentId).map((r) => String(r.parentId)));
