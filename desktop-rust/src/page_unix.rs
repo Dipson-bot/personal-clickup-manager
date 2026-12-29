@@ -86,6 +86,7 @@ fn open_chat() {
     all.set_size_request(WIDE, HIGH);
     all.style_context().add_class("chat");
     let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    list.set_margin_end(12); // the scroll bar lies over the last points
     let roll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
     roll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     roll.vadjustment().connect_changed(|a| a.set_value(a.upper() - a.page_size())); // the newest line stays in sight
@@ -106,13 +107,13 @@ fn open_chat() {
     });
     w.connect_key_press_event(|_, k| if k.keyval() == gdk::keys::constants::Escape { glib::idle_add_local_once(close_chat); glib::Propagation::Stop } else { glib::Propagation::Proceed });
     w.connect_delete_event(|_, _| { glib::idle_add_local_once(close_chat); glib::Propagation::Stop });
+    GtkWindowExt::set_focus(&w, Some(&e)); // before it shows: else the first line gets it, all selected
     let (x, y) = place();
     w.move_(x, y);
     w.show_all();
     wait.set_visible(ask::busy());
     w.move_(x, y); // some desktops only listen once it is there
     w.present_with_time(gtk::current_event_time());
-    e.grab_focus();
     CHAT.set(Some(Chat { win: w, list, wait }));
     OPEN.store(true, Ordering::Relaxed);
     link::chat(true);
