@@ -1,5 +1,19 @@
 # Changelog
 
+## v5.0.1
+
+- The Check out reminder comes at 12:00 PM on a half day (the office's, or your own leave for the afternoon), right after Wrap up the day at 11:59 AM.
+- The Daily Tasks Update that sends itself to Slack goes at 12:30 PM on a half day. If the half day is announced later than that, today's update keeps its usual time.
+- **Column labels once above a task list**: in the popup and side panel, the row with Task, Who, Due and Time could show twice, and more often the longer it was open. It shows once now, and the open popup does less work.
+- **Refresh in the calendar**: next to Coming up, for everyone. It reads Google Calendar, your team's shared meetings and Slack at once, and the line says when they were last read. When someone writes in the meetings channel that the times changed, the shared meetings are looked up more often for a while.
+- **Hi Ranky could not start** ("Cannot read properties of undefined (reading 'onChanged')" on the extension's Errors page): fixed. The desktop Ranky's chat now also uses your own AI key when you have one.
+- The "ResizeObserver loop" message no longer fills the extension's Errors page.
+- **"Couldn't load accounts: No response from the extension"**: the page now asks again by itself and carries on when the background answers. If it still doesn't, a Restart the extension button brings you back to the same page.
+- **Search your notifications**: the bell's Recent list has a search box. Type a person, a task, a word, a day or a time.
+- **"Google sign-in ran out" in the calendar** has a Connect again button right beside it, for the same Google account as before. A moment without internet no longer shows as a lost sign-in.
+- **Hi Ranky is switched off once for everyone**, because it keeps the microphone on while it is ticked, and now that it works nobody should be surprised by that. Tick it again if you want it: the option says clearly what it does, and it applies to that computer only.
+- **Teams, On time**: a shared task that a teammate finished late no longer counts as late for someone who never tracked time on it. For the team it is still late.
+
 ## v5.0.0
 
 - Wrap up the day now comes at the right time for the day: 4:49 PM normally, 4:45 PM on the futsal day (Wednesday, or the day you picked on the Check out reminder) and 11:59 AM on a half day. If you had set your own time, it stays, and it still comes earlier on those two days.

@@ -2850,7 +2850,10 @@ export async function fetchTeamProgress(token, adminToken, teamId, userIds, from
         if (tid) { const m = lastOn[tid] = lastOn[tid] || {}; m[uid] = Math.max(m[uid] || 0, at); }
       }
       // Closed after its due day by one of several people: each one's own last day on it (a person's "on time" uses it).
-      for (const t of tasks.concat(projTasks)) if (t.done && t.who.length > 1 && t.due && t.closed > t.due && t.closed <= till && lastOn[t.id]) t.last = lastOn[t.id];
+      for (const t of tasks.concat(projTasks)) if (t.done && t.who.length > 1 && t.due && t.closed > t.due && t.closed <= till && lastOn[t.id]) {
+        t.last = { ...lastOn[t.id] };
+        for (const u of t.who) if (ids.includes(u) && !t.last[u]) t.last[u] = 0; // on the task, but none of its time is theirs
+      }
     }
   }
   return { tasks, projTasks, tracked, extra, spent, pics };

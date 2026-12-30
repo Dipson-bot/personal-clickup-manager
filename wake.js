@@ -22,7 +22,7 @@
     return false;
   }
   function stop() { const r = st.rec; st.rec = null; if (r) { r.onend = null; try { r.abort(); } catch (e) {} } }
-  async function settings() { try { return (await chrome.storage.local.get("settings")).settings || {}; } catch (e) { return {}; } }
+  async function settings() { try { const g = await chrome.storage.local.get(["settings", "rankyEar"]); return { ...(g.settings || {}), rankyWake: g.rankyEar === true }; } catch (e) { return {}; } }
   const askLang = (s) => s.rankyLang || navigator.language || "en-US";
 
   function listen(mode, lang, local) {
@@ -96,7 +96,8 @@
     say("on", "Listening for “Hi Ranky”" + (s.rankyLang && !(await localOk(askLang(s))) ? ". Questions in " + askLang(s) + " use Chrome's online speech service (only what you say after Hi Ranky)." : "."));
     listen("wake", "en-US", true);
   }
-  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings) { const a = ch.settings.oldValue || {}, b = ch.settings.newValue || {}; if (a.rankyWake !== b.rankyWake || a.rankyLang !== b.rankyLang) { stop(); run(); } }
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings) { const a = ch.settings.oldValue || {}, b = ch.settings.newValue || {}; if (a.rankyLang !== b.rankyLang) { stop(); run(); } }
+    if (area === "local" && ch.rankyEar) { stop(); run(); }
     if (area === "local" && ch.deskApp && !!(ch.deskApp.oldValue || {}).ears !== !!(ch.deskApp.newValue || {}).ears) { stop(); run(); } });
   chrome.runtime.onMessage.addListener((msg) => { if (msg && msg.target === "offscreen" && msg.type === "RANKY_WAKE_SYNC" && !st.rec && !st.busy) run(); });
   self.PcmWake = { WAKE, BYE }; // dev-tools test

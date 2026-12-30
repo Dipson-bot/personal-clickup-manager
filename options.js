@@ -431,10 +431,18 @@ function renderList(accounts, status, today, running) {
   }
 }
 
+// The page's first question to the background. A question Chrome loses while the background starts is asked again
+// (twice) before anything is said to be wrong.
+async function askState() {
+  for (const ms of [8000, 8000]) { const s = await send({ type: "GET_STATE" }, ms).catch(() => null); if (s) return s; }
+  return send({ type: "GET_STATE" }, 20000);
+}
+let stateRetry = 0;
 async function load() {
+  clearTimeout(stateRetry);
   try {
+    const state = await askState();
     showErr("");
-    const state = await send({ type: "GET_STATE" }, 20000); // a cold start can take a while
     if (!state) {
       showErr("The extension returned no data. Reload the extension and reopen this page.");
       return;
@@ -517,7 +525,12 @@ async function load() {
       optDeptList = [];
     }
   } catch (e) {
-    showErr("Couldn't load accounts: " + (e && e.message ? e.message : e));
+    showErr("The extension's background isn't answering. This page keeps trying by itself. ");
+    // chrome.runtime.reload works without the background; it opens this page again after the restart (reopenAfterReload)
+    const b = document.createElement("button"); b.type = "button"; b.textContent = "Restart the extension"; b.title = "Takes a few seconds. Your data, settings and running timers stay";
+    b.onclick = async () => { b.disabled = true; await chrome.storage.local.set({ reopenAfterReload: { url: location.href, at: Date.now() } }).catch(() => {}); chrome.runtime.reload(); };
+    $("err").appendChild(b);
+    stateRetry = setTimeout(() => load().catch(() => {}), 15000);
     $("list").innerHTML = '<div class="empty">Couldn\'t reach the extension background - see the message above.</div>';
   }
 }
@@ -13136,18 +13149,20 @@ if ($("showPet")) {
         return ok === false ? "unavailable" : "available";
       } catch (e) { return "unavailable"; }
     };
-    chrome.storage.local.get(["settings", "rankyWakeState"]).then((g) => {
-      const s = (g && g.settings) || {}; $("rankyWake").checked = !!s.rankyWake; $("rankyLang").value = s.rankyLang || "";
-      const w = g && g.rankyWakeState; if (s.rankyWake && w) wakeMsg(w.msg);
+    chrome.storage.local.get(["settings", "rankyWakeState", "rankyEar"]).then((g) => {
+      const s = (g && g.settings) || {}, on = !!g && g.rankyEar === true; $("rankyWake").checked = on; $("rankyLang").value = s.rankyLang || "";
+      const w = g && g.rankyWakeState; if (on && w) wakeMsg(w.msg);
+      else if (s.rankyWake && g.rankyEar === undefined) wakeMsg("Switched off by the update, because it keeps the microphone on. Tick it again if you want it.");
     }).catch(() => {});
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== "local") return;
       if (ch.rankyWakeState && $("rankyWake").checked) wakeMsg((ch.rankyWakeState.newValue || {}).msg);
-      if (ch.settings && ch.settings.newValue) { $("rankyWake").checked = !!ch.settings.newValue.rankyWake; if (document.activeElement !== $("rankyLang")) $("rankyLang").value = ch.settings.newValue.rankyLang || ""; }
+      if (ch.rankyEar) $("rankyWake").checked = ch.rankyEar.newValue === true;
+      if (ch.settings && ch.settings.newValue) { if (document.activeElement !== $("rankyLang")) $("rankyLang").value = ch.settings.newValue.rankyLang || ""; }
     });
     $("rankyWake").onchange = async () => {
       const box = $("rankyWake");
-      if (!box.checked) { wakeMsg(""); return set({ rankyWake: false }); }
+      if (!box.checked) { wakeMsg(""); return chrome.storage.local.set({ rankyEar: false }); }
       box.disabled = true;
       try {
         wakeMsg("Allow the microphone if Chrome asks…");
@@ -13158,7 +13173,7 @@ if ($("showPet")) {
         const l = $("rankyLang").value; if (l && l !== "en-US") await onDevice(l, true); // e.g. Nepali on the device if Chrome has it; otherwise it is heard online
         wakeMsg("Starting…");
         const t0 = Date.now();
-        set({ rankyWake: true });
+        await chrome.storage.local.set({ rankyEar: true });
         setTimeout(async () => { // no word from the hidden page that listens: say so instead of "Starting…" for ever
           const w = ((await chrome.storage.local.get("rankyWakeState").catch(() => ({}))) || {}).rankyWakeState;
           if ($("rankyWake").checked && (!w || Number(w.at) < t0)) wakeMsg("Hi Ranky didn't start. Reload the extension (chrome://extensions, the \u21bb on Personal ClickUp Manager), then untick and tick Hi Ranky again.");

@@ -45,7 +45,8 @@
   const ofPerson = (t, uid) => (uid === NONE ? !t.who.length : t.who.includes(String(uid)));
   function blank() { return { due: 0, done: 0, onTime: 0, late: 0, est: 0, estDone: 0, files: 0, fileOk: 0, tracked: 0, trackedKnown: true, target: 0, plan: 0, extra: 0 }; }
   // Finished after its due week. For one person on a shared task: by their own last day on it, so a teammate closing it late isn't theirs.
-  const doneLateBy = (t, uid) => !!(t.done && t.due && t.closed && t.closed >= weekEnd(t.due)) && !(uid && t.last && t.last[uid] && t.last[uid] < weekEnd(t.due));
+  // 0 = others tracked it and this person never did: not theirs either. Nobody's time known: the closing day counts.
+  const doneLateBy = (t, uid) => !!(t.done && t.due && t.closed && t.closed >= weekEnd(t.due)) && !(uid && t.last && t.last[uid] != null && t.last[uid] < weekEnd(t.due));
   function addTask(s, t, now, uid) {
     s.due++; s.est += t.est;
     if (t.file) { s.files++; if (t.file === 1) s.fileOk++; } // finished tasks that have a File line, and those with a link in it
@@ -696,7 +697,7 @@
     b.setAttribute("aria-expanded", String(!folds.includes(id)));
   });
   // Ways to rank the People and Compare lists: [column, button, what it means].
-  const RANKS = [["score", "Overall", "Score out of 100: tasks done 35, on time 30, File link added on finished tasks 20, tracked time against the daily target 15. Holidays, half days, leave and days after finishing the week early expect fewer hours or none. Planned (the estimates of their tasks, plus the time spent on their Extra Task) isn't scored, but settles equal scores: first who planned and tracked the full target (about 7h a day), then the smallest gap between planned and tracked (on a finished task shared by several people, only their own part counts). Hover a score for its parts."],
+  const RANKS = [["score", "Overall", "Score out of 100: tasks done 35, on time 30 (a shared task a teammate finished late isn't late for you), File link added on finished tasks 20, tracked time against the daily target 15. Holidays, half days, leave and days after finishing the week early expect fewer hours or none. Planned (the estimates of their tasks, plus the time spent on their Extra Task) isn't scored, but settles equal scores: first who planned and tracked the full target (about 7h a day), then the smallest gap between planned and tracked (on a finished task shared by several people, only their own part counts). Hover a score for its parts."],
     ["done", "Tasks done", "Most tasks finished; the same number: the higher % done first."],
     ["p", "% done", "Share of their own tasks finished; the same %: the higher Overall first."], ["on", "On time", "Share of finished tasks done by the end of their due week; the same %: the higher Overall first."],
     ["tr", "Tracked", "Most hours tracked."]];
@@ -1359,7 +1360,7 @@
       return {
         time: !x.due ? "No due date, so it can't be late" + (x.done && x.closed ? ". Finished " + wd(x.closed) : "") :
           !x.done ? until + (isLate(x, now) ? ". Still open, " + n(h.daysLate(x)) + " late" : ". Still open, not late yet") :
-          !x.closed ? until + ". Finished" : mate ? until + ". They last worked on it " + wd(x.last[uid]) + ", in time; someone else closed it " + wd(x.closed) :
+          !x.closed ? until + ". Finished" : mate ? until + (x.last[uid] ? ". They last worked on it " + wd(x.last[uid]) + ", in time; someone else closed it " : ". They tracked no time on it, so it isn't late for them; someone else did the work and closed it ") + wd(x.closed) :
           until + ". Finished " + wd(x.closed) + (doneLateBy(x, uid) ? ", " + n(h.daysLate(x)) + " late" : ", in time"),
         file: !x.done ? "Checked once the task is finished" : x.file === 2 ? "The File: line in the description has no link" : x.file === 1 ? "The File: line has a link" : "No File: line in the description, so it isn't counted",
         hours: (x.est ? hrs(x.est) + " estimated" : "No estimate") + (x.spent ? ", " + hrs(x.spent) + " tracked in total" : ", nothing tracked"),

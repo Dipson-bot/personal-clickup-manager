@@ -1,3 +1,8 @@
+// Size watchers answer in the next frame: one that changes a size itself made Chrome log
+// "ResizeObserver loop completed with undelivered notifications" as an extension error.
+if (typeof window !== "undefined" && window.ResizeObserver && window.requestAnimationFrame) {
+  window.ResizeObserver = class extends window.ResizeObserver { constructor(f) { super((es, ob) => requestAnimationFrame(() => f(es, ob))); } };
+}
 // The look: Studio, for everyone (the Classic look was retired on 2026-11-27, once
 // Studio covered every tab). Set in <head> before the page paints; theme-studio.css
 // and studio.js read html[data-ui="studio"]. Palettes, light / dark and wallpapers

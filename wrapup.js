@@ -255,7 +255,7 @@ async function initSend() {
       : t && t.id ? "Scheduled in Slack \u2713 Slack posts it at " + fmtTime(t.postAt) + ", even if this computer is off by then. It has today's tasks as of " + fmtTime(t.textAt || t.at) + " and is renewed while Chrome is open."
       : t && t.none ? "Nothing to send yet: it's scheduled in Slack once a task is done or in progress today."
       : t && t.err ? "Slack didn't take the scheduled message (" + t.err + "). It's sent from this computer at " + fmtTime(t.postAt) + ", so keep Chrome open then."
-      : "On \u2713 Each weekday it's scheduled in Slack while Chrome is open, and Slack posts it at " + (at.value || "17:30") + ", even if this computer is off by then.";
+      : "On \u2713 Each weekday it's scheduled in Slack while Chrome is open, and Slack posts it at " + (at.value || "17:30") + " (12:30 PM on a half day), even if this computer is off by then.";
   };
   const showHold = async () => { try { holdLine((await chrome.storage.local.get("dailyAhead")).dailyAhead); } catch (e) {} };
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.dailyAhead) holdLine(ch.dailyAhead.newValue); });

@@ -1,3 +1,11 @@
+// Chrome gives this hidden page chrome.runtime only, no chrome.storage: wake.js and lib-ai.js stopped with an error here.
+// The few values they need are read and written through the background (OFF_STORE), which also says when they change.
+if (!chrome.storage) {
+  const ask = (m) => new Promise((ok, no) => chrome.runtime.sendMessage({ type: "OFF_STORE", ...m }, (r) => { const e = chrome.runtime.lastError; if (e || !r || !r.ok) no(new Error((e && e.message) || "no answer")); else ok(r.got); }));
+  const subs = [];
+  chrome.storage = { local: { get: (k) => ask({ get: [].concat(k) }), set: (v) => ask({ set: v }) }, onChanged: { addListener: (f) => subs.push(f) } };
+  chrome.runtime.onMessage.addListener((m) => { if (m && m.target === "offscreen" && m.type === "OFF_CHANGED") for (const f of subs) f(m.ch, "local"); });
+}
 // offscreen.js
 // -----------------------------------------------------------------------------
 // Runs inside offscreen.html (an AUDIO_PLAYBACK offscreen document). The MV3

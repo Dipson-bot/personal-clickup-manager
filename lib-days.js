@@ -60,7 +60,9 @@
   const isCheckOut = (r) => !!r && !!r.repeat && r.repeat !== "none" && (r.id === "default-checkout" || /^check[\s-]?out\b/i.test(String(r.text || "").trim()));
   // When a reminder due at `at` really rings: the check-out one comes earlier on the futsal day. The reminder keeps
   // its own time (5:00 PM), so every other day stays as it is. s: settings { futsalDay 0-6 or "", futsalTime "16:45" }
-  function ringAt(r, at, s) {
+  // half "pm" (only the morning is worked that day): at noon.
+  function ringAt(r, at, s, half) {
+    if (half === "pm" && Number(at) > 0 && isCheckOut(r)) return Math.min(Number(at), new Date(Number(at)).setHours(12, 0, 0, 0));
     const day = s && s.futsalDay != null ? s.futsalDay : 3, m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec((s && s.futsalTime) || "16:45"), d = new Date(Number(at));
     if (day === "" || !m || !(Number(at) > 0) || !isCheckOut(r) || d.getDay() !== Number(day)) return Number(at) || 0;
     return Math.min(Number(at), d.setHours(Number(m[1]), Number(m[2]), 0, 0));

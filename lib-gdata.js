@@ -295,9 +295,9 @@ export async function gcalDisconnect() {
   await chrome.storage.local.remove(["gcalAuth", "gcalEvents", "gcalSeen"]);
   await chrome.storage.local.set({ gcalOff: Date.now() }); // my choice: never connected again by itself
 }
-async function gcalToken(a) {
+async function gcalToken(a, why) {
   if (a.token && a.expiresAt > Date.now() + 60000) return a.token;
-  const r = await launchAuth({ interactive: false, scope: GCAL_SCOPE, clientId: GDATA_CLIENT_ID, loginHint: a.email || "" });
+  const r = await launchAuth({ interactive: false, prompt: "none", why, scope: GCAL_SCOPE, clientId: GDATA_CLIENT_ID, loginHint: a.email || "" }); // none: Google says yes or no at once
   if (!r || !r.token) return null;
   await chrome.storage.local.set({ gcalAuth: { ...a, token: r.token, expiresAt: Date.now() + (r.expiresIn - 60) * 1000 } });
   return r.token;
@@ -391,7 +391,9 @@ export async function gcalRefresh(force) {
   if (!a) return { ok: false, reason: "off" };
   if (!force && old && Date.now() - (old.at || 0) < GCAL_EVERY_MS) return { ok: true, skipped: true };
   const keep = (err) => chrome.storage.local.set({ gcalEvents: { ...(old || { items: [] }), okAt: (old && (old.okAt || (!old.err && old.at))) || 0, errAt: (old && old.err && old.errAt) || Date.now(), at: Date.now(), email: a.email, err } });
-  const token = await gcalToken(a).catch(() => null);
+  const why = {}, token = await gcalToken(a, why).catch(() => null);
+  // No internet for a moment (a laptop waking up) is not a lost sign-in: the next read, 5 minutes later, tries again.
+  if (!token && /could not be loaded|network|timed? ?out/i.test(why.reason || "")) { await keep("Couldn't reach Google just now. It tries again by itself."); return { ok: false, error: "offline" }; }
   if (!token) { await keep("Google sign-in ran out: connect Google Calendar again."); return { ok: false, error: "signed out" }; }
   const d0 = new Date(); d0.setHours(0, 0, 0, 0);
   const q = new URLSearchParams({ timeMin: d0.toISOString(), timeMax: new Date(d0.getTime() + 60 * 86400000).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "1000", showHiddenInvitations: "true" }); // hidden: an invite Google keeps out of the calendar until it is answered

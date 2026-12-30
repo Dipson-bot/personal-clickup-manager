@@ -117,7 +117,7 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
 const DATA_HUB_BASE = "2026-12-25b";
-const HUB_VERSION = "2026-12-29a";
+const HUB_VERSION = "2026-12-30a";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -1639,8 +1639,8 @@ function meetPut(q, meRow, owner) {
   return { ok: true, meet: d.meet };
 }
 // Team meetings read from a teammate's Google Calendar: MEETS { A: { who, by, at, items: [{ id, title, start, end, rec, lead, meet, where }] } }.
-// One person's calendar feeds a team; someone else takes over when it hasn't been sent for 26 hours, so two
-// calendars never swap back and forth. What that person sends replaces all the teams they feed.
+// Calendars are sent only when something changed (or twice a day), and the newest one counts: a changed time must not
+// wait for the person who sent it last to open Chrome. Within half an hour the first one stays. What that person sends replaces all the teams they feed.
 function meetsPut(q, meRow) {
   if (!meRow || userState(meRow) !== "ok") return { ok: false, error: "not allowed" };
   const inn = js(q.teams, null), t = now(), who = String(meRow.cuUserId || meRow.install), d = js(bigPropGet("MEETS"), {}), kept = [];
@@ -1649,7 +1649,7 @@ function meetsPut(q, meRow) {
   Object.keys(d).forEach(function (k) { if (d[k].who === who && !inn[k]) delete d[k]; });
   Object.keys(inn).forEach(function (k) {
     if (!/^([A-Z]|Global)$/.test(k) || !Array.isArray(inn[k])) return;
-    if (d[k] && d[k].who !== who && t - d[k].at < 26 * 3600000) { kept.push(k); return; }
+    if (d[k] && d[k].who !== who && t - d[k].at < 30 * 60000) { kept.push(k); return; }
     const items = inn[k].slice(0, 60).map(function (e) {
       const o = { id: str(e && e.id, 120), title: str(e && e.title, 120), start: Number(e && e.start) || 0, end: Number(e && e.end) || 0 };
       if (e && e.rec) o.rec = true;

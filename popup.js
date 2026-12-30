@@ -4128,8 +4128,14 @@ function render() {
 
 
 window.addEventListener("pcm-undone", () => setTimeout(() => { try { load(true); } catch (e) {} }, 300)); // Ctrl+Z: show what came back
+// The page's first question to the background. A question Chrome loses while the background starts is asked again
+// (twice) before anything is said to be wrong.
+async function askState() {
+  for (const ms of [8000, 8000]) { const s = await send({ type: "GET_STATE" }, ms).catch(() => null); if (s) return s; }
+  return send({ type: "GET_STATE" }, 20000);
+}
 async function load(auto) {
-  const s = await send({ type: "GET_STATE" }, 20000); // a cold start can take a while
+  const s = await askState();
   if (s) state = s;
   applyArVisibility(state);
   cuAutoPaintP = !!auto; // from a background change: skipped if nothing on it changed
