@@ -323,7 +323,7 @@ fn refresh(hwnd: HWND, moved: bool) {
             s.top = Some(c);
         } else if s.top.take().is_some() { s.cal = None; s.hot.1 = None; ShowWindow(card, SW_HIDE); }
         // the icon's tooltip
-        let tip = if !st.signed { "ClickUp Tracker - waiting for the extension".into() } else { format!("ClickUp Tracker{} · {}", st.run.as_ref().map_or(" - no timer running".into(), |r| { let name: String = r.name.chars().take(60).collect(); format!(" - {name} - {}", n.text()) }), today_text(&n)) };
+        let tip = if !st.signed { "ClickUp Tracker - not connected to ClickUp".into() } else { format!("ClickUp Tracker{} · {}", st.run.as_ref().map_or(" - no timer running".into(), |r| { let name: String = r.name.chars().take(60).collect(); format!(" - {name} - {}", n.text()) }), today_text(&n)) };
         if tip != s.tip { s.tip = tip; tray(hwnd, false, &s.tip); }
     });
     pill::refresh();

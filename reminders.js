@@ -209,7 +209,7 @@
     .rm-page .rm-form { gap: 9px; }
     .rm-page .rm-form input[type=text], .rm-page .rm-form input[type=datetime-local], .rm-page .rm-form select { min-height: 34px; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--card); }
     /* Meetings: every meeting to come, by day */
-    .rm-meet { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--card); }
+    .rm-meet { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--card); container-type: inline-size; }
     .rm-meet h3 { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--text); }
     .rm-meet .mt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
     .rm-meet .mt-head h3 { margin-right: auto; }
@@ -239,7 +239,9 @@
     .rm-meet .mt-row .noans { color: var(--amber, #b45309); font-weight: 600; }
     .rm-meet .mt-row.now time { color: var(--green, #16a34a); font-weight: 700; }
     #meetList:not(:empty) + #remList { margin-top: 16px; }
-    @media (max-width: 620px) { .rm-page .rm-item { flex-wrap: wrap; } .rm-page .rm-item .rm-t { flex-basis: 180px; } .rm-meet .mt-row { flex-wrap: wrap; } .rm-meet .mt-row time { flex-basis: 100%; } }
+    @media (max-width: 620px) { .rm-page .rm-item { flex-wrap: wrap; } .rm-page .rm-item .rm-t { flex-basis: 180px; } }
+    /* by the card's own width, not the window's: beside the form it is narrow in a wide window too */
+    @container (max-width: 560px) { .rm-meet .mt-row { flex-wrap: wrap; padding: 3px 0; } .rm-meet .mt-row time { flex-basis: 100%; } .rm-meet .mt-row > div { flex-basis: 150px; } .rm-meet .mt-q > div { flex-basis: 100%; } }
     .rm-page .rm-note { margin: 0; } .rm-page .rm-note .md-area { min-height: 70px; }
     .rm-page .rm-chips { gap: 6px; } .rm-page .rm-chip { padding: 4px 11px; font-size: 12px; }
     .rm-page .rm-row2 { gap: 8px; }
@@ -668,13 +670,14 @@
   const hm = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   // My settings (the futsal day: lib-days.js ringAt).
   let remSet = {};
+  const ringTime = (r, at) => (window.PcmDays ? window.PcmDays.ringAt(r, at, remSet, window.PcmCalendar ? window.PcmCalendar.leaveHalf(at) : "") : at);
   try { chrome.storage.local.get("settings").then((g) => { remSet = (g && g.settings) || {}; }).catch(() => {}); chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings) { const o = remSet; remSet = ch.settings.newValue || {}; if (o.futsalDay !== remSet.futsalDay || o.futsalTime !== remSet.futsalTime) renderPanel().catch(() => {}); } }); } catch (e) {}
   // The time reminder r rings on the day starting at dayTs, or 0. A repeating one's at is its next time, so
   // days before it show nothing.
   function ringsOn(r, dayTs) {
     if (!r || r.done || r.active === false || r.paused || !(Number(r.at) > 0)) return 0;
     const at = new Date(Number(r.at)), day = new Date(dayTs), k = ymdOf(dayTs), rep = r.repeat || "none";
-    const t0 = new Date(day.getFullYear(), day.getMonth(), day.getDate(), at.getHours(), at.getMinutes()).getTime(), t = window.PcmDays ? window.PcmDays.ringAt(r, t0, remSet) : t0;
+    const t0 = new Date(day.getFullYear(), day.getMonth(), day.getDate(), at.getHours(), at.getMinutes()).getTime(), t = ringTime(r, t0);
     if (rep === "none") return ymdOf(at.getTime()) === k ? Number(r.at) : 0;
     if (rep === "days") return normDays(r.days).includes(k) && t0 >= Number(r.at) - 60000 ? t : 0;
     if (k < ymdOf(at.getTime())) return 0;
@@ -909,7 +912,7 @@
   // Meetings, holidays and leave load in calendar.js a moment later and change on their own.
   try {
     chrome.storage.onChanged.addListener((ch, area) => {
-      if (area === "local" && (ch.companyCalendar || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.settings)) setTimeout(() => { if (document.getElementById("remCal")) renderCal(); }, 400);
+      if (area === "local" && (ch.companyCalendar || ch.slackHols || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.settings)) setTimeout(() => { if (document.getElementById("remCal")) renderCal(); const lv = (x) => JSON.stringify((x && x.myLeave) || []); if (ch.companyCalendar || ch.slackHols || (ch.settings && lv(ch.settings.oldValue) !== lv(ch.settings.newValue))) renderPanel().catch(() => {}); }, 400); // a half day moves check-out
     });
   } catch (e) {}
 
@@ -920,7 +923,7 @@
   // ⚽ on the check-out reminder: the day it rings earlier, and when.
   function futsalPick(r) {
     const w = el("label", "rm-futsal", "⚽ Futsal "), d = el("select"), t = el("input");
-    w.title = "On this day the check-out reminder comes earlier. Every other day it keeps its own time (" + hm(r.at) + ")";
+    w.title = "On this day the check-out reminder comes earlier. Every other day it keeps its own time (" + hm(r.at) + "), and on a half day it comes at 12:00 PM";
     for (const [v, l] of [["", "no day"], ["0", "Sun"], ["1", "Mon"], ["2", "Tue"], ["3", "Wed"], ["4", "Thu"], ["5", "Fri"], ["6", "Sat"]]) { const o = el("option", "", l); o.value = v; d.appendChild(o); }
     d.value = String(remSet.futsalDay == null ? 3 : remSet.futsalDay); d.setAttribute("aria-label", "Futsal day");
     t.type = "time"; t.value = remSet.futsalTime || "16:45"; t.hidden = d.value === ""; t.setAttribute("aria-label", "Check-out reminder on the futsal day");
@@ -976,7 +979,7 @@
         t.appendChild(el("div", "", r.text || "Reminder"));
         const sub = el("div", "rm-sub");
         if (Array.isArray(r.to) && r.to.length) sub.appendChild(el("span", "rm-to", "\u2192 " + (r.forMe === false ? "" : "you, ") + r.to.map((p) => p.name).join(", ")));
-        sub.appendChild(el("span", "", isPast ? (r.done ? "Done · " : "Shown · ") + whenLabel(r.firedAt || r.at) : hm(window.PcmDays ? window.PcmDays.ringAt(r, r.at, remSet) : r.at)));
+        sub.appendChild(el("span", "", isPast ? (r.done ? "Done · " : "Shown · ") + whenLabel(r.firedAt || r.at) : hm(ringTime(r, r.at))));
         if (r.repeat && r.repeat !== "none") sub.appendChild(el("span", "", "↻ " + (r.repeat === "dates" ? datesLabel(r.dates) + " of the month" : r.repeat === "days" ? daysLabel(r.days) : (REPEAT[r.repeat] || r.repeat))));
         if (r.sound && r.sound !== "normal") sub.appendChild(el("span", "", "\uD83D\uDD14 " + (SOUNDS[r.sound] || r.sound)));
         if (!isPast && window.PcmDays && window.PcmDays.isCheckOut(r)) sub.appendChild(futsalPick(r));

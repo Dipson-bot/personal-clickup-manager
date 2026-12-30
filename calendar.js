@@ -271,7 +271,7 @@
       if (!hit) continue;
       if ((REM_SKIP[r.id] || []).some((x) => (x === "holiday" ? isDayOff : isWfh)(day.getTime()))) continue;
       const own = new Date(day.getFullYear(), day.getMonth(), day.getDate(), at.getHours(), at.getMinutes()).getTime();
-      at.setTime(window.PcmDays.ringAt(r, own, mySet)); // the futsal day's check-out rings earlier
+      at.setTime(window.PcmDays.ringAt(r, own, mySet, leaveHalf(own))); // check-out rings earlier on the futsal day and a half day
       out.push({ id: r.id, rep: rep !== "none", ts: at.getTime(), time: at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), mins: at.getHours() * 60 + at.getMinutes(), text: String(r.text || "Reminder") });
     }
     return out.sort((a, b) => a.mins - b.mins);
@@ -892,13 +892,22 @@
     }
     const out = picker ? pop : pop.querySelector(".pcal-side");
     // Google Calendar, for anyone who connected it before: its status, Refresh and Disconnect.
-    const gBox = el("div", "pcal-foot");
+    const gBox = el("div", "pcal-foot"); let gAgain = null;
     if (!picker) {
       const gw = el("div", "pcal-gcal"), ask = (type, more) => new Promise((ok) => { try { chrome.runtime.sendMessage({ type, ...(more || {}) }, (r) => { void chrome.runtime.lastError; ok(r || null); }); } catch (x) { ok(null); } });
       const btn = (t, f) => { const b = el("button", "", t); b.type = "button"; b.onclick = async (ev2) => { ev2.stopPropagation(); b.disabled = true; await f(b); b.disabled = false; }; return b; };
+      // What went wrong; when the sign-in is what's missing, with the button that fixes it.
+      gAgain = (box) => {
+        const er = el("span", "err", gcal.err); box.append(er);
+        if (/ran out/.test(gcal.err)) box.append(btn("Connect again", async (b) => {
+          b.textContent = "Connecting\u2026"; const r = await ask("GCAL_CONNECT"); b.textContent = "Connect again";
+          if (!r || !r.ok) er.textContent = (r && r.error) || "Couldn't connect. Try again.";
+        }));
+        return box;
+      };
       if (gcal.on) { // connected already: refresh / disconnect (no Connect button: it only crowded the calendar)
         gw.append(el("span", "", "\uD83D\uDCC5 Google Calendar" + (gcal.email ? " \u00b7 " + gcal.email : "") + (gcal.at ? " \u00b7 read " + new Date(gcal.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "")));
-        if (gcal.err) gw.appendChild(el("span", "err", gcal.err));
+        if (gcal.err) gAgain(gw);
         gw.append(btn("Refresh", async () => { await ask("GCAL_REFRESH"); }), btn("Change account", async () => { await ask("GCAL_CONNECT", { pick: true }); }), btn("Disconnect", async () => { await ask("GCAL_DISCONNECT"); }));
       }
       if (gcal.on) gBox.appendChild(gw);
@@ -998,7 +1007,7 @@
       f.onclick = (e) => { e.stopPropagation(); footOpen = !footOpen; paintMonth(); };
       if (!footOpen) gBox.textContent = "";
       gBox.prepend(f);
-      if (!footOpen && gcal.on && gcal.err) gBox.append(el("div", "pcal-gcal err", gcal.err));
+      if (!footOpen && gcal.on && gcal.err) gBox.append(gAgain(el("div", "pcal-gcal")));
       pop.appendChild(gBox);
     } else pop.appendChild(el("div", "pcal-hint", picker.time
         ? "Click a day, set the time below, then press Set. Red = holiday, blue = work from home, the number on a day is how many tasks are already due then. Esc keeps what it has."
@@ -1144,19 +1153,26 @@
     const m = Math.max(0, Math.round((now - (st.okAt || 0)) / 60000));
     return { old: m > 15, main: "Updated " + (m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago"), more: m > 15 ? "trying Slack again" : "checks Slack every 5 min" };
   }
+  // The calendar's own line: the last read from anywhere (Google Calendar, the team hub, Slack).
+  let hubAt = 0;
+  function readText(slack, g, hub, now) {
+    const at = Math.max((slack && slack.okAt) || 0, (g.on && !g.err && g.at) || 0, hub || 0), fast = g.on || !!(slack && !slack.off);
+    if (!at) return { old: true, main: "Meetings not read yet", more: "press Refresh" };
+    const t = liveText({ okAt: at }, now), old = now - at > (fast ? 15 : 75) * 60000;
+    return { old, main: t.main, more: old ? "trying again" : "checks every " + (fast ? 5 : 30) + " min" };
+  }
   function paintLive(w) {
-    const t = liveText(meetStatus, Date.now()); w.hidden = !t; if (!t || w.dataset.busy) return;
+    const t = w.querySelector("button") ? readText(meetStatus, gcal, hubAt, Date.now()) : liveText(meetStatus, Date.now()); w.hidden = !t; if (!t || w.dataset.busy) return;
     w.classList.toggle("old", t.old); w.querySelector("b").textContent = t.main; w.querySelector("span").textContent = "\u00b7 " + t.more;
-    const b = w.querySelector("button"); if (b) b.hidden = !!(meetStatus && meetStatus.off);
   }
   function live(withButton) {
     const w = el("div", "pcal-live"); w.append(el("i"), el("b"), el("span"));
     w.title = "Meetings written in your Slack channels with \"meeting\" in the name are added, moved or removed here by themselves";
     if (withButton) {
-      const b = el("button", "", "\u21BB"); b.type = "button"; b.title = "Check Slack now"; b.setAttribute("aria-label", b.title);
-      b.onclick = (e) => { e.stopPropagation(); b.disabled = true; w.dataset.busy = "1"; w.querySelector("b").textContent = "Checking Slack\u2026"; w.querySelector("span").textContent = "";
-        const end = (r) => { delete w.dataset.busy; b.disabled = false; paintLive(w); if (!r || !r.ok) w.querySelector("span").textContent = "\u00b7 Slack didn't answer, try again"; };
-        try { chrome.runtime.sendMessage({ type: "SLACK_MEETS_NOW" }, (r) => { void chrome.runtime.lastError; end(r); }); } catch (x) { end(null); } };
+      const b = el("button", "", "\u21BB Refresh"); b.type = "button"; b.title = "Read Google Calendar, your team's shared meetings and Slack now";
+      b.onclick = (e) => { e.stopPropagation(); b.disabled = true; w.dataset.busy = "1"; w.querySelector("b").textContent = "Checking\u2026"; w.querySelector("span").textContent = "";
+        const end = (r) => { delete w.dataset.busy; b.disabled = false; paintLive(w); if (!r || !r.ok) w.querySelector("span").textContent = "\u00b7 no answer, try again"; };
+        try { chrome.runtime.sendMessage({ type: "MEETS_NOW" }, (r) => { void chrome.runtime.lastError; end(r); }); } catch (x) { end(null); } };
       w.appendChild(b);
     }
     paintLive(w); return w;
@@ -1186,8 +1202,8 @@
   }
   async function load() {
     try {
-      const g = await chrome.storage.local.get(["companyCalendar", "slackHols", "clickupState", "reminders", "insOpenCache", "settings", "gcalAuth", "gcalEvents", "meetMine", "meetSched", "cuDoneHistory", "meetStatus"]);
-      meetStatus = g.meetStatus || null;
+      const g = await chrome.storage.local.get(["companyCalendar", "slackHols", "clickupState", "reminders", "insOpenCache", "settings", "gcalAuth", "gcalEvents", "meetMine", "meetSched", "cuDoneHistory", "meetStatus", "meetHub"]);
+      meetStatus = g.meetStatus || null; hubAt = (g.meetHub && g.meetHub.at) || 0;
       finished = new Map();
       for (const x of Array.isArray(g.cuDoneHistory) ? g.cuDoneHistory : []) if (x && x.exact && x.doneAt) { const k = ymd(x.doneAt); finished.set(k, (finished.get(k) || 0) + 1); }
       const ge = g.gcalEvents || {};
@@ -1202,7 +1218,7 @@
       // Put on another day in Slack while its Google Calendar event is still on the old one: said on both.
       const dayName = (t) => new Date(t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
       for (const x of (team.items || [])) if (x.movedFrom) for (const m of meetings) if (m.startTs === x.movedFrom && m.title.toLowerCase().includes(x.title.replace(/\s*\(.*$/, "").toLowerCase())) m.title += " - Slack says " + dayName(x.start);
-      meetings = meetings.concat((team.items || []).filter((x) => x.google || !gStarts.has(x.start)).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end,
+      meetings = meetings.concat((team.items || []).filter((x) => (x.google ? !meetings.some((m) => m.startTs === x.start && m.title === x.title) : !gStarts.has(x.start))).map((x) => ({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end,
         time: String(new Date(x.start).getHours()).padStart(2, "0") + ":" + String(new Date(x.start).getMinutes()).padStart(2, "0"), note: (x.movedFrom ? (dayName(x.movedFrom) === dayName(x.start) ? "was " + new Date(x.movedFrom).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "moved from " + dayName(x.movedFrom)) + " (Slack) · " : "") + (x.where ? x.where + " · " : "") + "reminder 5 min before", ...(x.link || (team.link && !x.google) ? { url: x.link || team.link } : {}) })));
       for (const x of team.rooms || []) meetings.push({ from: ymd(x.start), kind: "meet", title: x.title, allDay: false, startTs: x.start, endTs: x.end, time: new Date(x.start).toTimeString().slice(0, 5), note: (x.topic ? x.topic + " \u00b7 " : "") + "from Slack", room: true, ...(x.link ? { url: x.link } : {}) });
       mySet = g.settings || {};
@@ -1225,7 +1241,7 @@
   }
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.teamsShared || ch.pcmTeams)) meetNow(true); if (area === "local" && (ch.companyCalendar || ch.slackHols || ch.gcalEvents || ch.gcalAuth || ch.meetMine || ch.clickupState || ch.reminders || ch.insOpenCache || ch.cuDoneHistory || (ch.settings && JSON.stringify((ch.settings.newValue || {}).myLeave || []) !== JSON.stringify(leave)))) load(); }); } catch (e) {}
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.calMode && (ch.calMode.newValue === "bs" || ch.calMode.newValue === "ad")) calMode = ch.calMode.newValue; }); } catch (e) {}
-  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.meetStatus) { meetStatus = ch.meetStatus.newValue || null; paintLives(); } }); } catch (e) {}
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local" || !(ch.meetStatus || ch.meetHub)) return; if (ch.meetStatus) meetStatus = ch.meetStatus.newValue || null; if (ch.meetHub) hubAt = (ch.meetHub.newValue || {}).at || 0; paintLives(); }); } catch (e) {}
   setInterval(() => { paintChip(); paintLives(); }, 60000); // the date rolls over at midnight
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load); else load();
   // ---- every date field on the page uses THIS calendar ----

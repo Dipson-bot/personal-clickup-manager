@@ -199,9 +199,12 @@
     place(head, list);
   }
   function header(list) {
-    let head = list.previousElementSibling;
-    if (head && head.classList.contains("pcs-sorthead")) return head;
-    head = document.createElement("div");
+    // One per list, moved back when something (the drafts box, a day bar) was put between it and the list, or when the
+    // list moved to another card: a second one was made then, and both stayed.
+    const prev = list.previousElementSibling;
+    if (prev && prev !== list._pcsHead && prev.classList.contains("pcs-sorthead")) prev.remove(); // left by a list that was replaced
+    if (list._pcsHead) { if (list.previousElementSibling !== list._pcsHead) list.before(list._pcsHead); return list._pcsHead; }
+    const head = list._pcsHead = document.createElement("div");
     head.className = "pcs-sorthead";
     for (const col of COLS) {
       const b = document.createElement("button");
@@ -278,7 +281,7 @@
   }
   function setup(list) {
     if (!list || !list.isConnected) return;
-    if (rowsOf(list).length < 2) { const h = list.previousElementSibling; if (h && h.classList.contains("pcs-sorthead")) h.remove(); return; }
+    if (rowsOf(list).length < 2) { if (list._pcsHead) list._pcsHead.remove(); return; }
     applySort(list);
     paint(header(list), list);
   }

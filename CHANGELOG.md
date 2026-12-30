@@ -1,5 +1,50 @@
 # Changelog
 
+## v5.0.3
+
+- New: **the light ClickUp Tracker works without the extension.** Click Ranky › Connect ClickUp and paste your ClickUp API token once: the timer, today's hours, your next tasks, start, stop, Done and New task work with Chrome closed or the extension not installed.
+- New: **Ranky's chat does the basics by itself while the extension is away**: my tasks, track 2 (or track and part of a task's name), what am I tracking, stop, done, resume, meeting. Before, it waited 45 seconds and only said the extension didn't answer.
+- **Meetings in Reminders** are readable in a medium-width window: names were squeezed to one letter per line and Join stuck out of the card. Time, name and buttons now go on their own lines when the card is narrow.
+- **Workload outlook in Insights** no longer runs out of its card in a medium-width window: the two cards go under each other sooner.
+- A client notice in the popup ends at a whole word with "…" instead of stopping in the middle of one.
+- **Search**: three how-to answers could open the wrong place, because two of them shared one name (a client's charts in Teams, related tasks in the AI brief, updating the hub). Each has its own now.
+- **Teams keeps less on your computer**: numbers saved in an older format are removed instead of staying behind (about half a MB each).
+- **The error report** (Help & diagnostics) no longer fills up with a harmless Chrome message that pushed real errors out.
+
+## v5.0.2
+
+- **Windows Defender blocked the download on some computers** (Trojan:Win32/Fauppod.A!cl), naming the small file that writes the Daily Tasks Update text. It was a wrong guess: that code only puts text together. It now sits in another file, so the one Defender named is gone. Nothing changes in how the extension works.
+
+## v5.0.1
+
+- The Check out reminder comes at 12:00 PM on a half day (the office's, or your own leave for the afternoon), right after Wrap up the day at 11:59 AM.
+- The Daily Tasks Update that sends itself to Slack goes at 12:30 PM on a half day. If the half day is announced later than that, today's update keeps its usual time.
+- **Column labels once above a task list**: in the popup and side panel, the row with Task, Who, Due and Time could show twice, and more often the longer it was open. It shows once now, and the open popup does less work.
+- **Refresh in the calendar**: next to Coming up, for everyone. It reads Google Calendar, your team's shared meetings and Slack at once, and the line says when they were last read. When someone writes in the meetings channel that the times changed, the shared meetings are looked up more often for a while.
+- **Hi Ranky could not start** ("Cannot read properties of undefined (reading 'onChanged')" on the extension's Errors page): fixed. The desktop Ranky's chat now also uses your own AI key when you have one.
+- The "ResizeObserver loop" message no longer fills the extension's Errors page.
+- **"Couldn't load accounts: No response from the extension"**: the page now asks again by itself and carries on when the background answers. If it still doesn't, a Restart the extension button brings you back to the same page.
+- **Search your notifications**: the bell's Recent list has a search box. Type a person, a task, a word, a day or a time.
+- **"Google sign-in ran out" in the calendar** has a Connect again button right beside it, for the same Google account as before. A moment without internet no longer shows as a lost sign-in.
+- **Hi Ranky is switched off once for everyone**, because it keeps the microphone on while it is ticked, and now that it works nobody should be surprised by that. Tick it again if you want it: the option says clearly what it does, and it applies to that computer only.
+- **Teams, On time**: a shared task that a teammate finished late no longer counts as late for someone who never tracked time on it. For the team it is still late.
+
+## v5.0.0
+
+- Wrap up the day now comes at the right time for the day: 4:49 PM normally, 4:45 PM on the futsal day (Wednesday, or the day you picked on the Check out reminder) and 11:59 AM on a half day. If you had set your own time, it stays, and it still comes earlier on those two days.
+- Fixed: when the Google Calendar sign-in had run out, every team meeting was in the calendar twice (and reminded you twice). Each one is there once now, also while you're signed out.
+
+## v4.9.9
+
+- Dashboard: the two What's Next notices above your tasks (tasks never sent to ClickUp, clients with nothing for you next week) are now in What's Next › Is it planned?. The number on What's Next in the sidebar counts them; point at it to see which, click it to go there.
+- New: Ranky understands PC commands with a condition, for example "once my downloads are done, close everything and shut down my PC", "lock my PC when my timer stops" or "mute at 5 pm". It can wait for a time, your timer to stop, the task you are on to be completed, downloads to finish, a program to be closed or a new version of the extension. Ranky repeats what it understood and only sets it after your yes. Before closing apps, restarting or shutting down it counts down 15 seconds, and "stop" cancels. Not understood = nothing happens. Needs Allow PC commands in the desktop Ranky's right-click menu, and the new ClickUp Tracker.
+- Fixed: "stop my timer once ..." or "start my next task after lunch" in Ranky's chat no longer acts right away. Ranky says it can't wait for that.
+- Fixed: the desktop Ranky could stop changing looks and poses by itself. With the extension in two Chrome profiles, the second one replaced its look every minute; now the look you chose last stays, and the other profile only brings its notices. One look with a missing picture no longer ends Take turns for all of them.
+- Fixed: Play Moves "every 30 sec" and "non-stop" did nothing in the light ClickUp Tracker.
+- Wallpaper: text on Insights and Teams now sits on a soft sheet, and notices in the popup have a solid background, so both stay readable over any picture.
+- Ranky's PC commands now work in the light ClickUp Tracker on Mac and Linux too: lock, sleep, sound, open an app or website, close all apps, restart, shut down and sign out, also with a condition. Right-click Ranky › Allow PC commands.
+- Linux, light ClickUp Tracker: a click on Ranky opens a small chat. Hiding the timer strip is in Ranky's right-click menu.
+
 ## v4.9.8
 
 - New: a 🕘 History button at the top right of every page. It also lists Slack messages you mark done and tasks you complete, and can put both back: a message is open again, a task gets its old status and due date.

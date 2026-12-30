@@ -1511,6 +1511,7 @@
     const c = /^\s*(please\s+)?(cancel|undo|remove)(\s+(it|that|this))?\W*$/i.test(q) && lastRk && /cancel it" to undo/.test(lastRk.text) ? { act: "cancel", task: lastRk.task } : parseCmd(q, now);
     if (!c || c.slash) return false; // /commands: the background runs them (the console's own, same as the desktop chat)
     const say = (text, links) => { chat.push({ who: "rk", text, links: links || [] }); paintChat(); return true; };
+    if (c.act === "wait") return say(globalThis.PcmRankyCmd.CANT_WAIT);
     if (c.act === "follow") {
       const k = (s) => String(s || "").toLowerCase();
       const pool = [].concat(((G.slackMentions || {}).items) || [], ((G.rankyFeed || {}).items) || []).filter((x) => x && x.k && x.text);

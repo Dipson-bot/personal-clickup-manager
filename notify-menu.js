@@ -39,6 +39,8 @@
     #nmMenu .nm-n.new { border-left-color: var(--indigo); }
     .nm-n b { font-weight: 600; overflow-wrap: anywhere; } .nm-n time { color: var(--muted); font-size: 11px; white-space: nowrap; }
     .nm-n small { grid-column: 1 / 3; color: var(--muted); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-line; }
+    #nmMenu .nm-q { width: 100%; box-sizing: border-box; margin: 0 0 4px; padding: 6px 9px; font: inherit; color: var(--text); background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; }
+    .nm-found .nm-n small { display: block; }
     .nm-none { padding: 18px 10px; color: var(--muted); line-height: 1.5; }
     #notifyBell { position: relative; }
     .nm-dot { position: absolute; top: -4px; right: -4px; box-sizing: content-box; width: 7px; height: 7px; border-radius: 50%; background: var(--indigo); border: 2px solid var(--card); }
@@ -95,23 +97,40 @@
     bell.setAttribute("aria-label", bell.title);
   }
   // Recent: what was shown in the last 7 days (kept by the background, noticeLog).
+  let q = "";
+  const dayOf = (at) => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? "Today" : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); };
+  const timeOf = (at) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  // Every word typed must be somewhere in the notification: its title, text, day or time.
+  const flat = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ");
+  const noticeHit = (x, words) => { const hay = flat([x.title, x.text, dayOf(x.at), timeOf(x.at)].join(" ")); return words.every((w) => hay.includes(w)); };
   function renderRecent() {
     const mk = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x) n.textContent = x; return n; };
     const list = log.filter((x) => x && Date.now() - x.at < 7 * 86400000);
     if (!list.length) { menu.appendChild(mk("div", "nm-none", "Nothing yet. Notifications you get from now on stay here for 7 days, so a missed one can be read again.")); return; }
+    const box = mk("input", "nm-q"), out = mk("div");
+    box.type = "search"; box.placeholder = "Search notifications"; box.setAttribute("aria-label", "Search notifications"); box.value = q;
+    box.oninput = () => { q = box.value; drawList(out, list, mk); };
+    box.onkeydown = (e) => { if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); box.value = ""; box.oninput(); } }; // Esc empties the search first, then closes the menu
+    menu.append(box, out);
+    drawList(out, list, mk);
+  }
+  function drawList(out, all, mk) {
+    const words = flat(q).split(" ").filter(Boolean), list = words.length ? all.filter((x) => noticeHit(x, words)) : all;
+    out.textContent = ""; out.className = words.length ? "nm-found" : "";
+    if (!list.length) { out.appendChild(mk("div", "nm-none", "Nothing in the last 7 days matches.")); return; }
     let day = "";
     for (const x of list) {
-      const d = new Date(x.at), dn = d.toDateString() === new Date().toDateString() ? "Today" : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+      const dn = dayOf(x.at);
       if (dn !== day) {
         const h = mk("div", "nm-day"); h.appendChild(mk("span", "", dn));
-        if (!day) { const c = mk("button", "", "Clear"); c.type = "button"; c.title = "Empties this list"; c.onclick = () => chrome.storage.local.set({ noticeLog: [] }).catch(() => {}); h.appendChild(c); }
-        day = dn; menu.appendChild(h);
+        if (!day && !words.length) { const c = mk("button", "", "Clear"); c.type = "button"; c.title = "Empties this list"; c.onclick = () => chrome.storage.local.set({ noticeLog: [] }).catch(() => {}); h.appendChild(c); }
+        day = dn; out.appendChild(h);
       }
       const r = mk(x.go ? "button" : "div", "nm-n" + (x.at > wasSeen ? " new" : ""));
-      r.append(mk("b", "", x.title), mk("time", "", d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })));
+      r.append(mk("b", "", x.title), mk("time", "", timeOf(x.at)));
       if (x.text) { const s = mk("small", "", x.text); s.title = x.text; r.appendChild(s); }
       if (x.go) { r.type = "button"; r.onclick = () => { chrome.runtime.sendMessage({ type: "NOTICE_OPEN", id: x.id, url: x.url }).catch(() => {}); menu.remove(); menu = null; }; }
-      menu.appendChild(r);
+      out.appendChild(r);
     }
   }
   function markSeen() { // the marks of this look stay until the menu is opened again
@@ -131,14 +150,18 @@
 
   function renderMenu() {
     if (!menu) return;
-    const top = menu.scrollTop;
+    const top = menu.scrollTop, was = menu.querySelector(".nm-q"), caret = was && was === document.activeElement ? was.selectionStart : null;
     menu.innerHTML = '<div class="nm-tabs"><button type="button">Recent</button><button type="button">Settings</button></div>';
     [...menu.querySelectorAll(".nm-tabs button")].forEach((b, i) => {
       const k = i ? "settings" : "recent";
       b.classList.toggle("on", tab === k); b.setAttribute("aria-pressed", String(tab === k));
       b.onclick = () => { tab = k; renderMenu(); menu.scrollTop = 0; markSeen(); };
     });
-    if (tab === "recent") { renderRecent(); menu.scrollTop = top; return; }
+    if (tab === "recent") {
+      renderRecent(); menu.scrollTop = top;
+      const box = menu.querySelector(".nm-q"); if (box && caret != null) { box.focus({ preventScroll: true }); box.setSelectionRange(caret, caret); } // a new notification came in while typing
+      return;
+    }
     menu.appendChild(row("All notifications", "", allOn(), false, () => save({ notifyAll: !allOn() })));
     const p = document.createElement("div");
     p.className = "nm-pause";
@@ -235,7 +258,7 @@
       menu.id = "nmMenu"; menu.className = "nm-menu";
       menu.onclick = (ev) => ev.stopPropagation();
       document.body.appendChild(menu);
-      tab = "recent"; wasSeen = seenAt;
+      tab = "recent"; q = ""; wasSeen = seenAt;
       renderMenu();
       place(bell);
       markSeen();

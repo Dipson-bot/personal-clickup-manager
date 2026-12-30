@@ -32,6 +32,8 @@ pub fn front() {}
 pub fn changed() {}
 pub fn open_big(_: &'static str) { ranky_task(); }
 pub fn ranky_task() { let st = work::state(); if st.run.is_some() { win::open_task(&st.task.url); } }
+/// The token is pasted into the chat.
+pub fn connect() { if !chat_open() { open_chat(); } add(false, crate::own::OFF.into()); }
 pub fn ranky_clicked() { if chat_open() { close_chat() } else { open_chat() } }
 pub fn notice(text: &str, url: &str) {
     if !url.is_empty() { return win::open_task(url); }
@@ -68,7 +70,7 @@ fn send(e: &gtk::Entry) {
     if q.is_empty() { return; }
     e.set_text("");
     let past = LINES.with_borrow(|l| l[l.len().saturating_sub(6)..].iter().map(|(me, t)| format!("{}: {t}", if *me { "User" } else { "Ranky" })).collect::<Vec<_>>().join("\n"));
-    add(true, q.clone());
+    add(true, if crate::own::token(&q).is_some() { "pk_…".into() } else { q.clone() }); // a token is never shown or passed on
     ask::chat(&q, &past, &Value::Null);
 }
 fn open_chat() {

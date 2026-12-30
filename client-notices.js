@@ -308,7 +308,7 @@
   function paintBanner() {
     if (document.getElementById("cnoteCard") || document.querySelector('section.panel[data-panel="dashboard"]')) return; // Options has the card
     let host = document.getElementById("cnoteBar");
-    const list = active().slice(0, 2);
+    const list = active().slice(0, 2), cut = (s) => (s.length > 140 ? s.slice(0, 140).replace(/\s+\S*$/, "") + "…" : s);
     if (!host) {
       if (!list.length) return;
       host = document.createElement("div"); host.id = "cnoteBar";
@@ -321,7 +321,7 @@
         const a = e.target.closest("[data-cn-open]"); if (a) { e.preventDefault(); openCard(a.dataset.cnOpen); }
       });
     }
-    host.innerHTML = list.map((n) => { const k = kindOf(n); return '<div class="cn-bar"><span>' + k.icon + '</span><div class="tx"><b>' + esc(n.client) + ": " + esc(k.label) + (when(n) ? " " + esc(when(n)) : "") + "</b>" + esc(say(n).slice(0, 140)) + '</div><span class="cn-bacts"><a href="#" data-cn-open="' + esc(n.id) + '">Details</a><a href="#" data-cn-bhide="' + esc(n.id) + '" title="Hide this notice on this computer (same as Got it - hide on the Dashboard)">Hide</a></span></div>'; }).join("");
+    host.innerHTML = list.map((n) => { const k = kindOf(n); return '<div class="cn-bar"><span>' + k.icon + '</span><div class="tx"><b>' + esc(n.client) + ": " + esc(k.label) + (when(n) ? " " + esc(when(n)) : "") + "</b>" + esc(cut(String(say(n)))) + '</div><span class="cn-bacts"><a href="#" data-cn-open="' + esc(n.id) + '">Details</a><a href="#" data-cn-bhide="' + esc(n.id) + '" title="Hide this notice on this computer (same as Got it - hide on the Dashboard)">Hide</a></span></div>'; }).join("");
     if (!list.length) host.innerHTML = "";
   }
 
@@ -413,7 +413,7 @@
   .cnote-card .cn-task a { color: var(--text); }
   .cnote-card .cn-acts { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
   .cnote-card .cn-btn, .cn-bar a { font: inherit; font-size: 11.5px; padding: 2px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; text-decoration: none; }
-  .cn-bar { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; margin: 0 0 10px; font-size: 12px; line-height: 1.45; border: 1px solid rgba(234, 88, 12, .45); background: rgba(234, 88, 12, .1); }
+  .cn-bar { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; margin: 0 0 10px; font-size: 12px; line-height: 1.45; border: 1px solid rgba(234, 88, 12, .45); background: linear-gradient(rgba(234, 88, 12, .1), rgba(234, 88, 12, .1)), var(--card); } /* on the card colour: readable over a wallpaper */
   .cn-bar .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .cn-bar .cn-bacts { display: flex; flex-direction: column; gap: 4px; flex: none; }
   .cn-bar .cn-bacts a { text-align: center; }

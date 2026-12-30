@@ -1297,7 +1297,7 @@
   #insView .kpi .bar { height: 3px; border-radius: 999px; background: var(--bg2); margin-top: 9px; overflow: hidden; }
   #insView .kpi .bar i { display: block; height: 100%; border-radius: 999px; }
   #insView .cols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 18px; margin-top: 18px; }
-  @media (max-width: 820px) { #insView .cols { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { #insView .cols { grid-template-columns: minmax(0, 1fr); } }
   #insView .cols > .card { margin: 0; }
   #insView .wk-chart { display: grid; grid-template-columns: repeat(5,1fr); gap: 12px; margin-top: 6px; align-items: end; }
   #insView .wk-day { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
@@ -2415,7 +2415,7 @@
 <link rel="stylesheet" href="theme-studio.css" />
 <script src="ui-theme.js"></script>
 <style id="dashLayout">
-  .dash-wnunsent { margin: 0 0 10px; padding: 8px 12px; border: 1px solid #f59e0b; border-radius: 10px; background: color-mix(in srgb, #f59e0b 10%, var(--card, #fff)); font-size: 13px; }
+  .dash-wnunsent[hidden] { display: none; } .dash-wnunsent { margin: 0 0 12px; padding: 8px 12px; border: 1px solid #f59e0b; border-radius: 10px; background: color-mix(in srgb, #f59e0b 10%, var(--card, #fff)); font-size: 13px; }
   .dash-wnunsent b { color: #b45309; } .dash-wnunsent ul { margin: 6px 0 0; padding-left: 18px; } .dash-wnunsent li { margin: 2px 0; }
   .dash-wnnext { margin: 0 0 10px; padding: 8px 12px; border: 1px dashed var(--indigo, #6366f1); border-radius: 10px; font-size: 12.5px; }
   .dash-wnnext[hidden] { display: none; }
@@ -2700,8 +2700,6 @@
       </div>
       <div class="pcm-note pcm-chnote" id="optCuPlanNote" hidden style="margin:6px 0 8px"></div>
       <div id="cuNow" class="cu-now" hidden></div>
-      <div id="dashWnUnsent" class="dash-wnunsent" hidden></div>
-      <div id="dashWnPlan" class="dash-wnunsent" hidden></div>
       <div id="dashWnNext" class="dash-wnnext" hidden></div>
       <div id="dashTasks" class="dash-tasks"></div>
     </div>
@@ -3046,7 +3044,7 @@
   <div class="card">
     <h2>End of the day and days off</h2>
     <div class="set-line"><input type="checkbox" id="cuWrapUp" /><label for="cuWrapUp">End-of-day wrap-up at</label><input type="time" id="cuWrapUpTime" /><a href="wrapup.html" target="_blank" rel="noopener">Open now</a>
-            <p class="hint">Move leftover tasks to tomorrow and copy a standup for Slack.</p></div>
+            <p class="hint">Move leftover tasks to tomorrow and copy a standup for Slack. Comes earlier on the futsal day (4:45 PM Wednesday, set on the Check out reminder) and at 11:59 AM on a half day.</p></div>
     <div class="set-line"><input type="checkbox" id="cuHolidayHeadsUp" /><label for="cuHolidayHeadsUp">Heads-up the working day before an office holiday or my leave</label>
             <p class="hint">From 2 PM on the last working day before it: which of your tasks are due while you're away, so you can move them in time.</p></div>
   </div>
@@ -3383,7 +3381,7 @@
       <div class="gd-ospane" data-gd-pane="linux" hidden>
         <ol class="gd-steps">
           <li><b>Rust version</b> (recommended, the lightest; Ubuntu 22.04, Mint 21, Fedora 36 or newer): download <a data-desk-asset="ClickUp-Tracker-Light-linux.tar.gz" href="#" target="_blank" rel="noopener"><b>ClickUp Tracker Light</b></a>, right-click › <b>Extract</b>, move <b>clickup-tracker-light</b> to a folder where it can stay and double-click it. That's all: the steps below are for the other version.</li>
-          <li><b>Electron version</b> (adds the chat, Task and New task windows, voice, dances and glow; much heavier): download <a data-desk-asset="ClickUp-Tracker-linux.AppImage" href="#" target="_blank" rel="noopener"><b>AppImage</b></a> (any Linux), or <a data-desk-asset="ClickUp-Tracker-linux.deb" href="#" target="_blank" rel="noopener"><b>.deb</b></a> (Ubuntu / Debian) or <a data-desk-asset="ClickUp-Tracker-linux.rpm" href="#" target="_blank" rel="noopener"><b>.rpm</b></a> (Fedora).</li>
+          <li><b>Electron version</b> (adds the full chat, Task and New task windows, voice, dances and glow; much heavier): download <a data-desk-asset="ClickUp-Tracker-linux.AppImage" href="#" target="_blank" rel="noopener"><b>AppImage</b></a> (any Linux), or <a data-desk-asset="ClickUp-Tracker-linux.deb" href="#" target="_blank" rel="noopener"><b>.deb</b></a> (Ubuntu / Debian) or <a data-desk-asset="ClickUp-Tracker-linux.rpm" href="#" target="_blank" rel="noopener"><b>.rpm</b></a> (Fedora).</li>
           <li>AppImage: make it runnable once, then open it:
             <div class="gd-cmd"><code>chmod +x ClickUp-Tracker-linux.AppImage</code><button type="button" data-gd-copy="chmod +x ClickUp-Tracker-linux.AppImage">Copy</button></div></li>
           <li>.deb / .rpm: double-click to install with your software centre.</li>
@@ -4523,7 +4521,7 @@
     #rkStyles { display: inline-flex; flex-wrap: wrap; gap: 6px; } #rkStyles button { padding: 2px 10px; font-size: 12px; }
     .rk-vrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; font-size: 12.5px; } .rk-vrow select { max-width: 230px; } .rk-vrow input[type=range] { width: 90px; }</style>
     <div class="rk-voice" id="rkVoice">
-      <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="rankyWake" /><label for="rankyWake" style="margin:0;font-weight:400;"><b>Hi Ranky (hands-free)</b> <span class="hint">Say “Hi Ranky” and ask, without clicking: Ranky answers out loud, then listens a few seconds for a follow-up (“Bye Ranky” ends it). Works while Chrome is open, for the sidebar and the desktop Ranky. Waiting for “Hi Ranky” happens on this computer only: if Chrome can't do that here, it stays off. A question in a language Chrome can't hear on this computer (like Nepali) goes to Chrome's online speech service, only what you say after “Hi Ranky”.</span></label></div>
+      <div class="checkbox" style="margin:0 0 4px;"><input type="checkbox" id="rankyWake" /><label for="rankyWake" style="margin:0;font-weight:400;"><b>Hi Ranky (hands-free)</b> <span class="hint"><b>Keeps your microphone on the whole time it is ticked</b>, so your computer shows Chrome using it. Nothing is recorded or saved, and it applies to this computer only. Say “Hi Ranky” and ask, without clicking: Ranky answers out loud, then listens a few seconds for a follow-up (“Bye Ranky” ends it). Works while Chrome is open, for the sidebar and the desktop Ranky. Waiting for “Hi Ranky” happens on this computer only: if Chrome can't do that here, it stays off. A question in a language Chrome can't hear on this computer (like Nepali) goes to Chrome's online speech service, only what you say after “Hi Ranky”.</span></label></div>
       <div class="rk-vrow" style="margin:0 0 6px;"><label for="rankyLang" style="margin:0;font-weight:400;">Ranky's language</label><select id="rankyLang"><option value="">Same as Chrome</option><option value="en-US">English</option><option value="ne-NP">नेपाली (Nepali)</option><option value="hi-IN">हिन्दी (Hindi)</option></select><span class="hint">what you speak to Ranky (🎤 and Hi Ranky); it answers in the language you use</span></div>
       <div class="hint" id="rankyWakeMsg" style="margin:0 0 8px;" aria-live="polite"></div>
       <div class="checkbox" style="margin:0;"><input type="checkbox" id="rankyVoice" /><label for="rankyVoice" style="margin:0;font-weight:400;"><b>Ranky talks</b> <span class="hint">Reads its chat answers out loud, in the sidebar and on the desktop</span></label></div>

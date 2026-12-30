@@ -134,6 +134,7 @@
   }
   const DAY = '<div id="rcells"><div class="cell" id="rtc"><b id="rtb"></b><span id="rtt"></span></div><div class="cell day" id="rdc"><b id="rdb"></b><span id="rdt"></span></div></div>';
   function runHtml() {
+    if (run.off) return '<div class="r1"><span class="rdot" aria-hidden="true"></span><span class="lab">Not connected to ClickUp</span><span class="sp"></span><button type="button" class="b pri" data-do="connect">Connect ClickUp</button></div>';
     const r = run, menu = '<button type="button" class="b" data-do="menu" title="More: Extra Task, open in ClickUp…">&#9662;</button>';
     if (r.idle) {
       return '<div class="r1"><span class="rdot" aria-hidden="true"></span><span class="lab">No timer running</span></div>' +
@@ -153,7 +154,7 @@
       '<span class="sp"></span><button type="button" class="b ic" data-do="stop" title="Stop the timer" aria-label="Stop">&#9632;</button>' + (r.isExtra ? "" : '<button type="button" class="b ic done" data-do="doneToday" title="Done: stops the timer, sets the due date to today and completes the task" aria-label="Done">&#10003;</button>') + menu + "</div>" + calHtml();
   }
   const xHtml = () => '<div class="rrow"><input class="rin" id="rxn" maxlength="200" placeholder="Extra Task note (optional) + Enter" /><button type="button" class="b pri" data-do="xgo">&#9654; Start</button><button type="button" class="b ic" data-do="xclose" title="Close" aria-label="Close">&#10005;</button></div>';
-  const keyOf = (r) => r ? JSON.stringify([r.idle, r.name, r.client, r.isExtra, r.extra, r.last && r.last.name, r.dueDateMs, r.startDateMs, r.status, r.estimateMs, r.autoMode, (r.nexts || []).map((n) => n.id), !!(r.today && r.today.targetMs), cal, rx]) : "";
+  const keyOf = (r) => r ? JSON.stringify([r.off, r.idle, r.name, r.client, r.isExtra, r.extra, r.last && r.last.name, r.dueDateMs, r.startDateMs, r.status, r.estimateMs, r.autoMode, (r.nexts || []).map((n) => n.id), !!(r.today && r.today.targetMs), cal, rx]) : "";
   async function paintRun(fetch) {
     if (fetch || Date.now() - runAt > 10000) { try { run = await window.ranky.run(); } catch (e) { run = null; } runAt = Date.now(); }
     const box = $("run");
@@ -162,9 +163,10 @@
     const k = keyOf(run);
     if (k !== runKey) { // rebuilt only when something on it changes, so a note being typed is kept
       const typed = $("rxn") ? $("rxn").value : "", focus = document.activeElement && document.activeElement.id;
-      runKey = k; box.innerHTML = runHtml(); box.classList.toggle("idle", !!run.idle);
+      runKey = k; box.innerHTML = runHtml(); box.classList.toggle("idle", !!(run.idle || run.off));
       if ($("rxn")) { $("rxn").value = typed; if (focus === "rxn") $("rxn").focus(); }
     }
+    if (run.off) return;
     const live = run.idle ? 0 : Math.max(0, Date.now() - run.startMs), tgt = run.today && run.today.targetMs;
     $("rdc").hidden = !tgt;
     if (tgt) { const d = run.today.closedMs + (run.idle ? 0 : Math.max(0, Date.now() - Math.max(run.startMs, new Date().setHours(0, 0, 0, 0)))), p = d / tgt; $("rdt").textContent = "Today " + hm(d) + " / " + hm(tgt); $("rdb").style.width = Math.min(100, p * 100) + "%"; $("rdb").style.backgroundColor = ssColor(p, true); }
@@ -190,6 +192,7 @@
     const b = e.target.closest("[data-do]"); if (!b) return;
     const d = b.getAttribute("data-do");
     if (d === "menu") return window.ranky.trkMenu();
+    if (d === "connect") return window.ranky.tab("task");
     if (d === "newtask") return window.ranky.tab("new");
     if (d === "xopen") { rx = !rx; cal = null; await paintRun(); if (rx && $("rxn")) $("rxn").focus(); return; }
     if (d === "xclose") { rx = false; return paintRun(); }
@@ -220,7 +223,7 @@
     const q = chi.value.trim() || (atts.length ? "What's in this, and anything I should know?" : ""); if (!q || waiting) return;
     const past = chat.slice(-6).map((c) => (c.who === "me" ? "User: " : "Ranky: ") + c.text).join("\n");
     const files = atts; atts = []; paintAtts();
-    chat.push({ who: "me", text: q + (files.length ? "\n\u{1F4CE} " + files.map((x) => x.name).join(", ") : "") }); chi.value = "";
+    chat.push({ who: "me", text: q.replace(/\bpk_\w+/g, "pk_\u2026") + (files.length ? "\n\u{1F4CE} " + files.map((x) => x.name).join(", ") : "") }); chi.value = "";
     waiting = await window.ranky.ask(q, past, files); paintChat();
   });
   if (window.ranky.onNotice) window.ranky.onNotice((n) => { if (!n || !n.text) return; chat.push({ who: "rk", text: n.text, url: n.url || "" }); if (chat.length > 40) chat.splice(1, chat.length - 40); paintChat(); });

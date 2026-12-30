@@ -384,6 +384,10 @@
   html.pcm-sky .pagehead > div:first-child .sub, html.pcm-wall .pagehead > div:first-child .sub { margin-bottom: 0; }
   html.pcm-sky .header, html.pcm-wall .header { background: color-mix(in srgb, var(--card) 80%, transparent); backdrop-filter: blur(8px); border-radius: 11px; padding: 6px 8px; margin: -4px -6px 6px; width: auto; }
   html.pcm-sky .header { background: color-mix(in srgb, var(--card) var(--pcm-glass, 84%), transparent); }
+  /* Insights and Teams have headings, lists and notes outside cards: one sheet behind the whole page, so any picture stays
+     readable. On ::before, as a backdrop-filter on the page itself would trap its menus and pop-ups inside it. */
+  html:is(.pcm-sky, .pcm-wall) :is(#insView, #insTeamView) { position: relative; }
+  html:is(.pcm-sky, .pcm-wall) :is(#insView, #insTeamView):not(:empty)::before { content: ""; position: absolute; inset: -12px -14px; z-index: -1; pointer-events: none; border-radius: 16px; background: color-mix(in srgb, var(--card) var(--pcm-sheet, 90%), transparent); backdrop-filter: blur(14px); }
   html.pcm-sky .pcm-dash-strip, html.pcm-wall .pcm-dash-strip { background: color-mix(in srgb, var(--card) var(--pcm-glass, 84%), transparent) !important; backdrop-filter: blur(8px); }
   /* The running task's time against its estimate: shown with any background, not only Task weather. */
   .pcm-wx-chip[hidden] { display: none !important; }

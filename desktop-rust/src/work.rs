@@ -1,5 +1,5 @@
 //! Everything that waits for ClickUp, on its own thread: one thing at a time, so an answer is never older than the last change.
-use crate::{ask, auto, clickup::{good_id, ClickUp, Fail, Run}, link, page::{self, Kind, Reply}, rules::{self, Task}, strip, win};
+use crate::{ask, auto, clickup::{good_id, ClickUp, Fail, Run}, link, own::{self, Found, Want}, page::{self, Kind, Reply}, rules::{self, Task}, strip, win};
 use serde_json::{json, Value};
 use std::{sync::{mpsc::{channel, RecvTimeoutError, Sender}, Mutex, OnceLock}, time::Duration};
 
@@ -31,7 +31,11 @@ pub enum Act { Nothing, Stop, Done, DoneToday, Extra(String), Resume, Start(Stri
 impl Act { pub fn extra(note: &str) -> Self { Act::Extra(note.into()) } }
 pub enum Job { Refresh, SignIn(String, String), SignOut, Do(Act, Option<Reply>),
     /// what a page asked for, by name ("details", "comment"…)
-    Page(Value, Reply), Comments }
+    Page(Value, Reply), Comments,
+    /// the person's own ClickUp token: checked, then kept; answers with their name or what is wrong
+    Connect(String, Box<dyn FnOnce(Result<String, String>) + Send>),
+    /// a question of the chat while the extension isn't there
+    Own(String, i64) }
 
 static ST: Mutex<Option<State>> = Mutex::new(None);
 static JOBS: OnceLock<Sender<Job>> = OnceLock::new();
@@ -94,6 +98,7 @@ pub fn start(changed: fn()) {
     let _ = CHANGED.set(changed);
     let token = win::token();
     change(|s| s.signed = token.is_some());
+    lonely();
     std::thread::spawn(move || {
         let mut w = Worker { cu: token.map(|t| ClickUp::new(&t)), denied: 0, resume: None, stopped: None, read: Default::default() };
         w.refresh();
@@ -105,11 +110,7 @@ pub fn start(changed: fn()) {
                     if w.cu.is_some() { continue; }
                     let mut c = ClickUp::new(&token);
                     if c.init(&team).is_err() { continue; } // turned down: wait for the extension's next one
-                    win::save_token(Some(&token));
-                    win::put("teamId", json!(c.team));
-                    w.cu = Some(c);
-                    w.denied = 0;
-                    change(|s| { s.signed = true; s.error.clear(); });
+                    w.take(c, &token);
                 }
                 Ok(Job::Do(a, to)) => {
                     let r = w.run(a);
@@ -120,6 +121,20 @@ pub fn start(changed: fn()) {
                     if let Some(to) = to { to.send(said); }
                     continue;
                 }
+                Ok(Job::Connect(token, say)) => {
+                    let mut c = ClickUp::new(&token);
+                    match c.init(win::get("teamId").as_str().unwrap_or("")) {
+                        Err(e) => say(Err(if e.status == 401 { "ClickUp didn't accept that token.".into() } else { e.text })),
+                        Ok(()) => {
+                            let user = c.user.clone();
+                            w.take(c, &token);
+                            w.refresh();
+                            say(Ok(user));
+                        }
+                    }
+                    continue;
+                }
+                Ok(Job::Own(q, id)) => { let s = w.own(&q); ask::answer(id, &s); continue; }
                 Ok(Job::Comments) => { w.read.1 = 0; w.comments(); continue; }
                 Ok(Job::Page(a, to)) => { w.page(a, to); continue; }
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -130,7 +145,50 @@ pub fn start(changed: fn()) {
 }
 
 struct Worker { cu: Option<ClickUp>, denied: u32, resume: Option<Named>, stopped: Option<Named>, /** comments read: of which task, when */ read: (String, i64) }
+/// Without the extension nobody hands over the connection: he says once what to do.
+fn lonely() {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(150));
+        if !state().signed && link::away() { crate::pet::say("I'm not connected to ClickUp, so I can't show your timer. Click me, then press Connect ClickUp."); }
+    });
+}
 impl Worker {
+    fn take(&mut self, c: ClickUp, token: &str) {
+        win::save_token(Some(token));
+        win::put("teamId", json!(c.team));
+        self.cu = Some(c);
+        self.denied = 0;
+        change(|s| { s.signed = true; s.error.clear(); });
+    }
+    /// The chat's questions, answered here (own.rs).
+    fn own(&mut self, q: &str) -> String {
+        let Some(cu) = self.cu.as_ref() else { return own::OFF.into() };
+        let (what, st) = (own::parse(q), state());
+        let named = |r: &Option<Run>| r.as_ref().map_or(String::new(), |r| r.name.clone());
+        let (a, said) = match what {
+            Want::Help => return own::HELP.into(),
+            Want::Now => { self.refresh(); let st = state(); return if st.error.is_empty() { own::now(&st) } else { st.error }; }
+            Want::List => return match cu.mine() { Ok(l) if l.is_empty() => "You have no open tasks.".into(), Ok(l) => own::lines("Your open tasks, the soonest due first:", &l), Err(e) => e.text },
+            Want::Start(what) => {
+                let all = match cu.mine() { Ok(l) => l, Err(e) => return e.text };
+                match own::find(&what, &all) {
+                    Found::No => return format!("I found no open task of yours for “{what}”. Say my tasks to see them."),
+                    Found::Many(l) if l.is_empty() => return "You have no open tasks.".into(),
+                    Found::Many(l) => return own::lines("Which one?", &l),
+                    Found::One((id, name)) => (Act::Start(id), format!("Started the timer on “{name}”.")),
+                }
+            }
+            Want::Stop => (Act::Stop, format!("Stopped the timer on “{}”.", named(&st.run))),
+            Want::Done => (Act::DoneToday, format!("Done! “{}” is complete: timer stopped and due date set to today.", named(&st.run))),
+            Want::Resume => (Act::Resume, format!("Going on with “{}”.", st.last.as_ref().map_or("", |l| l.1.as_str()))),
+            Want::Extra(note) => (Act::Extra(note), "Started the Extra Task.".into()),
+        };
+        let done = matches!(a, Act::DoneToday);
+        let r = self.run(a);
+        self.refresh();
+        link::push(json!({ "type": "timerChanged" }));
+        match r { Ok(true) => said, Ok(false) if st.run.is_none() => "No timer is running.".into(), Ok(false) if done => "It isn't completed yet: see the warning.".into(), Ok(false) => "Nothing was changed.".into(), Err(e) => e.text }
+    }
     /// Every 3 minutes, or when the running task is another one.
     fn comments(&mut self) {
         let (Some(cu), Some(r)) = (&self.cu, state().run) else { return };
@@ -176,6 +234,7 @@ impl Worker {
         self.cu = None;
         win::save_token(None);
         change(|s| *s = State::default());
+        lonely();
     }
     fn refresh(&mut self) {
         match self.read() {

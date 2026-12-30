@@ -9,6 +9,7 @@
 
   // ---- page errors -> storage (last 25, shared with the background's) ----
   function logErr(msg) {
+    if (/^ResizeObserver loop/.test(msg)) return; // a harmless notice from Chrome: it filled the log and pushed real errors out
     try {
       chrome.storage.local.get("diagLog").then((g) => {
         const log = Array.isArray(g && g.diagLog) ? g.diagLog : [];

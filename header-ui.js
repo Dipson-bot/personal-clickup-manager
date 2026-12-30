@@ -340,6 +340,7 @@
   function applyCards(v) {
     cardSolid = Math.max(0, Math.min(100, Number.isFinite(Number(v)) ? Number(v) : 50));
     root.style.setProperty("--pcm-glass", Math.round(70 + cardSolid * .3) + "%");
+    root.style.setProperty("--pcm-sheet", Math.round(80 + cardSolid * .2) + "%"); // weather.js: behind pages with text outside cards
     root.classList.toggle("pcm-solid", cardSolid >= 100);
   }
   applyCards(50);

@@ -444,8 +444,8 @@
       (t.isExtra ? (st.last ? '<button class="x" data-act="resume" title="Back to: ' + esc(st.last.name) + '">&#8617;</button>' : "") : '<button class="x done" data-act="doneToday" title="Done: stops the timer, sets the due date to today and completes the task">&#10003;</button>');
   }
   function setupHtml() {
-    return '<h1>Connect ClickUp</h1><p><b>Signing in by itself…</b> Keep Chrome (or Edge / Brave) open with the Personal ClickUp Manager extension - it connects this app within a minute. Or paste your ClickUp personal API token: in ClickUp, your avatar &rarr; Settings &rarr; Apps &rarr; API Token. It\'s stored encrypted by your computer and only sent to ClickUp.</p>' +
-      '<input class="xin" id="tok" type="password" placeholder="pk_..." autocomplete="off" /><div class="row"><button class="pri" id="tokSave">Connect</button><span class="sub" id="tokMsg"></span></div>';
+    return '<h1>Connect ClickUp</h1><p><b>With the Personal ClickUp Manager extension</b> it connects by itself within a minute: keep Chrome (or Edge / Brave) open.</p><p><b>Without the extension</b>, paste your ClickUp personal API token: in ClickUp, your avatar &rarr; Settings &rarr; Apps &rarr; API Token. It\'s stored encrypted by your computer and only sent to ClickUp.</p>' +
+      '<input class="xin" id="tok" type="password" placeholder="pk_..." autocomplete="off" /><div class="row"><button class="pri" id="tokSave">Connect</button><button id="tokOpen">Open ClickUp settings &#8599;</button><span class="sub" id="tokMsg"></span></div>';
   }
   function runHtml(isFull) {
     const t = st.task || {}, run = st.running;
@@ -575,6 +575,7 @@
         const r = await T.setup($("tok").value);
         if (!r || !r.ok) msg("tokMsg", (r && r.error) || "Couldn't connect", true);
       };
+      $("tokOpen").onclick = () => T.open("https://app.clickup.com/settings/apps");
       $("tok").onkeydown = (e) => { if (e.key === "Enter") $("tokSave").click(); };
       return;
     }

@@ -3,7 +3,7 @@
 // highlighted. Counts since you last had that tab open (navSeen, per tab):
 //   Site monitor  - sites that went down
 //   Insights      - tasks without a due date (until they have one), tasks archived in ClickUp, comments that @mention you
-//   What's Next   - my tasks that differ from the sheet (until fixed)
+//   What's Next   - my tasks that differ from the sheet, my rows never sent to ClickUp, clients with nothing for me next week (until fixed, or not counted)
 //   Agent Router  - accounts that need you (their login failed or stopped)
 //   Help & issues - admin replies you haven't opened (hubUnread)
 //   Reminders     - reminders that went off while you were away (missedAt)
@@ -25,7 +25,7 @@
   `;
   document.head.appendChild(css);
   const TABS = ["sites", "insights", "whatsnext", "agent", "hub", "reminders"];
-  const KEYS = ["navSeen", "siteMonitorConfig", "siteMonitorState", "siteOff", "cuArchived", "cuNoDue", "wnDiff", "warnDismissed", "cuComments", "cuCommentSeen", "arAttention", "hubUnread", "reminders"];
+  const KEYS = ["navSeen", "siteMonitorConfig", "siteMonitorState", "siteOff", "cuArchived", "cuNoDue", "wnDiff", "wnPlan", "wnPlanHid", "warnDismissed", "cuComments", "cuCommentSeen", "arAttention", "hubUnread", "reminders"];
   let seen = null, counts = {};
 
   // What's new on each tab: { n, items: [{ key, label }] }.
@@ -58,7 +58,11 @@
     out.insights = { n: undated.length + arch.length + ment.length, items: undated.map((t) => ({ key: t.id, label: "Missing due date: " + t.name, kind: "nodue" })).concat(arch.map((t) => ({ key: t.id, label: "Archived: " + t.name, kind: "archived" })), ment) };
     // What's Next: tasks whose row in the sheet says something else, as listed under Mismatches. Stays until they match.
     const W = window.PcmWnSync, diff = W ? W.diffList(g.wnDiff, g.warnDismissed) : [];
-    out.whatsnext = { n: diff.length, items: diff.map((x) => ({ key: x.id, label: x.name + " differs from What's Next (row " + x.n + "): " + x.what })) };
+    // Also my rows never sent to ClickUp (options.js dashWnUnsent), and clients whose sheet has nothing for me next week, unless put off there.
+    const unsent = window.PcmWnUnsent || [], p = g.wnPlan, start = W && W.planWeeksOf(Date.now()).weeks[0].start;
+    const gaps = p && p.start === start && g.wnPlanHid !== start ? W.planGaps({ clients: (p.clients || []).filter((c) => !c.other) }).week : [];
+    out.whatsnext = { n: diff.length + unsent.length + gaps.length, items: diff.map((x) => ({ key: x.id, kind: "diff", label: x.name + " differs from What's Next (row " + x.n + "): " + x.what }))
+      .concat(unsent.map((r) => ({ key: r.url + "|" + r.n, kind: "unsent", label: "Not in ClickUp yet: " + r.task + " (" + r.client + ")" })), gaps.map((c) => ({ key: c.key, kind: "gap", label: "Nothing for you next week: " + c.name }))) };
     // Agent Router: accounts that need you (written by the background's badge).
     const ar = g.arAttention || {};
     out.agent = { n: ar.n > 0 && (ar.since || 0) > (seen.agent || 0) ? ar.n : 0, items: ar.n > 0 ? [{ key: "ar", label: ar.n + " account" + (ar.n === 1 ? "" : "s") + " need you" }] : [] };
@@ -112,7 +116,7 @@
   // ---- a click on a counted tab: straight to the new thing ----
   const flash = (el, label, refind) => { if (window.PcmSearch && window.PcmSearch.flash) window.PcmSearch.flash(el, label, refind); else if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); };
   const findText = (root, sel, text) => [...root.querySelectorAll(sel)].find((x) => String(x.textContent || "").toLowerCase().includes(String(text || "").toLowerCase()));
-  const FALLBACK = { sites: "#siteMonitorStatus", hub: "#hubPanel", insights: '.panel[data-panel="insights"] details[data-drill]', reminders: '.panel[data-panel="reminders"] .card', whatsnext: ".wn-mm" };
+  const FALLBACK = { sites: "#siteMonitorStatus", hub: "#hubPanel", insights: '.panel[data-panel="insights"] details[data-drill]', reminders: '.panel[data-panel="reminders"] .card', whatsnext: ".wn-sec[open]" };
   function target(tab, c) {
     const panel = document.querySelector('.panel[data-panel="' + tab + '"]');
     if (!panel) return null;
@@ -131,9 +135,9 @@
       return [row || det, first.label];
     }
     if (tab === "whatsnext") {
-      const sec = panel.querySelector('.wn-tabs [data-sec="diff"]'); if (!sec) return null;
+      const sec = panel.querySelector('.wn-tabs [data-sec="' + (first.kind === "diff" ? "diff" : "plan") + '"]'); if (!sec) return null;
       if (!sec.classList.contains("on")) sec.click();
-      const r = panel.querySelector('.wn-mmr[data-id="' + CSS.escape(first.key) + '"]');
+      const r = panel.querySelector(first.kind === "diff" ? '.wn-mmr[data-id="' + CSS.escape(first.key) + '"]' : first.kind === "unsent" ? "#dashWnUnsent:not([hidden])" : ".wn-pks");
       return r ? [r, first.label] : null;
     }
     if (tab === "agent") {
