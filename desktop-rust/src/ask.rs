@@ -1,5 +1,5 @@
 //! What is asked of the extension: the chat's questions (its AI answers them), the mic, the Client Description.
-use crate::{link, page::{self, Kind, Reply}, pc::{self, Take}, pet, plan, win};
+use crate::{link, own, page::{self, Kind, Reply}, pc::{self, Take}, pet, plan, win, work::{self, Job}};
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::{atomic::{AtomicI64, Ordering}, LazyLock, Mutex}, time::Duration};
 
@@ -20,7 +20,24 @@ fn put(what: What, mut q: Value) -> i64 {
 pub fn busy() -> bool { !OPEN.lock().unwrap().is_empty() }
 pub fn listening() -> bool { OPEN.lock().unwrap().values().any(|w| matches!(w, What::Mic)) }
 
+/// A question answered without the extension.
+fn alone(f: impl FnOnce(i64)) -> i64 {
+    let id = NEXT.fetch_add(1, Ordering::Relaxed) + 1;
+    OPEN.lock().unwrap().insert(id, What::Chat);
+    f(id);
+    id
+}
+/// The person's own ClickUp token, from the chat or the Connect page.
+pub fn connect(token: &str, say: impl FnOnce(Result<String, String>) + Send + 'static) {
+    let t = token.trim();
+    if !(8..500).contains(&t.len()) || !t.bytes().all(|b| b.is_ascii_graphic()) { return say(Err("That doesn't look like a ClickUp API token (it starts with pk_).".into())); }
+    work::send(Job::Connect(t.into(), Box::new(say)));
+}
+
 pub fn chat(q: &str, past: &str, files: &Value) -> i64 {
+    if let Some(t) = own::token(q) {
+        return alone(|id| connect(t, move |r| answer(id, &match r { Ok(user) => format!("Connected to ClickUp as {user}. I can show your timer now."), Err(e) => e })));
+    }
     // pictures (shrunk by the page) and text files
     let files: Vec<Value> = files.as_array().into_iter().flatten().take(4).filter_map(|f| {
         let name: String = f["name"].as_str().unwrap_or("file").chars().take(80).collect();
@@ -37,12 +54,16 @@ pub fn chat(q: &str, past: &str, files: &Value) -> i64 {
         if let Some(s) = plan::take(&pc::plain(&q), win::now()) { pc::cancel(); return command(Take::Say(s)); }
         if let Some(t) = pc::take(&q, win::now()) { return command(t); }
     }
+    let words = cut(q, 2000);
+    if link::away() { return alone(|id| later_own(words, id)); }
     // pc: a command with a condition comes back as a plan (plan.rs)
     let id = put(What::Chat, json!({ "q": cut(q, 2000), "past": cut(past, 1500), "files": files, "pc": pc }));
-    later(45, move || if link::unask(id) { answer(id, NO_CHROME); });
+    later(45, move || if link::unask(id) { later_own(words, id); });
     later(180, move || answer(id, "No answer came back this time. Ask me again in a moment."));
     id
 }
+/// The page needs the question's number before the answer comes.
+fn later_own(q: String, id: i64) { std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(60)); work::send(Job::Own(q, id)); }); }
 /// Done here, not by the AI. The page has the question's number before the answer comes.
 fn command(t: Take) -> i64 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed) + 1;
@@ -73,7 +94,7 @@ pub fn describe(text: &str, to: Reply) {
     later(90, move || { link::unask(id); answer(id, &json!({ "ok": false, "error": NO_CHROME }).to_string()); });
 }
 
-fn answer(id: i64, text: &str) {
+pub fn answer(id: i64, text: &str) {
     let Some(what) = OPEN.lock().unwrap().remove(&id) else { return };
     match what {
         What::Mic => {}

@@ -11,7 +11,7 @@ use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Full { Strip, Tray, Page }
 #[derive(Clone)]
-enum Cmd { None, Do(Act), Auto(Value), Ranky, Strip, Put(&'static str, Value), Big(&'static str), Open(String), Refresh, Login, Reconnect, Update, Quit }
+enum Cmd { None, Do(Act), Auto(Value), Ranky, Strip, Put(&'static str, Value), Big(&'static str), Open(String), Refresh, Login, Connect, Reconnect, Update, Quit }
 /// `id` = place in `cmds` + 1, so a line can never do another line's work.
 struct Lines { cmds: Vec<Cmd>, names: Vec<String> }
 impl Lines {
@@ -36,7 +36,10 @@ fn build(m: HMENU, full: Full) -> Lines {
         if st.run.is_some() && !st.task.url.is_empty() { l.add(m, "Open in ClickUp", None, Cmd::Open(st.task.url.clone())); }
         l.add(m, "＋ New task…", None, Cmd::Big("new"));
         automation(&mut l, m, &st);
-    } else { l.add(m, "Waiting for the extension to connect ClickUp (keep Chrome open)", None, Cmd::None); }
+    } else {
+        l.add(m, "Waiting for the extension to connect ClickUp (keep Chrome open)", None, Cmd::None);
+        l.add(m, "Connect ClickUp here, without the extension…", None, Cmd::Connect);
+    }
     l.line(m);
     if full != Full::Tray {
         l.add(m, "Refresh now", None, Cmd::Refresh);
@@ -177,6 +180,7 @@ fn run(c: Cmd) {
         Cmd::Open(u) => win::open_task(&u),
         Cmd::Refresh => work::send(Job::Refresh),
         Cmd::Login => win::set_at_login(!win::at_login()),
+        Cmd::Connect => { page::connect(); return; }
         Cmd::Reconnect => work::send(Job::SignOut),
         Cmd::Update => { selfup::check(); return; }
         Cmd::Quit => { strip::quit(); return; }

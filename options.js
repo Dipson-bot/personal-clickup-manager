@@ -13815,9 +13815,9 @@ if ($("admCalCard")) {
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
 const DESK_TAG = "desktop-v0.7.2";
-const DESK_TAG_RUST = "light-v0.7.8"; // the Rust version on Windows
-const DESK_TAG_RUST_UNIX = "light-v0.7.8"; // and on Linux: set to an older tag when a release has no file for it
-const DESK_TAG_RUST_MAC = "light-v0.7.8"; // and on Mac, the same (it then updates itself)
+const DESK_TAG_RUST = "light-v0.7.9"; // the Rust version on Windows
+const DESK_TAG_RUST_UNIX = "light-v0.7.9"; // and on Linux: set to an older tag when a release has no file for it
+const DESK_TAG_RUST_MAC = "light-v0.7.9"; // and on Mac, the same (it then updates itself)
 const DESK_TAG_MAC = "desktop-v0.7.2"; // set to an older tag when a release has no Mac files
 const RUST_FILE = { win: "ClickUp-Tracker-Light-Setup.exe", mac: "ClickUp-Tracker-Light-mac.zip", linux: "ClickUp-Tracker-Light-linux.tar.gz" };
 const rustFile = (os) => RUST_FILE[os.replace(/-.*/, "")] || "";

@@ -1836,6 +1836,8 @@ function teamProgressSave(out) {
     const idx = { ...(g.teamProgIdx || {}), [out.key]: out.at }, names = { ...(g.teamListNames || {}) }, full = {};
     for (const p of Object.keys(out.projLists || {})) { const n = out.projLists[p].map((id) => out.listNames[id]).filter(Boolean); if (n.length) names[p] = n; }
     const old = Object.keys(idx).sort((a, b) => idx[a] - idx[b]).slice(0, Math.max(0, Object.keys(idx).length - 9)); // the Teams periods and the ones before them
+    const ver = out.key.split("|")[0]; // numbers kept in an older format are never read again: about half a MB each
+    old.push(...Object.keys(idx).filter((k) => /^v\d+\|/.test(k) && !k.startsWith(ver + "|") && !old.includes(k)));
     for (const k of old) delete idx[k];
     const was = { ...((await L.get("teamProgFull")).teamProgFull || {}), [out.key]: out.fullAt || out.at }; // when each was last read completely
     for (const k of Object.keys(was)) if (idx[k]) full[k] = was[k];
@@ -4262,7 +4264,7 @@ async function pushAllToDrive(tok, accounts) {
 const EXTRA_KEYS = ["autoRules", "siteMonitorConfig", "theme", "cuFilter", "cuFilterMode", "cuFilterDefault", "customSounds", "cuManualOrder", "siteDirSeen", "reminders", "clientNotes", "taskNotes", "taskPins", "planOverrides", "localTasks", "cuDupesOk", "siteHosting", "cuClientPresets"];
 // Drive Sync › "Sync everything with my other computers" (settings.syncEverything)
 // also carries the history kept on each computer.
-const EXTRA_KEYS_MORE = ["descAppliedLog", "descStyleExamples", "cnoteDismissed", "cnoteFold", "siteOff", "siteSnooze", "sitePhp", "siteTagManual", "smMineOnly", "autoCompleteLead", "autoBreak", "driveSpareShared"];
+const EXTRA_KEYS_MORE = ["descAppliedLog", "descStyleExamples", "cnoteDismissed", "cnoteFold", "siteOff", "siteSnooze", "sitePhp", "siteTagManual", "smMineOnly", "autoCompleteLead", "autoTea", "autoBreak", "driveSpareShared"];
 const EXTRA_KEYS_ALL = [...EXTRA_KEYS, ...EXTRA_KEYS_MORE];
 async function extraKeys() { const s = await getSettings().catch(() => ({})); return s.syncEverything ? EXTRA_KEYS_ALL : EXTRA_KEYS; }
 const EXTRAS_MAX_SOUNDS = 1500000; // skip very large custom-sound files in the Drive copy
@@ -8678,13 +8680,14 @@ async function advanceAutoRun(cfg, doneId) {
     }
   } catch (e) { diagLog("auto-run", String(e && e.message ? e.message : e)); }
 }
-// ---------- the midday break (Automation tab, storage autoBreak { on, from, to }) ----------
-// A running task that finishes itself (auto-complete, a run in order, "complete after") stops at 12:00 PM and starts
-// again at 1:00 PM. autoBreakHold { day, taskId, name, until, over }: what was stopped today; over = nothing left to do.
-// Once a day, and a timer started during the break is the person's own choice: it is left alone.
+// ---------- the breaks (Automation tab, storage autoTea and autoBreak { on, from, to }) ----------
+// A running task that finishes itself (auto-complete, a run in order, "complete after") stops when a break starts and
+// starts again when it ends. autoBreakHold { day, k, taskId, name, until, over }: what the last break stopped; over = nothing left to do.
+// Once per break, and a timer started during the break is the person's own choice: it is left alone.
 const AUTO_BREAK_LATE = 60 * 60000; // back later than this after the break (computer asleep): said, not started
-function autoBreakOf(v) {
-  const t = (x, d) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(x || "") ? x : d), b = { on: !v || v.on !== false, from: t(v && v.from, "12:00"), to: t(v && v.to, "13:00") };
+const AUTO_BREAKS = { autoTea: ["09:30", "10:00"], autoBreak: ["12:00", "13:00"] };
+function autoBreakOf(v, std) {
+  const t = (x, d) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(x || "") ? x : d), b = { on: !v || v.on !== false, from: t(v && v.from, std[0]), to: t(v && v.to, std[1]) };
   return { ...b, on: b.on && b.to > b.from };
 }
 let autoBreakBusy = false;
@@ -8692,11 +8695,14 @@ async function autoBreakTick(now = Date.now()) {
   if (autoBreakBusy) return;
   autoBreakBusy = true;
   try {
-    const g = await chrome.storage.local.get(["automationTab", "autoBreak", "autoBreakHold", "autoCompleteTasks", "autoStopTasks", "autoRunQueue"]);
-    const b = autoBreakOf(g.autoBreak), day = calYmd(now), at = (hm) => new Date(now).setHours(Number(hm.slice(0, 2)), Number(hm.slice(3)), 0, 0), from = at(b.from), to = at(b.to);
-    const h = g.autoBreakHold && g.autoBreakHold.day === day ? g.autoBreakHold : null;
-    if (!g.automationTab && !h) return;
-    if (h ? h.over || (b.on && now < to) : !b.on || now < from || now >= to || myLeaveHalf(now) === "pm") return; // a half day has no break
+    const g = await chrome.storage.local.get(["automationTab", ...Object.keys(AUTO_BREAKS), "autoBreakHold", "autoCompleteTasks", "autoStopTasks", "autoRunQueue"]);
+    const day = calYmd(now), at = (hm) => new Date(now).setHours(Number(hm.slice(0, 2)), Number(hm.slice(3)), 0, 0), of = (k) => autoBreakOf(g[k], AUTO_BREAKS[k]);
+    const last = g.autoBreakHold && g.autoBreakHold.day === day ? g.autoBreakHold : null, lastK = last && (last.k || "autoBreak"), h = last && !last.over ? last : null;
+    // The break to end, or the one that is on now and hasn't been taken yet. A half day has no midday break.
+    const k = h ? lastK : g.automationTab && Object.keys(AUTO_BREAKS).find((x) => { const o = of(x); return o.on && now >= at(o.from) && now < at(o.to) && lastK !== x && !(x === "autoBreak" && myLeaveHalf(now) === "pm"); });
+    if (!k) return;
+    const b = of(k), from = at(b.from), to = at(b.to);
+    if (h && b.on && now < to) return;
     const auto = (id) => {
       const r = (g.autoStopTasks || {})[id], q = g.autoRunQueue;
       return !!((g.autoCompleteTasks || {})[id] || (q && String(q.current || "") === id) || (r && r.action === "complete" && !(r.scope === "clock" && Number(r.atMs) < to)));
@@ -8724,7 +8730,7 @@ async function autoBreakTick(now = Date.now()) {
       const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId), id = cur ? String(cur.taskId) : "";
       if (!cur || !auto(id) || Number(cur.startMs) >= from + 120000) return; // 2 minutes: the run may have moved on right at 12:00
       const name = cur.taskName || ((g.autoCompleteTasks || {})[id] || {}).name || "Your task";
-      await chrome.storage.local.set({ autoBreakHold: { day, taskId: id, name, until: to } }); // first: stopped but not noted would never start again
+      await chrome.storage.local.set({ autoBreakHold: { day, k, taskId: id, name, until: to } }); // first: stopped but not noted would never start again
       try { await stopTimer(cfg.token, cfg.teamId); } catch (e) { await chrome.storage.local.remove("autoBreakHold"); throw e; }
       cuStoppedToDo(cfg, id, 0);
       await chrome.storage.local.set({ runningProgress: null });

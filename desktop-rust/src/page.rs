@@ -69,7 +69,7 @@ pub fn chat_open() -> bool { CHAT.load(Ordering::Relaxed) }
 pub fn any_open() -> bool { chat_open() || with(Kind::Big, |p| p.shown) }
 pub fn front() { on_main(|| if chat_open() { focus(Kind::Chat); }); }
 /// Something changed in ClickUp or here.
-pub fn changed() { on_main(|| if with(Kind::Big, |p| p.os.alive()) { if work::state().signed { tell(Kind::Big, "state", state()); } else { hide(Kind::Big); } }); }
+pub fn changed() { on_main(|| if with(Kind::Big, |p| p.os.alive()) { tell(Kind::Big, "state", state()); }); }
 
 fn state() -> Value {
     let st = work::state();
@@ -90,7 +90,8 @@ fn state() -> Value {
 /// The card on top of the chat.
 fn run_card() -> Value {
     let st = work::state();
-    if !st.signed || !st.ready { return Value::Null; }
+    if !st.signed { return json!({ "off": true }); }
+    if !st.ready { return Value::Null; }
     let t = &st.task;
     let last = st.last.as_ref().map(|l| json!({ "name": l.1 }));
     let mut v = json!({ "today": { "closedMs": st.today_closed, "targetMs": strip::target() }, "extra": st.extra.is_some(), "last": last });
@@ -140,6 +141,11 @@ fn asked(kind: Kind, to: Reply, ch: &str, a: &Value) {
         }
         (Kind::Big, "state") => state(),
         (Kind::Big, "settings") => json!({ "size": "normal", "opacity": 1, "targetHours": strip::target() as f64 / 3_600_000.0, "dark": win::dark(), "dock": true, "slim": true }),
+        (Kind::Big, "setup") => return ask::connect(&s(0), move |r| {
+            let ok = r.is_ok();
+            to.send(match r { Ok(user) => json!({ "ok": true, "username": user }), Err(e) => json!({ "ok": false, "error": e }) });
+            if ok { tell(Kind::Big, "rankypanel", json!("task")); } // the running task in place of the sign-in
+        }),
         (Kind::Big, "action") => return act(a[0].clone(), to),
         (Kind::Big, "expand") => { if a[0] == true { show(kind); } else { hide(kind); } json!(a[0] == true) }
         (Kind::Big, "keep") => { with(kind, |p| p.keep = a[0] == true); return; }
@@ -173,10 +179,9 @@ pub fn tab(t: &str) {
     match t {
         "chat" => { hide(Kind::Big); if !chat_open() { open_chat(); } }
         "task" | "new" => {
-            if !work::state().signed { return; }
             hide(Kind::Chat);
             show(Kind::Big);
-            tell(Kind::Big, "rankypanel", json!(t));
+            tell(Kind::Big, "rankypanel", json!(if work::state().signed { t } else { "task" })); // not connected: the page shows Connect ClickUp
         }
         _ => hide(Kind::Big),
     }
@@ -185,6 +190,8 @@ pub fn tab(t: &str) {
 pub fn open_big(t: &'static str) { NEAR.set(Near::Strip); tab(t); }
 /// A click on the time under Ranky.
 pub fn ranky_task() { NEAR.set(Near::Ranky); if with(Kind::Big, |p| p.shown) { hide(Kind::Big) } else { tab("task") } }
+/// The Connect ClickUp page.
+pub fn connect() { NEAR.set(Near::Ranky); tab("task"); }
 /// A click on Ranky.
 pub fn ranky_clicked() {
     if with(Kind::Big, |p| p.shown) && NEAR.get() == Near::Ranky { return hide(Kind::Big); }

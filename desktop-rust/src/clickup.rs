@@ -110,6 +110,10 @@ fn fits<'a>(s: &'a str, max: usize, what: &str) -> Res<&'a str> {
     if n > max { fail(0, &format!("{what} is too long ({n} characters, {max} at most here) - nothing was saved.")) } else { Ok(s) }
 }
 
+/// One of my open tasks.
+#[derive(Clone, Debug)]
+pub struct Mine { pub id: String, pub name: String, pub client: String, pub due: i64 }
+
 pub struct ClickUp {
     token: String,
     pub team: String,
@@ -195,6 +199,19 @@ impl ClickUp {
             .map(|t| (["urgent", "high", "normal", "low"].iter().position(|p| *p == text(&t["priority"]["priority"]).to_lowercase()).unwrap_or(4), num(&t["due_date"]), text(&t["id"]), text(&t["name"]))).collect();
         v.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
         Ok(v.into_iter().map(|t| (t.2, t.3)).collect())
+    }
+    /// All my open tasks but the Extra Task, the soonest due first.
+    pub fn mine(&self) -> Res<Vec<Mine>> {
+        let mut v = Vec::new();
+        for page in 0..3 {
+            let j = self.req("GET", &self.team_path(&format!("/task?page={page}&subtasks=true&include_closed=false&assignees[]={}", self.me)), None)?;
+            let t = list(&j["tasks"]);
+            v.extend(t.iter().filter(|t| !rules::is_done(&text(&t["status"]["status"])) && !rules::is_extra(&text(&t["name"])))
+                .map(|t| Mine { id: text(&t["id"]), name: text(&t["name"]), client: text(&t["list"]["name"]), due: num(&t["due_date"]) }));
+            if t.len() < 100 { break; }
+        }
+        v.sort_by_key(|t| if t.due > 0 { t.due } else { i64::MAX });
+        Ok(v)
     }
     /// My recurring Extra Task (looked up once an hour).
     pub fn extra(&mut self) -> Res<Option<(String, String)>> {

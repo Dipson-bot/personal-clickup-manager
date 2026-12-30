@@ -17,6 +17,7 @@ mod link;
 mod extup;
 mod files;
 mod menu;
+mod own;
 #[cfg_attr(not(any(windows, target_os = "macos")), path = "page_unix.rs")]
 mod page;
 mod pet;

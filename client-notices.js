@@ -308,7 +308,7 @@
   function paintBanner() {
     if (document.getElementById("cnoteCard") || document.querySelector('section.panel[data-panel="dashboard"]')) return; // Options has the card
     let host = document.getElementById("cnoteBar");
-    const list = active().slice(0, 2);
+    const list = active().slice(0, 2), cut = (s) => (s.length > 140 ? s.slice(0, 140).replace(/\s+\S*$/, "") + "…" : s);
     if (!host) {
       if (!list.length) return;
       host = document.createElement("div"); host.id = "cnoteBar";
@@ -321,7 +321,7 @@
         const a = e.target.closest("[data-cn-open]"); if (a) { e.preventDefault(); openCard(a.dataset.cnOpen); }
       });
     }
-    host.innerHTML = list.map((n) => { const k = kindOf(n); return '<div class="cn-bar"><span>' + k.icon + '</span><div class="tx"><b>' + esc(n.client) + ": " + esc(k.label) + (when(n) ? " " + esc(when(n)) : "") + "</b>" + esc(say(n).slice(0, 140)) + '</div><span class="cn-bacts"><a href="#" data-cn-open="' + esc(n.id) + '">Details</a><a href="#" data-cn-bhide="' + esc(n.id) + '" title="Hide this notice on this computer (same as Got it - hide on the Dashboard)">Hide</a></span></div>'; }).join("");
+    host.innerHTML = list.map((n) => { const k = kindOf(n); return '<div class="cn-bar"><span>' + k.icon + '</span><div class="tx"><b>' + esc(n.client) + ": " + esc(k.label) + (when(n) ? " " + esc(when(n)) : "") + "</b>" + esc(cut(String(say(n)))) + '</div><span class="cn-bacts"><a href="#" data-cn-open="' + esc(n.id) + '">Details</a><a href="#" data-cn-bhide="' + esc(n.id) + '" title="Hide this notice on this computer (same as Got it - hide on the Dashboard)">Hide</a></span></div>'; }).join("");
     if (!list.length) host.innerHTML = "";
   }
 

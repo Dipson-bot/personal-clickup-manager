@@ -209,7 +209,7 @@
     .rm-page .rm-form { gap: 9px; }
     .rm-page .rm-form input[type=text], .rm-page .rm-form input[type=datetime-local], .rm-page .rm-form select { min-height: 34px; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--card); }
     /* Meetings: every meeting to come, by day */
-    .rm-meet { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--card); }
+    .rm-meet { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--card); container-type: inline-size; }
     .rm-meet h3 { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--text); }
     .rm-meet .mt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
     .rm-meet .mt-head h3 { margin-right: auto; }
@@ -239,7 +239,9 @@
     .rm-meet .mt-row .noans { color: var(--amber, #b45309); font-weight: 600; }
     .rm-meet .mt-row.now time { color: var(--green, #16a34a); font-weight: 700; }
     #meetList:not(:empty) + #remList { margin-top: 16px; }
-    @media (max-width: 620px) { .rm-page .rm-item { flex-wrap: wrap; } .rm-page .rm-item .rm-t { flex-basis: 180px; } .rm-meet .mt-row { flex-wrap: wrap; } .rm-meet .mt-row time { flex-basis: 100%; } }
+    @media (max-width: 620px) { .rm-page .rm-item { flex-wrap: wrap; } .rm-page .rm-item .rm-t { flex-basis: 180px; } }
+    /* by the card's own width, not the window's: beside the form it is narrow in a wide window too */
+    @container (max-width: 560px) { .rm-meet .mt-row { flex-wrap: wrap; padding: 3px 0; } .rm-meet .mt-row time { flex-basis: 100%; } .rm-meet .mt-row > div { flex-basis: 150px; } .rm-meet .mt-q > div { flex-basis: 100%; } }
     .rm-page .rm-note { margin: 0; } .rm-page .rm-note .md-area { min-height: 70px; }
     .rm-page .rm-chips { gap: 6px; } .rm-page .rm-chip { padding: 4px 11px; font-size: 12px; }
     .rm-page .rm-row2 { gap: 8px; }

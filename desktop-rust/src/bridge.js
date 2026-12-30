@@ -47,7 +47,7 @@
     state: async () => { const v = await call("state"); if (!told) { told = true; setTimeout(() => post("ready"), 0); } return v; }, // events only once it knows the task
     settings: () => call("settings"), expand: (o) => call("expand", !!o), open: (u) => call("open", String(u)), comments: () => call("comments"),
     seen: (id) => call("seen", String(id)), menu: () => call("menu"), ranky: () => call("ranky"), rankyState: () => call("rankyState"), rankyTab: (t) => call("tab", String(t)),
-    setup: none, hover: none, peek: none, drag: none,
+    setup: (t) => call("setup", String(t || "")), hover: none, peek: none, drag: none,
     action: (a) => {
       if (a && a.type === "create" && a.fields && a.fields.description) a = { ...a, fields: { ...a.fields, description: fmt(a.fields.description, {}, 2) } };
       return call("action", a);

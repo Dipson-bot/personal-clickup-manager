@@ -4,7 +4,7 @@ use crate::{extup, files, relay, win};
 use serde_json::{json, Value};
 use std::{
     fs, hash::{DefaultHasher, Hash, Hasher}, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream},
-    path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc, Condvar, Mutex}, time::Duration,
+    path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering}, Arc, Condvar, Mutex}, time::Duration,
 };
 
 const BODY_MAX: usize = 48 * 1048576;
@@ -16,6 +16,8 @@ pub static UP: AtomicBool = AtomicBool::new(false);
 struct Mail { cmds: Vec<Value>, asks: Vec<Value>, chat: bool, turn: u64 }
 static MAIL: Mutex<Mail> = Mutex::new(Mail { cmds: Vec::new(), asks: Vec::new(), chat: false, turn: 0 });
 static MET: AtomicBool = AtomicBool::new(false);
+/// When it was here last (at first: when this program started).
+static SEEN: AtomicI64 = AtomicI64::new(0);
 static WAKE: Condvar = Condvar::new();
 static FILES: Mutex<()> = Mutex::new(());
 
@@ -29,11 +31,14 @@ pub fn chat(open: bool) { mail(|m| m.chat = open); }
 pub fn main_ext(dir: &Path) -> String { fs::read_to_string(dir.join("trusted.txt")).ok().and_then(|t| t.lines().map(str::trim).find(|l| is_id(l)).map(String::from)).unwrap_or_default() }
 /// The extension has been here since the start.
 pub fn met() -> bool { MET.load(Ordering::Relaxed) }
+/// It comes every minute: two missed means Chrome is closed or it isn't installed.
+pub fn away() -> bool { let ms = if win::hidden() { std::env::var("PCM_AWAY").ok().and_then(|v| v.parse().ok()).unwrap_or(130_000) } else { 130_000 }; win::now() - SEEN.load(Ordering::Relaxed) > ms }
 
 /// false: the port is taken (the full tracker, or another copy of this one).
 pub fn start(port: u16, dir: PathBuf, on_pet: fn(Value), on_rest: fn(&Value), says: fn(&Value) -> Value) -> bool {
     let Ok(l) = TcpListener::bind(("127.0.0.1", port)) else { return false };
     let dir = Arc::new(dir);
+    SEEN.store(win::now(), Ordering::Relaxed);
     std::thread::spawn(move || for s in l.incoming().flatten() {
         let dir = dir.clone();
         std::thread::spawn(move || { let _ = serve(s, &dir, on_pet, on_rest, says); });
@@ -124,7 +129,7 @@ fn answer(mut m: Value, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says
         }
         on_pet(pet);
     }
-    if main { MET.store(true, Ordering::Relaxed); on_rest(&m); }
+    if main { MET.store(true, Ordering::Relaxed); SEEN.store(win::now(), Ordering::Relaxed); on_rest(&m); }
     let mut c = MAIL.lock().unwrap();
     // held until there is something to fetch: always while the chat is open, else the desktop Ranky's own check
     let polls = m["chatPoll"] == true;

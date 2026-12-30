@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.0.3
+
+- New: **the light ClickUp Tracker works without the extension.** Click Ranky › Connect ClickUp and paste your ClickUp API token once: the timer, today's hours, your next tasks, start, stop, Done and New task work with Chrome closed or the extension not installed.
+- New: **Ranky's chat does the basics by itself while the extension is away**: my tasks, track 2 (or track and part of a task's name), what am I tracking, stop, done, resume, meeting. Before, it waited 45 seconds and only said the extension didn't answer.
+- **Meetings in Reminders** are readable in a medium-width window: names were squeezed to one letter per line and Join stuck out of the card. Time, name and buttons now go on their own lines when the card is narrow.
+- **Workload outlook in Insights** no longer runs out of its card in a medium-width window: the two cards go under each other sooner.
+- A client notice in the popup ends at a whole word with "…" instead of stopping in the middle of one.
+- **Search**: three how-to answers could open the wrong place, because two of them shared one name (a client's charts in Teams, related tasks in the AI brief, updating the hub). Each has its own now.
+- **Teams keeps less on your computer**: numbers saved in an older format are removed instead of staying behind (about half a MB each).
+- **The error report** (Help & diagnostics) no longer fills up with a harmless Chrome message that pushed real errors out.
+
 ## v5.0.2
 
 - **Windows Defender blocked the download on some computers** (Trojan:Win32/Fauppod.A!cl), naming the small file that writes the Daily Tasks Update text. It was a wrong guess: that code only puts text together. It now sits in another file, so the one Defender named is gone. Nothing changes in how the extension works.
