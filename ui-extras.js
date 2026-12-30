@@ -89,9 +89,10 @@
   }
 
   // ---------- marked rows ----------
-  let marked = {}, boxes = false, cfgIds = new Set(), queue = null, arBoxes = false, picks = { ids: [], names: {} }, stops = {};
+  let marked = {}, boxes = false, cfgIds = new Set(), queue = null, arBoxes = false, picks = { ids: [], names: {} }, stops = {}, hold = null;
   const asPick = (v) => ({ ids: Array.isArray(v && v.ids) ? v.ids.map(String) : [], names: (v && v.names) || {} });
-  const load = () => chrome.storage.local.get(["autoCompleteTasks", "acBoxes", "settings", "autoRunQueue", "arBoxes", "autoRunPick", "autoStopTasks"]).then((g) => {
+  const load = () => chrome.storage.local.get(["autoCompleteTasks", "acBoxes", "settings", "autoRunQueue", "arBoxes", "autoRunPick", "autoStopTasks", "autoBreakHold"]).then((g) => {
+    hold = (g && g.autoBreakHold) || null;
     marked = (g && g.autoCompleteTasks) || {};
     stops = (g && g.autoStopTasks) || {};
     queue = (g && g.autoRunQueue) || null;
@@ -110,6 +111,7 @@
       if (ch.arBoxes) arBoxes = !!ch.arBoxes.newValue;
       if (ch.autoRunPick) picks = asPick(ch.autoRunPick.newValue);
       if (ch.autoStopTasks) { stops = ch.autoStopTasks.newValue || {}; paintBar(); paintNow(); }
+      if (ch.autoBreakHold) { hold = ch.autoBreakHold.newValue || null; paintBar(); }
       if (ch.autoCompleteTasks || ch.acBoxes || ch.autoRunQueue || ch.arBoxes || ch.autoRunPick) paintRows();
       if (ch.settings) load();
     });
@@ -515,6 +517,7 @@
     if (boxes || autoTab) out.push({ key: "boxes", text: "\u2611 Tick boxes", btn: boxes ? "Hide" : "Show", run: boxes ? hideBoxes : showAc, tip: boxes ? "Tick a task to have it complete at its estimate" : "Show tick boxes in the task list, to mark tasks that complete at their estimate" });
     const ns = Object.keys(stops).length;
     if (ns) out.push({ key: "stopat", text: "\u23F1 " + ns + " stop-at", btn: "Off", run: async () => { await chrome.storage.local.set({ autoStopTasks: {} }); stops = {}; paintBar(); }, tip: Object.values(stops).map((r) => (r.action === "complete" ? "complete " : "stop ") + (r.name || "") + " " + (r.scope === "clock" ? "" : "at ") + ruleWhen(r) + (r.daily ? ", every day" : "")).join("\n") });
+    if (hold && !hold.over && !runId && new Date(hold.until).toDateString() === new Date().toDateString()) out.push({ key: "break", text: "\u2615 Break: \u201C" + hold.name + "\u201D goes on at " + new Date(hold.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), btn: "", run: null, tip: "Press \u25B6 on it to go on sooner" });
     if (note) out.push({ key: "note", text: note, btn: "", run: null, tip: "" });
     return out;
   }

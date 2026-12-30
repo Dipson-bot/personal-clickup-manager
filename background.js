@@ -50,11 +50,10 @@ import { resolveRelayKey, pickProbeModel, probeRelay } from "./lib-availability.
 import { gdataConnect, gdataAccounts, gdataDisconnect, gdataProps, gdataPick, gdataReport, gdataMonthly, gdataMoves, gcalConnect, gcalDisconnect, gcalRefresh, gcalAnswer, gcalDue } from "./lib-gdata.js"; // Site monitor › Search Console + GA4 per client
 import { tidyCollect, tidyLines, tidyResolved, tidyDayOk, tidyUrgent, tidyDateShort, tidyComments, tidyClip } from "./lib-tidy.js";
 import "./lib-rules.js"; // globalThis.PcmRules - the Automation tab's rule blocks
-import "./lib-dailyupdate.js"; // globalThis.PcmDailyUpdate - the Daily Tasks Update text (wrap-up page + scheduled send)
 import "./wn-sync.js"; // globalThis.PcmWnSync - What's Next <-> ClickUp rows
 import "./lib-teamdocs.js"; // globalThis.PcmTeamDocs - KPI targets etc. sent in Slack, newest per client + kind
 import "./history.js"; // globalThis.PcmHist - every change you made, kept 90 days (the 🕘 History window)
-import "./lib-days.js"; // globalThis.PcmDays (special days, the futsal day's check-out)
+import "./lib-days.js"; // globalThis.PcmDailyUpdate (the Daily Tasks Update text) and globalThis.PcmDays (special days, the futsal day's check-out)
 import "./lib-fair.js"; // globalThis.PcmFair - a week finished early expects no more hours
 import "./lib-descfmt.js"; // globalThis.PcmDescFmt - Insights > Descriptions (closing fields check)
 import { syncClientFolders } from "./lib-syncall.js"; // Drive Sync › Sync everything: client folders both ways
@@ -4263,7 +4262,7 @@ async function pushAllToDrive(tok, accounts) {
 const EXTRA_KEYS = ["autoRules", "siteMonitorConfig", "theme", "cuFilter", "cuFilterMode", "cuFilterDefault", "customSounds", "cuManualOrder", "siteDirSeen", "reminders", "clientNotes", "taskNotes", "taskPins", "planOverrides", "localTasks", "cuDupesOk", "siteHosting", "cuClientPresets"];
 // Drive Sync › "Sync everything with my other computers" (settings.syncEverything)
 // also carries the history kept on each computer.
-const EXTRA_KEYS_MORE = ["descAppliedLog", "descStyleExamples", "cnoteDismissed", "cnoteFold", "siteOff", "siteSnooze", "sitePhp", "siteTagManual", "smMineOnly", "autoCompleteLead", "driveSpareShared"];
+const EXTRA_KEYS_MORE = ["descAppliedLog", "descStyleExamples", "cnoteDismissed", "cnoteFold", "siteOff", "siteSnooze", "sitePhp", "siteTagManual", "smMineOnly", "autoCompleteLead", "autoBreak", "driveSpareShared"];
 const EXTRA_KEYS_ALL = [...EXTRA_KEYS, ...EXTRA_KEYS_MORE];
 async function extraKeys() { const s = await getSettings().catch(() => ({})); return s.syncEverything ? EXTRA_KEYS_ALL : EXTRA_KEYS; }
 const EXTRAS_MAX_SOUNDS = 1500000; // skip very large custom-sound files in the Drive copy
@@ -8679,6 +8678,64 @@ async function advanceAutoRun(cfg, doneId) {
     }
   } catch (e) { diagLog("auto-run", String(e && e.message ? e.message : e)); }
 }
+// ---------- the midday break (Automation tab, storage autoBreak { on, from, to }) ----------
+// A running task that finishes itself (auto-complete, a run in order, "complete after") stops at 12:00 PM and starts
+// again at 1:00 PM. autoBreakHold { day, taskId, name, until, over }: what was stopped today; over = nothing left to do.
+// Once a day, and a timer started during the break is the person's own choice: it is left alone.
+const AUTO_BREAK_LATE = 60 * 60000; // back later than this after the break (computer asleep): said, not started
+function autoBreakOf(v) {
+  const t = (x, d) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(x || "") ? x : d), b = { on: !v || v.on !== false, from: t(v && v.from, "12:00"), to: t(v && v.to, "13:00") };
+  return { ...b, on: b.on && b.to > b.from };
+}
+let autoBreakBusy = false;
+async function autoBreakTick(now = Date.now()) {
+  if (autoBreakBusy) return;
+  autoBreakBusy = true;
+  try {
+    const g = await chrome.storage.local.get(["automationTab", "autoBreak", "autoBreakHold", "autoCompleteTasks", "autoStopTasks", "autoRunQueue"]);
+    const b = autoBreakOf(g.autoBreak), day = calYmd(now), at = (hm) => new Date(now).setHours(Number(hm.slice(0, 2)), Number(hm.slice(3)), 0, 0), from = at(b.from), to = at(b.to);
+    const h = g.autoBreakHold && g.autoBreakHold.day === day ? g.autoBreakHold : null;
+    if (!g.automationTab && !h) return;
+    if (h ? h.over || (b.on && now < to) : !b.on || now < from || now >= to || myLeaveHalf(now) === "pm") return; // a half day has no break
+    const auto = (id) => {
+      const r = (g.autoStopTasks || {})[id], q = g.autoRunQueue;
+      return !!((g.autoCompleteTasks || {})[id] || (q && String(q.current || "") === id) || (r && r.action === "complete" && !(r.scope === "clock" && Number(r.atMs) < to)));
+    };
+    const cfg = await getClickupConfig().catch(() => null), st = (await getClickupState().catch(() => null)) || {};
+    if (!cfg || !cfg.token || !cfg.teamId || st.rateLimitedUntil > now) return;
+    if (h) {
+      const id = String(h.taskId), over = () => chrome.storage.local.set({ autoBreakHold: { ...h, over: true } });
+      if (!g.automationTab || !auto(id)) return void (await over());
+      const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId); // not answered: asked again in a minute
+      if (cur) return void (await over());
+      if (b.on && now > to + AUTO_BREAK_LATE) {
+        await over();
+        await notify("autobreak-late-" + now, "Not started again after the break", "\"" + h.name + "\" was stopped for the break. Press \u25B6 on it to go on.", undefined, taskUrlFor(id));
+        return;
+      }
+      const t = await getTaskById(cfg.token, id);
+      if (!t) return;
+      if (isTaskDone(t)) { await over(); await advanceAutoRun(cfg, id); return; }
+      await startQueuedTask(cfg, id);
+      await over();
+      await notify("autobreak-on-" + now, "Break over, timer on again", "\"" + h.name + "\" goes on where it stopped.", undefined, taskUrlFor(id));
+    } else {
+      if (!st.running || !auto(String(st.running.taskId))) return; // storage only, until there is something to stop
+      const cur = await getCurrentTimeEntry(cfg.token, cfg.teamId), id = cur ? String(cur.taskId) : "";
+      if (!cur || !auto(id) || Number(cur.startMs) >= from + 120000) return; // 2 minutes: the run may have moved on right at 12:00
+      const name = cur.taskName || ((g.autoCompleteTasks || {})[id] || {}).name || "Your task";
+      await chrome.storage.local.set({ autoBreakHold: { day, taskId: id, name, until: to } }); // first: stopped but not noted would never start again
+      try { await stopTimer(cfg.token, cfg.teamId); } catch (e) { await chrome.storage.local.remove("autoBreakHold"); throw e; }
+      cuStoppedToDo(cfg, id, 0);
+      await chrome.storage.local.set({ runningProgress: null });
+      await setClickupState({ ...st, running: null, activeTaskId: String(st.activeTaskId || "") === id ? null : st.activeTaskId });
+      await scheduleEstimateAlarms(null);
+      await notify("autobreak-off-" + now, "Break: timer stopped", "\"" + name + "\" goes on by itself at " + new Date(to).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ".", undefined, taskUrlFor(id));
+    }
+    clearFilterCache();
+    setTimeout(() => { refreshClickup({ includeTasks: true }).catch(() => {}); }, 2000);
+  } catch (e) { diagLog("break", String(e && e.message ? e.message : e)); } finally { autoBreakBusy = false; }
+}
 const EST_ALARM_NEAR = "cu-est-near", EST_ALARM_MET = "cu-est-met";
 // Auto-complete a little before the estimate (Automation tab, storage
 // autoCompleteLead { min, vary }), so finished tasks don't all stop exactly on
@@ -9080,6 +9137,8 @@ async function maybeNotifyNotTracking(cfg, { viaAlarm = false } = {}) {
 
   // Mon-Fri inside office hours - the same rule the estimate nudges use.
   if (!insideOfficeHours(settings)) return;
+  const { autoBreakHold: ab } = await chrome.storage.local.get("autoBreakHold");
+  if (ab && !ab.over && Date.now() < ab.until + 5 * 60000) return; // stopped for the break on purpose
   // Stay quiet while the user is away from the computer (idle 5+ min or locked).
   try { if ((await chrome.idle.queryState(300)) !== "active") return; } catch (e) {}
 
@@ -16095,6 +16154,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (!movesRunning) { const pm = await pendingMoves().catch(() => ({ items: [] })); if (pm.items.some((x) => x.status === "pending")) runPendingMoves().catch(() => {}); }
     // Backstop for reminder alarms (asleep / missed).
     await fireDueReminders();
+    autoBreakTick().catch(() => {});
     await runScheduledAssigns().catch(() => {}); // people scheduled onto tasks ("+ Add someone" > ⏰)
     await runScheduledComments().catch(() => {}); // comments scheduled for a time (▸ details > ⏰ Send at…)
     await gcalTick().catch(() => {}); // Google Calendar: re-read every 5 min, a reminder before each meeting

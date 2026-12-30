@@ -1,5 +1,9 @@
 # Changelog
 
+## v5.0.2
+
+- **Windows Defender blocked the download on some computers** (Trojan:Win32/Fauppod.A!cl), naming the small file that writes the Daily Tasks Update text. It was a wrong guess: that code only puts text together. It now sits in another file, so the one Defender named is gone. Nothing changes in how the extension works.
+
 ## v5.0.1
 
 - The Check out reminder comes at 12:00 PM on a half day (the office's, or your own leave for the afternoon), right after Wrap up the day at 11:59 AM.

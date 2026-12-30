@@ -257,6 +257,10 @@
     leadCard.style.marginTop = "20px";
     panel.appendChild(leadCard);
     buildAcLead(leadCard);
+    const breakCard = el("div", "au-card");
+    breakCard.style.marginTop = "20px";
+    panel.appendChild(breakCard);
+    buildBreak(breakCard);
     const stopCard = el("div", "au-card");
     stopCard.style.marginTop = "20px";
     panel.appendChild(stopCard);
@@ -901,6 +905,24 @@
     };
     min.addEventListener("change", save);
     vary.addEventListener("change", save);
+  }
+  // ---------- The midday break: storage autoBreak { on, from, to }, read by the background's autoBreakTick ----------
+  async function buildBreak(card) {
+    card.append(el("h2", "", "\u2615 Break"));
+    card.append(el("p", "sub", "When a task that finishes itself (auto-complete or a run in order) is being tracked, its timer stops for the break and starts again after it. A timer you start yourself during the break keeps going."));
+    const cur = (await chrome.storage.local.get("autoBreak").catch(() => ({}))).autoBreak || {};
+    const on = el("input"); on.type = "checkbox"; on.id = "auBreak"; on.checked = cur.on !== false;
+    const lab = el("label", "", "Stop from"); lab.htmlFor = "auBreak";
+    const from = timeSel(cur.from || "12:00"), to = timeSel(cur.to || "13:00"), msg = el("span", "au-st", "");
+    const row = el("div", "au-row"); row.append(on, lab, from, el("span", "", "to"), to, msg);
+    card.append(row, el("p", "sub", "Not on half days."));
+    const save = async () => {
+      const v = { on: on.checked, from: from.value(), to: to.value() };
+      if (v.to <= v.from) { msg.textContent = "Not saved: the end must be after the start"; return; }
+      try { await chrome.storage.local.set({ autoBreak: v }); msg.textContent = v.on ? "Saved \u2713" : "Off \u2713"; } catch (e) { msg.textContent = "Not saved: reload this page (F5) and try again"; }
+    };
+    on.addEventListener("change", save);
+    for (const t of [from, to]) t.addEventListener("au-change", save);
   }
   function buildStopAt(card) {
     const fmtD = (ms) => { const m = Math.max(0, Math.round((Number(ms) || 0) / 60000)); const h = Math.floor(m / 60); return h ? h + "h" + (m % 60 ? " " + (m % 60) + "m" : "") : m + "m"; };
