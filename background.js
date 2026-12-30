@@ -55,6 +55,7 @@ import "./lib-teamdocs.js"; // globalThis.PcmTeamDocs - KPI targets etc. sent in
 import "./history.js"; // globalThis.PcmHist - every change you made, kept 90 days (the 🕘 History window)
 import "./lib-days.js"; // globalThis.PcmDailyUpdate (the Daily Tasks Update text) and globalThis.PcmDays (special days, the futsal day's check-out)
 import "./lib-fair.js"; // globalThis.PcmFair - a week finished early expects no more hours
+import "./teams.js"; // globalThis.PcmTeamsCalc - the shared leaderboard (without a page only its calculations run)
 import "./lib-descfmt.js"; // globalThis.PcmDescFmt - Insights > Descriptions (closing fields check)
 import { syncClientFolders } from "./lib-syncall.js"; // Drive Sync › Sync everything: client folders both ways
 
@@ -1870,30 +1871,44 @@ function teamProgressMove() {
 const teamKey = (ids, projects, from, to) => "v10|" + ids.join(",") + "|" + projects.join(",") + "|" + from + "|" + to;
 // ClickUp shows other people's tracked time only to its admins. A hub admin's copy that can read it sends the totals per
 // person to the team hub after each read (teamTimePut); every other copy fills them in from there (teamTimeFill), so
-// Tracked, the scores and "Why this order?" are the same for everyone.
+// Tracked, the scores and "Why this order?" are the same for everyone. The leaderboard itself travels along (teams.js makeBoard),
+// and is what every copy shows, the admins' too.
+async function teamBoardMake(out, from, to) {
+  const R = PcmFair.periodRange, now = Date.now(); // only the periods the page shows; the ones before them are for the trends
+  if (!["week", "last", "month", "all"].some((k) => { const r = R(k, now); return r.from === from && r.to === to; })) return {};
+  await companyCalReady;
+  const g = await chrome.storage.local.get(["teamsShared", "cuGroups", "pausedClients"]), s = g.teamsShared || {};
+  if (!Array.isArray(s.teams) || !s.teams.length) return {};
+  return PcmTeamsCalc.makeBoard(s.teams, (g.cuGroups && g.cuGroups.list) || [], (g.pausedClients || []).map((p) => String((p && p.name) || "")).filter(Boolean), out, { from, to, now, isOff: isCompanyHoliday, isHalf: isCompanyHalf, leave: s.leave || {} });
+}
 async function teamTimePut(out, ids, from, to) {
   if (!out.tracked || !ids.some((id) => id !== out.me)) return;
-  const l = { _less: out.less || {} }; // travels with the per-task days: the hub script keeps only the fields it knows
+  const board = await teamBoardMake(out, from, to).catch((e) => { diagLog("teams", "leaderboard: " + ((e && e.message) || e)); return {}; });
+  const l = { ...board, _less: out.less || {} }; // travels with the per-task days: the hub script keeps only the fields it knows
   for (const t of out.tasks.concat(out.projTasks || [])) if (t.last) l[t.id] = t.last;
-  const r = await hubCall("teamTimePut", { k: from + "|" + to, v: JSON.stringify({ at: Date.now(), ids, t: out.tracked, x: out.extra || {}, l }) }, true);
+  const k = from + "|" + to, v = { at: Date.now(), ids, t: out.tracked, x: out.extra || {}, l };
+  const r = await hubCall("teamTimePut", { k, v: JSON.stringify(v) }, true);
+  if (r && r.ok) { const c = (await chrome.storage.local.get("teamTimeHub")).teamTimeHub || {}; await chrome.storage.local.set({ teamTimeHub: { ...c, by: { ...(c.by || {}), [k]: { ...v, by: "" } } } }); }
   if (r && !r.ok && r.error && !/admin/.test(r.error)) diagLog("teams", "sharing tracked time: " + r.error);
 }
 let teamTimeAsk = null;
-async function teamTimeFill(v, from, to, peek) {
-  if (!v || !v.ok || v.tracked) return v;
+async function teamTimeFill(v, from, to, peek, force) {
+  if (!v || !v.ok) return v;
   let c = (await chrome.storage.local.get("teamTimeHub")).teamTimeHub || {};
-  if (!peek && Date.now() - (c.tryAt || 0) > 3 * 60000) {
+  if (!peek && Date.now() - (c.tryAt || 0) > (force ? 15000 : 110000)) {
     c = await (teamTimeAsk = teamTimeAsk || (async () => {
       const r = await hubCall("teamTime", {}).catch(() => null), n = r && r.ok && r.by ? { tryAt: Date.now(), by: r.by } : { ...c, tryAt: Date.now(), no: !!(r && r.error === "not allowed") };
       await chrome.storage.local.set({ teamTimeHub: n }); return n;
     })().finally(() => { teamTimeAsk = null; }));
   }
-  const e = (c.by || {})[from + "|" + to]; if (!e) return c.no ? { ...v, trackedNo: true } : v;
+  const e = (c.by || {})[from + "|" + to]; if (!e) return c.no && !v.tracked ? { ...v, trackedNo: true } : v;
+  if (e.l && e.l._b2 && Date.now() - e.at < 864e5) v = { ...v, board: e }; // a day without an admin's copy: each its own again
+  if (v.tracked) return v;
   const last = (t) => (e.l && e.l[t.id] && !t.last ? { ...t, last: e.l[t.id] } : t);
   return { ...v, tracked: e.t || {}, extra: e.x || {}, less: (e.l && e.l._less) || {}, trackedFor: e.ids || [], trackedAt: e.at, trackedBy: e.by || "", tasks: v.tasks.map(last), projTasks: (v.projTasks || []).map(last) };
 }
 const teamReads = new Map(); // one read of a window at a time: the page waits for the background's instead of asking twice
-async function teamProgressGet(msg) { return teamTimeFill(await teamProgressKept(msg), Number(msg.from) || 0, Number(msg.to) || 0, !!msg.peek); }
+async function teamProgressGet(msg) { return teamTimeFill(await teamProgressKept(msg), Number(msg.from) || 0, Number(msg.to) || 0, !!msg.peek, !!msg.force && !msg.warm); }
 async function teamProgressKept(msg) {
   const cfg = await getClickupConfig();
   if (!cfg || !cfg.token || !cfg.teamId || cfg.userId == null) return { ok: false, reason: "not-configured" };
@@ -1938,7 +1953,8 @@ async function teamProgressRead(msg, cfg, ids, projects, from, to, key, base) {
   const kept = msg.known || base;
   const out = { key, at: msg.known ? msg.known.at : Date.now(), since: msg.known ? msg.known.since : since, fullAt: kept ? kept.fullAt || kept.at : started, tasks: r.tasks, projTasks: r.projTasks, projLists, listNames, tracked: r.tracked, extra: r.extra, less: r.tracked ? PcmFair.notMine(r.tasks.concat(r.projTasks), r.spent) : {}, pics: r.pics, admin: !!admin, me: String(cfg.userId) };
   await teamProgressSave(out);
-  teamTimePut(out, ids, from, to).catch(() => {});
+  // Sent before it is shown, so this copy shows what everyone gets; a slow hub isn't waited for.
+  await Promise.race([teamTimePut(out, ids, from, to).catch(() => {}), sleepMs(15000)]);
   return { ok: true, ...out };
 }
 // The Teams periods are ready before the tab is opened. Only for people who opened Teams in the last two weeks, while
@@ -16998,6 +17014,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         break;
       }
       case "TEAM_PROGRESS": { sendResponse(await teamProgressGet(msg)); break; }
+      case "TEAM_BOARD": { const r = await teamTimeFill({ ok: true, tasks: [] }, Number(msg.from) || 0, Number(msg.to) || 0); sendResponse({ ok: true, board: r.board || null }); break; }
       case "TEAM_TIME": {
         const cfg = await getClickupConfig();
         if (!cfg || !cfg.token || !cfg.teamId || cfg.userId == null) { sendResponse({ ok: false, error: "connect ClickUp first" }); break; }

@@ -310,7 +310,36 @@
     if (ga.tie === gb.tie) return { by: "same" };
     return { by: ga.reached !== gb.reached ? "target" : ga.reached ? "gap" : "close" };
   }
-  globalThis.PcmTeamsCalc = { pointsOf, whyOver, gapOf, scoreOf, everyMs, movePerson, moveProject, pausedProject, dropPaused, withGroups, ofPerson, periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate, lateBefore, noFileOf, missByPerson };
+  // One leaderboard for everyone. Worked out on each computer it differed: people see different tasks in ClickUp, have read it
+  // at different moments, and near-equal scores swap places over minutes. An admin's copy works it out after each read and
+  // sends it with the tracked hours (background.js teamTimePut); every copy shows that one (applyBoard).
+  // The hub keeps whole numbers per id only, in little space: _b1 = due, done, on time, late; _b2 = files, files with a link,
+  // plan and target in half days; _b3 = minutes estimated, and of the finished ones; _bs = who and what each team counted.
+  const TARGET = 7 * H, HALF = TARGET / 2, B = 8192, M = 2 ** 26;
+  const packN = (base, l) => l.reduce((a, n) => a * base + Math.max(0, Math.min(base - 1, Math.round(n || 0))), 0);
+  const openN = (base, n, len) => { const o = []; for (let i = 0; i < len; i++) { o.unshift(n % base); n = Math.floor(n / base); } return o; };
+  const teamSig = (t) => { let h = 7; for (const c of [...(t.members || []).map(String)].sort().join() + "|" + [...(t.projects || [])].sort().join()) h = (h * 31 + c.codePointAt(0)) % 2147483647; return h + 1; };
+  const activeTeams = (teams, paused, data) => (paused.length ? teams.map((t) => (t.projects ? { ...t, projects: t.projects.filter((p) => !pausedProject(p, paused, data)) } : t)) : teams);
+  function makeBoard(teams, groups, paused, data, opt) {
+    const E = withGroups(activeTeams(teams, paused, data), groups), st = teamStats(E.teams, dropPaused(data, paused), { ...opt, targetMs: TARGET, outside: E.outside });
+    const o = { _b1: {}, _b2: {}, _b3: {}, _bs: {} };
+    const put = (id, x) => { o._b1[id] = packN(B, [x.due, x.done, x.onTime, x.late]); o._b2[id] = packN(B, [x.files, x.fileOk, x.plan / HALF, x.target / HALF]); o._b3[id] = packN(M, [x.est / 6e4, x.estDone / 6e4]); };
+    for (const t of st.teams) { put(t.id, t); o._bs[t.id] = teamSig(t); for (const p of t.people) put(p.uid, p); }
+    return o;
+  }
+  // board: { at, ids, t, x, l } as the hub keeps it. Someone it doesn't cover, or a team changed since, keeps this copy's own numbers.
+  function applyBoard(st, board) {
+    const l = board && board.l; if (!l || !l._b2 || !l._bs) return st;
+    const read = (x, id) => { const n = (k) => (l[k] && l[k][id]) || 0; [x.due, x.done, x.onTime, x.late] = openN(B, n("_b1"), 4); const b = openN(B, n("_b2"), 4); [x.files, x.fileOk] = b; x.plan = b[2] * HALF; x.target = b[3] * HALF; [x.est, x.estDone] = openN(M, n("_b3"), 2).map((m) => m * 6e4); x.trackedKnown = true; };
+    const ids = new Set((board.ids || []).map(String)), of = (k, uid) => (board[k] && board[k][uid]) || 0;
+    for (const t of st.teams) {
+      for (const p of t.people) if (ids.has(String(p.uid))) { read(p, p.uid); p.tracked = of("t", p.uid); p.extra = of("x", p.uid); p.less = (l._less && l._less[p.uid]) || 0; }
+      if (l._bs[t.id] !== teamSig(t)) continue;
+      read(t, t.id); t.tracked = t.people.reduce((a, p) => a + p.tracked, 0); t.extra = t.people.reduce((a, p) => a + p.extra, 0);
+    }
+    return st;
+  }
+  globalThis.PcmTeamsCalc = { makeBoard, applyBoard, activeTeams, pointsOf, whyOver, gapOf, scoreOf, everyMs, movePerson, moveProject, pausedProject, dropPaused, withGroups, ofPerson, periodRange, prevRange, workdaysSoFar, teamStats, parseTeamList, resolveName, projectHas, nameMatch, cleanTasks, isLate, lateBefore, noFileOf, missByPerson };
   if (typeof document === "undefined") return; // node test
 
   // ---- page ----
@@ -346,7 +375,7 @@
   const roster = () => { try { return ((typeof optClickup !== "undefined" && optClickup && optClickup.state && optClickup.state.members) || []).filter((m) => m && m.id != null); } catch (e) { return []; } };
   const pName = (pp) => (pp.uid === NONE ? "Unassigned" : roster().some((x) => String(x.id) === String(pp.uid)) || !pp.name ? nameOf(pp.uid) : pp.name);
   const nameOf = (uid) => { const m = roster().find((x) => String(x.id) === String(uid)); return m ? m.name || m.email || "User " + uid : "User " + uid; };
-  const targetMs = () => { try { const h = Number(optClickup && optClickup.targetHours); return (h > 0 ? h : 7) * H; } catch (e) { return 7 * H; } };
+  const targetMs = () => TARGET; // the team's, not this person's own setting: everyone is measured alike
   const isHalf = (ts) => { try { return !!window.PcmCalendar.isHalfDay(ts); } catch (e) { return false; } };
   const isOff = (ts) => { try { return !!(window.PcmCalendar && window.PcmCalendar.isHoliday(ts)); } catch (e) { return false; } };
 
@@ -381,7 +410,7 @@
   let pausedAll = []; // names of the clients paused for everyone: not shown in Teams, kept in the team list
   const readPausedAll = (l) => { pausedAll = (Array.isArray(l) ? l : []).map((p) => String((p && p.name) || "")).filter(Boolean); if (host && teams && !edit) paint(); };
   try { chrome.storage.local.get("pausedClients").then((g) => readPausedAll(g.pausedClients)).catch(() => {}); chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.pausedClients) readPausedAll(c.pausedClients.newValue); }); } catch (e) {}
-  const eff = () => withGroups((teams || []).map((t) => (pausedAll.length && t.projects ? { ...t, projects: t.projects.filter((p) => !pausedProject(p, pausedAll, data)) } : t)), cuGroups);
+  const eff = () => withGroups(activeTeams(teams || [], pausedAll, data), cuGroups);
   async function loadTeams(force) {
     ask({ type: "CU_GROUPS" }, 30000).then((r) => { const was = JSON.stringify(cuGroups); if (r && r.ok) cuGroups = r.groups || []; if (JSON.stringify(cuGroups) !== was && teams && teams.length) again(); }).catch(() => {});
     const [g, hub, info] = await Promise.all([chrome.storage.local.get("pcmTeams"), ask({ type: "TEAMS_SHARED", force: !!force }, 30000), ask({ type: "HUB_INFO" }, 15000)]);
@@ -423,8 +452,15 @@
   if (!EVERY.includes(every)) every = "auto";
   // While the tab is on screen: read again when the numbers are older than the choice, behind everything else that asks ClickUp.
   const seen = () => !!host && host.isConnected && host.offsetParent !== null && !document.hidden;
+  let boardAsk = 0;
+  // The shared leaderboard is looked at every 2 minutes, between this copy's own reads of ClickUp.
+  function readBoard() {
+    if (!seen() || busy || edit || !data || !data.at || Date.now() - boardAsk < 115000) return;
+    boardAsk = Date.now(); const d = data, r = periodRange(period, Date.now());
+    ask({ type: "TEAM_BOARD", from: r.from, to: r.to }, 60000).then((x) => { if (data !== d || !x || !x.board || (d.board && d.board.at === x.board.at)) return; d.board = x.board; if (seen() && !edit && (!document.activeElement || document.activeElement.tagName !== "SELECT")) paint(); });
+  }
   function tick() {
-    readPres();
+    readPres(); readBoard();
     if (!seen() || busy || edit || !teams || !teams.length || !data || !data.at) return;
     const old = Date.now() - Math.max(data.at, triedAt);
     if (old >= everyMs(every, readMs)) fetchData(false, true); else if (!document.activeElement || document.activeElement.tagName !== "SELECT") paint(); // a list you have open stays open; "Updated 4 min ago" moves on
@@ -479,7 +515,7 @@
 
   function viewHtml() {
     const r = periodRange(period, Date.now());
-    const E = eff(), st = teamStats(E.teams, dropPaused(data, pausedAll), { from: r.from, to: r.to, now: Date.now(), targetMs: targetMs(), isOff, isHalf, leave: leaveMap(), outside: E.outside });
+    const E = eff(), st = applyBoard(teamStats(E.teams, dropPaused(data, pausedAll), { from: r.from, to: r.to, now: Date.now(), targetMs: targetMs(), isOff, isHalf, leave: leaveMap(), outside: E.outside }), data && data.board);
     const pr = prevRange(period, Date.now());
     const pst = prevData && pr ? teamStats(E.teams, dropPaused(prevData, pausedAll), { from: pr.from, to: pr.to, now: Date.now(), targetMs: targetMs(), isOff, isHalf, leave: leaveMap(), outside: E.outside }) : null;
     const fmtD = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: period === "month" || period === "all" ? undefined : "short", month: "short", day: "numeric" });
@@ -821,7 +857,7 @@
         rows.push({ pp, team: t.name, tc: t.color, cls: (me ? "me" : "") + (isOpen ? " sel" : ""), under: isOpen ? '<div id="tm-rankcard">' + personCard(t, pp, cardCtx(t), 'data-rankp=""', true) + "</div>" : "",
           cells: { name: txt(nm, link('data-rankp="' + esc(pp.uid) + '" aria-expanded="' + isOpen + '"', '<i class="td-chev" aria-hidden="true">▸</i>' + pic(pp.uid, nm) + esc(nm) + (me ? '<span class="td-you">You</span>' : ""), "Show " + nm + "’s tasks here")), team: { ...((c) => ({ ...c, h: c.h + (rolesOf(pp.uid).length ? ' <span class="ip-meta">' + esc(rolesOf(pp.uid).join(", ")) + "</span>" : "") }))(team(t)), v2: scoreOf(pp).v + gapOf(pp).tie }, ...goPerson(pp) }, g: t.id }); }
       const heads = byTeam ? list.filter((t) => rows.some((r) => r.g === t.id)).map((t) => ({ x: t, tc: t.color, cls: "grp", g: t.id, cells: { name: txt(t.name, teamLink(t)), team: txt(t.name, '<span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + "</span>"), ...goTeam(t) } })) : null;
-      return tableHtml("allpeople", "Everyone", "each person's own tasks · click a name for their tasks", [["no", "#"], ["name", "Person"], ["team", "Team"]].concat(COLS), rows, { rank: true, heads, podium: !byTeam });
+      return tableHtml("allpeople", "Everyone", "each person's own tasks · click a name for their tasks" + (data && data.board ? " · same for everyone, counted " + new Date(data.board.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""), [["no", "#"], ["name", "Person"], ["team", "Team"]].concat(COLS), rows, { rank: true, heads, podium: !byTeam });
     }
     return tableHtml("allprojects", "Every project", "late work first · click a project for its tasks, or a heading to sort", [["name", "Project"], ["team", "Team"], ["done", "Done"], ["p", "%"], ["on", "On time"], ["late", "Late, open"], ["left", "Still to do"], ["est", "Work done"]],
       list.flatMap((t) => t.projects.map((pj) => ({ t, pj }))).sort((x, y) => y.pj.late - x.pj.late || y.pj.due - x.pj.due).map(({ t, pj }) => ({ tc: t.color, cls: pj.found ? "" : "nf", cells: { name: txt(pj.name, pj.found ? link('data-clientp="' + esc(pj.name) + '" data-drill="proj" data-tid="' + esc(t.id) + '"', esc(pj.name), "Show " + pj.name + "’s tasks") : '<span title="No ClickUp list with this name">' + esc(pj.name) + "</span>"), team: team(t), done: doneCell(pj.done, pj.due), p: share(pj.done, pj.due), on: onCell(pj.onTime, pj.done), late: numCell(pj.late, true), left: numCell(pj.due - pj.done - pj.late), est: time(pj.estDone, true, pj.est) } })));

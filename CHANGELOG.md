@@ -1,5 +1,9 @@
 # Changelog
 
+## v5.0.4
+
+- **Teams: everyone sees the same leaderboard.** Each computer worked out the order itself, from the tasks that person can see in ClickUp, the moment it was read and their own daily target setting, so near-equal scores came out in a different order for each person. Now an admin's copy counts it once and everyone is shown that one, with the time it was counted next to Everyone. The scoring rules are the same as before; the daily target in Teams is 7h for everybody.
+
 ## v5.0.3
 
 - New: **the light ClickUp Tracker works without the extension.** Click Ranky › Connect ClickUp and paste your ClickUp API token once: the timer, today's hours, your next tasks, start, stop, Done and New task work with Chrome closed or the extension not installed.
