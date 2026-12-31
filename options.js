@@ -13818,7 +13818,7 @@ const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/release
 const DESK_TAG = "desktop-v0.7.3";
 const DESK_TAG_RUST = "light-v0.8.1"; // the Rust version on Windows
 const DESK_TAG_RUST_UNIX = "light-v0.8.1"; // and on Linux: set to an older tag when a release has no file for it
-const DESK_TAG_RUST_MAC = "light-v0.8.1"; // and on Mac, the same (it then updates itself)
+const DESK_TAG_RUST_MAC = "light-v0.8.0"; // and on Mac, the same (it then updates itself)
 const DESK_TAG_MAC = "desktop-v0.7.3"; // set to an older tag when a release has no Mac files
 const RUST_FILE = { win: "ClickUp-Tracker-Light-Setup.exe", mac: "ClickUp-Tracker-Light-mac.zip", linux: "ClickUp-Tracker-Light-linux.tar.gz" };
 const rustFile = (os) => RUST_FILE[os.replace(/-.*/, "")] || "";
