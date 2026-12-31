@@ -13,7 +13,7 @@
   const PCM = {};
   const css = document.createElement("style");
   css.textContent = `
-    .xp-menu { position: fixed; z-index: 1000; width: 250px; background: var(--card); color: var(--text); border: 1px solid var(--border);
+    .xp-menu { position: fixed; z-index: 1000; width: 250px; max-height: calc(100vh - 8px); overflow-y: auto; background: var(--card); color: var(--text); border: 1px solid var(--border);
       border-radius: 10px; box-shadow: 0 12px 28px rgba(0,0,0,.2); padding: 8px; font-size: 12.5px; }
     .xp-menu h4 { margin: 2px 4px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
     .xp-menu h4.xp-drag { display: flex; align-items: center; gap: 6px; margin: -4px -4px 6px; padding: 6px 8px 4px; border-radius: 7px; cursor: move; user-select: none; touch-action: none; }

@@ -170,7 +170,7 @@
   @container cutl (max-width: 380px) { html[data-dash="table"] #dashTasks .cu-task :is(.est-guess, .cu-prio) { display: none; } }
 
   /* ---------- the picker ---------- */
-  .ds-pop { position: fixed; z-index: 2147483000; top: 72px; right: 24px; width: min(420px, calc(100vw - 32px)); box-sizing: border-box; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 16px 44px rgba(0,0,0,.28); font-size: 13px; }
+  .ds-pop { position: fixed; z-index: 2147483000; top: 72px; right: 24px; width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 84px); overflow-y: auto; box-sizing: border-box; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 16px 44px rgba(0,0,0,.28); font-size: 13px; }
   .ds-top { display: flex; align-items: center; margin-bottom: 12px; } .ds-top b { flex: 1; font-size: 15px; }
   .ds-top button { border: 0; background: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 4px 8px; border-radius: 6px; } .ds-top button:hover { background: var(--bg2); color: var(--text); }
   .ds-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

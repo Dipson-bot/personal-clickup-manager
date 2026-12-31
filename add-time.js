@@ -35,17 +35,18 @@
   .amt-form .amt-day-n, .amt-form .amt-day-n2 { font-size: 11.5px; color: var(--muted, #71717a); }`;
   document.head.appendChild(css);
 
-  // A length put on a day: from the start when it was set by hand, else ending where it ended; never in the future
-  // or past midnight. Also used by builtin-tracking.js.
+  // A length put on a day: from the start when it was set by hand, else ending where it ended; never past midnight. Also used by builtin-tracking.js.
   function fitTimes(len, d, from, to) {
     if (!(len > 0) || len > 12 * 3600000 || !d) return null;
     const last = new Date(d + "T23:59").getTime();
     let b = from ? new Date(d + "T" + from).getTime() + len : to ? new Date(d + "T" + to).getTime() : last;
-    if (d === ymd(new Date())) b = Math.min(b, new Date().setSeconds(0, 0));
     b = Math.min(Math.max(b, new Date(d + "T00:00").getTime() + len), last);
     return [hm(new Date(b - len)), hm(new Date(b))];
   }
   window.PcmTimeFit = fitTimes;
+  // From or To changed by hand: the other one moves with it and the length stays. t "HH:MM", dir 1 = To, -1 = From.
+  const otherTime = (len, t, dir) => { const m = (((Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) + dir * Math.round(len / 60000)) % 1440) + 1440) % 1440; return pad(Math.floor(m / 60)) + ":" + pad(m % 60); };
+  window.PcmTimeOther = otherTime;
 
   // The form. o.taskId: the task it goes on (none = the Extra task); o.onClose, o.onDone(added).
   function make(o) {
@@ -56,7 +57,7 @@
       const start = new Date(end.getTime() - 30 * 60000);
       form.innerHTML =
         '<div class="amt-r"><label>How long</label><input type="text" class="amt-len" maxlength="12" placeholder="46m, 1h 30m" title="Type the time you worked, like 46m or 1h 30m: From and To follow by themselves" aria-label="How long"><label>on</label><input type="date" class="amt-day" aria-label="Day"><span class="amt-dur"></span><span class="amt-day-n"></span></div>' +
-        '<div class="amt-r"><label>From</label><input type="time" class="amt-from" aria-label="From"><label>to</label><input type="time" class="amt-to" aria-label="To"><span class="amt-day-n2">fills in by itself, change it only if the hour matters</span></div>' +
+        '<div class="amt-r"><label>From</label><input type="time" class="amt-from" aria-label="From"><label>to</label><input type="time" class="amt-to" aria-label="To"><span class="amt-day-n2">ends now by itself · change one and the other follows</span></div>' +
         '<div class="amt-r"><label>' + (o.taskId ? "Note" : "What was it?") + '</label><input type="text" class="amt-what" maxlength="200" value="' + (o.taskId ? "" : "Meeting") + '" placeholder="' + (o.taskId ? "What you did (optional)" : "e.g. Meeting with the team") + '"></div>' +
         '<div class="amt-r"><button type="button" class="go">Add to ClickUp</button><button type="button" class="no">Cancel</button><span class="amt-msg"></span></div>';
       const $ = (s) => form.querySelector(s);
@@ -69,16 +70,21 @@
         return { a, b };
       };
       // The typed length sets the times: they end where they ended (now, for today), or start at the From you set yourself.
-      let fromSet = false;
+      let fromSet = false, toSet = false;
       const fit = () => {
         const r = fitTimes(window.PcmDurMs($(".amt-len").value), $(".amt-day").value, fromSet && $(".amt-from").value, $(".amt-to").value);
         if (r) { $(".amt-from").value = r[0]; $(".amt-to").value = r[1]; }
       };
       const onEdit = (e) => {
         const c = e.target.classList;
-        if (c.contains("amt-from")) fromSet = true;
-        if (c.contains("amt-to")) { const s = span(); if (s && s.b > s.a) $(".amt-len").value = fmt(s.b - s.a); }
-        else if (!c.contains("amt-what") && !(c.contains("amt-from") && !$(".amt-from").value)) fit();
+        const isTo = c.contains("amt-to");
+        if (isTo || c.contains("amt-from")) {
+          if (isTo) toSet = true; else fromSet = true;
+          $(".amt-day-n2").textContent = ""; // no longer ending now by itself
+          const len = window.PcmDurMs($(".amt-len").value), v = e.target.value;
+          if (fromSet && toSet) { const s = span(); if (s && s.b > s.a) $(".amt-len").value = fmt(s.b - s.a); } // both by hand: they give the length
+          else if (v && len > 0) $(isTo ? ".amt-from" : ".amt-to").value = otherTime(len, v, isTo ? -1 : 1);
+        } else if (!c.contains("amt-what")) { if (c.contains("amt-len") && fromSet) toSet = false; fit(); }
         check();
       };
       const check = () => {
@@ -87,12 +93,12 @@
         if (!(len > 0)) err = "type how long, like 46m or 1h 30m";
         else if (len > 12 * 3600000) err = "12 hours at most";
         else if (!s) err = "pick a day and both times";
-        else if (!(s.b > s.a)) err = "the end must be after the start";
+        else if (!(s.b > s.a)) err = "it has to end after it starts, on the same day";
         else if (s.b - s.a > 12 * 3600000) err = "12 hours at most";
-        else if (s.b > Date.now() + 60000) err = "that's still in the future";
+        else if (s.b > new Date().setHours(24, 0, 0, 0)) err = "pick today or an earlier day";
         dur.textContent = err || "= " + fmt(s.b - s.a);
         dur.className = "amt-dur" + (err ? " bad" : "");
-        $(".amt-day-n").textContent = err ? "" : "counts on " + new Date(s.a).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+        $(".amt-day-n").textContent = err ? "" : "counts on " + new Date(s.a).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) + (s.b > Date.now() + 60000 ? " \u00b7 ends later than now, but counts as tracked right away" : "");
         $(".go").disabled = !!err;
         return err ? null : s;
       };

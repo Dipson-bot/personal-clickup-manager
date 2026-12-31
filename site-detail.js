@@ -261,6 +261,8 @@
     h += '<div class="foot">Search data from Google Search Console and Google Analytics 4; speed from Google PageSpeed Insights' + (ps.at ? " (tested " + esc(new Date(ps.at).toLocaleDateString()) + ")" : "") + ".</div>" + (schemaRows(c, opt).length ? '<h2>Schema sources</h2><table><tr><th>Page</th><th>Schema comes from</th></tr>' + schemaRows(c, opt).map((x) => "<tr><td>" + esc(x.page) + "</td><td>" + esc(x.src) + (x.note ? "<br><small>" + esc(x.note) + "</small>" : "") + "</td></tr>").join("") + "</table>" : "") + "</body></html>";
     return h;
   }
+  // A menu under a button never runs off the bottom of the window: it gets its own scroll bar.
+  function fitMenu(m) { m.style.maxHeight = Math.max(200, window.innerHeight - m.getBoundingClientRect().top - 12) + "px"; }
   function shareMenu(btn, c, days, say) {
     const old = document.querySelector(".sd-sharemenu");
     if (old) { old.remove(); return; }
@@ -276,6 +278,7 @@
     m.innerHTML = opts.map(([k, l, d]) => '<button type="button" data-k="' + k + '"><b>' + l + "</b><small>" + d + "</small></button>").join("") + (c._gd ? "" : '<div class="sd-sharenote">Search &amp; traffic is added once it has loaded on this page.</div>') +
       (Array.isArray(c._schema) && c._schema.length ? '<label class="sd-sharechk"><input type="checkbox" class="sd-share-schema" /> Include schema sources <small>for the team (handover); leave it off for reports to the business</small></label>' : "");
     btn.parentElement.appendChild(m);
+    fitMenu(m);
     const fileName = siteName(c).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") + "-site-report-" + new Date().toISOString().slice(0, 10);
     const off = (e) => { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener("mousedown", off, true); } };
     document.addEventListener("mousedown", off, true);
@@ -1342,5 +1345,5 @@
       if (msgEl && (!r || !r.ok)) msgEl.textContent = (r && r.error) || "No answer from the extension - reload it (chrome://extensions › ↻) and try Test now again.";
     };
   }
-  window.PcmSiteDetail = { parseSchemaSrc, parseSchemaWide, schemaSrcLinks, clientWins, winPeriods, winsCopyText, reportHtml, bigChart, open, close, series, trend, todo, verdict, ring, perfCard, report, taskFor, lhScore };
+  window.PcmSiteDetail = { fitMenu, parseSchemaSrc, parseSchemaWide, schemaSrcLinks, clientWins, winPeriods, winsCopyText, reportHtml, bigChart, open, close, series, trend, todo, verdict, ring, perfCard, report, taskFor, lhScore };
 })();

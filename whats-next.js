@@ -795,7 +795,7 @@
     root.querySelectorAll(".wn-sec").forEach((d) => { d.addEventListener("toggle", () => { if (d.open && d.dataset.sec !== secNow) showSec(d.dataset.sec); }); });
     root.querySelectorAll(".wn-tabs button").forEach((b) => { b.onclick = () => showSec(b.dataset.sec); });
     showSec(localStorage.getItem("wnTab") || "plan");
-    chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.wnPlan || ch.wnPlanSkip) && root.offsetParent) paintPlan(); });
+    chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.wnPlan || ch.wnPlanSkip || ch.wnShared) && root.offsetParent) paintPlan(); });
     $(".wn-obulkgo").onclick = () => addBulk().catch((e) => { $(".wn-obulkmsg").textContent = "Couldn't: " + ((e && e.message) || e); $(".wn-obulkgo").disabled = false; });
     $(".wn-ofind").oninput = () => { const q = $(".wn-ofind").value.trim().toLowerCase(), only = !$(".wn-omine").hidden && $(".wn-omine input").checked; root.querySelectorAll(".wn-owntbl tr[data-n]").forEach((tr) => { tr.hidden = (!!q && !tr.dataset.n.includes(q)) || (only && !mineHas(tr.dataset.n)); }); };
     $(".wn-omine input").checked = localStorage.getItem("wnMineOnly") !== "0";
@@ -1214,7 +1214,7 @@
   }
   async function paintPlan() {
     const box = $(".wn-plan"), W = window.PcmWnSync; if (!box || !W) return;
-    const g = await chrome.storage.local.get(["wnPlan", "settings", "wnPlanAll", "wnLeft", "wnLeftHide", "wnLeftOk", "wnPlanHid"]).catch(() => ({})), p = g.wnPlan, now = W.planWeeksOf(Date.now());
+    const g = await chrome.storage.local.get(["wnPlan", "settings", "wnPlanAll", "wnLeft", "wnLeftHide", "wnLeftOk", "wnPlanHid", "wnShared"]).catch(() => ({})), p = g.wnPlan, now = W.planWeeksOf(Date.now());
     leftAll = Object.fromEntries(Object.entries(g.wnLeft || {}).filter((x) => x[1].v === 4)); leftHide = g.wnLeftHide || {}; leftOk = g.wnLeftOk || {}; leftSync();
     const own = p && p.start === now.weeks[0].start ? p : null; paintPick(own);
     const busy = p && p.busy && Date.now() - p.busy.at < 180000 ? p.busy : null, cur = p && p.start === now.weeks[0].start && p.ym === now.ym && p.clients.length ? p : null;
@@ -1237,6 +1237,11 @@
       box.querySelector(".wn-premind").onchange = (e) => send({ type: "CLICKUP_SET", patch: { clickupWnPlan: e.target.checked } });
       box.querySelectorAll("[data-pskip]").forEach((b) => { b.onclick = async () => { const s = await store.get("wnPlanSkip", []), k = b.dataset.pskip, on = s.includes(k); await store.set("wnPlanSkip", on ? s.filter((x) => x !== k) : s.concat(k)); const pl = await store.get("wnPlan", null); if (pl && !on) { pl.clients = pl.clients.map((c) => (c.key === k ? { name: c.name, key: k, skip: true } : c)); await store.set("wnPlan", pl); } if (on) loadPlan(true); }; });
       box.querySelectorAll("[data-popen]").forEach((b) => { b.onclick = () => { planOpen = planOpen === b.dataset.popen ? "" : b.dataset.popen; leftOpen = ""; paintPlan(); }; });
+      box.querySelectorAll(".wn-pshare").forEach((b) => { b.onclick = async () => {
+        const c = cur.clients.find((x) => x.key === b.dataset.k); b.disabled = true; b.textContent = "Sharing…";
+        const r = await send({ type: "WN_SHARED", put: true, name: c.name, link: c.url, staging: "" });
+        if (r && r.ok) { await loadClients(); paintPlan(); } else { b.disabled = false; b.textContent = "Couldn't share it: " + ((r && r.error) || "no answer") + ". Try again"; }
+      }; });
       const ad = box.querySelector(".wn-padd"); if (ad) ad.onclick = () => { showSec("tabs"); $(".wn-addbox").open = true; $(".wn-oname").focus(); };
     };
     if (!cur) { box.innerHTML = head + bar + '<p class="hint">' + (busy || planAsked ? "This looks in the What's Next tab of each of your clients." : planErr ? "Press Check now to try again." : p && p.start === now.weeks[0].start ? "No clients found for you yet. Press Choose my clients and tick yours." : "") + "</p>"; return wire(); }
@@ -1263,14 +1268,16 @@
     };
     // A sheet that gave no answer: its row stays, with the last read (or a line saying it's tried again).
     const late = (c) => (c.error ? '<small class="wn-plate" style="display:block;color:var(--muted)" title="' + esc(c.error) + '">' + (c.weeks ? "read " + esc(new Date(c.read || cur.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + ", no answer since" : "no answer yet") + "</small>" : "");
+    // A sheet used here but never added to the team's list: nobody else has it until it is shared.
+    const lone = (c) => (g.wnShared && g.wnShared.tabs && !(W.wnPick(c.name, {}, Object.values(g.wnShared.tabs)) || {}).orig ? '<small style="display:block"><button type="button" class="wn-link wn-pshare" data-k="' + esc(c.key) + '" title="Sheets are shared by themselves when their tab is called What\'s Next. This one isn\'t shared yet: click to give it to everyone on the team">Only you have this sheet: share with the team</button></small>' : "");
     // Open sheet: at the first coming week that has rows (mine first), as read by this check.
     const openAt = (c) => { const w = c.weeks.find((x) => x.mine && x.n) || c.weeks.find((x) => x.n); return '<a href="' + esc(W.wnRowUrl(c.url, w && w.n)) + '" target="_blank" rel="noopener"' + (w ? ' title="Opens at ' + esc(w.label) + ", row " + w.n + '"' : "") + ">Open sheet ↗</a>"; };
     const badRow = (c) => "<tr><td><b>" + esc(c.name) + "</b>" + late(c) + '</td><td colspan="3" class="hint">Its sheet didn\'t answer. It is tried again by itself in a few minutes.</td><td>' + (c.url ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener">Open sheet ↗</a>' : "") + ' <button type="button" class="wn-pskip" data-pskip="' + esc(c.key) + '" title="Stop checking ' + esc(c.name) + '" aria-label="Stop checking ' + esc(c.name) + '">✕</button></td></tr>';
     const mini = (title, l, say, btn) => (l.length ? '<details class="wn-pmore"><summary>' + title + " <b>" + l.length + "</b></summary><ul>" + l.map((c) => "<li>" + esc(c.name) + (say ? " <small>" + esc(say(c)) + "</small>" : "") + (btn ? ' <button type="button" data-pskip="' + esc(c.key) + '">Check again</button>' : "") + "</li>").join("") + "</ul></details>" : "");
     box.innerHTML = head + bar + (read.length + bad.length ? '<div class="wn-pks">' + sum(gaps.week.length, read.length, "next week (" + cur.label + ")") + sum(gaps.month.length, read.length, "in " + cur.month) + "</div>" + (gaps.week.length && g.wnPlanHid !== cur.start ? '<p class="hint">The number on What\'s Next in the sidebar counts next week\'s ' + gaps.week.length + '. <button type="button" class="wn-link wn-phid">Don\'t count them this week</button></p>' : "") +
-      '<div class="wn-ptw"><table class="wn-ptbl"><thead><tr><th>Client</th><th>Next week</th><th>' + esc(cur.month) + ' <small>week by week</small></th><th>Left in files <button type="button" class="wn-lall" title="Compare every client\'s strategy, roadmap, audit and KPI files with the tasks that exist, one client at a time"' + (leftRun ? " disabled" : "") + '>Check all</button></th><th></th></tr></thead><tbody>' + rows.map((c) => '<tr><td><b>' + esc(c.name) + "</b>" + late(c) + "</td><td>" + cell(c, c.weeks.find((w) => w.next)) + '</td><td><div class="wn-pws">' + c.weeks.filter((w) => w.month).map((w) => cell(c, w)).join("") + '</div></td><td>' + leftCell(c) + '</td><td>' + openAt(c) + ' <button type="button" class="wn-pskip" data-pskip="' + esc(c.key) + '" title="Stop checking ' + esc(c.name) + ' (for example a paused client)" aria-label="Stop checking ' + esc(c.name) + '">✕</button></td></tr>' + detail(c) + (leftAt === "plan" ? leftPanel(c, cur) : "")).join("") + bad.map(badRow).join("") + "</tbody></table></div>" +
+      '<div class="wn-ptw"><table class="wn-ptbl"><thead><tr><th>Client</th><th>Next week</th><th>' + esc(cur.month) + ' <small>week by week</small></th><th>Left in files <button type="button" class="wn-lall" title="Compare every client\'s strategy, roadmap, audit and KPI files with the tasks that exist, one client at a time"' + (leftRun ? " disabled" : "") + '>Check all</button></th><th></th></tr></thead><tbody>' + rows.map((c) => '<tr><td><b>' + esc(c.name) + "</b>" + late(c) + lone(c) + "</td><td>" + cell(c, c.weeks.find((w) => w.next)) + '</td><td><div class="wn-pws">' + c.weeks.filter((w) => w.month).map((w) => cell(c, w)).join("") + '</div></td><td>' + leftCell(c) + '</td><td>' + openAt(c) + ' <button type="button" class="wn-pskip" data-pskip="' + esc(c.key) + '" title="Stop checking ' + esc(c.name) + ' (for example a paused client)" aria-label="Stop checking ' + esc(c.name) + '">✕</button></td></tr>' + detail(c) + (leftAt === "plan" ? leftPanel(c, cur) : "")).join("") + bad.map(badRow).join("") + "</tbody></table></div>" +
       '<p class="hint">✓ tasks with your name · ? ' + esc(cat || "your kind of") + " tasks with no one assigned · – nothing for you. Click a week to see its rows as they are in the sheet, and to change them.</p>" : "<p>None of your clients' sheets could be read yet.</p>") +
-      mini("No What's Next sheet added for", nol) + (nol.length ? '<button type="button" class="wn-padd">+ Add their sheets</button>' : "") + mini("Not checked:", sk, null, true);
+      (nol.length ? '<p class="wn-pnol">⚠ No What\'s Next sheet yet, so not checked: ' + nol.map((c) => esc(c.name)).join(", ") + '. One person adds it once and the whole team gets it.</p>' + '<button type="button" class="wn-padd">+ Add their sheets</button>' : "") + mini("Not checked:", sk, null, true);
     wire(); wireGrid(); wireLeft(box, cur, rows);
   }
   // Clients tab › Only my clients: shown once some of the listed sheets are mine.

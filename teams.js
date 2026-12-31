@@ -423,6 +423,8 @@
     teams = PcmFair.withRoles(PcmFair.foldInhouse(teams), g.pcmTeams && g.pcmTeams.teams); teams.forEach(norm);
     if (settle(teams) && shared.source === "local") chrome.storage.local.set({ pcmTeams: { teams, at: Date.now() } });
   }
+  // Without the shared leaderboard (and not an admin's own numbers) no places are shown: they would differ from everyone else's.
+  const noRank = () => !!data && !data.board && (!data.tracked || !!data.trackedAt);
   const cleanTeam = (t) => ({ id: t.id, name: String(t.name || "").trim() || "Team", color: t.color, members: [...new Set(t.members.map(String))], pending: t.pending || [], projects: [...new Set((t.projects || []).map((p) => String(p).trim()).filter(Boolean))], out: [...new Set((t.out || []).map(String))], roles: Object.fromEntries(Object.entries(t.roles || {}).filter((x) => { const u = x[0][0] === "@" ? x[0].slice(1) : String(x[1]); return x[1] && !(t.out || []).map(String).includes(u) && !(x[0][0] === "@" && PcmFair.ROLES.some((r) => String((t.roles || {})[r]) === u)); }).sort((a, b) => (a[0][0] === "@") - (b[0][0] === "@"))) });
   let hubKeepsOut = true, hubKeepsRoles = true;
   // Saves the team list (this browser, and the team hub for its admins). true, or the message to show.
@@ -553,7 +555,7 @@
       h += '<div class="tm-legend">' + visT.map((t) => '<span><i style="background:' + t.color + '"></i>' + esc(t.name) + " <b>" + hrs(t.est) + "</b> <em>" + pct(t.est, visEst) + "%</em></span>").join("") + "</div>";
     } else h += '<p class="ip-meta" style="margin:6px 0 0">' + (busy ? "Reading ClickUp…" : "No estimated tasks due in this period yet.") + "</p>";
     h += "</div>";
-    if (others && data.tasks && !data.tracked) h += '<div class="tm-note">' + (data.trackedNo ? "Tracked time is shown once an admin approves you on the Team hub (Admin › Users › Approve)." : "Tracked time for this period hasn't been shared yet. It comes from an admin's computer through the Team hub.") + "</div>";
+    if (others && data.tasks && !data.board && !busy) h += '<div class="tm-note">' + (data.trackedNo ? "The leaderboard and tracked time are shown once an admin approves this copy on the Team hub (Admin › Users › your row › Approve). Until then this is a plain list, without places." : noRank() ? "The leaderboard for this period hasn't been shared yet. It comes from an admin's computer through the Team hub. Until then this is a plain list, without places." : "This ranking is only on this computer: the shared one couldn't be sent. " + esc(data.boardErr || "The team hub hasn't answered yet; it is tried again with the next update.")) + "</div>";
     if (teams.length > 1 && cardsView !== "side") return h + '<div class="tm-all' + (!data ? " tm-wait" : "") + '">' + allHtml(cardsView, st.teams) + "</div>";
     h += '<div class="tm-grid side' + (!data ? " tm-wait" : "") + '">' + (() => { const card = (t) => {
       const ihk = ihKid.get(t.id), extP = ihk ? t.extPeople.filter((pp) => !ihk.members.includes(pp.uid)) : t.extPeople;
@@ -849,6 +851,8 @@
     const goTeam = (t) => go(nums(t), (x) => 'data-drill="' + x + '" data-tid="' + esc(t.id) + '"', { n: ["all", "open the team"], done: ["all", "open the team"], p: ["all", "open the team"], on: ["ontime", "what was finished late"], fl: ["all", "open the team"], late: ["late", "the late tasks"], tr: ["person", "time per person"], est: ["proj", "work per client"] }, t.name);
     const goPerson = (pp) => go(nums(pp), (x) => 'data-rankp="' + esc(pp.uid) + '" data-pcgo="' + x + '"', PCGO, pName(pp));
     const teamLink = (t) => '<span class="tm-tn"><i></i>' + link('data-drill="all" data-tid="' + esc(t.id) + '"', esc(t.name), "Open " + t.name) + "</span>";
+    const plain = COLS.filter((c) => c[0] !== "score"), abc = (l) => l.sort((a, b) => a.cells.name.t.localeCompare(b.cells.name.t));
+    if (view === "compare" && noRank()) return tableHtml("teamslist", "Teams", "click a team to open it", [["name", "Team"]].concat(plain), abc(list.map((t) => ({ x: t, tc: t.color, cells: { name: txt(t.name, teamLink(t)), ...goTeam(t) } }))));
     if (view === "compare") return tableHtml("allteams", "Teams compared", "click a team to open it", [["no", "#"], ["name", "Team"]].concat(COLS, [["ppl", "People"]]),
       list.map((t) => ({ x: t, tc: t.color, cells: { name: txt(t.name, teamLink(t)), ...goTeam(t), ppl: numCell(t.members.length) } })), { rank: true });
     if (view === "people") {
@@ -856,6 +860,7 @@
       for (const t of list) for (const pp of t.people) { if (seen.has(String(pp.uid))) continue; seen.add(String(pp.uid)); const nm = pName(pp), isOpen = rankOpen === String(pp.uid), me = !!data && String(pp.uid) === String(data.me);
         rows.push({ pp, team: t.name, tc: t.color, cls: (me ? "me" : "") + (isOpen ? " sel" : ""), under: isOpen ? '<div id="tm-rankcard">' + personCard(t, pp, cardCtx(t), 'data-rankp=""', true) + "</div>" : "",
           cells: { name: txt(nm, link('data-rankp="' + esc(pp.uid) + '" aria-expanded="' + isOpen + '"', '<i class="td-chev" aria-hidden="true">▸</i>' + pic(pp.uid, nm) + esc(nm) + (me ? '<span class="td-you">You</span>' : ""), "Show " + nm + "’s tasks here")), team: { ...((c) => ({ ...c, h: c.h + (rolesOf(pp.uid).length ? ' <span class="ip-meta">' + esc(rolesOf(pp.uid).join(", ")) + "</span>" : "") }))(team(t)), v2: scoreOf(pp).v + gapOf(pp).tie }, ...goPerson(pp) }, g: t.id }); }
+      if (noRank()) return tableHtml("peoplelist", "Everyone", "each person's own tasks · click a name for their tasks", [["name", "Person"], ["team", "Team"]].concat(plain), abc(rows));
       const heads = byTeam ? list.filter((t) => rows.some((r) => r.g === t.id)).map((t) => ({ x: t, tc: t.color, cls: "grp", g: t.id, cells: { name: txt(t.name, teamLink(t)), team: txt(t.name, '<span class="ip-meta">' + t.members.length + (t.members.length === 1 ? " person" : " people") + "</span>"), ...goTeam(t) } })) : null;
       return tableHtml("allpeople", "Everyone", "each person's own tasks · click a name for their tasks" + (data && data.board ? " · same for everyone, counted " + new Date(data.board.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""), [["no", "#"], ["name", "Person"], ["team", "Team"]].concat(COLS), rows, { rank: true, heads, podium: !byTeam });
     }

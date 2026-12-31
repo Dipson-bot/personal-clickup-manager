@@ -1,5 +1,13 @@
 # Changelog
 
+## v5.0.5
+
+- **What's Next, Is it planned?: clients without a sheet are named.** A ticked client whose What's Next sheet was never added was hidden behind "No What's Next sheet added for 4"; now its name and the reason are shown. Every client's What's Next sheet is now shared with the whole team by itself, also one you only used to fill tasks, so nobody has to add it twice. A client taken off the team's list stays off, and a sheet whose tab isn't called What's Next (a staging copy) waits for your click on "share with the team".
+- **+ Add time keeps the times you pick.** With 2h typed, changing From or To moves the other one and stays 2h; before, any time later than now jumped back and To changed the length. Times later today can be added too. The same in Built-in tracking and when you change an entry.
+- **Export report and Share menus fit the window.** They ran off the bottom on a smaller screen or a zoomed-in page. They have their own scroll bar now, and Export selected stays in view. It also counts only the reports you ticked: one ticked report said "2 selected".
+- **Teams: no more private leaderboards.** A computer that hasn't got the shared leaderboard (not approved on the Team hub yet, or nothing shared for this period) shows a plain list with the reason, instead of places and medals of its own that differ from everyone else's.
+- **Teams: the shared leaderboard arrives reliably.** A busy hub is tried again, and an admin sees why when it couldn't be sent.
+
 ## v5.0.4
 
 - **Teams: everyone sees the same leaderboard.** Each computer worked out the order itself, from the tasks that person can see in ClickUp, the moment it was read and their own daily target setting, so near-equal scores came out in a different order for each person. Now an admin's copy counts it once and everyone is shown that one, with the time it was counted next to Everyone. The scoring rules are the same as before; the daily target in Teams is 7h for everybody.

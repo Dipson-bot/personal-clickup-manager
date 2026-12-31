@@ -289,13 +289,13 @@
     const f = slot.querySelector(".bt-form");
     const day = f.querySelector(".day"), st = f.querySelector(".st"), en = f.querySelector(".en"), len = f.querySelector(".len"), task = f.querySelector(".task");
     const span = () => { const s = at(day.value, st.value); let x = at(day.value, en.value); if (x <= s) x += DAY; return [s, x]; };
-    let fromSet = false;
-    // The typed length sets the times. An existing entry keeps its start, unless it would then end in the future.
+    let fromSet = false, toSet = false;
+    // The typed length sets the times. An existing entry keeps its start, unless it would then end later than now (or than it did).
     const byLength = () => {
       const ms = window.PcmDurMs(len.value);
       if (!(ms > 0) || ms > 12 * 3600000) return;
       if (e) {
-        const now = new Date().setSeconds(0, 0);
+        const now = Math.max(new Date().setSeconds(0, 0), e.startMs + e.durationMs);
         if (at(day.value, st.value) + ms > now) { day.value = dayVal(now - ms); st.value = timeVal(now - ms); }
         en.value = timeVal(at(day.value, st.value) + ms);
         return;
@@ -304,11 +304,13 @@
       if (r) { st.value = r[0]; en.value = r[1]; }
     };
     const byTimes = () => { const [s, x] = span(); if (x > s) len.value = dur(x - s); };
+    // A new entry: the other time follows and the length stays, until both were set by hand (add-time.js does the same).
+    const byHand = (x) => { const ms = window.PcmDurMs(len.value); if (e || (fromSet && toSet)) byTimes(); else if (x.value && ms > 0) (x === en ? st : en).value = window.PcmTimeOther(ms, x.value, x === en ? -1 : 1); };
     for (const ev of ["input", "change"]) {
-      len.addEventListener(ev, byLength);
-      en.addEventListener(ev, byTimes);
+      len.addEventListener(ev, () => { if (fromSet) toSet = false; byLength(); });
+      en.addEventListener(ev, () => { toSet = true; byHand(en); });
       day.addEventListener(ev, () => { if (!e) byLength(); });
-      st.addEventListener(ev, () => { fromSet = true; if (e) byTimes(); else if (st.value) byLength(); });
+      st.addEventListener(ev, () => { fromSet = true; byHand(st); });
     }
     const pickTask = () => {
       const v = task.value.trim();
@@ -326,7 +328,7 @@
       const ms = window.PcmDurMs(len.value);
       if (!(ms > 0) || (ms > 12 * 3600000 && !e)) { say(ms > 0 ? "12 hours at most." : "Type how long, like 46m or 1h 30m.", "err", fmsg); len.focus(); return; }
       const [s, x] = span();
-      if (x > Date.now() + 60000) { say("The end is in the future.", "err", fmsg); return; }
+      if (x > new Date().setHours(24, 0, 0, 0)) { say("Pick today or an earlier day.", "err", fmsg); return; }
       say("Saving…", "", fmsg);
       const r = await send({ type: "BUILTIN_SAVE", k: e ? e.k : null, taskId: t.id, taskName: t.name, startMs: s, endMs: x, description: f.querySelector(".note").value.trim() });
       if (r && r.ok) { closeForm(); say(e ? "Changed ✓" : "Added ✓ - it counts in your totals now.", "ok"); }

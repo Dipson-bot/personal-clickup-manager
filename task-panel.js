@@ -2207,10 +2207,10 @@
       const len = el("input"); len.type = "text"; len.className = "pcm-te-len"; len.setAttribute("aria-label", "Length, for example 1h 30m"); len.title = "Type what you really worked, e.g. 1h 30m: the end time follows"; len.value = teDur(e.durationMs);
       let ms = e.durationMs;
       const start = () => at(day.value, st.value), calc = () => [start(), start() + ms];
-      const ok = () => { save.disabled = !(ms >= 60000) || !day.value || !st.value || start() + ms > Date.now() + 60000; };
+      const ok = () => { save.disabled = !(ms >= 60000) || !day.value || !st.value || start() + ms > new Date().setHours(24, 0, 0, 0); };
       const byTimes = () => { let s = start(), x = at(day.value, en.value); if (x <= s) x += 86400000; ms = x - s; len.value = teDur(ms); ok(); };
-      // Longer than there is time for since the start (it would end in the future): it starts earlier instead.
-      const byLength = () => { ms = durMs(len.value); if (ms) { const now = new Date().setSeconds(0, 0); if (start() + ms > now) { day.value = dayVal(now - ms); st.value = timeVal(now - ms); } en.value = timeVal(start() + ms); } ok(); };
+      // Longer than there is time for since the start (it would end later than now, or than it did): it starts earlier instead.
+      const byLength = () => { ms = durMs(len.value); if (ms) { const now = Math.max(new Date().setSeconds(0, 0), e.endMs); if (start() + ms > now) { day.value = dayVal(now - ms); st.value = timeVal(now - ms); } en.value = timeVal(start() + ms); } ok(); };
       // A new day moves the entry as it is; new times give a new length.
       day.addEventListener("input", ok); day.addEventListener("change", ok); st.addEventListener("input", byTimes); en.addEventListener("input", byTimes); len.addEventListener("input", byLength);
       const save = el("button", "pcm-btn pri", "Save"); save.type = "button";

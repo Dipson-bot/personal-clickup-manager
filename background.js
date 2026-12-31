@@ -1887,9 +1887,10 @@ async function teamTimePut(out, ids, from, to) {
   const l = { ...board, _less: out.less || {} }; // travels with the per-task days: the hub script keeps only the fields it knows
   for (const t of out.tasks.concat(out.projTasks || [])) if (t.last) l[t.id] = t.last;
   const k = from + "|" + to, v = { at: Date.now(), ids, t: out.tracked, x: out.extra || {}, l };
-  const r = await hubCall("teamTimePut", { k, v: JSON.stringify(v) }, true);
-  if (r && r.ok) { const c = (await chrome.storage.local.get("teamTimeHub")).teamTimeHub || {}; await chrome.storage.local.set({ teamTimeHub: { ...c, by: { ...(c.by || {}), [k]: { ...v, by: "" } } } }); }
-  if (r && !r.ok && r.error && !/admin/.test(r.error)) diagLog("teams", "sharing tracked time: " + r.error);
+  let r; for (let n = 0; n < 3; n++) { r = await hubCall("teamTimePut", { k, v: JSON.stringify(v) }, true); if (!r || !r.busy) break; await sleepMs(3000); }
+  const c = (await chrome.storage.local.get("teamTimeHub")).teamTimeHub || {}, err = String((r && r.error) || "no answer").slice(0, 200);
+  await chrome.storage.local.set({ teamTimeHub: r && r.ok ? { ...c, err: "", by: { ...(c.by || {}), [k]: { ...v, by: "" } } } : { ...c, err } });
+  if (!(r && r.ok) && !/admin/.test(err)) diagLog("teams", "sharing tracked time: " + err);
 }
 let teamTimeAsk = null;
 async function teamTimeFill(v, from, to, peek, force) {
@@ -1897,11 +1898,13 @@ async function teamTimeFill(v, from, to, peek, force) {
   let c = (await chrome.storage.local.get("teamTimeHub")).teamTimeHub || {};
   if (!peek && Date.now() - (c.tryAt || 0) > (force ? 15000 : 110000)) {
     c = await (teamTimeAsk = teamTimeAsk || (async () => {
-      const r = await hubCall("teamTime", {}).catch(() => null), n = r && r.ok && r.by ? { tryAt: Date.now(), by: r.by } : { ...c, tryAt: Date.now(), no: !!(r && r.error === "not allowed") };
+      const r = await hubCall("teamTime", {}).catch(() => null), n = r && r.ok && r.by ? { tryAt: Date.now(), by: r.by, err: c.err || "" } : { ...c, tryAt: Date.now(), no: !!(r && r.error === "not allowed") };
       await chrome.storage.local.set({ teamTimeHub: n }); return n;
     })().finally(() => { teamTimeAsk = null; }));
   }
-  const e = (c.by || {})[from + "|" + to]; if (!e) return c.no && !v.tracked ? { ...v, trackedNo: true } : v;
+  const e = (c.by || {})[from + "|" + to];
+  if (v.tracked && c.err) v = { ...v, boardErr: c.err };
+  if (!e) return c.no && !v.tracked ? { ...v, trackedNo: true } : v;
   if (e.l && e.l._b2 && Date.now() - e.at < 864e5) v = { ...v, board: e }; // a day without an admin's copy: each its own again
   if (v.tracked) return v;
   const last = (t) => (e.l && e.l[t.id] && !t.last ? { ...t, last: e.l[t.id] } : t);
@@ -12592,7 +12595,11 @@ async function schemaSrc(msg) {
   return { ok: true, entry: (map || {})[k] || null, shared: !why, why };
 }
 async function wnShared(msg) {
-  const keep = async (tabs) => { await chrome.storage.local.set({ wnShared: { at: Date.now(), tabs } }); };
+  // wnTeamSeen: every client the team's list ever had here, so one that was taken off isn't shared again by itself.
+  const keep = async (tabs) => {
+    const { wnTeamSeen: s } = await chrome.storage.local.get("wnTeamSeen");
+    await chrome.storage.local.set({ wnShared: { at: Date.now(), tabs }, wnTeamSeen: [...new Set((Array.isArray(s) ? s : []).concat(Object.values(tabs).map((x) => String((x && x.name) || ""))))].filter(Boolean).slice(-600) });
+  };
   if (msg.put) {
     if (!msg.remove && !globalThis.PcmWnSync.clientNameOk(msg.name)) return { ok: false, badName: true, error: "that reads like a sentence, not a client's name" };
     const r = await hubCall("wnTabsPut", { name: String(msg.name || ""), link: String(msg.link || ""), staging: String(msg.staging || ""), remove: !!msg.remove });
@@ -12739,10 +12746,30 @@ async function wnPlanRetry() {
   if (wnPlanRun || !c || c.start !== P.weeks[0].start || c.ym !== P.ym || Date.now() - c.at > 6 * 3600000 || !W.planRetryDue(c, Date.now())) return;
   if ((await chrome.idle.queryState(300).catch(() => "active")) === "active") await wnPlan(false);
 }
+// What's Next sheets only this computer has (used in a fill, or read from a clients sheet) go to the team's list by
+// themselves, so nobody adds one twice. Only a tab called What's Next that opens: a staging copy stays a click.
+async function wnShareLone(read) {
+  const W = globalThis.PcmWnSync, t = await wnShared({ maxAge: 0 }); if (!t || !t.ok) return 0;
+  const g = await chrome.storage.local.get(["wnCfg", "wnClientList", "wnOwnClients", "wnTeamSeen", "wnPrefs"]), doc = (u) => (/\/d\/([\w-]+)/.exec(String(u || "")) || [])[1] || "";
+  const links = [].concat((g.wnClientList && g.wnClientList.list) || [], (g.wnOwnClients && g.wnOwnClients.list) || []).filter((x) => x && W.clientNameOk(x.name));
+  const stage = new Set([g.wnPrefs && g.wnPrefs.staging].concat(...Object.values(g.wnCfg || {}).map((c) => (c ? [c.staging, c.stagingTab, c.test, c.copy] : []))).map(doc).filter(Boolean));
+  const seen = (g.wnTeamSeen || []).map((name) => ({ name })); let n = 0;
+  for (const { name } of await myClientList()) {
+    if (!W.clientNameOk(name) || W.wnPick(name, {}, seen)) continue;
+    const w = W.wnPick(name, g.wnCfg, links); if (!w || !w.orig || stage.has(doc(w.orig))) continue;
+    const had = read.find((o) => o.x.name === name && o.tab && o.tab.ok), v = had ? had.v : await wnReadTab(w).catch(() => null);
+    if (!v || !v.r || !v.r.ok || !W.wnIsWn(v.r.tab) || !W.readTab(v.r.values).ok) continue;
+    const r = await wnShared({ put: true, name, link: v.url }); if (r && r.ok) { n++; seen.push({ name }); }
+  }
+  return n;
+}
 async function wnPlan(force) {
   const W = globalThis.PcmWnSync, P = W.planWeeksOf(Date.now()), { wnPlan: c, wnPlanAll: every } = await chrome.storage.local.get(["wnPlan", "wnPlanAll"]);
   const people = await wnPlanClients(!!every), who = "3|" + people.map((x) => x.key + (x.mine ? "" : "-")).join("|");
-  if (!force && c && !c.busy && c.who === who && c.start === P.weeks[0].start && c.ym === P.ym && Date.now() - c.at < 6 * 3600000 && !W.planRetryDue(c, Date.now())) return c;
+  // A client that had no sheet: someone may have shared it since.
+  const lacks = c && !c.busy ? (c.clients || []).filter((x) => x.nolink) : [], team = lacks.length ? Object.values((await wnShared({}).catch(() => ({}))).tabs || {}) : [];
+  const got = lacks.some((x) => (W.wnPick(x.name, {}, team.filter((t) => t && W.clientNameOk(t.name))) || {}).orig);
+  if (!force && !got && c && !c.busy && c.who === who && c.start === P.weeks[0].start && c.ym === P.ym && Date.now() - c.at < 6 * 3600000 && !W.planRetryDue(c, Date.now())) return c;
   if (!wnPlanRun) wnPlanRun = (async () => {
     const cfg = await getClickupConfig(), me = (cfg && cfg.username) || "";
     if (!me) throw new Error("connect ClickUp first");
@@ -12796,6 +12823,7 @@ async function wnPlan(force) {
     out.tried = Date.now(); out.tries = out.clients.some((x) => x.error) ? (only ? (prev.tries || 0) + 1 : 1) : 0; await tell(false);
     // The same sheets against my ClickUp tasks: which of them say something else (⚠ on the rows, Insights).
     const keyOf = (name) => { const w = W.wnPick(name, g.wnCfg, links); return (w && w.orig && w.key) || W.wnKey(name); };
+    wnShareLone(read).catch((e) => diagLog("wn share", String((e && e.message) || e)));
     await wnDiffSeen(cfg, read.filter((o) => o.x.mine), list.filter((x) => x.mine && x.w && !x.skip).map((x) => x.key), keyOf).catch((e) => diagLog("wn mismatch", String((e && e.message) || e)));
     return out;
   })().catch(async (e) => { // the last answer stays, without the progress line
@@ -12836,7 +12864,7 @@ async function hubCall(action, payload, asAdmin, ms) {
     // Made an admin by the owner: the hub knows this copy by its install id.
     const { hubMe } = key ? {} : await chrome.storage.local.get("hubMe");
     if (key) body.key = key;
-    else if (!(hubMe && hubMe.role === "admin")) return { ok: false, error: "Save the admin key first (Admin > Team hub)." };
+    else if (!(hubMe && (hubMe.role === "admin" || hubMe.role === "owner"))) return { ok: false, error: "Save the admin key first (Admin > Team hub)." };
   }
   if (!/^wn(Cells|Fill|Unfill)$/.test(action)) return hubPost(url, body, ms);
   wnReads.clear(); try { return await hubPost(url, body, ms); } finally { wnReads.clear(); }
@@ -18660,7 +18688,7 @@ chrome.runtime.onMessage.addListener(globalThis.bgMsgHandler = (msg, sender, sen
         const taskId = msg.taskId ? String(msg.taskId) : (st.extraTask && st.extraTask.id ? String(st.extraTask.id) : "");
         if (!taskId) { sendResponse({ ok: false, error: "No Extra task found yet - refresh ClickUp first." }); break; }
         const startMs = Number(msg.startMs), durationMs = Number(msg.durationMs);
-        if (!(startMs > 0) || !(durationMs >= 60000) || durationMs > 12 * 3600000 || startMs + durationMs > Date.now() + 120000) { sendResponse({ ok: false, error: "Pick a past time span between 1 minute and 12 hours." }); break; }
+        if (!(startMs > 0) || !(durationMs >= 60000) || durationMs > 12 * 3600000 || startMs + durationMs > new Date().setHours(24, 0, 0, 0)) { sendResponse({ ok: false, error: "Pick today or an earlier day, between 1 minute and 12 hours." }); break; }
         try {
           const added = await addTimeEntryOrKeep(cfg.token, cfg.teamId, taskId, startMs, durationMs, String(msg.description || "").slice(0, 200));
           if (added && added.id != null) await undoTime({ act: "add", taskId, name: String(msg.name || (msg.taskId ? "" : (st.extraTask && st.extraTask.name) || "Extra Task")).slice(0, 200), entryId: String(added.id), was: null, now: { startMs, endMs: startMs + durationMs, description: String(msg.description || "").slice(0, 200) } });

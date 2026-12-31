@@ -323,6 +323,7 @@
       + '<label>My checklist sheet <input type="url" class="rx-mysheet" placeholder="https://docs.google.com/spreadsheets/d/…" /></label>'
       + '<div class="rx-mybtns"><span class="rx-mymsg"></span><button type="button" class="rx-mysave">Save</button></div></div>';
     btn.parentElement.appendChild(m);
+    window.PcmSiteDetail.fitMenu(m);
     const off = (e) => { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener("mousedown", off, true); } };
     document.addEventListener("mousedown", off, true);
     m.querySelector(".rx-render").onclick = () => { m.remove(); document.removeEventListener("mousedown", off, true); if (window.PcmRenderCheck) window.PcmRenderCheck.open(c.site); };
@@ -335,7 +336,7 @@
       m.dataset.dest = g.myReportsDoc || g.myChecklistSheet ? "mine" : "team"; upd();
     }).catch(() => {});
     dest();
-    m.querySelector(".rx-myfiles").onclick = (e) => { e.preventDefault(); myBox.hidden = !myBox.hidden; };
+    m.querySelector(".rx-myfiles").onclick = (e) => { e.preventDefault(); myBox.hidden = !myBox.hidden; if (!myBox.hidden) myBox.scrollIntoView({ block: "nearest" }); };
     m.querySelector(".rx-mysave").onclick = async () => {
       const d = m.querySelector(".rx-mydoc").value.trim(), sh = m.querySelector(".rx-mysheet").value.trim(), say = m.querySelector(".rx-mymsg");
       if (d && !/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]{20,}/.test(d)) { say.textContent = "That isn't a Google Docs link."; return; }
@@ -343,7 +344,7 @@
       await chrome.storage.local.set({ myReportsDoc: d, myChecklistSheet: sh });
       say.textContent = "Saved ✓"; dest();
     };
-    const picked = () => [...m.querySelectorAll("input[type=checkbox]:checked")].map((x) => x.value);
+    const picked = () => [...m.querySelectorAll(".rx-pick input:checked")].map((x) => x.value);
     const iniDoc = m.querySelector(".rx-inidoc"), iniFile = m.querySelector(".rx-inifile input");
     // Pre-filled with the site's remembered Initial doc (the one given or made last time); it can be changed.
     send({ type: "TECH_CFG_GET" }).then(async (r) => {
