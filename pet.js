@@ -11,8 +11,9 @@
 
   // ---- the rules (pure: dev-tools/t_pet.js) ----
   const HOUR = 3600000;
+  const onBreak = (ts) => !!(window.PcmDays && window.PcmDays.onBreak(ts));
   function nudgesFrom(g, now) {
-    const out = [], d = new Date(now), h = d.getHours(), wk = d.getDay() >= 1 && d.getDay() <= 5, work = wk && h >= 8 && h < 17;
+    const out = [], d = new Date(now), h = d.getHours(), wk = d.getDay() >= 1 && d.getDay() <= 5 && !(g.clickupState && g.clickupState.dayOff), work = wk && h >= 8 && h < 17;
     const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
     const meet = ((g.gcalEvents && g.gcalEvents.items) || []).filter((x) => x && !x.allDay && x.end > now && x.start - now <= 15 * 60000).sort((a, b) => a.start - b.start)[0];
     if (g.gcalAuth && meet) {
@@ -40,7 +41,7 @@
     if (od.length) out.push({ key: "overdue|" + od.length, ico: "🔥", text: od.length + " task" + (od.length === 1 ? " is" : "s are") + " overdue", act: { tab: "insights", sub: "health", drill: "overdue" }, kind: "worry" });
     const st = g.clickupState || {}, run = st.running;
     if (run && !work && (h >= 17 || h < 8)) out.push({ key: "late-timer|" + run.taskId, ico: "⏱", text: "Your timer is still running on " + (run.taskName || "a task") + " - stop it when you step away", act: { tab: "dashboard" }, kind: "worry" });
-    else if (!run && work && Array.isArray(st.tasks) && st.tasks.length) out.push({ key: "no-timer|" + t0.getTime() + "|" + h, ico: "⏱", text: "No timer running - start one on what you're working on", act: { tab: "dashboard" }, kind: "" });
+    else if (!run && work && !onBreak(d) && Array.isArray(st.tasks) && st.tasks.length) out.push({ key: "no-timer|" + t0.getTime() + "|" + h, ico: "⏱", text: "No timer running - start one on what you're working on", act: { tab: "dashboard" }, kind: "" });
     return out;
   }
   // Ranky's face from the day: party (a task done), alert (something needs you now), sleepy (night / weekend),
@@ -50,15 +51,16 @@
     if (partyUntil > now) return "party";
     if (nudges.some((n) => n.kind === "alert")) return "alert";
     const h = new Date(now).getHours(), d = new Date(now).getDay();
-    if (h >= 19 || h < 8 || d === 0 || d === 6) return "sleepy";
-    const st = (g && g.clickupState) || {}, spent = Number(st.spentMs) || 0, target = Number(st.targetMs) || 0;
+    const st = (g && g.clickupState) || {};
+    if (h >= 19 || h < 8 || d === 0 || d === 6 || st.dayOff) return "sleepy";
+    const spent = Number(st.spentMs) || 0, target = Number(st.targetMs) || 0;
     if (target && spent >= target) return "relax";
     if (h >= 17) return "tired";
     const worries = nudges.filter((n) => n.kind === "worry").length;
     if (worries >= 3) return "anxious";
     if (worries) return "worried";
     if (target && h >= 15 && spent < target * 0.5) return "sad";
-    if (!st.running && h >= 9 && h < 17 && h !== 13) return "annoyed"; // no timer in work hours (not lunch)
+    if (!st.running && h >= 9 && h < 17 && !onBreak(now)) return "annoyed"; // no timer in work hours
     return "happy";
   }
   const doneCount = (st) => ((st && st.tasks) || []).filter((t) => t && t.done).length;
@@ -107,8 +109,7 @@
   function kpiFacts(T, doc, now) {
     const k = doc && doc.text && T && T.parseKpi ? T.parseKpi(doc.text) : null;
     if (!k) return null;
-    const mon = new Date(now).toLocaleString("en", { month: "short" }).toLowerCase();
-    const ci = Math.max(1, k.cols.findIndex((c, i) => i > 0 && c.toLowerCase().startsWith(mon)));
+    const ci = T.kpiCol(k, new Date(now));
     const cur = k.cols[ci] || "target", lines = [];
     let ok = 0, behind = 0;
     for (const g of k.groups) for (const r of g.rows) {
@@ -420,6 +421,7 @@
   .pet-card.full .pick { grid-auto-rows: max-content; align-content: start; flex: 0 1 auto; min-height: 140px; max-height: 64vh; overflow-y: auto; overscroll-behavior: contain; }
   .pet-card.full .pet-grip { display: none; } .pet-card.full .pick { padding: 12px 24px; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; } .pet-card.full .pick svg { width: 40px; height: 40px; }
   .pet-card.full .ft { padding: 6px 24px 14px; gap: 16px; } .pet-card.full .ft button { font-size: 12.5px; }
+  .pet-card.cards:not(.full) { width: min(var(--pc-w, 400px), calc(100vw - 80px)); } .pet-card.cards:not(.full) .chat { max-height: max(var(--pc-h, 0px), min(520px, 58vh)); }
   .pet-card.full.sv .chat { padding-top: 16px; }
   /* full screen: one readable column in the middle */
   .pet-card.full .chat, .pet-card.full .qk, .pet-card.full form, .pet-card.full .nl, .pet-card.full .ft { padding-left: max(24px, calc((100% - 780px) / 2)) !important; padding-right: max(24px, calc((100% - 780px) / 2)) !important; }
@@ -1408,11 +1410,12 @@
     volOff: IC('<path d="M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/>'),
     send: IC('<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>'),
   };
-  const QUICK = [["day", "How's my day?"], ["next", "What should I do next?"], ["meet", "Next meeting?"], ["missed", "What did I miss on Slack?"], ["docs", "Docs shared on Slack"], ["follow", "What's new on what I follow?"]];
+  const QUICK = [["cards", "My cards"], ["day", "How's my day?"], ["next", "What should I do next?"], ["meet", "Next meeting?"], ["missed", "What did I miss on Slack?"], ["docs", "Docs shared on Slack"], ["follow", "What's new on what I follow?"]];
   let spokeLast; // the last answer read aloud (undefined until the first paint, so an old chat isn't read out)
   function paintChat() {
     const box = card.querySelector(".chat");
     if (!box) return;
+    if (view === "cards") { view = "chat"; card.classList.remove("sv", "cards"); }
     box.hidden = !chat.length && !busy;
     box.innerHTML = chat.map((m, i) => '<div class="msg ' + m.who + '">' + esc(m.text) +
       (m.guides || []).map((g, j) => '<button type="button" class="og" data-g="' + i + "." + j + '">Open: ' + esc(g.title) + " ›</button>").join("") +
@@ -1425,6 +1428,16 @@
     if (last && last.who === "rk" && last !== spokeLast && !busy) { if (spokeLast !== undefined && Voice.on()) Voice.say(last.text); spokeLast = last; }
     const st = card.querySelector("[data-save]");
     if (st) { const on = !!savedId && saved.some((x) => x.id === savedId); st.innerHTML = on ? ICON.starOn : ICON.star; st.title = on ? "Saved - press again to save what's new in it" : "Save this chat (it stays in Saved chats)"; }
+  }
+  // The cards of the home page (home-cards.js), one under the other. The next question goes back to the chat.
+  function paintCards() {
+    const box = card.querySelector(".chat");
+    if (!box) return;
+    box.hidden = false;
+    box.innerHTML = '<div class="sv-h"><button type="button" class="sv-back" title="Back (Esc)">‹ Back</button><b>My cards</b><button type="button" class="sv-all" style="color:inherit" aria-pressed="false" title="Choose the cards, their order and the task statuses">Customise</button></div><div id="rankyCards"></div>';
+    box.scrollTop = 0;
+    box.querySelector(".sv-back").onclick = () => { view = "chat"; paintCard(); };
+    window.PcmHome.mount(box.lastElementChild, { small: true }).then((h) => { const b = box.querySelector(".sv-all"); if (b) b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "Done" : "Customise"; h.edit(on); }; });
   }
   // Saved chats: the list (open one to read it or carry on; × deletes it).
   function paintSaved() {
@@ -1962,7 +1975,7 @@
       await chrome.storage.local.remove("petOwnLook"); G.petOwnLook = null; ownOpen = false; setLook("plain"); paintCard(); };
     const rm = of.querySelector("[data-ownrm]");
     if (rm) rm.onclick = async () => { await chrome.storage.local.remove("petOwnLook"); G.petOwnLook = null; ownOpen = false; setLook("plain"); paintCard(); };
-    card.querySelectorAll("[data-q]").forEach((b) => { b.onclick = () => ask(b.textContent, b.dataset.q); });
+    card.querySelectorAll("[data-q]").forEach((b) => { b.onclick = () => { if (b.dataset.q === "cards") { view = "cards"; paintCard(); } else ask(b.textContent, b.dataset.q); }; });
     card.querySelector("[data-looks]").onclick = () => { lookOpen = !lookOpen; card.querySelector(".pick").hidden = !lookOpen; card.querySelector("[data-looks]").setAttribute("aria-pressed", String(lookOpen)); };
     card.querySelector("[data-srch]").onclick = () => openSearch(inp.value.trim());
     card.querySelector("[data-close]").onclick = () => { card.hidden = true; setFull(false); Voice.stop(); };
@@ -1983,13 +1996,13 @@
       });
     };
     setFull(card.classList.contains("full"));
-    card.classList.toggle("sv", view === "saved");
+    card.classList.toggle("sv", view !== "chat"); card.classList.toggle("cards", view === "cards");
     card.querySelector("[data-hide]").onclick = async () => {
       const r = await new Promise((ok) => { try { chrome.runtime.sendMessage({ type: "SET_SETTINGS", patch: { petOff: true } }, (x) => { void chrome.runtime.lastError; ok(x); }); } catch (e) { ok(null); } });
       void r; row.hidden = true; place(); // back from General › Ranky › Show Ranky
     };
     paintNudges();
-    if (view === "saved") paintSaved(); else paintChat();
+    if (view === "saved") paintSaved(); else if (view === "cards") paintCards(); else paintChat();
     gripOn(card.querySelector(".pet-grip"));
     setTimeout(() => inp.focus(), 0);
   }
@@ -2083,7 +2096,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || card.hidden) return;
     e.preventDefault();
-    if (view === "saved") { view = "chat"; paintCard(); }
+    if (view !== "chat") { view = "chat"; paintCard(); }
     else if (card.classList.contains("full")) setFull(false);
     else card.hidden = true;
   });

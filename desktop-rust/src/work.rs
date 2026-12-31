@@ -103,8 +103,9 @@ pub fn start(changed: fn()) {
         let mut w = Worker { cu: token.map(|t| ClickUp::new(&t)), denied: 0, resume: None, stopped: None, read: Default::default() };
         w.refresh();
         loop {
+            let mut quick = false;
             match rx.recv_timeout(Duration::from_secs(60)) {
-                Ok(Job::Refresh) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Job::Refresh) | Err(RecvTimeoutError::Timeout) => quick = true,
                 Ok(Job::SignOut) => w.sign_out(),
                 Ok(Job::SignIn(token, team)) => {
                     if w.cu.is_some() { continue; }
@@ -139,7 +140,9 @@ pub fn start(changed: fn()) {
                 Ok(Job::Page(a, to)) => { w.page(a, to); continue; }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
+            if let Some(c) = w.cu.as_mut() { c.quick = quick; }
             w.refresh();
+            if let Some(c) = w.cu.as_mut() { c.quick = false; }
         }
     });
 }
@@ -213,12 +216,13 @@ impl Worker {
             return;
         }
         let no = |t: &str| Err(Fail { status: 0, text: t.into() });
+        let mut late = String::new();
         let r = match kind.as_str() {
             "note" => match &st.run { Some(r) if good_id(&r.entry) => cu.set_note(&r.entry, a["text"].as_str().unwrap_or("")).map(|_| Value::Null), _ => no("No timer running.") },
             "create" => {
                 let list = a["listId"].as_str().unwrap_or("");
                 if !good_id(list) { no("Pick the client it's for.") } else {
-                    cu.create(list, &a["fields"]).and_then(|t| { if a["start"] == true { self.run(Act::Start(t["id"].as_str().unwrap_or("").into()))?; link::push(json!({ "type": "timerChanged" })); } Ok(t) })
+                    cu.create(list, &a["fields"]).and_then(|t| { if a["start"] == true { if let Err(e) = self.run(Act::Start(t["id"].as_str().unwrap_or("").into())) { late = format!("The task was made, but its timer didn't start: {}", e.text); } link::push(json!({ "type": "timerChanged" })); } Ok(t) })
                 }
             }
             _ if !good_id(&id) => no("No task."),
@@ -228,6 +232,7 @@ impl Worker {
             _ => no("Not available here."),
         };
         self.refresh();
+        if !late.is_empty() { change(|s| s.error = late); }
         to.send(match r { Ok(Value::Null) => json!({ "ok": true }), Ok(t) => json!({ "ok": true, "task": t }), Err(e) => json!({ "ok": false, "error": e.text }) });
     }
     fn sign_out(&mut self) {
@@ -242,6 +247,7 @@ impl Worker {
             Err(e) => {
                 // taken back or replaced: ask the extension for a new one (twice, so one odd answer doesn't sign out)
                 if e.status == 401 { self.denied += 1; if self.denied >= 2 { self.denied = 0; self.sign_out(); return; } }
+                if e.status == 429 && self.cu.as_ref().is_some_and(|c| c.quick) { return; } // asked again in a minute
                 change(|s| s.error = e.text);
             }
         }
@@ -259,6 +265,7 @@ impl Worker {
             task.closed_today = today.iter().filter(|e| e.0 == r.task).map(|e| e.1).sum();
             task.closed_all = cu.total(&r.task, r.start).ok();
         } else { nexts = cu.due_today().unwrap_or_default(); nexts.truncate(3); }
+        if run.is_some() && !task.extra { self.resume = None; } // on to other work: that one is what Resume goes back to
         let (me, user, last) = (cu.me.clone(), cu.user.clone(), self.resume.clone().or(self.stopped.clone()));
         change(|s| {
             s.ready = true; s.me = me; s.user = user; s.run = run; s.task = task; s.nexts = nexts; s.extra = extra; s.last = last;
@@ -279,7 +286,7 @@ impl Worker {
             Act::Stop => {
                 let Some(r) = run else { return Ok(false) };
                 cu.stop()?;
-                let _ = cu.set_status(&r.task, "to do");
+                cu.to_do(&r.task);
                 if !st.task.extra { self.stopped = Some((r.task, r.name)); }
             }
             Act::Done | Act::DoneToday => {
@@ -303,6 +310,11 @@ impl Worker {
                 let (id, note) = match &a { Act::Extra(n) => (st.extra.map(|e| e.0), n.as_str()), Act::Resume => (st.last.map(|l| l.0), ""), Act::Start(id) => (Some(id.clone()), ""), _ => (None, "") };
                 let is_extra = matches!(a, Act::Extra(_));
                 let Some(id) = id else { return no(if is_extra { "No Extra Task found for you." } else { "Nothing to start." }) };
+                if matches!(a, Act::Resume) && cu.task(&id, true).is_ok_and(|t| rules::is_done(&t.status)) {
+                    self.resume = None;
+                    self.stopped = None;
+                    return no("That task is complete already, so it wasn't started again.");
+                }
                 let notices = NOTICES.lock().unwrap().clone();
                 if !is_extra && !notices.is_empty() {
                     if let Ok(t) = cu.task(&id, false) {
@@ -312,16 +324,17 @@ impl Worker {
                         }
                     }
                 }
+                let before = run.as_ref().filter(|r| !st.task.extra && r.task != id).map(|r| (r.task.clone(), r.name.clone()));
                 if let Some(r) = run {
                     if r.task == id && !is_extra { return Ok(true); }
                     cu.stop()?;
                     if r.task != id {
-                        let _ = cu.set_status(&r.task, "to do");
+                        cu.to_do(&r.task);
                         if is_extra { self.resume = Some((r.task, r.name)); }
                     }
                 }
+                if let Err(e) = cu.start(&id, note) { if before.is_some() && !is_extra { self.stopped = before; } return Err(e); } // Resume goes back to what ran
                 let _ = cu.set_status(&id, "in progress");
-                cu.start(&id, note)?;
                 if matches!(a, Act::Resume) { self.resume = None; self.stopped = None; }
             }
         }

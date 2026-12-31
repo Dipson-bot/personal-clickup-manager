@@ -2382,9 +2382,11 @@
       }
     };
     send({ type: "HELD_COMMENTS", op: "list", taskId: d.id }).then((res) => { if (res && res.ok) paintHeld(res.list); }).catch(() => {});
+    const tooLong = (t) => { if (t.length <= 5000) return false; msg.className = "pcm-err"; msg.textContent = "Too long: " + t.length + " characters, 5000 at most. Shorten it or split it in two."; return true; }; // the end was cut off without a word
     later.onclick = async () => {
       const text = ta.value.trim();
       if (!text) { msg.className = "pcm-err"; msg.textContent = "Write a comment first."; ta.focus(); return; }
+      if (tooLong(text)) return;
       const res = await send({ type: "HELD_COMMENTS", op: "save", taskId: d.id, id: editing || undefined, text });
       if (res && res.ok) {
         ta.value = ""; clearAttached(); editing = ""; editAt = 0; editSt = ""; atRow.hidden = true; later.textContent = "Send when I complete it";
@@ -2395,6 +2397,7 @@
     goAt.onclick = async () => {
       const text = ta.value.trim();
       if (!text) { msg.className = "pcm-err"; msg.textContent = "Write a comment first."; ta.focus(); return; }
+      if (tooLong(text)) return;
       const sendAt = when.value ? new Date(when.value).getTime() : 0;
       if (!sendAt) { msg.className = "pcm-err"; msg.textContent = "Pick a day and time."; return; }
       goAt.disabled = true;
@@ -2410,14 +2413,16 @@
     const submit = async () => {
       const text = ta.value.trim();
       if (!text) { msg.className = "pcm-err"; msg.textContent = "Write a comment first."; ta.focus(); return; }
+      if (tooLong(text)) return;
+      if (post.disabled) return; // Ctrl+Enter again while posting
       post.disabled = true; post.textContent = "Posting…";
       const res = await send({ type: "CLICKUP_TASK_COMMENT", taskId: d.id, text });
       post.disabled = false; post.textContent = "Comment";
       if (res && res.ok && res.data) {
-        ta.value = "";
-        clearAttached();
+        const kept = typedKept.get(String(d.id)); if (kept && kept.text.trim() === text) kept.text = ""; // closed while it was posting
+        if (ta.value.trim() === text) { ta.value = ""; clearAttached(); }
         if (editing) { const was = editing; editing = ""; editAt = 0; editSt = ""; atRow.hidden = true; later.textContent = "Send when I complete it"; send({ type: "HELD_COMMENTS", op: "delete", taskId: d.id, id: was }).then((x) => { if (x && x.ok) paintHeld(x.list); }).catch(() => {}); }
-        comments = res.data.comments || [];
+        comments = res.data.comments || comments;
         paintComments(list, more, comments, false);
         msg.className = "pcm-note"; msg.textContent = "Posted to ClickUp ✓";
       } else {
@@ -2690,8 +2695,10 @@
       cdBtn.title = "AI: write Client Description from the Description, in short plain words the business understands. Check it, then Save.";
       cdBtn.onclick = async () => {
         cdBtn.disabled = true; const was = msg.textContent; msg.className = "pcm-note"; msg.textContent = "Writing the Client Description…";
-        const res = await send({ type: "CLIENT_DESC_AI", text: ta.value });
+        const asked = ta.value;
+        const res = await send({ type: "CLIENT_DESC_AI", text: asked });
         cdBtn.disabled = false;
+        if (ta.value !== asked) { msg.textContent = "You changed the text meanwhile, so nothing was replaced. Press ✨ again."; return; }
         if (res && res.ok && res.text) { ta.value = res.text; msg.textContent = "Client Description filled in - check it, then Save."; ta.dispatchEvent(new Event("input", { bubbles: true })); }
         else { msg.className = "pcm-err"; msg.textContent = (res && res.error) || "The AI couldn't write it just now."; setTimeout(() => { msg.className = "pcm-note"; msg.textContent = was; }, 6000); }
       };
@@ -2713,10 +2720,17 @@
       ta._keep = () => (ta.value === from ? null : { text: ta.value, expected });
       ta._restore = (k) => { ta.value = k.text; expected = k.expected; };
       const submit = async () => {
+        if (save.disabled) return;
+        const sent = ta.value;
         save.disabled = true; save.textContent = "Saving…";
-        const res = await send({ type: "CLICKUP_TASK_DESCRIPTION", taskId: d.id, text: ta.value, expected });
+        const res = await send({ type: "CLICKUP_TASK_DESCRIPTION", taskId: d.id, text: sent, expected });
         save.disabled = false; save.textContent = "Save";
-        if (res && res.ok && res.data) { d.description = res.data.description; buildDescription(ds, d); return; }
+        if (res && res.ok && res.data) {
+          const kept = typedKept.get(String(d.id)); if (kept && kept.desc && kept.desc.text === sent) kept.desc = null; // closed while it was saving
+          d.description = res.data.description;
+          if (ta.value !== sent) { expected = d.description; msg.className = "pcm-note"; msg.textContent = "Saved ✓ What you typed since then isn't saved yet."; return; }
+          buildDescription(ds, d); return;
+        }
         msg.className = "pcm-err";
         if (res && res.changed) {
           // Someone edited it in ClickUp: keep what's typed, show theirs, let the user decide.
@@ -3925,26 +3939,35 @@
     const f = panel.querySelector(".pcm-fields");
     if (f && !f._editing) panel._paintFields();
   });
+  // Typed, not sent yet: kept when the details close or show another task, back when that task is opened again (until the page is reloaded).
+  const typedKept = new Map();
+  function keepTyped(p) {
+    const c = p && p.querySelector(".pcm-cmt"), t = p && p.querySelector(".pcm-desc-ta");
+    if (!c || !c._keep) return;
+    const k = { ...c._keep(), desc: t && t._keep ? t._keep() : null };
+    if (k.text.trim() || k.desc) typedKept.set(k.taskId, k); else typedKept.delete(k.taskId);
+  }
   async function load(p, id, force) {
+    if (force && p._want && p._want !== String(id)) return; // a save that finished late, on the task left behind
+    p._want = String(id);
     if (staleIds.delete(String(id))) force = true;
     // A draft made in the extension (local-tasks.js): nothing to fetch.
     if (/^local-/.test(String(id)) && window.PcmLocalTasks) { window.PcmLocalTasks.fill(p, id); return; }
     // Reloading the same task (new status, roadblock, Refresh): what's typed is put back after.
-    const oldCmt = p.querySelector(".pcm-cmt"), oldDesc = p.querySelector(".pcm-desc-ta");
-    if (oldCmt && oldCmt._keep) { const k = oldCmt._keep(); p._typed = k.taskId === String(id) ? { ...k, desc: oldDesc && oldDesc._keep ? oldDesc._keep() : null } : null; }
+    keepTyped(p);
     p.textContent = "";
     p.appendChild(el("div", "pcm-note", "Loading task details…"));
     const res = await send({ type: "CLICKUP_TASK_PANEL", taskId: id, force: !!force });
-    if (p !== panel) return; // closed or switched meanwhile
+    if (p !== panel || p._want !== String(id)) return; // closed or switched meanwhile
     if (res && res.ok && res.data) {
       // Which saved client this task is: its List, the client label on its row or
       // its Folder - so a client added by hand in the Clients tab (or named after
       // the Folder / Client Name field) brings its files, notes and audit too.
       await enrich(res.data, openClient);
-      if (p !== panel) return;
+      if (p !== panel || p._want !== String(id)) return;
       fill(p, res.data);
-      const typed = p._typed && p._typed.taskId === String(id) ? p._typed : null;
-      p._typed = null;
+      const typed = typedKept.get(String(id)) || null;
+      typedKept.delete(String(id));
       const ta = typed && p.querySelector(".pcm-cmt");
       if (ta && ta._restore) ta._restore(typed);
       const eb = typed && typed.desc && p.querySelector(".pcm-edit");
@@ -4038,6 +4061,7 @@
 
   function close() {
     if (aiAbort) aiAbort.abort();
+    keepTyped(panel);
     if (panel) panel.remove();
     if (sheet) { sheet.remove(); sheet = null; document.documentElement.classList.remove("pcm-sheet-open"); }
     if (growWatch) { growWatch.disconnect(); growWatch = null; }
@@ -4286,7 +4310,7 @@
       id = String(id || "");
       if (!row || !id) return false;
       const host = !row.classList ? "" : row.classList.contains("trow") ? "#insView .trow" : row.classList.contains("wn-mmr") ? ".wn-mm .wn-mmr" : "";
-      if (openId === id && panel && panel.isConnected && panel.previousElementSibling === row) { if (fix) { load(panel, id, true); return true; } close(); return false; }
+      if (openId === id && panel && panel.isConnected && panel.previousElementSibling === row) { if (fix) { panel._want = null; load(panel, id, true); return true; } close(); return false; }
       open(row, id);
       // Without this it would move to the same task's row in another list, even one on a hidden page.
       if (panel && host) panel.dataset.host = host;

@@ -2,6 +2,34 @@
 
 ## v5.0.6
 
+- New: **your own home page.** General › App › Home page: your tasks today, the timer with Stop, your week, your team, late tasks and meetings on one page, with a box to search the web. Turn cards on or off, move them and choose which task statuses are listed. Nobody gets it unless they set it as their Home button or startup page; the card there shows how.
+- New: **My cards in Ranky's chat**: the same cards, one under the other. The desktop Ranky has them too, in a tab next to Chat (light ClickUp Tracker 0.8.1; the Electron version gets them in its next update), with a start button on each task and Join on a meeting.
+- **What's Next › Is it planned?: every ticked client is in the list.** A client without a What's Next sheet now has its own row with + Add its sheet, instead of a line under the table. A sheet added while a check is running is read right after it, without another click. A client taken off with ✕ stays off, also when a check is running.
+- **Left in files reads strategies written as tables.** A strategy file with task tables (Task, Owner, Priority, Done when; pages to update; new pages) instead of cards was "Not read"; its tasks are listed now, under the department of their owner. A blog article about KPIs in a list of finished work is no longer taken for the client's KPI targets.
+- **No timer reminders in breaks or time off.** "Time tracking hasn't started yet" and Ranky's "No timer running" stay away during tea (9:30 to 10:00) and lunch (12:00 to 1:00), on holidays and leave, and in the half you are off on a half day, your own or everyone's. Ranky used to be annoyed at lunch.
+- **+ Add time opened just after midnight** starts with times that work, instead of an error. In Built-in tracking, "Added" and "Deleted" stay readable for a few seconds; they were wiped at once.
+- **Right dates around New Year.** Meetings, office notices, searches by day, weekly reports, KPI months and What's Next weeks written without a year could land a whole year off in late December and early January. A January week now goes under December's in the sheet.
+- **Office notices end on the right day**: "until 5 Jan" is read as the last day, not the first.
+- **Finished tasks stay finished.** Stopping a timer, or switching to another task, set a task back to "to do" even when it was completed or given another status in the meantime. Only a task that is still "in progress" goes back now. Completing a task anywhere in the extension, in bulk too, also stops its timer.
+- **Stop, Start and Complete say when ClickUp refuses.** Before, a timer could keep running after Stop said nothing was wrong.
+- **Remove away time keeps the work you did since coming back**, and starts your timer again if ClickUp refuses the change.
+- **Ctrl+Z pressed twice quickly** undoes two changes, not the same one twice.
+- **New rows in What's Next look like the sheet's own.** Tasks added to a client's sheet get that sheet's usual colours for their category, priority and status. Before, they took the colours of the last task above, and its red due date when that task had been moved. Needs the new Team hub and data hub scripts.
+- **What's Next is steadier**: two changes to a sheet wait for each other, a week's heading stays while tasks are still under it, removed clients stay removed, and "Apply to What's Next only" keeps your draft when nothing could be added.
+- **Files from Slack go to the right client**: a client's name has to be there as a whole word ("repair" no longer counts as "Air").
+- **The Team hub only answers approved copies** when they ask for teams, notices, meetings or reminders. New colleagues, and a second browser, need an admin's approval in Admin › Users first.
+- **The Daily Tasks Update posts once, even with two computers.** The extension looks in the Slack channel first, so it doesn't post again after your other computer did, or after you pressed Send there. It also stays in Slack for its last two minutes, so it goes out with the laptop closed. More than 2 hours late, it tells you instead of posting at night.
+- **Comments aren't posted twice.** A waiting or scheduled comment that reached ClickUp could be posted again when ClickUp was busy right after. Ctrl+Enter pressed twice posts once.
+- **A half-written comment or description stays** when you close the task's details or open another task; it is there again when you open that task. Words typed while something saves stay too, and a comment over 5,000 characters is refused instead of being cut off.
+- **Task details stay on the task you opened**: a change that finished late could jump back to the task before.
+- **A link right before a quote** no longer takes the quote with it in the description editor.
+- **Reminders on two computers**: the one started later first gets the newest list, so old reminders don't ring again and new ones aren't lost.
+- **Wrap up the day** left open overnight starts fresh, instead of offering yesterday's tasks as today's update. Tomorrow skips holidays and your leave.
+- **Custom order with a filter on**: dragging a row keeps the places of the tasks you can't see.
+- **Tracking now** follows ClickUp again after you type a note and press Enter, shows why Stop or Complete was refused, and a Start pressed during a refresh stays on screen.
+- **Bulk edit**: changing the person or the dates closes the question about the tasks you ticked before.
+- **Drive Sync and backups**: a restored accounts backup stays, a deleted account doesn't come back, a file you save during Sync everything isn't replaced, and a newly picked empty client folder gets its files. After a rollback, the version you left isn't installed again by itself.
+- **Light ClickUp Tracker 0.8.1, small fixes**: a reminder that waits for your click no longer hides the next ones; Resume doesn't restart a finished task; a new task whose timer couldn't start says so instead of "not created"; a shutdown countdown the computer slept through is called off; this week's Extra Task is picked, not an old open one. It also keeps its settings when the file is damaged, and Stop no longer waits behind a busy ClickUp.
 - **ClickUp Tracker 0.8.0 (Electron version 0.7.3): Restart and Quit.** Right-click Ranky: Restart ClickUp Tracker and Quit ClickUp Tracker are at the bottom of the menu. The taskbar timer's menu has Restart above Quit. It updates by itself.
 
 ## v5.0.5

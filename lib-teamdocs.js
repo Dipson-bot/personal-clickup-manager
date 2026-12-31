@@ -28,10 +28,13 @@
   function matchClient(text, clients, all) {
     const t = key(String(text || "").replace(/https?:\/\/\S+/g, " "));
     if (!t) return "";
+    // A single word must stand on its own ("Air" isn't in "repair"); a trade word may be stuck to it ("AcmePlumbing").
+    const low = String(text || "").replace(/https?:\/\/\S+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+    const whole = (w) => new RegExp("(?:^|[^a-z0-9])" + w + "(?:" + [...GENERIC].join("|") + ")*(?![a-z0-9])").test(low);
     let best = "", bestLen = 0;
     for (const c of clients || []) {
       const ks = clientKeys(c);
-      const hit = ks.full.length >= 3 && t.includes(ks.full) ? ks.full.length + 100 : ks.word && t.includes(ks.word) ? ks.word.length : 0;
+      const hit = ks.full.length >= 3 && (ks.full === ks.word ? whole(ks.word) : t.includes(ks.full)) ? ks.full.length + 100 : ks.word && whole(ks.word) ? ks.word.length : 0;
       if (hit && all) all.push(c);
       if (hit > bestLen) { best = c; bestLen = hit; }
     }
@@ -111,10 +114,13 @@
     ctx = ctx || {};
     const at = Math.round(Number(m && m.ts) * 1000) || 0;
     const whole = plain(m && m.text);
-    const out = [];
-    for (const l of docLinks(m)) {
+    const out = [], links = docLinks(m), others = links.filter((l) => !kindOf(l.line) && !kindOf(l.title)).length;
+    for (const l of links) {
       const kind = kindOf(l.line) || kindOf(l.title);
       if (!kind) continue;
+      // A list of finished work ("... - link", "N KPIs to Track for a Business - link", ...): that line is an article's title,
+      // not the client's KPI file, unless it names the client itself. ctx.not collects them, so ones kept before can go.
+      if (others >= 2 && !matchClient(l.line, ctx.clients) && !matchClient(l.title, ctx.clients)) { if (ctx.not) ctx.not.push(kind.k + "|" + l.id); continue; }
       // The whole message only when it names just one client (never a guess between several).
       const named = [];
       matchClient(whole, ctx.clients, named);
@@ -215,6 +221,9 @@
     }
     return out.main.length || out.groups.length ? out : null;
   }
+  // A kept "KPI" that is only a bare link ("link"), whose text has no targets and doesn't name the client: an article from
+  // a list of finished work, taken in before fromMessage left those out. One this check found again (found) stays.
+  const strayKpi = (d, found) => d.kind === "kpi" && /^(link|here|doc|view|open)$/i.test(String(d.title || "").trim()) && !!d.text && !parseKpi(d.text) && !matchClient(d.text.slice(0, 600), [d.client]) && !(found || []).some((f) => f.id === d.id && f.kind === d.kind);
   // "$136.9k" -> 136900, "about 43" -> 43, "20% (10 of 49)" -> 20; a change ("+10%"), a range or words -> null.
   function kpiNum(v) {
     const s = String(v || "").trim();
@@ -226,7 +235,11 @@
   }
   // Which month's target counts now (the first one after "Now" when no column names this month), and how far a measure is
   // towards it: ok / near (80% or more) / behind / na. Targets that fall month to month = lower is better (position, errors).
-  function kpiCol(k, now) { const mon = (now || new Date()).toLocaleString("en", { month: "short" }).toLowerCase(); return Math.max(1, k.cols.findIndex((c, i) => i > 0 && c.toLowerCase().startsWith(mon))); }
+  function kpiCol(k, now) {
+    const mo = (now || new Date()).getMonth(), M = "janfebmaraprmayjunjulaugsepoctnovdec"; let best = 1, far = 13;
+    k.cols.forEach((c, i) => { const j = M.indexOf(c.slice(0, 3).toLowerCase()), d = Math.abs((j / 3 - mo + 18) % 12 - 6); if (i > 0 && c && j >= 0 && j % 3 === 0 && d < far) { far = d; best = i; } });
+    return best;
+  }
   function kpiState(r, ci) {
     const now = kpiNum(r.vals[0]), want = kpiNum(r.vals[ci]);
     if (now == null || want == null || !want) return { k: "na", p: null };
@@ -301,7 +314,7 @@
     const n = title.match(/\b\d[\d,]*\b/);
     return n ? { kind: "num", value: n[0], label: "" } : null;
   }
-  const api = { KINDS, typeOf, kindOf, matchClient, gdocId, exportUrl, docLinks, fromMessage, merge, current, forClient, key, parseKpi, kpiNum, kpiCol, kpiState, KPI_ROLES, kpiRoleOf, parseWins, winMetric };
+  const api = { KINDS, typeOf, kindOf, matchClient, gdocId, exportUrl, docLinks, fromMessage, merge, current, forClient, key, parseKpi, strayKpi, kpiNum, kpiCol, kpiState, KPI_ROLES, kpiRoleOf, parseWins, winMetric };
   g.PcmTeamDocs = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -375,6 +375,7 @@ function bkMergePeople(current, found, selfId) {
   let loadedSig = "";
   const sig = () => [$("bkRange").value, scopeId, $("bkFrom").value, $("bkTo").value, $("bkTag").value].join("|");
   async function ask() {
+    $("bkConfirm").hidden = true; // it was about the list being cleared
     ++loadSeq;
     const kind = $("bkRange").value;
     $("bkCustom").hidden = kind !== "custom";
@@ -387,6 +388,7 @@ function bkMergePeople(current, found, selfId) {
     renderCount();
   }
   async function load(force) {
+    $("bkConfirm").hidden = true;
     loadedSig = sig();
     const seq = ++loadSeq;
     const kind = $("bkRange").value;

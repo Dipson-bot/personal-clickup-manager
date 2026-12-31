@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("ranky", {
   chatPainted: (open) => ipcRenderer.send("chat-painted", !!open),
   ask: (q, past, files) => ipcRenderer.invoke("pet-ask", String(q), String(past || ""), Array.isArray(files) ? files : []),
   run: () => ipcRenderer.invoke("pet-run"),
+  cards: () => ipcRenderer.invoke("pet-cards"), // My cards, worked out by the extension
   open: (url) => ipcRenderer.invoke("pet-open", String(url)),
   notice: (n) => ipcRenderer.invoke("pet-notice", { text: String((n && n.text) || ""), url: String((n && n.url) || "") }), // the bubble's notice, whole, in the chat
   onNotice: (cb) => ipcRenderer.on("pet-notice", (e, v) => cb(v)),

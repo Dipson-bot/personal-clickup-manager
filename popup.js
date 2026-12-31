@@ -21,7 +21,7 @@ let transientSyncText = "";
 let transientSyncUntil = 0;
 // Matches the auto-detected "Extra(s) Task(s)" name pattern (mirrors
 // lib-clickup.js EXTRA_TASK_NAME_RE) for de-duplicating weekly rows.
-const EXTRA_TASK_NAME_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
+const EXTRA_TASK_NAME_RE = /extra\s{0,3}\(?\s{0,3}s?\s{0,3}\)?\s{0,3}-?\s{0,3}tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
 function dedupeExtraRows(rows) {
   if (!Array.isArray(rows)) return rows;
   let seen = false;
@@ -91,6 +91,7 @@ try {
   chrome.storage.local.get("cuPendingAct").then((g) => { cuPendingMerge(g && g.cuPendingAct); }).catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.cuPendingAct) { cuPendingMerge(ch.cuPendingAct.newValue); try { render(); } catch (e) {} } });
 } catch (e) {}
+const escH = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 function cuSpinIcon() { const s = document.createElement("span"); s.className = "cu-spin"; return s; }
 
 const cuRowMsg = {};
@@ -650,7 +651,7 @@ async function sendTaskAction(taskId, action, force, held, evidence) {
       if (res && res.reason === "held-comment") {
         // A comment is waiting to be posted when this task is completed: ask.
         // Its row isn't on screen (e.g. Complete in the Tracking now bar): ask here.
-        if (!document.querySelector('.pcm-chev[data-task-id="' + tid + '"]')) {
+        if (!document.querySelector('.cu-task:has(.cu-actions) .pcm-chev[data-task-id="' + tid + '"]')) {
           const first = String((res.comments && res.comments[0] && res.comments[0].text) || "").replace(/\s+/g, " ").slice(0, 200);
           if (confirm("You have a comment waiting to be sent on this task:\n\n“" + first + "”\n\nOK = send it and complete the task. Cancel = don't complete yet.")) sendTaskAction(tid, "complete", false, "send");
           else render();
@@ -2174,10 +2175,10 @@ async function renderFilter() {
       if (selUser) {
         assigneeIds = [selUser];
         const u = dept && dept.users.find((x) => String(x.id) === String(selUser));
-        scopeTag = " · " + (dept ? dept.name : "") + " ▸ " + (u ? u.name : "user");
+        scopeTag = " · " + escH((dept ? dept.name : "") + " ▸ " + (u ? u.name : "user"));
       } else {
         assigneeIds = dept ? (dept.users || []).map((u) => u.id).filter(Boolean) : [];
-        scopeTag = dept ? " · " + dept.name : "";
+        scopeTag = dept ? " · " + escH(dept.name) : "";
       }
     }
     let fltRes = await send({ type: "CLICKUP_FILTER", fromTs, toTs, assigneeIds: assigneeIds.length ? assigneeIds : [] })
@@ -2200,7 +2201,7 @@ async function renderFilter() {
     if (seq !== fltRenderSeq) return;
     if (!fltRes || !fltRes.ok || !fltRes.data) {
       const why = (fltRes && (fltRes.error || fltRes.reason)) || (fltRes && fltRes.building ? "is still computing - try again in a moment." : "");
-      box.innerHTML = '<div class="cu-sub err">Couldn\x27t load: ' + (why || "unknown") + "</div>";
+      box.innerHTML = '<div class="cu-sub err">Couldn\x27t load: ' + escH(why || "unknown") + "</div>";
       return;
     }
     const d = fltRes.data;
@@ -3155,7 +3156,8 @@ function cuSetOrder(scope, section, ids) {
   if (!scope) return;
   if (!cuManualOrder || typeof cuManualOrder !== "object") cuManualOrder = {};
   if (!cuManualOrder[scope] || typeof cuManualOrder[scope] !== "object") cuManualOrder[scope] = {};
-  cuManualOrder[scope][section] = Array.isArray(ids) ? ids.slice() : [];
+  const vis = new Set(ids), q = (ids || []).slice(); // rows a filter hides keep their place
+  cuManualOrder[scope][section] = (cuManualOrder[scope][section] || []).map((id) => (vis.has(id) ? q.shift() : id)).concat(q);
   chrome.storage.local.set({ cuManualOrder });
 }
 // Add the drag handle + identity dataset to a top-level row. Subtasks trail
@@ -3666,7 +3668,7 @@ function renderNowTracking() {
     return saving;
   };
   note.oninput = () => { note.dataset.dirty = "1"; };
-  note.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } };
+  note.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); note.blur(); /* saves; a cursor left in it stopped the page from refreshing */ } };
   note.onblur = () => { commit(); };
 
   const stop = document.createElement("button");
@@ -3696,7 +3698,7 @@ function renderNowTracking() {
     try { await sendTaskAction(String(run.taskId), "complete"); } catch (e) {}
     nowBack();
   };
-  const nowBack = () => { stop.disabled = done.disabled = false; stop.textContent = "\u25A0 Stop"; done.textContent = "✓ Complete"; };
+  const nowBack = () => { stop.disabled = done.disabled = false; stop.textContent = "\u25A0 Stop"; done.textContent = "✓ Complete"; const m = cuRowMsg[String(run.taskId)]; if (m) saved.textContent = m; };
   // No Complete for the auto-detected Extra Task: it recurs Mon-Fri, and
   // completing it by mistake makes ClickUp create next week's copy early. It can
   // still be completed from its row in the task list below.

@@ -165,6 +165,8 @@ async function install(target) {
     // 5. Reload into the new version; the background confirms "Updated to vX".
     await chrome.storage.local.set({
       updateDownload: { version: ui.latest, done: true, at: Date.now(), via: "updater" },
+      // Rolled back: the version just left isn't put back by itself, the next one is.
+      ...(older ? { autoUpdateState: { version: running.version, fails: 0, lastTry: Date.now() + 3650 * 86400000 } } : {}),
       // The restart closes this page; open the dashboard in its place.
       reopenAfterReload: { url: chrome.runtime.getURL("options.html#dashboard"), at: Date.now() },
     });

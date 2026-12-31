@@ -105,7 +105,7 @@
       form.addEventListener("input", onEdit);
       form.addEventListener("change", onEdit);
       form.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches(".amt-len, .amt-what")) { e.preventDefault(); if (!$(".go").disabled) $(".go").click(); } });
-      check();
+      fit(); check(); // fit: just after midnight the last half hour began yesterday
       const msg = (t, k) => { const m = $(".amt-msg"); m.textContent = t; m.className = "amt-msg" + (k ? " " + k : ""); };
       $(".no").onclick = close;
       $(".go").onclick = async () => {

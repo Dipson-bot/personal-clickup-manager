@@ -211,6 +211,7 @@
       '<button type="button" data-a="delsel"' + (sel.size ? "" : " disabled") + ">Delete picked</button>" +
       '<span class="bt-msg" id="btMsg"></span></div></div>';
     root.innerHTML = h;
+    if (said && Date.now() - said.at < 6000) { const m = root.querySelector("#btMsg"); m.className = "bt-msg" + (said.kind ? " " + said.kind : ""); m.textContent = said.text; }
     wire();
     runTick();
     if (view === "tasks") fillTasks(list);
@@ -273,8 +274,10 @@
     return d;
   }
 
+  let said = null; // the last message under the list: a redraw right after it (the saved entry arriving) keeps it
   function say(text, kind, el) {
     const m = el || root.querySelector("#btMsg");
+    if (!el) said = { text, kind, at: Date.now() };
     if (!m) return;
     m.className = "bt-msg" + (el ? " fmsg" : "") + (kind ? " " + kind : "");
     m.textContent = text;
@@ -385,7 +388,7 @@
         else if (a === "edit" && e) openForm(e);
         else if (a === "del" && e) confirmBar("Delete " + dur(e.durationMs) + " on " + (e.taskName || "this task") + " (" + dayLabel(e.startMs) + ")?", "Delete", async () => { await send({ type: "BUILTIN_DELETE", keys: [e.k] }); sel.delete(e.k); await load(); render(); say("Deleted ✓", "ok"); });
         else if (a === "csv") csv();
-        else if (a === "stop") { b.disabled = true; await send({ type: "CLICKUP_STOP_TIMER" }); }
+        else if (a === "stop") { b.disabled = true; const r = await send({ type: "CLICKUP_STOP_TIMER" }); if (!r || !r.ok) { b.disabled = false; say("The timer couldn't be stopped" + (r && r.error ? ": " + r.error : ". Try again."), "err"); } }
         else if (a === "backup") { b.disabled = true; b.textContent = "Saving…"; await send({ type: "BUILTIN_BACKUP_NOW" }); await load(); render(); }
         else if (a === "pickall") { for (const x of visible()) if (!x.sentAt) sel.add(x.k); render(); }
         else if (a === "delsel" && sel.size) {

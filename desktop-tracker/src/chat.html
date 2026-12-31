@@ -62,6 +62,21 @@
   @media (prefers-color-scheme: dark) { #run { background: #2b2614; border-color: #4a4120; } #run.over { background: #3a1d1d; border-color: #5c2a2a; } #rname { color: #f4f4f5; } #run .rsub, #run .rmsg { color: #a1a1aa; } #run .lab { color: #fbbf24; }
     #run button.b, #run input.rin, .rcal { background: #2e2e34; color: #f4f4f5; border-color: #52525b; } #run .chip { background: rgba(74,222,128,.15); color: #4ade80; }
     #rcells .cell { border-color: #4a4120; background: rgba(0,0,0,.25); } #rcells .cell.day span { color: #4ade80; } }
+  #cards { flex: 1; overflow-y: auto; padding: 10px; } #cards[hidden] { display: none; } .oncards #msgs, .oncards #atts, .oncards #chf, .oncards #run .next { display: none !important; }
+  .card { margin: 0 0 10px; padding: 9px 10px; border: 1px solid #e4e4e7; border-radius: 11px; } .card h3 { display: flex; align-items: baseline; gap: 7px; margin: 0 0 6px; font-size: 12.5px; font-weight: 600; } .card h3 span { font-size: 11px; font-weight: 400; color: #71717a; }
+  .card .no, #cards > .no { margin: 0; color: #71717a; line-height: 1.45; } #cards > .note { margin: 0 2px 8px; color: inherit; } .card .bad { color: #dc2626 !important; }
+  .crow { display: flex; align-items: center; gap: 6px; border-top: 1px solid #ececef; } .crow:first-of-type { border-top: 0; }
+  .crow .to { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; } button.to { cursor: pointer; } button.to:hover .cn { text-decoration: underline; }
+  .crow .cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .crow.done .cn { color: #71717a; } .crow small, .crow .cr { font-size: 10.5px; color: #71717a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; } .crow .cr { text-align: right; } .crow.done .cb { color: #16a34a; }
+  .crow .go { flex: none; min-width: 26px; height: 26px; padding: 0 7px; border: 1px solid #d4d4d8; border-radius: 7px; background: none; color: inherit; font: 11px "Segoe UI Symbol", "Segoe UI", system-ui, sans-serif; cursor: pointer; } .crow .go:hover { border-color: #b8890a; } .crow .go:disabled { opacity: .5; cursor: default; }
+  .cbig { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; } .cbig b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; } .cbig span { font-size: 11px; color: #71717a; }
+  .cbar { height: 6px; border-radius: 99px; background: rgba(128,128,128,.22); overflow: hidden; } .cbar i { display: block; height: 100%; border-radius: 99px; background: #c9960c; }
+  .cdays { display: flex; gap: 6px; margin-top: 10px; } .cdays > div { flex: 1; min-width: 0; text-align: center; font-size: 10.5px; color: #71717a; font-variant-numeric: tabular-nums; } .cdays .now { color: inherit; font-weight: 600; }
+  .ccol { position: relative; height: 54px; max-width: 34px; margin: 0 auto 4px; border-radius: 5px; background: rgba(128,128,128,.16); overflow: hidden; } .ccol i { position: absolute; left: 0; right: 0; bottom: 0; background: #c9960c; } .ccol u { position: absolute; left: 0; right: 0; border-top: 2px dashed currentColor; opacity: .55; }
+  .ctiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 10px; margin: 10px 0 4px; } .ctiles div { min-width: 0; font-size: 10.5px; line-height: 1.3; color: #71717a; } .ctiles b { display: block; font-size: 14px; font-weight: 600; color: #18181b; }
+  .cpp { display: flex; gap: 8px; padding: 3px 0; } .cpp span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cpp span + span { color: #71717a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #cards :focus-visible, .rtabs :focus-visible { outline: 2px solid #c9960c; outline-offset: 1px; }
+  @media (prefers-color-scheme: dark) { #msgs, #cards { color-scheme: dark; } .card, .crow { border-color: #3f3f46; } .crow .go { border-color: #52525b; } .ctiles b { color: #f4f4f5; } .card h3 span, .card .no, .crow small, .crow .cr, .crow.done .cn, .cbig span, .cdays > div, .ctiles div, .cpp span + span { color: #a1a1aa; } .cdays .now { color: #f4f4f5; } .card .bad { color: #f87171 !important; } .crow.done .cb { color: #4ade80; } }
   @keyframes live { 0% { box-shadow: 0 0 0 0 rgba(22,163,74,.5); } 70% { box-shadow: 0 0 0 7px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
   @keyframes chatOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.95) translateY(10px); } }
   @keyframes chatIn { from { opacity: 0; transform: scale(.95) translateY(12px); } to { opacity: 1; transform: none; } }
@@ -70,7 +85,7 @@
   @keyframes chatOutB { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.95) translateY(-10px); } }
   @keyframes dot { 0%, 100% { opacity: .3; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
 </style></head>
-<body><div id="chat" role="dialog" aria-label="Ask Ranky"><div class="rtabs" role="tablist"><button type="button" class="on" role="tab" aria-selected="true">&#128172; Chat</button><button type="button" data-rt="task" role="tab">&#9201; Task</button><button type="button" data-rt="new" role="tab">&#65291; New task</button></div><div class="ch-h"><b>Ask Ranky</b><span>answered by the extension's AI</span><button type="button" id="vox" class="hb" title="Read answers aloud" aria-pressed="false"></button><button type="button" id="chx" class="hb" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div id="run" hidden></div><div id="msgs" aria-live="polite"></div><div id="atts" hidden></div><form id="chf"><button type="button" id="att" class="ic" title="Attach pictures or text files (or paste a screenshot with Ctrl+V, or drop files here)" aria-label="Attach files">&#128206;</button><input type="file" id="attf" hidden multiple accept="image/*,.txt,.md,.csv,.tsv,.json,.html,.htm,.css,.js,.xml,.log,.php,.py,.yml,.yaml" /><input id="chi" placeholder="Ask anything, or paste a screenshot…" autocomplete="off" maxlength="2000" /><button type="button" id="mic" class="ic" title="Speak your question" aria-label="Speak your question"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/></svg></button><button type="submit" id="send" title="Send" aria-label="Send"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></button></form></div>
+<body><div id="chat" role="dialog" aria-label="Ask Ranky"><div class="rtabs" role="tablist"><button type="button" class="on" role="tab" aria-selected="true" id="tchat">&#128172; Chat</button><button type="button" role="tab" aria-selected="false" id="tcards">&#9638; My cards</button><button type="button" data-rt="task" role="tab">&#9201; Task</button><button type="button" data-rt="new" role="tab">&#65291; New task</button></div><div class="ch-h"><b>Ask Ranky</b><span>answered by the extension's AI</span><button type="button" id="vox" class="hb" title="Read answers aloud" aria-pressed="false"></button><button type="button" id="chx" class="hb" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div id="run" hidden></div><div id="msgs" aria-live="polite"></div><div id="cards" role="tabpanel" aria-label="My cards" hidden></div><div id="atts" hidden></div><form id="chf"><button type="button" id="att" class="ic" title="Attach pictures or text files (or paste a screenshot with Ctrl+V, or drop files here)" aria-label="Attach files">&#128206;</button><input type="file" id="attf" hidden multiple accept="image/*,.txt,.md,.csv,.tsv,.json,.html,.htm,.css,.js,.xml,.log,.php,.py,.yml,.yaml" /><input id="chi" placeholder="Ask anything, or paste a screenshot…" autocomplete="off" maxlength="2000" /><button type="button" id="mic" class="ic" title="Speak your question" aria-label="Speak your question"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/></svg></button><button type="submit" id="send" title="Send" aria-label="Send"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></button></form></div>
 <script>
   // ---- Ranky's chat, in its own window next to Ranky (click Ranky to open / close it) ----
   const chat = [], msgs = document.getElementById("msgs"), chi = document.getElementById("chi"), chf = document.getElementById("chf");
@@ -83,7 +98,8 @@
       b.classList.remove("off"); b.classList.toggle("below", !!o.below); void b.offsetWidth; b.classList.add("on");
       requestAnimationFrame(() => requestAnimationFrame(() => window.ranky.chatPainted && window.ranky.chatPainted(true))); // drawn: main makes the window visible
       if (!chat.length) chat.push({ who: "rk", text: "Hi! Ask me about your day (what's next, how am I doing, my next meeting) or how to do something in the extension." });
-      paintChat(); paintRun(true); setTimeout(() => chi.focus(), 30);
+      if (o.cards != null) setCards(o.cards); // the tab picked in the bigger view; else the one it was closed on
+      paintChat(); paintRun(true); if (onCards) readCards(); else setTimeout(() => chi.focus(), 30);
     } else if (b.classList.contains("on")) {
       b.classList.remove("on"); void b.offsetWidth; b.classList.add("off");
       // hidden only once the see-through frame is on screen: the next opening then never flashes the old chat
@@ -138,7 +154,7 @@
     const r = run, menu = '<button type="button" class="b" data-do="menu" title="More: Extra Task, open in ClickUp…">&#9662;</button>';
     if (r.idle) {
       return '<div class="r1"><span class="rdot" aria-hidden="true"></span><span class="lab">No timer running</span></div>' +
-        (r.nexts || []).map((n) => '<button type="button" class="b next" data-do="start" data-id="' + esc(n.id) + '" title="Start: ' + esc(n.name) + '">&#9654; ' + esc(n.name) + "</button>").join("") +
+        (r.nexts || []).map((n) => '<button type="button" class="b next" data-do="start" data-id="' + esc(n.id) + '" title="Start: ' + esc(n.name) + '">&#9654;&#65038; ' + esc(n.name) + "</button>").join("") +
         '<div class="rrow" style="flex-wrap:wrap"><button type="button" class="b" data-do="newtask">&#65291; New task</button>' + (r.extra ? '<button type="button" class="b" data-do="xopen" title="Start the Extra Task now">&#8644; Start Extra Task</button><button type="button" class="b" data-do="meeting" title="Track a meeting on the daily Extra Task">&#128101; Meet</button>' : "") +
         (r.last ? '<button type="button" class="b" data-do="resume" title="' + esc(r.last.name) + '">&#8617; Resume last</button>' : "") + '<span class="sp"></span>' + menu + "</div>" + (rx ? xHtml() : "") + DAY;
     }
@@ -153,7 +169,7 @@
         (r.extra ? '<button type="button" class="b" data-do="meeting" title="Stop this timer and track a meeting on the daily Extra Task">&#128101; Meet</button>' : "")) +
       '<span class="sp"></span><button type="button" class="b ic" data-do="stop" title="Stop the timer" aria-label="Stop">&#9632;</button>' + (r.isExtra ? "" : '<button type="button" class="b ic done" data-do="doneToday" title="Done: stops the timer, sets the due date to today and completes the task" aria-label="Done">&#10003;</button>') + menu + "</div>" + calHtml();
   }
-  const xHtml = () => '<div class="rrow"><input class="rin" id="rxn" maxlength="200" placeholder="Extra Task note (optional) + Enter" /><button type="button" class="b pri" data-do="xgo">&#9654; Start</button><button type="button" class="b ic" data-do="xclose" title="Close" aria-label="Close">&#10005;</button></div>';
+  const xHtml = () => '<div class="rrow"><input class="rin" id="rxn" maxlength="200" placeholder="Extra Task note (optional) + Enter" /><button type="button" class="b pri" data-do="xgo">&#9654;&#65038; Start</button><button type="button" class="b ic" data-do="xclose" title="Close" aria-label="Close">&#10005;</button></div>';
   const keyOf = (r) => r ? JSON.stringify([r.off, r.idle, r.name, r.client, r.isExtra, r.extra, r.last && r.last.name, r.dueDateMs, r.startDateMs, r.status, r.estimateMs, r.autoMode, (r.nexts || []).map((n) => n.id), !!(r.today && r.today.targetMs), cal, rx]) : "";
   async function paintRun(fetch) {
     if (fetch || Date.now() - runAt > 10000) { try { run = await window.ranky.run(); } catch (e) { run = null; } runAt = Date.now(); }
@@ -178,6 +194,42 @@
     $("rtb").style.backgroundColor = over ? "#dc2626" : ssColor(est ? spent / est : null);
     box.classList.toggle("over", !!over);
   }
+  // ---- My cards: the home page's cards, worked out by the extension (home-cards.js desk); drawn here ----
+  let onCards = false, cards = null, cardsAt = 0, cardsBusy = false, cardsHtml = "", cardsNote = "";
+  const box2 = $("cards"), cbar = (p) => '<div class="cbar"><i style="width:' + Math.max(0, Math.min(100, Number(p) || 0)) + '%"></i></div>';
+  const crow = (r) => { const t = '<span class="cn">' + esc(r.n) + '</span><span class="cr">' + esc(r.r || "") + "</span><small>" + esc(r.s || "") + '</small><span class="cr cb' + (r.bad ? " bad" : "") + '">' + esc(r.b || "") + "</span>";
+    return '<div class="crow' + (r.done ? " done" : "") + '">' + (r.url ? '<button type="button" class="to" data-url="' + esc(r.url) + '" title="' + esc(r.n) + '\nClick to open it in ClickUp">' + t + "</button>" : '<div class="to">' + t + "</div>") +
+      (r.start ? '<button type="button" class="go" data-start="' + esc(r.id) + '" title="Start the timer on it" aria-label="Start ' + esc(r.n) + '">&#9654;&#65038;</button>' : r.join ? '<button type="button" class="go" data-url="' + esc(r.join) + '">Join</button>' : "") + "</div>"; };
+  const cardHtml = (c) => '<section class="card"><h3>' + esc(c.name) + (c.note ? "<span>" + esc(c.note) + "</span>" : "") + "</h3>" + (c.big ? '<div class="cbig"><b>' + esc(c.big) + "</b><span>" + esc(c.sub) + "</span></div>" + cbar(c.pct) : "") +
+    (c.days ? '<div class="cdays">' + c.days.map((d) => '<div class="' + (d.now ? "now" : "") + '"><div class="ccol"><i style="height:' + (Number(d.p) || 0) + '%"></i>' + (d.e ? '<u style="bottom:calc(' + (Number(d.e) || 0) + '% - 2px)"></u>' : "") + "</div>" + esc(d.n) + "<br>" + esc(d.h) + "</div>").join("") + "</div>" : "") +
+    (c.tiles ? '<div class="ctiles">' + c.tiles.map((t) => "<div><b" + (t.bad ? ' class="bad"' : "") + ">" + esc(t.n) + "</b>" + esc(t.l) + "</div>").join("") + "</div>" : "") +
+    (c.people || []).map((p) => '<div class="cpp"><span>' + esc(p.n) + "</span><span>" + esc(p.r) + "</span></div>").join("") + (c.rows || []).map(crow).join("") + (c.none && !(c.rows || []).length ? '<p class="no">' + esc(c.none) + "</p>" : "") + "</section>";
+  function paintCards() {
+    const h = (cardsNote ? '<p class="no note" role="status">' + esc(cardsNote) + "</p>" : "") + (!cards ? '<p class="no">Reading your cards…</p>' : !cards.ok ? '<div class="card"><p class="no">' + esc(cards.error || "The cards couldn't be read just now.") + "</p></div>" : cards.cards.map(cardHtml).join("") || '<div class="card"><p class="no">All cards are off. Turn some on in the extension: Ranky › My cards › Customise.</p></div>');
+    if (h === cardsHtml) return; // unchanged: the scroll position stays
+    const y = box2.scrollTop, n = cardsNote && !cardsHtml.includes(esc(cardsNote)); cardsHtml = h; box2.innerHTML = h; box2.scrollTop = n ? 0 : y;
+  }
+  async function readCards() {
+    if (cardsBusy) return;
+    cardsBusy = true; cardsAt = Date.now(); if (!cards || !cards.ok) { cards = null; paintCards(); }
+    const r = await window.ranky.cards().catch(() => null);
+    cardsBusy = false; cardsAt = Date.now();
+    if (r && r.ok && Array.isArray(r.cards)) cards = r; else if (!cards || !cards.ok) cards = { ok: false, error: r && r.error };
+    paintCards();
+  }
+  function setCards(on) {
+    onCards = !!on; $("chat").classList.toggle("oncards", onCards); box2.hidden = !onCards;
+    for (const [id, v] of [["tchat", !onCards], ["tcards", onCards]]) { $(id).classList.toggle("on", v); $(id).setAttribute("aria-selected", String(v)); }
+  }
+  $("tcards").onclick = () => { cardsNote = ""; setCards(true); paintCards(); readCards(); };
+  $("tchat").onclick = () => { setCards(false); paintChat(); chi.focus(); };
+  box2.addEventListener("click", async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.url) return window.ranky.open(b.dataset.url);
+    if (!b.dataset.start) return;
+    cardsNote = "";
+    b.disabled = true; await act({ type: "start", taskId: b.dataset.start }); b.disabled = false; setTimeout(readCards, 3000); // the extension hears of it first
+  });
   const rmsg = (t, bad) => { const m = $("rmsg"); if (m) { m.textContent = t || ""; m.className = "rmsg" + (bad ? " err" : ""); } };
   async function act(a) {
     const name = (run && run.name) || "";
@@ -217,7 +269,7 @@
     if (e.key !== "Enter") return;
     if (e.target.id === "rxn") { e.preventDefault(); act({ type: "extra", note: e.target.value.trim() }); }
   });
-  setInterval(() => { if (isOpen()) paintRun(); }, 1000);
+  setInterval(() => { if (!isOpen()) return; paintRun(); if (onCards && Date.now() - cardsAt > (cards && cards.again ? 6000 : 60000)) readCards(); }, 1000);
   chf.addEventListener("submit", async (e) => {
     e.preventDefault();
     const q = chi.value.trim() || (atts.length ? "What's in this, and anything I should know?" : ""); if (!q || waiting) return;
@@ -226,7 +278,7 @@
     chat.push({ who: "me", text: q.replace(/\bpk_\w+/g, "pk_\u2026") + (files.length ? "\n\u{1F4CE} " + files.map((x) => x.name).join(", ") : "") }); chi.value = "";
     waiting = await window.ranky.ask(q, past, files); paintChat();
   });
-  if (window.ranky.onNotice) window.ranky.onNotice((n) => { if (!n || !n.text) return; chat.push({ who: "rk", text: n.text, url: n.url || "" }); if (chat.length > 40) chat.splice(1, chat.length - 40); paintChat(); });
+  if (window.ranky.onNotice) window.ranky.onNotice((n) => { if (!n || !n.text) return; setCards(false); chat.push({ who: "rk", text: n.text, url: n.url || "" }); if (chat.length > 40) chat.splice(1, chat.length - 40); paintChat(); });
   window.ranky.onAnswer((a) => {
     if (!a || a.id !== waiting) return;
     waiting = 0;
@@ -244,7 +296,7 @@
   // Speech-to-text: tried first; the desktop app has no Google speech service, so when it fails the system's own dictation is offered.
   const mic = document.getElementById("mic"), SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const DICTATE = /Mac/.test(navigator.platform) ? "press the Fn key twice (Mac dictation)" : /Win/.test(navigator.platform) ? "press Windows key + H (Windows voice typing)" : "use your system's dictation";
-  const say = (t) => { chat.push({ who: "rk", text: t }); paintChat(); };
+  const say = (t) => { chat.push({ who: "rk", text: t }); paintChat(); if (onCards) { cardsNote = t; paintCards(); } };
   let rec = null, hearing = 0;
   const micIdle = () => { hearing = 0; mic.classList.remove("on"); chi.placeholder = "Ask about your day or how to do something…"; };
   if (window.ranky.onHeard) window.ranky.onHeard((h) => {

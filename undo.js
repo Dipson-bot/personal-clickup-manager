@@ -166,6 +166,7 @@
     // Typing in a box: the browser's own text undo.
     if (t && t.closest && t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
     e.preventDefault();
+    if (e.repeat) return; // keys held down
     undo("");
   });
   try { chrome.storage.local.get("undoStack").then((g) => { const l = g.undoStack; lastTop = Array.isArray(l) && l.length ? l[l.length - 1].id : ""; }).catch(() => {}); } catch (e) {}

@@ -134,19 +134,23 @@ fn answer(mut m: Value, dir: &Path, on_pet: fn(Value), on_rest: fn(&Value), says
     // held until there is something to fetch: always while the chat is open, else the desktop Ranky's own check
     let polls = m["chatPoll"] == true;
     let waits = |c: &Mail| c.cmds.is_empty() && c.asks.is_empty() && c.chat == polls;
+    let mut me = c.turn;
     if main && (polls || m["petWait"] == true) && waits(&c) {
         c.turn += 1;
-        let me = c.turn;
+        me = c.turn;
         WAKE.notify_all();
         c = WAKE.wait_timeout_while(c, Duration::from_secs(20), |c| waits(c) && c.turn == me).unwrap().0;
     }
-    let n = c.cmds.len().min(10);
+    // two Chrome profiles with the chat open end each other's wait: not again straight away
+    if polls && c.turn != me { drop(c); std::thread::sleep(Duration::from_secs(3)); c = MAIL.lock().unwrap(); }
+    // the extension doesn't read the answer to these two: his clicks wait for its next check
+    let n = if m["chatAnswers"].is_array() || m["token"].is_string() { 0 } else { c.cmds.len().min(10) };
     let cmds: Vec<Value> = if main { c.cmds.drain(..n).collect() } else { Vec::new() };
     let chat = main && (c.chat || !c.asks.is_empty());
     let n = if main && polls { c.asks.len().min(3) } else { 0 };
     let asks: Vec<Value> = c.asks.drain(..n).collect();
     drop(c);
-    let mut a = json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "light": true, "ears": false, "rankyUp": UP.load(Ordering::Relaxed),
+    let mut a = json!({ "app": "clickup-tracker", "version": env!("CARGO_PKG_VERSION"), "light": true, "ears": false, "rankyUp": UP.load(Ordering::Relaxed) && !crate::bubble::WAITS.load(Ordering::Relaxed),
         "petCmds": cmds, "petPicks": crate::win::get("petSaid"), "turnHave": have, "big": false, "chat": chat, "asks": asks,
         "platform": if cfg!(windows) { "win32" } else if cfg!(target_os = "macos") { "darwin" } else { "linux" }, "folders": true, "folderFiles": true, "extUpdate": true });
     if let Value::Object(s) = says(if main { &m } else { &Value::Null }) { a.as_object_mut().unwrap().extend(s); }

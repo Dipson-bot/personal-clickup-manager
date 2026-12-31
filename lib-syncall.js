@@ -168,6 +168,7 @@ export async function syncClientFolders({ token, desk, get, set, onProgress, acc
   const skipped = (ls.skipped || []).map((p) => mk(p));
   if (skipped.includes("") && !local.size && Object.keys(state.files).length) return { ok: false, reason: "no-folder", error: "The client folder on this computer can't be read right now." };
   const unread = (k) => (local.size > 0 || skipped.some(Boolean)) && skipped.some((p) => p === "" || k === p || k.startsWith(p + "/"));
+  if (ls.root && st0.root && ls.root !== st0.root) state.files = {}; // another folder was picked: its missing files aren't deleted ones
   const remote = await listRemote(token);
   const sp = spare && spare.token ? spare : null;
   if (sp) {
@@ -190,7 +191,7 @@ export async function syncClientFolders({ token, desk, get, set, onProgress, acc
   const keys = [...new Set([...local.keys(), ...remote.keys()])].sort();
   const out = { up: 0, down: 0, conflicts: 0, tooBig: 0, left: 0, errors: 0, firstError: "", toSpare: 0 };
   let files = 0, bytes = 0;
-  const save = () => set("syncAllState", { account: account || st0.account || "", files: state.files, gone: state.gone, conf: state.conf, last: { at: Date.now(), ...out } });
+  const save = () => set("syncAllState", { account: account || st0.account || "", root: ls.root || st0.root || "", files: state.files, gone: state.gone, conf: state.conf, last: { at: Date.now(), ...out } });
   for (const k of keys) {
     const L = local.get(k), R = remote.get(k), S = state.files[k];
     const key = (L && L.key) || (R && R.key) || k; // the name as this computer / Drive spells it
@@ -210,7 +211,11 @@ export async function syncClientFolders({ token, desk, get, set, onProgress, acc
         const blob = new Blob([b64ToBytes(rd.b64)]);
         let r;
         if (act === "upload-over" && R) {
-          try { r = await uploadOver(tokOf(R.acct), R.id, blob, L.mtime); }
+          try {
+            const inDrive = await driveJson(tokOf(R.acct), API + "/" + R.id + "?fields=md5Checksum");
+            if (R.md5 && inDrive.md5Checksum !== R.md5) throw new Error("changed on the other computer while syncing - tried again next time");
+            r = await uploadOver(tokOf(R.acct), R.id, blob, L.mtime);
+          }
           catch (e) {
             // The main Drive is full: the newer version goes to the spare and the
             // older copy is removed from the main (that also frees its space).
@@ -223,6 +228,8 @@ export async function syncClientFolders({ token, desk, get, set, onProgress, acc
         out.up++;
       } else if (act === "download") {
         const u8 = await download(tokOf(R.acct), R.id);
+        const cur = await desk({ op: "syncRead", key }, 60000); // saved here since the list was made: the next run keeps both
+        if (cur && cur.ok && (!L || cur.size !== L.size || Math.abs(cur.mtime - L.mtime) > SAME_MS)) throw new Error("changed while syncing - tried again next time");
         const w = await desk({ op: "syncWrite", key, b64: bytesToB64(u8), mtime: R.mt }, 60000);
         if (!w || !w.ok) throw new Error((w && w.error) || "the taskbar app didn't save it");
         state.files[k] = { size: u8.length, mtime: Number(w.mtime) || R.mt, id: R.id, md5: R.md5, local: true };

@@ -114,10 +114,10 @@
     if (!m) return 0;
     const mi = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(m[2].slice(0, 3).toLowerCase());
     if (mi < 0) return 0;
-    const y = m[3] ? Number(m[3]) : new Date(now).getFullYear();
-    let t = new Date(y, mi, Number(m[1])).getTime();
-    if (!m[3] && t > now + 86400000) t = new Date(y - 1, mi, Number(m[1])).getTime();
-    return t;
+    const at = (y) => new Date(y, mi, Number(m[1])).getTime();
+    if (m[3]) return at(Number(m[3]));
+    let y = new Date(now).getFullYear() + 1; while (at(y) > now + 31 * 86400000) y--; // at most a month ahead: this week's column is named by its Friday
+    return at(y);
   }
   // A report link -> what can be shown inside the extension: { kind: "doc", id, tab } or null.
   function docOf(url) {

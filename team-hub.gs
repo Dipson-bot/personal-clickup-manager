@@ -92,9 +92,11 @@ function readAll(name) {
   const h = SHEETS[name];
   return v.slice(1).map((r, i) => { const o = { _row: i + 2 }; h.forEach((k, j) => { o[k] = r[j]; }); return o; });
 }
+// Text from anyone (a message, a name) goes in as text: "=..." would run as a formula and could read the other tabs.
+const cellText = (v) => (typeof v === "string" && /^[=+\-@]/.test(v) ? "'" + v : v);
 function writeRow(name, o) {
   const h = SHEETS[name];
-  const row = h.map((k) => (o[k] === undefined ? "" : o[k]));
+  const row = h.map((k) => (o[k] === undefined ? "" : cellText(o[k])));
   const sh = table(name);
   if (o._row) sh.getRange(o._row, 1, 1, h.length).setValues([row]);
   else { sh.appendRow(row); o._row = sh.getLastRow(); }
@@ -116,8 +118,8 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 // Bumped whenever this script changes, so Admin › Team hub can say "your hub needs updating".
 // The data hub script (Admin › Google data hubs) is built from this file; bump this only when
 // the parts it copies change, so a team-hub-only update doesn't ask everyone to re-paste data hubs.
-const DATA_HUB_BASE = "2026-12-25b";
-const HUB_VERSION = "2026-12-30a";
+const DATA_HUB_BASE = "2026-12-31b";
+const HUB_VERSION = "2026-12-31b";
 function doGet() { return out({ ok: true, service: "pcm-hub", version: HUB_VERSION }); }
 // Run once from the Apps Script editor (pick "authorize" next to Run): makes Google ask for every
 // permission in appsscript.json - a new version doesn't always ask, and the hub then can't fetch.
@@ -170,10 +172,10 @@ function doPost(e) {
       case "wnTabs": return out(wnTabsGet(q, meRow, owner));
       case "schemaSrc": return out(schemaSrcGet(q, meRow, owner));
       case "psiGet": return out(psiGet(q, meRow, owner));
-      case "teams": return out(teamsGet(owner || (meRow && userState(meRow) === "ok")));
+      case "teams": return out(gdataAllowed(meRow, owner) ? teamsGet(true) : { ok: false, error: "not allowed" });
       case "teamTime": return out(gdataAllowed(meRow, owner) ? { ok: true, by: js(bigPropGet("TEAM_TIME"), {}) } : { ok: false, error: "not allowed" });
-      case "meets": return out(owner || (meRow && userState(meRow) === "ok") ? { ok: true, teams: js(bigPropGet("MEETS"), {}) } : { ok: false, error: "not allowed" });
-      case "looksPack": return out(owner || (meRow && userState(meRow) === "ok") ? { ok: true, pack: js(setting("LOOKS_PACK", ""), null) } : { ok: false, error: "not allowed" });
+      case "meets": return out(gdataAllowed(meRow, owner) ? { ok: true, teams: js(bigPropGet("MEETS"), {}) } : { ok: false, error: "not allowed" });
+      case "looksPack": return out(gdataAllowed(meRow, owner) ? { ok: true, pack: js(setting("LOOKS_PACK", ""), null) } : { ok: false, error: "not allowed" });
       case "reports": return out(reportsGet(q, meRow, owner));
       case "cnotes": return out(cnotes(q));
       case "users": if (admin) { const r = users(); r.youOwner = !!q._owner; return out(r); } break;
@@ -1492,7 +1494,7 @@ function wnRoute(action, q) {
     catch (e) { errs.push((hubs[i].account || "a data hub") + ": " + e.message); }
   }
   try {
-    const r = action === "wnFillHere" ? wnFillHere(q) : action === "wnUnfillHere" ? wnUnfillHere(q) : action === "wnClientsHere" ? wnClientsHere(q) : action === "wnCellsHere" ? wnCellsHere(q) : wnFileHere(q);
+    const r = action === "wnFillHere" ? wnLocked(wnFillHere, q) : action === "wnUnfillHere" ? wnLocked(wnUnfillHere, q) : action === "wnClientsHere" ? wnClientsHere(q) : action === "wnCellsHere" ? wnLocked(wnCellsHere, q) : wnFileHere(q);
     if (r.ok) return r;
     errs.push(r.error);
   } catch (e) { errs.push(Session.getEffectiveUser().getEmail() + ": " + e.message); }
@@ -1642,7 +1644,7 @@ function meetPut(q, meRow, owner) {
 // Calendars are sent only when something changed (or twice a day), and the newest one counts: a changed time must not
 // wait for the person who sent it last to open Chrome. Within half an hour the first one stays. What that person sends replaces all the teams they feed.
 function meetsPut(q, meRow) {
-  if (!meRow || userState(meRow) !== "ok") return { ok: false, error: "not allowed" };
+  if (!gdataAllowed(meRow)) return { ok: false, error: "not allowed" };
   const inn = js(q.teams, null), t = now(), who = String(meRow.cuUserId || meRow.install), d = js(bigPropGet("MEETS"), {}), kept = [];
   if (!inn || typeof inn !== "object" || Array.isArray(inn)) return { ok: false, error: "not a meeting list" };
   const str = function (x, n) { return String(x == null ? "" : x).slice(0, n); };
@@ -1729,6 +1731,12 @@ function wnFileHere(q) {
 }
 // Header names are matched loosely: case, spaces, punctuation and a plural "s" don't matter.
 // The ClickUp Task ID in a cell: its first ID ("abc123x(old456y)" -> "abc123x").
+// A tab is read once and then written by row number: two people writing at the same moment hit the wrong row.
+function wnLocked(f, q) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(60000)) return { ok: false, error: "someone else is writing to a sheet - try again in a minute" };
+  try { const r = f(q); SpreadsheetApp.flush(); return r; } finally { lock.releaseLock(); }
+}
 function wnId(v) { return String(v == null ? "" : v).trim().split(/[\s(]/)[0]; }
 // A cell's chip options: its dropdown's list, or the values of the range it points at ('RMT Lists'!A2:A).
 function wnOptions(dv) {
@@ -1798,6 +1806,7 @@ function wnPlan(vals, rows, isSep) {
   const cT = col.task, cD = col.daterange != null ? col.daterange : col.date != null ? col.date : col.week, cS = col.startdate;
   if (cD == null) throw new Error("the tab has no Date (Range) column");
   const blocks = [];
+  const near = function (l, t) { const y = t.getFullYear(), off = function (v) { return Math.abs(new Date(v, l.m, l.d) - t); }; return [y - 1, y, y + 1].sort(function (p, q) { return off(p) - off(q); })[0]; }; // the year that puts a section nearest to a date
   for (let r = hr + 1; r < vals.length; r++) { const l = wnLabel(vals[r][cD]); if (l) blocks.push({ row: r, l: l, y: 0 }); }
   blocks.forEach(function (b, i) {
     const end = i + 1 < blocks.length ? blocks[i + 1].row : vals.length;
@@ -1805,14 +1814,15 @@ function wnPlan(vals, rows, isSep) {
     for (let r = b.row; r < end; r++) {
       if (String(vals[r][cT] == null ? "" : vals[r][cT]).trim()) b.last = r;
       const sv = cS != null ? vals[r][cS] : null;
-      if (!b.y && sv instanceof Date) b.y = sv.getFullYear() - (sv.getMonth() < b.l.m ? 1 : 0);
+      if (!b.y && sv instanceof Date) b.y = near(b.l, sv);
     }
   });
   // shortcut: a block without a Start Date takes its year from its neighbours (month going back = a new year); fine for a tab kept in order.
-  const firstY = Number(String((rows[0] && rows[0].week.start) || "").slice(0, 4)) || new Date().getFullYear();
+  const first = rows[0] && rows[0].week.start ? new Date(rows[0].week.start + "T12:00:00") : new Date();
   for (let i = 0; i < blocks.length; i++) if (!blocks[i].y) { const p = blocks[i - 1]; if (p && p.y) blocks[i].y = p.y + (blocks[i].l.m < p.l.m ? 1 : 0); }
-  for (let i = blocks.length - 1; i >= 0; i--) if (!blocks[i].y) { const n = blocks[i + 1]; blocks[i].y = n && n.y ? n.y - (blocks[i].l.m > n.l.m ? 1 : 0) : firstY; }
-  blocks.forEach(function (b) { b.k = wnKey(b.y, b.l.m, b.l.d); });
+  for (let i = blocks.length - 1; i >= 0; i--) if (!blocks[i].y) { const n = blocks[i + 1]; blocks[i].y = n && n.y ? n.y - (blocks[i].l.m > n.l.m ? 1 : 0) : near(blocks[i].l, first); }
+  // By its Monday: a week headed "Dec 29 - Jan 1" (Monday off) is still that week.
+  blocks.forEach(function (b) { const d = new Date(b.y, b.l.m, b.l.d, 12), w = d.getDay(); d.setDate(d.getDate() + (w === 0 ? 1 : w === 6 ? 2 : 1 - w)); b.k = wnKey(d.getFullYear(), d.getMonth(), d.getDate()); });
   const have = {}, haveId = {}, cI = col.clickuptaskid;
   for (let r = hr + 1; r < vals.length; r++) {
     const t = String(vals[r][cT] == null ? "" : vals[r][cT]).trim().toLowerCase(); if (t) have[t] = 1;
@@ -1905,7 +1915,7 @@ function wnFillSheet(ss, sh, q, me) {
   const ins = function (before1, n) { if (before1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), n); else sh.insertRowsBefore(before1, n); if (tpl >= before1) tpl += n; if (lab >= before1) lab += n; if (sepTpl >= before1) sepTpl += n; ranges.forEach(function (g) { if (g.a >= before1) g.a += n; }); };
   const blank = function (row1, n) { const g = sh.getRange(row1, 1, n, lastCol); g.clearFormat(); g.clearDataValidations(); };
   const boolCols = tpl ? vals[tpl - 1].map(function (v, j) { return typeof v === "boolean" ? j : -1; }).filter(function (j) { return j >= 0; }) : [];
-  const day = function (s) { const a = String(s).split("-").map(Number); return new Date(a[0], a[1] - 1, a[2]); };
+  const day = function (s) { return Utilities.parseDate(String(s), ss.getSpreadsheetTimeZone(), "yyyy-MM-dd"); }; // midnight in the workbook, not here
   const ranges = []; // where the new rows ended up, to tell the user what to copy
   let marked = 0; // rows tagged with this fill's id, so it can be taken back
   // Only the newest fill of a tab can be taken back: older marks are cleared so they never reach Google's per-sheet metadata limit.
@@ -1914,6 +1924,17 @@ function wnFillSheet(ss, sh, q, me) {
   // The chips' options, read from the template row: Category, Priority, Status, Assignee...
   const tplDv = tpl ? sh.getRange(tpl, 1, 1, lastCol).getDataValidations()[0] : [], chipOpts = {}, unmatched = [];
   tplDv.forEach(function (dv, j) { if (j !== col.action) { const o = wnOptions(dv); if (o && o.length) chipOpts[j] = o; } });
+  // The template row's colours belong to ITS category, status and moved due date: a new row gets the ones the tab mostly uses for its own values.
+  const most = function (o) { return Object.keys(o || {}).sort(function (a, b) { return o[b] - o[a]; })[0]; };
+  const usual = {}, dueBg = {};
+  if (tpl) {
+    [col.category, col.priority, col.statu].forEach(function (j) {
+      if (j == null) return;
+      const g = sh.getRange(p.hr + 2, j + 1, lastRow - p.hr - 1, 1), fc = g.getFontColors(), fw = g.getFontWeights(), by = usual[j] = {};
+      fc.forEach(function (c, i) { const v = String(vals[p.hr + 1 + i][j] || "").trim(), k = c[0] + "|" + fw[i][0]; if (v) { by[v] = by[v] || {}; by[v][k] = (by[v][k] || 0) + 1; } });
+    });
+    if (col.duedate != null) for (let r = p.hr + 1; r < vals.length; r++) if (String(vals[r][col.task] || "").trim()) dueBg[bgs[r][col.duedate]] = (dueBg[bgs[r][col.duedate]] || 0) + 1;
+  }
   const sendRule = col.action != null ? wnActionRule(ss, false) : null, sentRule = col.action != null ? wnActionRule(ss, true) : null;
   const write = function (at1, op) { // at1 = first 1-based row of the block, rows already there and empty
     const out = [];
@@ -1935,6 +1956,12 @@ function wnFillSheet(ss, sh, q, me) {
     if (tpl) {
       const src = sh.getRange(tpl, 1, 1, lastCol), dst = sh.getRange(firstTask, 1, op.rows.length, lastCol);
       src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false); src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
+      Object.keys(usual).forEach(function (j) { op.rows.forEach(function (x, i) {
+        const v = String(out[(p.sep ? 1 : 0) + i][j] || "").trim(); if (!v) return;
+        const s = (most(usual[j][v]) || "#000000|normal").split("|");
+        sh.getRange(firstTask + i, Number(j) + 1).setFontColor(s[0]).setFontWeight(s[1]);
+      }); });
+      if (col.duedate != null) sh.getRange(firstTask, col.duedate + 1, op.rows.length, 1).setBackground(most(dueBg));
     }
     // As tall as the tab's other task rows, and enough for each assignee's line: a second name was hidden in a one-line row.
     op.rows.forEach(function (x, i) { try { const who = String(x.cells.assignee || "").split(",").length, r1 = firstTask + i; sh.setRowHeight(r1, Math.max(tpl ? sh.getRowHeight(tpl) : 21, 21 * who)); } catch (e) {} });
@@ -2051,7 +2078,11 @@ function wnUnfillHere(q) {
     const sh = bySheet[id].sh, v = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), Math.max(sh.getLastColumn(), 1)).getDisplayValues();
     let hr = -1; for (let i = 0; i < Math.min(v.length, 8) && hr < 0; i++) if (v[i].some(function (c) { return wnNorm(c) === "task"; })) hr = i;
     const idc = hr < 0 ? -1 : v[hr].findIndex(function (c) { return wnNorm(c) === "clickuptaskid"; }), tc = hr < 0 ? -1 : v[hr].findIndex(function (c) { return wnNorm(c) === "task"; });
-    bySheet[id].rows.sort(function (a, b) { return b - a; }).forEach(function (r) {
+    const dc = hr < 0 ? -1 : v[hr].findIndex(function (c) { return /^(daterange|date|week)$/.test(wnNorm(c)); }), cell = function (r, j) { return j < 0 ? "" : String((v[r - 1] || [])[j] || "").trim(); }, stay = {}, all = bySheet[id].rows;
+    // A week heading stays while one of its tasks does: on its own row it is kept, in a task's row it moves to the next one left.
+    all.forEach(function (r) { if (!cell(r, dc) || cell(r, idc)) return; for (let n = r + 1; n <= v.length && !cell(n, dc); n++) if (cell(n, tc) && (all.indexOf(n) < 0 || cell(n, idc))) { if (cell(r, tc)) sh.getRange(n, dc + 1).setValue(cell(r, dc)); else stay[r] = 1; break; } });
+    all.sort(function (a, b) { return b - a; }).forEach(function (r) {
+      if (stay[r]) return;
       const row = v[r - 1] || [];
       if (idc >= 0 && String(row[idc] || "").trim()) { kept.push(String(tc >= 0 ? row[tc] : "row " + r)); return; } // in ClickUp already: delete it there first
       sh.deleteRow(r); removed++;
@@ -2086,8 +2117,8 @@ function wnCellsHere(q) {
   if (hr < 0) return { ok: false, error: "the tab has no Task column header" };
   const col = {}, raw = {}; vals[hr].forEach(function (v, j) { const k = wnNorm(v); if (k && !(k in col)) { col[k] = j; raw[k] = String(v).trim().toLowerCase(); } });
   const cI = col.clickuptaskid; if (cI == null) return { ok: false, error: "the tab has no ClickUp Task ID column" };
-  const rowOf = {}; for (let r = hr + 1; r < vals.length; r++) { const v = String(vals[r][cI] || "").trim(); if (v && !(v in rowOf)) rowOf[v] = r + 1; }
-  const day = function (s) { const a = String(s).split("-").map(Number); return new Date(a[0], a[1] - 1, a[2]); };
+  const rowOf = {}; for (let r = hr + 1; r < vals.length; r++) { const v = wnId(vals[r][cI]); if (v && !(v in rowOf)) rowOf[v] = r + 1; }
+  const day = function (s) { return Utilities.parseDate(String(s), ss.getSpreadsheetTimeZone(), "yyyy-MM-dd"); }; // midnight in the workbook, not here
   const flat = function (s) { return String(s == null ? "" : s).replace(/\r\n?/g, "\n").trim(); }, changed = [];
   let dvs = null, chips = 0;
   let done = 0, labStyle = null; const missing = [], refused = [], rowEdits = [];
@@ -2458,6 +2489,7 @@ function nudge(q) {
   if (!u) return { ok: false, error: "Open the extension once more so the hub knows who you are, then try again." };
   const st = userState(u);
   if (st !== "ok") return { ok: false, error: st === "banned" ? "You can't send reminders (ask your admin)." : "You're muted for now." };
+  if (!isApproved(u)) return { ok: false, error: "Your admin hasn't approved this copy yet (Admin › Users › Approve)." };
   const to = String(q.toUser || "").replace(/[^0-9]/g, "").slice(0, 30);
   if (!to) return { ok: false, error: "No person picked." };
   if (to === String(u.cuUserId)) return { ok: false, reason: "self", error: "That's you." };
@@ -2474,7 +2506,7 @@ function nudge(q) {
 function nudgesWaiting(q) {
   const install = cleanInstall(q);
   const u = install ? findUser(install) : null;
-  if (!u || !u.cuUserId) return false;
+  if (!u || !u.cuUserId || !isApproved(u)) return false; // the ClickUp id is only what the copy says it is
   const t = now();
   return readAll("Nudges").some((n) => String(n.toUser) === String(u.cuUserId) && !n.deliveredAt && t - Number(n.at) < 7 * 86400000);
 }
@@ -2482,7 +2514,7 @@ function nudgesWaiting(q) {
 function nudges(q) {
   const install = cleanInstall(q);
   const u = install ? findUser(install) : null;
-  if (!u || !u.cuUserId) return { ok: true, nudges: [] };
+  if (!u || !u.cuUserId || !isApproved(u)) return { ok: true, nudges: [] };
   const t = now();
   const list = readAll("Nudges").filter((n) => String(n.toUser) === String(u.cuUserId) && !n.deliveredAt && t - Number(n.at) < 7 * 86400000);
   for (const n of list) { n.deliveredAt = t; writeRow("Nudges", n); }
@@ -2495,7 +2527,7 @@ function nudges(q) {
 function cnotePost(q) {
   const install = cleanInstall(q);
   const u = install ? findUser(install) : null;
-  if (!u || userState(u) !== "ok") return { ok: false, error: "not allowed" };
+  if (!gdataAllowed(u)) return { ok: false, error: "not allowed" };
   const list = js(String(q.notes || ""), []);
   if (!Array.isArray(list)) return { ok: false, error: "bad notes" };
   const rows = readAll("ClientNotes");
@@ -2521,7 +2553,7 @@ function cnotePost(q) {
 function cnotes(q) {
   const install = cleanInstall(q);
   const u = install ? findUser(install) : null;
-  if (!u || userState(u) !== "ok") return { ok: false, error: "not allowed" };
+  if (!gdataAllowed(u)) return { ok: false, error: "not allowed" };
   const t = now();
   const list = readAll("ClientNotes").filter((r) => t - (Number(r.at) || 0) < CNOTES_KEEP_MS || Number(r.untilMs || r.fromMs) > t)
     .sort((a, b) => Number(b.at) - Number(a.at)).slice(0, 60)
@@ -2570,7 +2602,7 @@ function repCfg() { return js(bigPropGet("REPORTS_CFG"), {}) || {}; }
 function repWho(meRow, owner) { return String((meRow && meRow.name) || (owner ? "admin" : "someone")).slice(0, 80); }
 function repLog(q, meRow, owner, e) {
   const sh = table("ReportLog");
-  sh.appendRow([Utilities.getUuid().slice(0, 8), now(), String(q.install || "").slice(0, 60), repWho(meRow, owner), e.what, e.tab || "", e.gid || "", e.client || "", e.column || "", e.row == null ? "" : e.row, e.col == null ? "" : e.col, String(e.before == null ? "" : e.before).slice(0, 2000), String(e.after == null ? "" : e.after).slice(0, 2000)]);
+  sh.appendRow([Utilities.getUuid().slice(0, 8), now(), String(q.install || "").slice(0, 60), repWho(meRow, owner), e.what, e.tab || "", e.gid || "", e.client || "", e.column || "", e.row == null ? "" : e.row, e.col == null ? "" : e.col, String(e.before == null ? "" : e.before).slice(0, 2000), String(e.after == null ? "" : e.after).slice(0, 2000)].map(cellText));
 }
 function repLogRead(n) {
   const sh = table("ReportLog"), last = sh.getLastRow();

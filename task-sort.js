@@ -287,7 +287,7 @@
   }
   function lists() {
     const out = new Set();
-    for (const r of document.querySelectorAll(".cu-task")) if (r.parentElement) out.add(r.parentElement);
+    for (const r of document.querySelectorAll(".cu-task:not(.hc-row)")) if (r.parentElement) out.add(r.parentElement); // not the cards of home-cards.js: they have their own order
     return [...out];
   }
   // Our own changes (header, moved rows) must not wake the observer again.

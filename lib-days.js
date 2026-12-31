@@ -57,6 +57,8 @@
     for (const [k, v] of Object.entries(festivals(company)).sort()) { const d = new Date(k + "T00:00:00").getTime(); if (v[3] && d >= d0 && d < d0 + 60 * 864e5 && [v[1], v[2]].some((n) => n && t.includes(String(n).toLowerCase()))) return d; }
     return 0;
   }
+  // The team's breaks (tea 9:30-10:00, lunch 12:00-1:00): nobody is asked for a timer then.
+  const onBreak = (ts) => { const d = new Date(ts), m = d.getHours() * 60 + d.getMinutes(); return (m >= 570 && m < 600) || (m >= 720 && m < 780); };
   const isCheckOut = (r) => !!r && !!r.repeat && r.repeat !== "none" && (r.id === "default-checkout" || /^check[\s-]?out\b/i.test(String(r.text || "").trim()));
   // When a reminder due at `at` really rings: the check-out one comes earlier on the futsal day. The reminder keeps
   // its own time (5:00 PM), so every other day stays as it is. s: settings { futsalDay 0-6 or "", futsalTime "16:45" }
@@ -75,7 +77,7 @@
     if (half === "pm") return Math.min(own, at("11:59"));
     return day !== "" && new Date(Number(ts)).getDay() === Number(day) ? Math.min(own, at(s && s.futsalTime, [16, 45])) : own;
   }
-  const api = { withSlack, namedDay, festivals, greetingOn, isCheckOut, ringAt, wrapUpAt };
+  const api = { withSlack, namedDay, festivals, greetingOn, isCheckOut, ringAt, wrapUpAt, onBreak };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.PcmDays = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -88,7 +90,7 @@
 // side-effect import (background); it only sets globalThis.PcmDailyUpdate.
 (function (g) {
   "use strict";
-  const EXTRA_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
+  const EXTRA_RE = /extra\s{0,3}\(?\s{0,3}s?\s{0,3}\)?\s{0,3}-?\s{0,3}tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
   const isExtra = (t) => !!t && (t.type === "extra" || EXTRA_RE.test(t.name || ""));
   // "🔥 Acme Plumbing SEO" -> "Acme Plumbing", "NORTH STAR ROOFING SEO" -> "North Star Roofing".
   function projectName(client) {

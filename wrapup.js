@@ -17,7 +17,9 @@ function fmt(ms) {
 const dayFloor = (ts) => new Date(ts).setHours(0, 0, 0, 0);
 function nextWorkday(from = Date.now()) {
   const d = new Date(dayFloor(from));
-  do d.setDate(d.getDate() + 1); while (d.getDay() === 0 || d.getDay() === 6);
+  const off = (x) => { try { return window.PcmCalendar.isPlanOff(x.getTime()); } catch (e) { return false; } }; // holidays, my leave
+  let n = 0;
+  do d.setDate(d.getDate() + 1); while (++n < 60 && (d.getDay() === 0 || d.getDay() === 6 || off(d)));
   return d.getTime();
 }
 function dayWord(ts) {
@@ -174,8 +176,13 @@ function render() {
 
 // The edited text is kept for today, so the scheduled send posts what you wrote.
 const todayKey = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+// Left open overnight: yesterday's list must not go out as today's.
+const openedOn = todayKey();
+const newDay = () => todayKey() !== openedOn && (location.reload(), true);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) newDay(); });
 let draftT = 0;
 $("standup").addEventListener("input", () => {
+  if (newDay()) return;
   standupEdited = true; $("rebuild").hidden = false;
   clearTimeout(draftT);
   draftT = setTimeout(() => { chrome.storage.local.set({ dailyUpdateDraft: { day: todayKey(), text: $("standup").value } }).catch(() => {}); }, 500);
@@ -225,6 +232,7 @@ async function initSend() {
   if (!g.slackSession) { b.disabled = true; b.title = "Connect Slack first: Options \u203A Clients \u203A Slack channels \u203A Connect"; $("sendMsg").textContent = "Connect Slack (Options \u203A Clients) to send it from here."; }
   else sentLine(g.dailyUpdateSent);
   b.onclick = async () => {
+    if (newDay()) return;
     const text = $("standup").value.trim();
     if (!text || /^Loading the tasks/m.test(text)) return;
     const prev = (await chrome.storage.local.get("dailyUpdateSent").catch(() => ({}))).dailyUpdateSent;
@@ -286,7 +294,7 @@ async function initReminder() {
   on.checked = s.clickupWrapUp !== false;
   at.value = s.clickupWrapUpTime || "16:49";
   at.disabled = !on.checked;
-  window.PcmCalendar.refresh().then(today).catch(() => {});
+  window.PcmCalendar.refresh().then(() => { render(); today(); }).catch(() => {});
   const save = async () => {
     at.disabled = !on.checked;
     try {
@@ -323,7 +331,7 @@ initReminder();
   loadDone(false);
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
-    if (ch.clickupState && ch.clickupState.newValue) { st = ch.clickupState.newValue; render(); }
+    if (ch.clickupState && ch.clickupState.newValue && !newDay()) { st = ch.clickupState.newValue; render(); }
     if (ch.theme) document.documentElement.dataset.theme = ch.theme.newValue === "dark" ? "dark" : "light";
   });
 })();

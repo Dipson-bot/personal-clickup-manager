@@ -70,6 +70,8 @@ function inside(dir, name) {
   return p;
 }
 
+// Anyone on the task can attach a file: one named like a coding tool's instructions isn't saved as such.
+const ORDERS = /^(claude(\.local)?|agents|gemini)\.md$/i;
 // Attachments only come from ClickUp's own file hosts.
 const ATTACH_HOST = /^https:\/\/([a-z0-9-]+\.)*(clickup\.com|clickup-attachments\.com|clickupusercontent\.com)\//i;
 const MAX_FILE = 30 * 1048576;
@@ -102,7 +104,8 @@ async function writeTask(root, links, m, fetchImpl, token) {
       if (!res.ok) { failed.push(a.name); continue; }
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length > MAX_FILE) { failed.push(a.name); continue; }
-      fs.writeFileSync(inside(tdir, a.name), buf); saved.push(a.name);
+      const name = safeName(a.name, 119);
+      fs.writeFileSync(inside(tdir, ORDERS.test(name) ? "_" + name : name), buf); saved.push(a.name);
     } catch (e) { failed.push(a && a.name); }
   }
   return { dir, taskDir: tdir, saved, failed, made };

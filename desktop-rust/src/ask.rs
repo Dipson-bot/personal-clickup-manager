@@ -3,7 +3,8 @@ use crate::{link, own, page::{self, Kind, Reply}, pc::{self, Take}, pet, plan, w
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::{atomic::{AtomicI64, Ordering}, LazyLock, Mutex}, time::Duration};
 
-enum What { Chat, Mic, Desc(Reply) }
+/// Json: an answer for a page's own question; the words are what it gets when none comes.
+enum What { Chat, Mic, Json(Reply, &'static str) }
 static OPEN: LazyLock<Mutex<HashMap<i64, What>>> = LazyLock::new(Default::default);
 static NEXT: AtomicI64 = AtomicI64::new(0);
 const NO_CHROME: &str = "The extension didn't pick that up. Is Chrome open with Personal ClickUp Manager in it? Try again in a moment.";
@@ -76,7 +77,8 @@ fn command(t: Take) -> i64 {
             Take::Count(act, at, s) => {
                 answer(id, &s);
                 std::thread::sleep(Duration::from_millis((at - win::now()).max(0) as u64));
-                if pc::due(act, at) { let (ok, s) = pc::exec(&pc::Cmd { act, arg: String::new() }); if !ok { pet::say(&s); } }
+                let late = win::now() - at > 30_000; // the computer slept through the countdown
+                if !pc::due(act, at) {} else if late { pet::say("The computer slept meanwhile, so I called that off."); } else { let (ok, s) = pc::exec(&pc::Cmd { act, arg: String::new() }); if !ok { pet::say(&s); } }
             }
         }
     });
@@ -89,8 +91,14 @@ pub fn listen() -> Option<i64> {
     later(40, move || { link::unask(id); heard(id, "", "timeout"); });
     Some(id)
 }
+/// The chat's My cards, worked out by the extension.
+pub fn cards(to: Reply) {
+    if link::away() { return to.send(json!({ "ok": false, "error": "My cards come from the extension. Open the browser with Personal ClickUp Manager in it." })); }
+    let id = put(What::Json(to, "My cards need Personal ClickUp Manager 5.0.6 or newer in the browser."), json!({ "q": "\u{1}cards", "past": "", "files": [] }));
+    later(25, move || { link::unask(id); answer(id, &json!({ "ok": false, "error": NO_CHROME }).to_string()); });
+}
 pub fn describe(text: &str, to: Reply) {
-    let id = put(What::Desc(to), json!({ "q": "\u{1}clientdesc", "past": "", "files": [{ "kind": "text", "name": "Description", "text": text.chars().take(20_000).collect::<String>() }] }));
+    let id = put(What::Json(to, "The AI couldn't write it just now."), json!({ "q": "\u{1}clientdesc", "past": "", "files": [{ "kind": "text", "name": "Description", "text": text.chars().take(20_000).collect::<String>() }] }));
     later(90, move || { link::unask(id); answer(id, &json!({ "ok": false, "error": NO_CHROME }).to_string()); });
 }
 
@@ -98,7 +106,7 @@ pub fn answer(id: i64, text: &str) {
     let Some(what) = OPEN.lock().unwrap().remove(&id) else { return };
     match what {
         What::Mic => {}
-        What::Desc(to) => to.send(serde_json::from_str(text).ok().filter(Value::is_object).unwrap_or(json!({ "ok": false, "error": "The AI couldn't write it just now." }))),
+        What::Json(to, none) => to.send(serde_json::from_str(text).ok().filter(Value::is_object).unwrap_or(json!({ "ok": false, "error": none }))),
         What::Chat => {
             let text: String = text.chars().take(2000).collect();
             if !page::chat_open() { pet::say(&text); } // closed meanwhile: he says it himself (and the chat keeps it)

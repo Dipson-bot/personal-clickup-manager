@@ -785,7 +785,7 @@ function startLink() {
         // The timer this app sees running (so the extension shows it at once, even when it was started here or in ClickUp).
         knock: !m.auto && extCmds.length > 0, // a change waits here for its next full knock
         cmds: m.auto ? extCmds.splice(0, 20) : [], // only to the main extension (it reports what is marked)
-        petCmds: /^[a-p]{32}$/.test(String(m.ext || "")) ? petCmds.splice(0, 10) : [], turnHave: m.pet && m.pet.other ? ((m.pet.turn || {}).keys || []) : [...turnCache.keys()], big: true,
+        petCmds: /^[a-p]{32}$/.test(String(m.ext || "")) && !Array.isArray(m.chatAnswers) && !m.token ? petCmds.splice(0, 10) : [], turnHave: m.pet && m.pet.other ? ((m.pet.turn || {}).keys || []) : [...turnCache.keys()], big: true,
         chat: petChatOpen || petAsks.length > 0, asks: mainExt && m.chatPoll ? petAsks.splice(0, 3).map((a) => { if (petOpenAsks.has(a.id)) petOpenAsks.set(a.id, "taken"); return a; }) : [], // Ranky's chat questions, answered by the extension // Ranky's look / show-hide picked here
         timer: state && state.running && state.running.taskId ? { taskId: String(state.running.taskId), taskName: String(state.running.taskName || "").slice(0, 200), startMs: Number(state.running.startMs) || 0 } : null, user: (cu && cu.username) || "", shown: isMac ? !settings.hiddenByExt : !!(win && !win.isDestroyed() && win.isVisible()), platform: process.platform, folders: true, folderFiles: true, extUpdate: true }));
     });
@@ -1121,6 +1121,7 @@ function petShow(from) {
 // (resizing a see-through window flickers on Windows, macOS and Linux alike). The questions go to the extension
 // (it holds a waiting request while the chat is open) and are answered there with Chrome's built-in AI.
 const CHAT = [360, 560], CHAT_FADE = 170;
+let chatCards; // the tab picked in the bigger view: true = My cards, false = Chat
 let chatWin = null, chatReady = false, chatHideT = 0, chatBlurAt = 0, chatOpT = 0;
 let petChatOpen = false, petAsks = [], petAskId = 0, petChatWait = null;
 function petChatWake() { if (petChatWait) { const w = petChatWait; petChatWait = null; w(); } }
@@ -1154,7 +1155,7 @@ function chatShow() {
   if (!chatWin || chatWin.isDestroyed() || !chatReady || !petWin || petWin.isDestroyed()) return;
   clearTimeout(chatHideT);
   const below = chatPlace();
-  chatWin.webContents.send("chat-show", { open: true, below }); // the panel starts see-through and fades in
+  chatWin.webContents.send("chat-show", { open: true, below, cards: chatCards }); chatCards = undefined; // the panel starts see-through and fades in
   // Windows / macOS show a hidden window's last frame first (the old chat: it looked like it opened twice), so the
   // window stays see-through until the page says its new frame is drawn (chat-painted). Linux: hidden only after the
   // fade-out was drawn, so its last frame is already empty.
@@ -1208,9 +1209,9 @@ function rankyPanelBounds() {
 }
 function rankyTab(tab) {
   if (!win || win.isDestroyed()) return;
-  if (tab === "chat") {
+  if (tab === "chat" || tab === "cards") {
     if (rankyPanel) { rankyPanel = false; send("rankypanel", ""); } // the app closes its view; the window hides again
-    if (!petChatOpen && petWin && !petWin.isDestroyed()) { petChatOpen = true; petHoldWake(); chatMake(); chatShow(); }
+    if (!petChatOpen && petWin && !petWin.isDestroyed()) { petChatOpen = true; chatCards = tab === "cards"; petHoldWake(); chatMake(); chatShow(); }
     return;
   }
   if (tab === "close") { if (rankyPanel) { rankyPanel = false; send("rankypanel", ""); } return; }
@@ -1320,19 +1321,25 @@ ipcMain.handle("pet-run", () => {
     dueDateMs: (t && t.dueDateMs) || 0, startDateMs: (t && t.startDateMs) || 0, status: (t && t.status) || "", autoMode: (state && state.autoMode) || "",
     baseMs: t ? (t.totalClosedMs != null ? t.totalClosedMs : t.closedMs) + (Number(t.othersMs) || 0) + (Number(t.subtasksMs) || 0) : 0 };
 });
-ipcMain.handle("pet-open", (e, url) => { if (/^https:\/\/app\.clickup\.com\//.test(String(url))) shell.openExternal(String(url)); });
+ipcMain.handle("pet-open", (e, url) => { if (/^https:\/\/(app\.clickup\.com|meet\.google\.com|teams\.microsoft\.com|([\w-]+\.)*zoom\.us)\//.test(String(url))) shell.openExternal(String(url)); });
 // The answer goes to the chat; if the chat was closed meanwhile, Ranky says it in its bubble.
 // ✨ Client Description: the extension's AI writes it (the same way the chat's questions go there).
 const cdWaits = new Map();
-function clientDescAsk(desc) {
+// Asks the extension something it answers with JSON, not with words for the chat.
+function extAsk(q, files, ms) {
   const id = ++petAskId;
-  petAsks.push({ id, q: "\u0001clientdesc", past: "", files: [{ kind: "text", name: "Description", text: String(desc || "").slice(0, 20000) }], at: Date.now() });
+  petAsks.push({ id, q, past: "", files, at: Date.now() });
   petChatWake(); petHoldWake();
   return new Promise((ok) => {
-    const t = setTimeout(() => { cdWaits.delete(id); petAsks = petAsks.filter((a) => a.id !== id); ok({ ok: false, error: petExt ? "The extension didn't answer. Is Chrome open? Try again." : "I can't reach the extension. Open Chrome with Personal ClickUp Manager in it." }); }, 90000);
-    cdWaits.set(id, (text) => { clearTimeout(t); let r = {}; try { r = JSON.parse(text); } catch (e) {} ok(r && r.ok && r.cd ? { ok: true, cd: String(r.cd) } : { ok: false, error: (r && r.error) || "The AI couldn't write it just now." }); });
+    const t = setTimeout(() => { cdWaits.delete(id); petAsks = petAsks.filter((a) => a.id !== id); ok({ ok: false, error: petExt ? "The extension didn't answer. Is Chrome open? Try again." : "I can't reach the extension. Open Chrome with Personal ClickUp Manager in it." }); }, ms);
+    cdWaits.set(id, (text) => { clearTimeout(t); let r = null; try { r = JSON.parse(text); } catch (e) {} ok(r && typeof r === "object" ? r : { ok: false }); });
   });
 }
+async function clientDescAsk(desc) {
+  const r = await extAsk("\u0001clientdesc", [{ kind: "text", name: "Description", text: String(desc || "").slice(0, 20000) }], 90000);
+  return r.ok && r.cd ? { ok: true, cd: String(r.cd) } : { ok: false, error: r.error || "The AI couldn't write it just now." };
+}
+ipcMain.handle("pet-cards", async () => { const r = await extAsk("\u0001cards", [], 25000); return r.ok || r.error ? r : { ok: false, error: "My cards need Personal ClickUp Manager 5.0.6 or newer in the browser." }; });
 async function clientDescFill(desc) {
   const r = await clientDescAsk(desc);
   return r.ok ? { ok: true, cd: r.cd, text: globalThis.PcmDescFmt.apply(String(desc || ""), { "Client Description": r.cd }, 1) } : r;
@@ -1613,7 +1620,7 @@ function pcTake(id, q) {
       pcPending = null;
       if (!pc.COUNTDOWN[act]) { pcDo(id, { act }); return true; }
       const at = Date.now() + 15000;
-      pcCount = { act, at, t: setTimeout(() => { const c = pcCount; pcCount = null; if (c) pcDo(0, { act: c.act }); }, 15000) };
+      pcCount = { act, at, t: setTimeout(() => { const c = pcCount; pcCount = null; if (!c) return; if (Date.now() - c.at > 30000) return petVoice("setup", "The computer slept meanwhile, so I called that off."); pcDo(0, { act: c.act }); }, 15000) };
       pcSay(id, "Okay, I'll " + pc.WHAT[act] + " in 15 seconds. Say stop or no to cancel.");
       return true;
     }
@@ -2037,12 +2044,14 @@ function dlgParent() {
   if (f && !f.isDestroyed()) return process.platform === "darwin" && (f === chatWin || f === petWin) ? undefined : f;
   return win && !win.isDestroyed() && win.isVisible() ? win : undefined;
 }
+// Stopped or switched away from: back to "to do", unless it was finished or given another status meanwhile.
+async function backToDo(id) { const t = await cu.task(id, true).catch(() => null); if (t && String(t.status || "").toLowerCase() === "in progress") await cu.setStatus(id, "to do").catch(() => {}); }
 async function doAction(a) {
   try {
     const run = state && state.running;
     if (a.type === "stop" && run) {
       await cu.stopTimer();
-      await cu.setStatus(run.taskId, "to do").catch(() => {});
+      await backToDo(run.taskId);
       lastStopped = state.task && state.task.isExtra ? lastStopped : { id: run.taskId, name: run.taskName };
       petCmdPush({ type: "timerChanged" }); // the extension's waiting check answers now, so its pages update in a second
     } else if (a.type === "cheat") {
@@ -2078,6 +2087,10 @@ async function doAction(a) {
     } else if (a.type === "start" || a.type === "extra" || a.type === "resume") {
       const target = a.type === "extra" ? state.extra && state.extra.id : a.type === "resume" ? state.last && state.last.id : a.taskId;
       if (!target) throw new Error(a.type === "extra" ? "No Extra Task found for you." : "Nothing to start.");
+      if (a.type === "resume") {
+        const tk = await cu.task(target, true).catch(() => null);
+        if (tk && /^(complete|completed|closed|done)$/i.test(tk.status || "")) { resumeTask = lastStopped = null; throw new Error("That task is complete already, so it wasn't started again."); }
+      }
       // A live client notice for its client: ask first.
       if (a.type !== "extra" && extNotices.length) {
         const tk = await cu.task(target).catch(() => null);
@@ -2092,11 +2105,12 @@ async function doAction(a) {
       }
       if (run) {
         await cu.stopTimer().catch(() => {});
-        if (run.taskId !== target) await cu.setStatus(run.taskId, "to do").catch(() => {});
+        if (run.taskId !== target) await backToDo(run.taskId);
         if (a.type === "extra" && run.taskId !== target) resumeTask = { id: run.taskId, name: run.taskName };
       }
+      try { await cu.startTimer(target, a.note || ""); }
+      catch (e) { if (run && a.type !== "extra" && !(state.task && state.task.isExtra) && run.taskId !== target) { resumeTask = null; lastStopped = { id: run.taskId, name: run.taskName }; } throw e; } // Resume goes back to what ran
       await cu.setStatus(target, "in progress").catch(() => {});
-      await cu.startTimer(target, a.note || "");
       if (a.type === "resume") resumeTask = null;
       petCmdPush({ type: "timerChanged" });
     } else if (a.type === "comment") {
@@ -2112,9 +2126,10 @@ async function doAction(a) {
       fields.description = globalThis.PcmDescFmt.apply(String(fields.description || ""), {}, 2);
       const t = await cu.createTask(String(a.listId || ""), fields);
       if (a.start) {
-        if (run) { await cu.stopTimer().catch(() => {}); await cu.setStatus(run.taskId, "to do").catch(() => {}); }
-        await cu.setStatus(t.id, "in progress").catch(() => {});
-        await cu.startTimer(t.id, "");
+        if (run) { await cu.stopTimer().catch(() => {}); await backToDo(run.taskId); }
+        let late = null;
+        try { await cu.startTimer(t.id, ""); await cu.setStatus(t.id, "in progress").catch(() => {}); } catch (e) { late = e; } // the task is made: an error here made people press Create twice
+        if (late) setTimeout(() => dialog.showMessageBox(dlgParent(), { type: "warning", buttons: ["OK"], noLink: true, title: "ClickUp Tracker", message: "The task was made, but its timer didn't start", detail: String(late.message || late) }), 0);
         petCmdPush({ type: "timerChanged" });
       }
       await refreshNow();

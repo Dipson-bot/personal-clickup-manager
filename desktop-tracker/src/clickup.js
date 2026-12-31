@@ -6,7 +6,7 @@
 
 const API = "https://api.clickup.com/api/v2";
 const DONE_RE = /^(closed|done|complete|completed|resolved|shipped|approved)$/i;
-const EXTRA_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
+const EXTRA_RE = /extra\s{0,3}\(?\s{0,3}s?\s{0,3}\)?\s{0,3}-?\s{0,3}tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
 const PRIO = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 class ClickUp {
@@ -147,12 +147,13 @@ class ClickUp {
 
   // The recurring "Extra Task(s)" assigned to me (looked up once an hour).
   async extraTask() {
+    const d0 = new Date().setHours(0, 0, 0, 0), rank = (t) => { const d = Number(t.due_date) || 0; return d >= d0 ? d : d ? 9e15 - d : 8e15; }; // this week's, not last week's still open one
     if (this.extra && Date.now() - this.extra.at < 3600000) return this.extra;
     let found = null;
     for (let page = 0; page < 3 && !found; page++) {
       const j = await this.req("/team/" + this.teamId + "/task?page=" + page + "&subtasks=true&include_closed=false&assignees[]=" + this.userId);
       const tasks = (j && j.tasks) || [];
-      const hit = tasks.filter((t) => EXTRA_RE.test(t.name || "")).sort((a, b) => (Number(a.due_date) || 9e15) - (Number(b.due_date) || 9e15))[0];
+      const hit = tasks.filter((t) => EXTRA_RE.test(t.name || "")).sort((a, b) => rank(a) - rank(b))[0];
       if (hit) found = { id: String(hit.id), name: hit.name };
       if (tasks.length < 100) break;
     }

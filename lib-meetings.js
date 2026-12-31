@@ -18,13 +18,12 @@
   const dow = (s) => DAYS.findIndex((d) => d.startsWith(String(s || "").toLowerCase().slice(0, 3)));
   const clean = (t) => String(t || "").replace(/<[^>|]*\|([^>]*)>/g, "$1").replace(/<[^>]*>/g, "").replace(/[*_]/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
   const hhmm = (s) => { const m = /^(\d{1,2})[:.](\d{2})$/.exec(String(s).trim()); return m && +m[1] < 24 && +m[2] < 60 ? String(+m[1]).padStart(2, "0") + ":" + m[2] : ""; };
-  // "17 Dec" -> the next 17 Dec on/after a month before `ref` (a schedule talks about now and later).
+  // "17 Dec" -> the 17 Dec nearest to `ref` (a schedule saved in January still says "from 17 Dec").
   function dayMonth(s, ref) {
     const m = /(\d{1,2})\s+([A-Za-z]{3})/.exec(s || ""); if (!m) return null;
     const mo = MONTHS.indexOf(m[2].toLowerCase()); if (mo < 0) return null;
-    const r = new Date(ref); let d = new Date(r.getFullYear(), mo, +m[1]);
-    if (d.getTime() < ref - 31 * DAY) d = new Date(r.getFullYear() + 1, mo, +m[1]);
-    return d.getTime();
+    const y = new Date(ref).getFullYear(), at = (v) => new Date(v, mo, +m[1]).getTime();
+    return [y - 1, y, y + 1].map(at).sort((a, b) => Math.abs(a - ref) - Math.abs(b - ref))[0];
   }
   const NTH = { "1st": 1, first: 1, "2nd": 2, second: 2, "3rd": 3, third: 3, "4th": 4, fourth: 4, last: -1 };
 

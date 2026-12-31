@@ -26,7 +26,7 @@
     when("keep", (k) => { if (!k || chat.length) return; chat.push(...(k.lines || [])); document.getElementById("chi").value = k.typed || ""; });
     window.ranky = {
       get: () => call("pet"), on: (cb) => when("pet", cb), chat: (o) => call("chat", o === "toggle" ? "toggle" : !!o), onChat: (cb) => when("show", cb),
-      ask: (q, past, files) => call("ask", String(q), String(past || ""), files || []), onAnswer: (cb) => when("answer", cb), run: () => call("run"),
+      ask: (q, past, files) => call("ask", String(q), String(past || ""), files || []), onAnswer: (cb) => when("answer", cb), run: () => call("run"), cards: () => call("cards"),
       open: (u) => call("open", String(u)), onNotice: (cb) => when("notice", cb), listen: () => call("listen"), onHeard: (cb) => when("heard", cb),
       setVoice: (v) => call("voice", !!v), picking: () => call("picking"), tab: (t) => call("tab", String(t)), do: (a) => call("do", a), trkMenu: () => call("menu"),
     };

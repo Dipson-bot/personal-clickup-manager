@@ -121,7 +121,8 @@ fn asked(kind: Kind, to: Reply, ch: &str, a: &Value) {
         (Kind::Chat, "chat") => { hide(Kind::Chat); Value::Null }
         (Kind::Chat, "ask") => json!(ask::chat(&s(0), &s(1), &a[2])),
         (Kind::Chat, "run") => run_card(),
-        (Kind::Chat, "open") => { win::open_task(&s(0)); Value::Null }
+        (Kind::Chat, "cards") => return ask::cards(to),
+        (Kind::Chat, "open") => { if meeting(&s(0)) { win::open_web(&s(0)) } else { win::open_task(&s(0)) } Value::Null }
         (Kind::Chat, "listen") => ask::listen().map_or(json!({ "ok": false }), |id| json!({ "ok": true, "id": id })),
         (Kind::Chat, "voice") => { pet::switch("voice", a[0] == true); Value::Null }
         (Kind::Chat, "picking") => { PICKING.set(true); Value::Null }
@@ -174,10 +175,19 @@ fn act(a: Value, to: Reply) {
 }
 
 // ---------- opening and closing ----------
-/// Chat, Task and New task: one at a time.
+/// A link to join a meeting (My cards).
+fn meeting(url: &str) -> bool {
+    let host = url.strip_prefix("https://").and_then(|u| u.split('/').next()).unwrap_or("");
+    host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') && (matches!(host, "meet.google.com" | "teams.microsoft.com" | "zoom.us") || host.ends_with(".zoom.us"))
+}
+/// Chat, My cards, Task and New task: one at a time.
 pub fn tab(t: &str) {
     match t {
-        "chat" => { hide(Kind::Big); if !chat_open() { open_chat(); } }
+        "chat" | "cards" => {
+            hide(Kind::Big);
+            if !chat_open() { open_chat(); }
+            tell(Kind::Chat, "show", json!({ "open": true, "cards": t == "cards" }));
+        }
         "task" | "new" => {
             hide(Kind::Chat);
             show(Kind::Big);
@@ -274,3 +284,12 @@ fn show(kind: Kind) { if with(kind, |p| p.shown) { focus(kind) } else { web::sho
 
 /// Quit: nothing of it stays behind.
 pub fn stop() { for k in [Kind::Chat, Kind::Big] { drop_page(k); } }
+
+#[cfg(test)]
+mod test {
+    #[test]
+    fn only_meeting_links() {
+        for u in ["https://meet.google.com/abc-defg-hij", "https://teams.microsoft.com/l/x", "https://us02web.zoom.us/j/1", "https://zoom.us/j/1"] { assert!(super::meeting(u), "{u}"); }
+        for u in ["http://meet.google.com/a", "https://meet.google.com@evil.com/", "https://evil.com\\.zoom.us/", "https://evilzoom.us/", "https://meet.google.com.evil.com/", "https://evil.com/?https://zoom.us/", "file:///c:/x", ""] { assert!(!super::meeting(u), "{u}"); }
+    }
+}

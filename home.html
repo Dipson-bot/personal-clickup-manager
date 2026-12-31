@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Home</title>
+<style>
+  [hidden] { display: none !important; }
+  :root {
+    --indigo: #4f46e5; --indigo-dark: #4338ca; --green: #16a34a; --red: #dc2626; --amber: #d97706; --blue: #3b82f6;
+    --bg: #f1ece4; --card: #faf7f2; --text: #2e2a26; --muted: #7b7064; --border: #e0d7ca; --bg2: #ece5da; --field: #fffdf9;
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    --indigo: #818cf8; --green: #22c55e; --red: #f87171; --amber: #fbbf24; --blue: #60a5fa; --bg: #0f1115; --card: #181b21; --text: #e8eaed; --muted: #9aa3b2; --border: #2b3038; --bg2: #22262e; --field: #12151a;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(120, 130, 145, .45) transparent; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif; font-size: 14px; }
+  .home { max-width: 1760px; margin: 0 auto; padding: 32px clamp(14px, 3vw, 44px) 48px; }
+  .home-top { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; margin-bottom: 24px; }
+  .home-day h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; }
+  .home-day p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+  .home-find { flex: 1 1 320px; max-width: 760px; margin: 0 auto; }
+  .home-find input { width: 100%; font: inherit; font-size: 15px; padding: 11px 18px; border: 1px solid var(--border); border-radius: 99px; background: var(--field); color: var(--text); }
+  .home-find input:focus-visible { outline: 2px solid var(--indigo); outline-offset: 1px; }
+  .hdr-tools { display: flex; align-items: center; gap: 8px; }
+  .hdr-tools button { font: inherit; font-size: 13px; padding: 7px 13px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); color: var(--text); cursor: pointer; }
+  .hdr-tools button[aria-pressed="true"] { border-color: var(--indigo); background: color-mix(in srgb, var(--indigo) 12%, var(--card)); }
+</style>
+<link rel="stylesheet" href="theme-studio.css">
+<script src="ui-theme.js"></script>
+</head>
+<body>
+<div class="home">
+  <header class="home-top">
+    <div class="home-day"><h1 id="homeDate"></h1><p id="homeAt" role="status"></p></div>
+    <form class="home-find" id="homeFind" role="search"><input type="text" id="homeQ" placeholder="Search the web or type an address" aria-label="Search the web or type an address" autocomplete="off" spellcheck="false" autofocus></form>
+    <div class="hdr-tools">
+      <button type="button" id="homeSearch" title="Search tasks, settings and how-tos (Ctrl K)">Search tasks</button>
+      <button type="button" id="homeRefresh">Refresh</button>
+      <button type="button" id="homeEdit" aria-pressed="false" title="Choose the cards, their order and the task statuses">Customise</button>
+      <button type="button" id="themeToggle">Theme</button>
+    </div>
+  </header>
+  <main id="homeCards"></main>
+</div>
+<script src="fx.js"></script>
+<script src="lib-descfmt.js"></script>
+<script src="wn-sync.js"></script>
+<script src="lib-teamdocs.js"></script>
+<script src="lib-ai.js"></script>
+<script src="task-panel.js"></script>
+<script src="add-time.js"></script>
+<script src="lib-taskfiles.js"></script>
+<script src="md-notes.js"></script>
+<script src="mention.js"></script>
+<script src="long-list.js"></script>
+<script src="undo.js"></script>
+<script src="pcm-search.js"></script>
+<script src="lib-meetings.js"></script>
+<script src="lib-days.js"></script>
+<script src="calendar.js"></script>
+<script src="esc-back.js"></script>
+<script src="file-find.js"></script>
+<script src="viewer.js"></script>
+<script src="paused-clients.js"></script>
+<script src="home-cards.js"></script>
+<script src="home.js"></script>
+<script src="header-ui.js"></script>
+</body>
+</html>

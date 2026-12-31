@@ -112,7 +112,7 @@
     for (let r = hr + 1; r < v.length; r++) {
       if (cD != null && String((v[r] || [])[cD] || "").trim()) week = String(v[r][cD]).trim();
       const task = cell(r, "task"); if (!task) continue;
-      rows.push({ n: r + 1, week, id: cI != null ? cell(r, "clickuptaskid") : "", task, get: (k) => cell(r, k) });
+      rows.push({ n: r + 1, week, id: cI != null ? cell(r, "clickuptaskid").split(/[\s(]/)[0] : "", task, get: (k) => cell(r, k) });
     }
     return { ok: true, hr, head, col, hasId: cI != null, rows };
   }
@@ -414,7 +414,7 @@
   // A sheet's own column letter: 0 = A, 26 = AA.
   const colLetter = (i) => (i >= 26 ? colLetter(Math.floor(i / 26) - 1) : "") + String.fromCharCode(65 + (i % 26));
   // The Monday of the week a row belongs to: its week heading, or its own dates.
-  function rowWeek(r, now) { const day = weekStartOf(r.week, now) || parseDay(r.get("startdate")) || parseDay(r.get("duedate")); return day ? ymd(monday(new Date(day + "T12:00:00"))) : ""; }
+  function rowWeek(r, now) { const own = parseDay(r.get("startdate")) || parseDay(r.get("duedate")), day = weekStartOf(r.week, own ? new Date(own + "T12:00:00").getTime() : now) || own; return day ? ymd(monday(new Date(day + "T12:00:00"))) : ""; }
   // The rows of one week, in the sheet's order; mine = with my name.
   const rowsOfWeek = (tab, start, me, now) => (tab && tab.ok ? tab.rows : []).filter((r) => rowWeek(r, now) === start).map((r) => ({ ...r, mine: isMine(r.get("assignee"), me) }));
   function planTab(tab, me, now, cat) {

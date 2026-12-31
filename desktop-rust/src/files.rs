@@ -16,6 +16,7 @@ re!(BAD, r#"[\\/:*?"<>|\x00-\x1f]+"#);
 re!(RESERVED, r"(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])$");
 re!(SKIP_DIRS, r"(?i)^(tasks|node_modules|vendor|dist|build|\..*)$");
 re!(SKIP_SYNC, r"(?i)^(\..*|~\$.*|desktop\.ini|thumbs\.db|icon\r|~.*\.tmp|.*\.pcm-sync-tmp)$");
+re!(ORDERS, r"(?i)^(claude(\.local)?|agents|gemini)\.md$");
 re!(ATTACH_HOST, r"(?i)^https://([a-z0-9-]+\.)*(clickup\.com|clickup-attachments\.com|clickupusercontent\.com)/");
 re!(FROM_SLACK, r"(?i)\(latest from Slack\)\.txt$");
 
@@ -160,7 +161,10 @@ fn write_task(m: &Value) -> Res<Value> {
             let url = a["url"].as_str().filter(|u| ATTACH_HOST.is_match(u))?;
             let good = |r: Option<(u32, Vec<u8>)>| r.filter(|r| (200..300).contains(&r.0)).map(|r| r.1);
             let b = good(clickup::download(url, None, MAX_FILE)).or_else(|| good(clickup::download(url, Some(&win::token()?), MAX_FILE)))?;
-            fs::write(inside(&tdir, &txt(&a["name"])), b).ok()
+            // anyone on the task can attach a file: one named like a coding tool's instructions isn't saved as such
+            let name = safe_name(&txt(&a["name"]), 119);
+            let name = if ORDERS.is_match(&name) { format!("_{name}") } else { name };
+            fs::write(inside(&tdir, &name), b).ok()
         };
         if put().is_some() { &mut saved } else { &mut failed }.push(a["name"].clone());
     }

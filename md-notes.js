@@ -97,7 +97,8 @@
 
   // ---------- Markdown -> safe HTML ----------
   // A bare address; "(...)" inside it belongs to it, a closing ")" around it doesn't.
-  const URL_RX = /(^|[\s(])(https?:\/\/(?:[^\s<>"'()]|\([^\s<>"'()]*\))*(?:[^\s<>"'().,;:!?]|\([^\s<>"'()]*\)))/g;
+  // The text is escaped already: a quote after it (&quot;) isn't part of it either.
+  const URL_RX = /(^|[\s(])(https?:\/\/(?:(?!&(?:quot|#39|lt|gt);)[^\s<>"'()]|\([^\s<>"'()]*\))*(?:(?!&(?:quot|#39|lt|gt);)[^\s<>"'().,;:!?]|\([^\s<>"'()]*\)))/g;
   function inl(s) {
     // Code spans first, held aside so nothing inside them is formatted.
     const codes = [];

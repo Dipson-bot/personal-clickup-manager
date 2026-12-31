@@ -602,9 +602,9 @@
       const btns = [...dlg.querySelectorAll(".bar button")]; btns.forEach((b) => { b.disabled = true; });
       errEl.textContent = "Saving to What's Next…";
       const r = await wnPush(v, "").catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-      if (!r.ok) { errEl.textContent = "Not added to What's Next: " + r.error + ". It's kept as a draft."; btns.forEach((b) => { b.disabled = false; }); return; }
+      if (!r.ok || !r.added) { errEl.textContent = r.ok ? "“" + v.name + "” is already in " + r.where + ", so nothing was added. Change the name to add it. It's kept as a draft." : "Not added to What's Next: " + r.error + ". It's kept as a draft."; btns.forEach((b) => { b.disabled = false; }); return; }
       await remove(v.id); closeEditor();
-      flash = { name: v.name, url: r.url || "", at: Date.now(), msg: r.added ? "“" + v.name + "” is in " + r.where + (r.rows && r.rows.length ? ", row " + r.rows.join(", ") : "") + " (not in ClickUp yet) ✓ " : "“" + v.name + "” was already in " + r.where + " - nothing added. " };
+      flash = { name: v.name, url: r.url || "", at: Date.now(), msg: "“" + v.name + "” is in " + r.where + (r.rows && r.rows.length ? ", row " + r.rows.join(", ") : "") + " (not in ClickUp yet) ✓ " };
       paint(); setTimeout(paint, 20500);
     };
     dlg.querySelector("[data-apply]").onclick = async () => {

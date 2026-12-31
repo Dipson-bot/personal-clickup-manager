@@ -116,6 +116,8 @@ pub struct Mine { pub id: String, pub name: String, pub client: String, pub due:
 
 pub struct ClickUp {
     token: String,
+    /// The background read: a busy ClickUp isn't waited for (Stop would wait behind it), the next minute asks again.
+    pub quick: bool,
     pub team: String,
     pub me: String,
     pub user: String,
@@ -124,14 +126,14 @@ pub struct ClickUp {
     extra: (i64, Option<(String, String)>),
 }
 impl ClickUp {
-    pub fn new(token: &str) -> Self { ClickUp { token: token.trim().into(), team: String::new(), me: String::new(), user: String::new(), tasks: HashMap::new(), totals: HashMap::new(), extra: (0, None) } }
+    pub fn new(token: &str) -> Self { ClickUp { token: token.trim().into(), quick: false, team: String::new(), me: String::new(), user: String::new(), tasks: HashMap::new(), totals: HashMap::new(), extra: (0, None) } }
     /// The same sign-in for a second thread, so a slow read never holds up Stop.
     pub fn twin(&self) -> Self { ClickUp { team: self.team.clone(), me: self.me.clone(), user: self.user.clone(), ..Self::new(&self.token) } }
     fn req(&self, method: &str, path: &str, body: Option<Value>) -> Res<Value> { self.send(method, path, "application/json", body.map(|b| b.to_string()).unwrap_or_default().as_bytes()) }
     fn send(&self, method: &str, path: &str, kind: &str, b: &[u8]) -> Res<Value> {
         for _ in 0..3 {
             let Some((status, t, wait)) = http(method, path, &self.token, kind, b) else { return fail(0, "ClickUp can't be reached. Is the internet on?") };
-            if status == 429 { std::thread::sleep(Duration::from_secs(if wait == 0 { 15 } else { wait.min(60) })); continue; }
+            if status == 429 { if self.quick { break; } std::thread::sleep(Duration::from_secs(if wait == 0 { 15 } else { wait.min(60) })); continue; }
             let j: Value = serde_json::from_str(&t).unwrap_or(Value::Null);
             if (200..300).contains(&status) { return Ok(j); }
             let said = text(&j["err"]);
@@ -213,14 +215,14 @@ impl ClickUp {
         v.sort_by_key(|t| if t.due > 0 { t.due } else { i64::MAX });
         Ok(v)
     }
-    /// My recurring Extra Task (looked up once an hour).
+    /// My recurring Extra Task (looked up once an hour): this week's, not last week's still open one.
     pub fn extra(&mut self) -> Res<Option<(String, String)>> {
         if self.extra.0 > 0 && win::now() - self.extra.0 < 3_600_000 { return Ok(self.extra.1.clone()); }
-        let mut hit = None;
+        let (mut hit, d0) = (None, win::day(win::now(), 0, 0));
         for page in 0..3 {
             let j = self.req("GET", &self.team_path(&format!("/task?page={page}&subtasks=true&include_closed=false&assignees[]={}", self.me)), None)?;
             let t = list(&j["tasks"]);
-            hit = t.iter().filter(|t| rules::is_extra(&text(&t["name"]))).min_by_key(|t| match num(&t["due_date"]) { 0 => i64::MAX, d => d }).map(|t| (text(&t["id"]), text(&t["name"])));
+            hit = t.iter().filter(|t| rules::is_extra(&text(&t["name"]))).min_by_key(|t| match num(&t["due_date"]) { 0 => (1, 0), d if d >= d0 => (0, d), d => (2, -d) }).map(|t| (text(&t["id"]), text(&t["name"])));
             if hit.is_some() || t.len() < 100 { break; }
         }
         self.extra = (win::now(), hit.clone());
@@ -228,6 +230,8 @@ impl ClickUp {
     }
     fn put_task(&mut self, id: &str, body: Value) -> Res<()> { self.tasks.remove(id); self.req("PUT", &format!("/task/{id}"), Some(body)).map(|_| ()) }
     pub fn set_status(&mut self, id: &str, status: &str) -> Res<()> { self.put_task(id, json!({ "status": status })) }
+    /// Stopped or switched away from: back to "to do", unless it was finished or given another status meanwhile.
+    pub fn to_do(&mut self, id: &str) { if self.task(id, true).is_ok_and(|t| t.status.eq_ignore_ascii_case("in progress")) { let _ = self.set_status(id, "to do"); } }
     /// Completing moves the due date to the completion day; a refused date never blocks it.
     pub fn complete(&mut self, id: &str, due: i64) -> Res<()> {
         self.put_task(id, json!({ "status": "complete", "due_date": due, "due_date_time": false })).or_else(|_| self.set_status(id, "complete"))

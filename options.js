@@ -9,7 +9,7 @@ try { const _vb = $("verBadge"); if (_vb) _vb.textContent = "v" + chrome.runtime
 
 // Matches the auto-detected "Extra(s) Task(s)" name pattern (mirrors
 // lib-clickup.js EXTRA_TASK_NAME_RE) for de-duplicating weekly rows.
-const EXTRA_TASK_NAME_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
+const EXTRA_TASK_NAME_RE = /extra\s{0,3}\(?\s{0,3}s?\s{0,3}\)?\s{0,3}-?\s{0,3}tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
 // Given a task list, keep at most ONE "Extra(s) Task(s)" row (drop the rest).
 function dedupeExtraRows(rows) {
   if (!Array.isArray(rows)) return rows;
@@ -3263,7 +3263,7 @@ async function sendTaskActionOpt(taskId, action, force, held, evidence) {
       if (res && res.reason === "held-comment") {
         // A comment is waiting to be posted when this task is completed: ask.
         // Its row isn't on screen (e.g. Complete in the Tracking now bar): ask here.
-        if (!document.querySelector('.pcm-chev[data-task-id="' + tid + '"]')) {
+        if (!document.querySelector('.cu-task:has(.cu-actions) .pcm-chev[data-task-id="' + tid + '"]')) {
           const first = String((res.comments && res.comments[0] && res.comments[0].text) || "").replace(/\s+/g, " ").slice(0, 200);
           if (confirm("You have a comment waiting to be sent on this task:\n\n“" + first + "”\n\nOK = send it and complete the task. Cancel = don't complete yet.")) sendTaskActionOpt(tid, "complete", false, "send");
           else repaintCuTaskRows();
@@ -5307,7 +5307,7 @@ async function renderOptionsFilter() {
     if (fltRes && fltRes.ok && fltRes.data) optFltLast = { sig: reqSig, res: fltRes };
     if (!fltRes || !fltRes.ok || !fltRes.data) {
       const why = (fltRes && (fltRes.error || fltRes.reason)) || (fltRes && fltRes.building ? "is still computing - try again in a moment." : "");
-      box.innerHTML = '<div class="flt-tot" style="color:var(--red)">Couldn\x27t load: ' + (why || "unknown") + "</div>";
+      box.innerHTML = '<div class="flt-tot" style="color:var(--red)">Couldn\x27t load: ' + escapeHtml(why || "unknown") + "</div>";
       return;
     }
     label = label + scopeTag;
@@ -5442,7 +5442,7 @@ async function renderOptionsFilter() {
       ? " <span class=\"hint\">· tracked time for other people needs a workspace <b>Admin API token</b> in Settings</span>"
       : "";
     box.innerHTML =
-      '<div class="flt-tot"><b>' + label + "</b> · est <b>" + fmtDurOpt(estShown == null ? est : estShown) +
+      '<div class="flt-tot"><b>' + escapeHtml(label) + "</b> · est <b>" + fmtDurOpt(estShown == null ? est : estShown) +
       "</b> · tracked <b>" + fmtDurOpt(spentShown == null ? spent : spentShown) + "</b>" +
       " · " + total + " task" + (total === 1 ? "" : "s") +
       (clientPick ? " <span class=\"hint\">· client: " + escapeHtml(clientPick) + "</span>" : "") +
@@ -5556,7 +5556,7 @@ async function renderOptionsFilter() {
   } catch (e) {
     if (seq !== optFltSeq) return;
     box.classList.remove("flt-loading");
-    box.innerHTML = '<div class="flt-tot" style="color:var(--red)">Couldn\x27t load: ' + (e && e.message ? e.message : e) + "</div>";
+    box.innerHTML = '<div class="flt-tot" style="color:var(--red)">Couldn\x27t load: ' + escapeHtml(String(e && e.message ? e.message : e)) + "</div>";
   }
 }
 
@@ -6822,7 +6822,7 @@ function renderNowTracking() {
     return saving;
   };
   note.oninput = () => { note.dataset.dirty = "1"; };
-  note.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } };
+  note.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); note.blur(); /* saves; a cursor left in it stopped the page from refreshing */ } };
   note.onblur = () => { commit(); };
 
   const stop = document.createElement("button");
@@ -6852,7 +6852,7 @@ function renderNowTracking() {
     try { await sendTaskActionOpt(String(run.taskId), "complete"); } catch (e) {}
     nowBack();
   };
-  const nowBack = () => { stop.disabled = done.disabled = false; stop.textContent = "\u25A0 Stop"; done.textContent = "✓ Complete"; };
+  const nowBack = () => { stop.disabled = done.disabled = false; stop.textContent = "\u25A0 Stop"; done.textContent = "✓ Complete"; const m = cuRowMsgOpt[String(run.taskId)]; if (m) saved.textContent = m; };
   // No Complete for the auto-detected Extra Task: it recurs Mon-Fri, and
   // completing it by mistake makes ClickUp create next week's copy early. It can
   // still be completed from its row in the task list below.
@@ -7073,7 +7073,8 @@ function cuSetOrderOpt(scope, section, ids) {
   if (!scope) return;
   if (!cuManualOrderOpt || typeof cuManualOrderOpt !== "object") cuManualOrderOpt = {};
   if (!cuManualOrderOpt[scope] || typeof cuManualOrderOpt[scope] !== "object") cuManualOrderOpt[scope] = {};
-  cuManualOrderOpt[scope][section] = Array.isArray(ids) ? ids.slice() : [];
+  const vis = new Set(ids), q = (ids || []).slice(); // rows a filter hides keep their place
+  cuManualOrderOpt[scope][section] = (cuManualOrderOpt[scope][section] || []).map((id) => (vis.has(id) ? q.shift() : id)).concat(q);
   chrome.storage.local.set({ cuManualOrder: cuManualOrderOpt });
 }
 function cuDecorateRowOpt(row, t, section, canDrag, group) {
@@ -12699,9 +12700,9 @@ function arVisible(st) {
 // the browser. The GitHub token lives encrypted in the background, never here.
 const ADMIN_FILES = [
   "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "phone-timer.js",
-  "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "file-find.js", "frame-esc.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "wrapup.html", "wrapup.js",
+  "offscreen.html", "offscreen.js", "listen.html", "report-frame.html", "report-frame.js", "file-find.js", "frame-esc.js", "update.html", "update.js", "auto-update.html", "auto-update.js", "home.html", "wrapup.html", "wrapup.js",
   "notify-menu.js", "export-tasks.js", "lib-zip.js", "lib-unzip.js", "lib-automation.js",
-  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "week-plan.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "lib-audit.js", "site-audit.js", "ranky-art.js", "lib-pcplan.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "dash-style.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
+  "lib-availability.js", "lib-clickup.js", "lib-crypto.js", "lib-days.js", "week-plan.js", "lib-tidy.js", "lib-drive.js", "lib-fair.js", "history.js", "lib-render.js", "render-check.js", "lib-audit.js", "site-audit.js", "ranky-art.js", "lib-pcplan.js", "ranky-cmd.js", "ranky-desk-ask.js", "listen.js", "wake.js", "lib-ai.js", "pet.js", "home-cards.js", "home.js", "lib-slackwatch.js", "lib-meetings.js", "esc-back.js", "reports.js", "viewer.js", "client-filters.js", "lib-teamdocs.js", "chart-explain.js", "lib-syncall.js", "lib-drivemove.js", "lib-descfmt.js", "desc-check.js", "plain-timer.js", "builtin-tracking.js", "find-many.js", "week-fold.js", "ar-status.js", "automation.js", "lib-rules.js", "nav-badges.js", "simple-view.js", "task-panel.js", "lib-updater.js", "offscreen-updater.js", "celebrate.js", "celebrate.html", "celebrate-window.js", "fx.js", "pcm-help.js", "tracker.html", "tracker.js", "bulk-edit.js", "pcm-search.js", "lib-taskfiles.js", "task-files.js", "reminders.js", "hub.js", "task-sort.js", "breakdown.js", "calendar.js", "notices.js", "insights-plus.js", "dash-style.js", "header-ui.js", "weather.js", "paused-clients.js", "client-notices.js", "undo.js", "ui-theme.js", "studio.js", "guide-demo.js", "guide-videos.js", "slack-ui.js", "slack-card.js", "slack-card.html", "site-detail.js", "lib-gdata.js", "lib-techcheck.js", "report-export.js", "whats-next.js", "wn-next.js", "wn-sync.js", "teams.js", "theme-studio.css", "share.html", "plan-apply.js", "task-notes.js", "task-dupes.js", "rollup-help.js", "md-notes.js", "mention.js", "long-list.js", "local-tasks.js", "ui-extras.js", "assignees.js", "add-time.js", "team-hub.gs", "vendor/pdf.min.js", "vendor/docx.iife.js", "vendor/docx-LICENSE.txt", "vendor/pdf.worker.min.js", "vendor/pdfjs-LICENSE.txt",
   "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/celebrate.png", "icons/sad.png", "icons/install-more-info.png", "icons/install-run-anyway.png",
   "sounds/notify.wav", "sounds/danger.mp3", "sounds/winner.wav",
   "README.md", "CHANGELOG.md",
@@ -13815,9 +13816,9 @@ if ($("admCalCard")) {
 // and kept; the Dashboard card invites people to try the taskbar until they pick.
 const DESK_REL = "https://github.com/Dipson-bot/personal-clickup-manager/releases";
 const DESK_TAG = "desktop-v0.7.3";
-const DESK_TAG_RUST = "light-v0.8.0"; // the Rust version on Windows
-const DESK_TAG_RUST_UNIX = "light-v0.8.0"; // and on Linux: set to an older tag when a release has no file for it
-const DESK_TAG_RUST_MAC = "light-v0.8.0"; // and on Mac, the same (it then updates itself)
+const DESK_TAG_RUST = "light-v0.8.1"; // the Rust version on Windows
+const DESK_TAG_RUST_UNIX = "light-v0.8.1"; // and on Linux: set to an older tag when a release has no file for it
+const DESK_TAG_RUST_MAC = "light-v0.8.1"; // and on Mac, the same (it then updates itself)
 const DESK_TAG_MAC = "desktop-v0.7.3"; // set to an older tag when a release has no Mac files
 const RUST_FILE = { win: "ClickUp-Tracker-Light-Setup.exe", mac: "ClickUp-Tracker-Light-mac.zip", linux: "ClickUp-Tracker-Light-linux.tar.gz" };
 const rustFile = (os) => RUST_FILE[os.replace(/-.*/, "")] || "";

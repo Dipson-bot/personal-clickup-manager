@@ -194,7 +194,7 @@
   let creating = null; // New task form: { f: fields, lists, q, open, msg }
   // Ranky's Task / New task tabs (Ranky only, or opened from Ranky): the same views, next to Ranky, with tabs on top.
   let rpanel = "";
-  const rtabs = () => '<div class="rtabs" role="tablist"><button data-rt="chat" role="tab">&#128172; Chat</button><button data-rt="task" role="tab" class="' + (rpanel === "task" ? "on" : "") + '">&#9201; Task</button><button data-rt="new" role="tab" class="' + (rpanel === "new" ? "on" : "") + '">&#65291; New task</button><button data-rt="close" class="rx" title="Close">&times;</button></div>';
+  const rtabs = () => '<div class="rtabs" role="tablist"><button data-rt="chat" role="tab">&#128172; Chat</button><button data-rt="cards" role="tab">&#9638; My cards</button><button data-rt="task" role="tab" class="' + (rpanel === "task" ? "on" : "") + '">&#9201; Task</button><button data-rt="new" role="tab" class="' + (rpanel === "new" ? "on" : "") + '">&#65291; New task</button><button data-rt="close" class="rx" title="Close">&times;</button></div>';
   function view() {
     if (st === null) return "setup";
     if (creating) return "new";

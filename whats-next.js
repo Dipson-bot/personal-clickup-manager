@@ -18,7 +18,7 @@
   }
   // ---- Audit HTML: <div class="finding …"> cards (finding-id, finding-title, fld-label / fld-val pairs) ----
   function fromHtml(html, dept) {
-    if (!/<div class="finding (?:high|med|low|crit|info)"/.test(String(html))) return fromRoadmap(html, dept);
+    if (!/<div class="finding (?:high|med|low|crit|info)"/.test(String(html))) { const r = fromRoadmap(html, dept); return r.length || r.skipped ? r : fromTaskTables(html, dept); }
     const out = [];
     for (const blk of String(html).split(/<div class="finding (?:high|med|low|crit|info)"/).slice(1)) {
       const id = (blk.match(/finding-id">([^<]+)</) || [])[1];
@@ -72,6 +72,35 @@
       const part = (label) => { const m = rest.match(new RegExp(at + "(?:" + label + ")[.:]?\\s*</(?:strong|b|h5)>([\\s\\S]*?)(?=(?:<p[^>]*>\\s*)?" + at + LAB + "[.:]?\\s*</|$)")); return m ? text(m[1]) : ""; };
       const why = part("Why(?: we are doing it)?"), fix = [part("What(?: we (?:do|are doing))?"), part("How(?:, step by step)?")].filter(Boolean).join("\n") || (!why ? text(rest) : ""), measure = part("Measured? ?(?:by)?|How we measure it") || part("Done when");
       out.push({ id: "R-" + n, title: head.replace(/^\d+\.\s*/, "").trim(), facts, ev: why || factsFor(head, facts), why: measure ? "Measure: " + measure : "", fix, est: "", cat, cats: cats.length ? cats : [cat], ...(WAITS.test(head) || WAITS.test(under) ? { wait: WAITS.test(under) ? under : "On hold" } : {}) });
+    }
+    return out;
+  }
+  // ---- A strategy / plan HTML without cards: its tables with a Task (Action, Work) column next to an owner, priority, reason
+  // or "done when", a New page column, or Page + Changes. The department is the row's owner, else its section's heading.
+  // Rows whose owner is outside the departments here (Marketing, Sales, Leadership) are counted in .skipped.
+  function fromTaskTables(html, dept) {
+    const want = dept || "Technical", out = []; out.skipped = 0; out.skippedAreas = {};
+    const DEPT = STRAT_DEPT.concat([[/\bseo\b/i, "On-Page"]]), of = (s, l) => [...new Set(l.filter((x) => x[0].test(s)).map((x) => (x[1] === "Developer" ? "Technical" : x[1])))];
+    const src = String(html).replace(/<(style|script)[\s\S]*?<\/\1>/gi, ""), cells = (r) => [...r.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((c) => clean(c[1]));
+    // The whole job stays in the Fix; the name is its first part.
+    const short = (t) => { const m = /[:;.](?=\s)|\s\(/.exec(t.slice(25)), s = m ? t.slice(0, 25 + m.index) : t.replace(/[.;:]$/, ""); return s.length <= 110 ? s : s.slice(0, 110).replace(/\s+\S*$/, "") + "…"; };
+    let head = "";
+    for (const m of src.matchAll(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>|<table[^>]*>([\s\S]*?)<\/table>/gi)) {
+      if (m[1] != null) { head = clean(m[1]); continue; }
+      const rows = [...m[2].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map((r) => cells(r[1])), H = (rows[0] || []).map((x) => x.toLowerCase().trim()), at = (re) => H.findIndex((h) => re.test(h));
+      const own = at(/^(?:owners?|teams?|department|who|responsible)$/), pi = at(/^(?:pri|priority|p)$/), why = at(/^why\b|^reason/), done = at(/^done when|^how we measure|^measure|^success/), chg = at(/^(?:what )?changes?(?: to make)?$/);
+      let ti = at(/^(?:tasks?|actions?|action items?|work|to-?do)(?: \([^)]*\))?$/), pre = "";
+      if (ti >= 0 && own < 0 && pi < 0 && why < 0 && done < 0) ti = -1;
+      if (ti < 0 && (ti = at(/^new pages?$/)) >= 0) pre = "New page: "; else if (ti < 0 && chg >= 0 && (ti = at(/^pages?$/)) >= 0) pre = "Update ";
+      if (ti < 0) continue;
+      for (const r of rows.slice(1)) {
+        const g = (i) => (i >= 0 && r[i]) || "", job = g(ti); if (!job) continue;
+        let cats = own >= 0 && g(own) ? of(g(own), DEPT) : of(head, STRAT_DEPT);
+        if (!cats.length && !g(own)) cats = pre ? ["On-Page"] : ["Technical"];
+        if (!(want === "all" ? cats.length : cats.includes(want))) { out.skipped++; (cats.length ? cats : [g(own)]).forEach((c) => { out.skippedAreas[c] = 1; }); continue; }
+        const title = pre + short(pre === "Update " ? job.replace(/^[A-Z](?=[a-z]+ )/, (c) => c.toLowerCase()) : job), rest = [short(job) === job.replace(/[.;:]$/, "") ? "" : job, pre && g(chg), pre && !g(chg) && r.map((x, i) => (x && ![ti, why, own, pi].includes(i) ? rows[0][i] + ": " + x : "")).filter(Boolean).join("\n")].filter(Boolean).join("\n");
+        out.push({ id: "T-" + (out.length + 1), title, ev: g(why), why: g(done) ? "Measure: " + g(done) : "", fix: rest, est: "", cat: want === "all" ? cats[0] : want, cats, whole: true, ...(g(pi) ? { pri: g(pi) } : {}), ...(WAITS.test(job) ? { wait: "On hold" } : {}) });
+      }
     }
     return out;
   }
@@ -913,7 +942,7 @@
   function mineBox() {
     if (!mineEdit) return "";
     if (!mineList) return '<div class="wn-mine"><p class="hint">Loading your clients…</p></div>';
-    return '<div class="wn-mine"><b>Which clients are yours now?</b><p class="hint">Your team\'s clients are ticked by themselves. This is the same list the Clients page and Site monitor › Only my clients use.</p><div class="wn-mineg">' +
+    return '<div class="wn-mine"><b>Which clients are yours now?</b><p class="hint">Tick the clients you work on, then press Save: they are the ones in the list below. Your team\'s clients are ticked by themselves. This is the same list the Clients page and Site monitor › Only my clients use.</p><div class="wn-mineg">' +
       mineList.map((c) => '<label><input type="checkbox" value="' + esc(c.key) + '"' + (c.mine ? " checked" : "") + " /><span>" + esc(c.name) + "<small>" + esc((c.paused ? "paused · " : "") + (WHY[c.why] || "") + (c.hidden ? " · hidden by you" : "")) + "</small></span></label>").join("") +
       '</div><button type="button" class="primary wn-minesave">Save</button> <button type="button" class="wn-minex">Cancel</button> <span class="hint wn-minemsg" role="status"></span></div>';
   }
@@ -941,7 +970,7 @@
     const say2 = (t) => { leftBusy[key] = t; const el = root.querySelector('[data-leftst="' + CSS.escape(key) + '"]'); if (el) el.textContent = t; };
     leftBusy[key] = "Checking…"; leftMsg[key] = ""; paintPlan();
     const link = extra && extra.link != null ? extra.link : prev.link || "";
-    const take = (label, list, more) => { const n = srcs.length; srcs.push({ label, ...more, n: list.length }); list.flatMap((f) => { const p = f.kpi || f.plain ? null : leftParts(f); return p && p.sure ? p.parts : [f]; }).forEach((f) => items.push({ f: { id: f.id, title: f.title, ev: f.ev || "", why: f.why || "", fix: f.fix || "", est: f.est || "", ...(f.facts ? { facts: f.facts } : {}), ...(f.cat ? { cat: f.cat } : {}), ...(f.pri ? { pri: f.pri } : {}), ...(f.plain ? { plain: true } : {}), ...(f.parent ? { parent: f.parent } : {}), ...(f.kpi ? { kpi: true } : {}), ...(f.wait ? { wait: f.wait } : {}), cats: f.cats || ["Technical"] }, src: n })); };
+    const take = (label, list, more) => { const n = srcs.length; srcs.push({ label, ...more, n: list.length }); list.flatMap((f) => { const p = f.kpi || f.plain || f.whole ? null : leftParts(f); return p && p.sure ? p.parts : [f]; }).forEach((f) => items.push({ f: { id: f.id, title: f.title, ev: f.ev || "", why: f.why || "", fix: f.fix || "", est: f.est || "", ...(f.facts ? { facts: f.facts } : {}), ...(f.cat ? { cat: f.cat } : {}), ...(f.pri ? { pri: f.pri } : {}), ...(f.plain ? { plain: true } : {}), ...(f.parent ? { parent: f.parent } : {}), ...(f.kpi ? { kpi: true } : {}), ...(f.wait ? { wait: f.wait } : {}), cats: f.cats || ["Technical"] }, src: n })); };
     const bad = (label, err, more) => srcs.push({ label, ...more, err: String(err).slice(0, 200) });
     const read = async (label, files, reads, more) => { try { const s = await readSources(files, reads, "all"); take(label, s.findings, more); } catch (e) { bad(label, (e && e.message) || e, more); } };
     try {
@@ -951,9 +980,10 @@
       for (const d of docs) {
         const label = d.label + ": " + (d.title || "sent in Slack"), more = { url: d.url, when: d.at, by: d.byName || "" };
         if (d.kind === "kpi") { const k = d.text && T.parseKpi(d.text) ? Object.keys(KPI_DEPT).filter((x) => x !== "all").flatMap((x) => leftKpi(T, d.text, x, new Date()).map((f) => ({ ...f, cat: x, cats: [x] }))) : null; if (k) take(label, k, { ...more, kpi: true }); else bad(label, d.err || "no targets table could be read in it", more); continue; }
-        if (/<div class="(?:brief|finding)/.test(d.text || "")) { take(label, fromHtml(d.text, "all"), more); continue; }
+        const inHtml = /<div class="(?:brief|finding)|<table/i.test(d.text || "") ? fromHtml(d.text, "all") : [];
+        if (inHtml.length || /<div class="(?:brief|finding)/.test(d.text || "")) { take(label, inHtml, more); continue; }
         if (/^(sheet|file):/.test(d.id || "")) { say2("Reading " + d.label.toLowerCase() + "…"); books.add(d.id.split(":")[1]); const r = await send({ type: "WN_FILE", link: d.url }); if (r && r.ok) await read(label, [], [r], { ...more, tab: r.tab || "" }); else bad(label, (r && r.error) || "no answer", more); continue; }
-        bad(label, d.err || "it has no task list the extension can read (plain text, a picture or a video), so check this one yourself", more);
+        bad(label, d.err || (/<\/?(?:p|h\d|table|div)\b/i.test(d.text || "") ? "no task cards or task tables were found in it" : "it has no task list the extension can read (plain text, a picture or a video)") + ", so check this one yourself", more);
       }
       say2("Looking for strategy tabs in the workbook…");
       const tb = await tabsOf(c.url, true), seenTab = new Set();
@@ -1209,7 +1239,8 @@
   }
   async function loadPlan(force) {
     planErr = ""; planAsked = true; paintPlan();
-    const r = await send({ type: "WN_PLAN", force: !!force });
+    let r = await send({ type: "WN_PLAN", force: !!force });
+    if (r && r.ok) r = await send({ type: "WN_PLAN" }); // a sheet added while that check ran is read now; else this answers at once
     planAsked = false; if (!r || !r.ok) planErr = (r && r.error) || "no answer"; paintPlan();
   }
   async function paintPlan() {
@@ -1235,14 +1266,14 @@
       const ph = box.querySelector(".wn-phid"); if (ph) ph.onclick = async () => { await store.set("wnPlanHid", cur.start); paintPlan(); };
       box.querySelector(".wn-pgo").onclick = () => { planAfter = Date.now(); for (const [k, g] of planGrids) if (!g.el.dataset.dirty) planGrids.delete(k); loadPlan(true); };
       box.querySelector(".wn-premind").onchange = (e) => send({ type: "CLICKUP_SET", patch: { clickupWnPlan: e.target.checked } });
-      box.querySelectorAll("[data-pskip]").forEach((b) => { b.onclick = async () => { const s = await store.get("wnPlanSkip", []), k = b.dataset.pskip, on = s.includes(k); await store.set("wnPlanSkip", on ? s.filter((x) => x !== k) : s.concat(k)); const pl = await store.get("wnPlan", null); if (pl && !on) { pl.clients = pl.clients.map((c) => (c.key === k ? { name: c.name, key: k, skip: true } : c)); await store.set("wnPlan", pl); } if (on) loadPlan(true); }; });
+      box.querySelectorAll("[data-pskip]").forEach((b) => { b.onclick = async () => { const s = await store.get("wnPlanSkip", []), k = b.dataset.pskip, on = !b.classList.contains("wn-pskip"); /* ✕ always takes off, Check again always puts back */ await store.set("wnPlanSkip", on ? s.filter((x) => x !== k) : [...new Set(s.concat(k))]); const pl = await store.get("wnPlan", null); if (pl && !on) { pl.clients = pl.clients.map((c) => (c.key === k ? { name: c.name, key: k, skip: true } : c)); await store.set("wnPlan", pl); } if (on) loadPlan(true); }; });
       box.querySelectorAll("[data-popen]").forEach((b) => { b.onclick = () => { planOpen = planOpen === b.dataset.popen ? "" : b.dataset.popen; leftOpen = ""; paintPlan(); }; });
       box.querySelectorAll(".wn-pshare").forEach((b) => { b.onclick = async () => {
         const c = cur.clients.find((x) => x.key === b.dataset.k); b.disabled = true; b.textContent = "Sharing…";
         const r = await send({ type: "WN_SHARED", put: true, name: c.name, link: c.url, staging: "" });
         if (r && r.ok) { await loadClients(); paintPlan(); } else { b.disabled = false; b.textContent = "Couldn't share it: " + ((r && r.error) || "no answer") + ". Try again"; }
       }; });
-      const ad = box.querySelector(".wn-padd"); if (ad) ad.onclick = () => { showSec("tabs"); $(".wn-addbox").open = true; $(".wn-oname").focus(); };
+      box.querySelectorAll(".wn-padd").forEach((b) => { b.onclick = () => { showSec("tabs"); $(".wn-addbox").open = true; $(".wn-oname").value = b.dataset.n; $(".wn-olink").focus(); }; });
     };
     if (!cur) { box.innerHTML = head + bar + '<p class="hint">' + (busy || planAsked ? "This looks in the What's Next tab of each of your clients." : planErr ? "Press Check now to try again." : p && p.start === now.weeks[0].start ? "No clients found for you yet. Press Choose my clients and tick yours." : "") + "</p>"; return wire(); }
     const cat = cur.cat || "";
@@ -1273,11 +1304,13 @@
     // Open sheet: at the first coming week that has rows (mine first), as read by this check.
     const openAt = (c) => { const w = c.weeks.find((x) => x.mine && x.n) || c.weeks.find((x) => x.n); return '<a href="' + esc(W.wnRowUrl(c.url, w && w.n)) + '" target="_blank" rel="noopener"' + (w ? ' title="Opens at ' + esc(w.label) + ", row " + w.n + '"' : "") + ">Open sheet ↗</a>"; };
     const badRow = (c) => "<tr><td><b>" + esc(c.name) + "</b>" + late(c) + '</td><td colspan="3" class="hint">Its sheet didn\'t answer. It is tried again by itself in a few minutes.</td><td>' + (c.url ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener">Open sheet ↗</a>' : "") + ' <button type="button" class="wn-pskip" data-pskip="' + esc(c.key) + '" title="Stop checking ' + esc(c.name) + '" aria-label="Stop checking ' + esc(c.name) + '">✕</button></td></tr>';
+    // One of my clients without a sheet: a row like the others, so a ticked client is always in the list.
+    const nolRow = (c) => { const had = (W.wnPick(c.name, {}, Object.values((g.wnShared && g.wnShared.tabs) || {})) || {}).orig; return "<tr><td><b>" + esc(c.name) + '</b></td><td colspan="3" class="hint">' + (had ? "Its sheet was added. It is read in the next check." : "No What's Next sheet yet. One person adds it once and the whole team gets it.") + "</td><td>" + (had ? "" : '<button type="button" class="wn-padd" data-n="' + esc(c.name) + '">+ Add its sheet</button>') + ' <button type="button" class="wn-pskip" data-pskip="' + esc(c.key) + '" title="Stop checking ' + esc(c.name) + '" aria-label="Stop checking ' + esc(c.name) + '">✕</button></td></tr>'; };
     const mini = (title, l, say, btn) => (l.length ? '<details class="wn-pmore"><summary>' + title + " <b>" + l.length + "</b></summary><ul>" + l.map((c) => "<li>" + esc(c.name) + (say ? " <small>" + esc(say(c)) + "</small>" : "") + (btn ? ' <button type="button" data-pskip="' + esc(c.key) + '">Check again</button>' : "") + "</li>").join("") + "</ul></details>" : "");
-    box.innerHTML = head + bar + (read.length + bad.length ? '<div class="wn-pks">' + sum(gaps.week.length, read.length, "next week (" + cur.label + ")") + sum(gaps.month.length, read.length, "in " + cur.month) + "</div>" + (gaps.week.length && g.wnPlanHid !== cur.start ? '<p class="hint">The number on What\'s Next in the sidebar counts next week\'s ' + gaps.week.length + '. <button type="button" class="wn-link wn-phid">Don\'t count them this week</button></p>' : "") +
-      '<div class="wn-ptw"><table class="wn-ptbl"><thead><tr><th>Client</th><th>Next week</th><th>' + esc(cur.month) + ' <small>week by week</small></th><th>Left in files <button type="button" class="wn-lall" title="Compare every client\'s strategy, roadmap, audit and KPI files with the tasks that exist, one client at a time"' + (leftRun ? " disabled" : "") + '>Check all</button></th><th></th></tr></thead><tbody>' + rows.map((c) => '<tr><td><b>' + esc(c.name) + "</b>" + late(c) + lone(c) + "</td><td>" + cell(c, c.weeks.find((w) => w.next)) + '</td><td><div class="wn-pws">' + c.weeks.filter((w) => w.month).map((w) => cell(c, w)).join("") + '</div></td><td>' + leftCell(c) + '</td><td>' + openAt(c) + ' <button type="button" class="wn-pskip" data-pskip="' + esc(c.key) + '" title="Stop checking ' + esc(c.name) + ' (for example a paused client)" aria-label="Stop checking ' + esc(c.name) + '">✕</button></td></tr>' + detail(c) + (leftAt === "plan" ? leftPanel(c, cur) : "")).join("") + bad.map(badRow).join("") + "</tbody></table></div>" +
+    box.innerHTML = head + bar + (read.length + bad.length + nol.length ? (read.length + bad.length ? '<div class="wn-pks">' + sum(gaps.week.length, read.length, "next week (" + cur.label + ")") + sum(gaps.month.length, read.length, "in " + cur.month) + "</div>" : "") + (gaps.week.length && g.wnPlanHid !== cur.start ? '<p class="hint">The number on What\'s Next in the sidebar counts next week\'s ' + gaps.week.length + '. <button type="button" class="wn-link wn-phid">Don\'t count them this week</button></p>' : "") +
+      '<div class="wn-ptw"><table class="wn-ptbl"><thead><tr><th>Client</th><th>Next week</th><th>' + esc(cur.month) + ' <small>week by week</small></th><th>Left in files <button type="button" class="wn-lall" title="Compare every client\'s strategy, roadmap, audit and KPI files with the tasks that exist, one client at a time"' + (leftRun ? " disabled" : "") + '>Check all</button></th><th></th></tr></thead><tbody>' + rows.map((c) => '<tr><td><b>' + esc(c.name) + "</b>" + late(c) + lone(c) + "</td><td>" + cell(c, c.weeks.find((w) => w.next)) + '</td><td><div class="wn-pws">' + c.weeks.filter((w) => w.month).map((w) => cell(c, w)).join("") + '</div></td><td>' + leftCell(c) + '</td><td>' + openAt(c) + ' <button type="button" class="wn-pskip" data-pskip="' + esc(c.key) + '" title="Stop checking ' + esc(c.name) + ' (for example a paused client)" aria-label="Stop checking ' + esc(c.name) + '">✕</button></td></tr>' + detail(c) + (leftAt === "plan" ? leftPanel(c, cur) : "")).join("") + bad.map(badRow).join("") + nol.map(nolRow).join("") + "</tbody></table></div>" +
       '<p class="hint">✓ tasks with your name · ? ' + esc(cat || "your kind of") + " tasks with no one assigned · – nothing for you. Click a week to see its rows as they are in the sheet, and to change them.</p>" : "<p>None of your clients' sheets could be read yet.</p>") +
-      (nol.length ? '<p class="wn-pnol">⚠ No What\'s Next sheet yet, so not checked: ' + nol.map((c) => esc(c.name)).join(", ") + '. One person adds it once and the whole team gets it.</p>' + '<button type="button" class="wn-padd">+ Add their sheets</button>' : "") + mini("Not checked:", sk, null, true);
+      mini("Not checked:", sk, null, true);
     wire(); wireGrid(); wireLeft(box, cur, rows);
   }
   // Clients tab › Only my clients: shown once some of the listed sheets are mine.
@@ -1340,7 +1373,7 @@
     box.querySelector(".wn-cmpgo").onclick = async () => {
       await save();
       const test = box.querySelector('input[name="wnTgt"]:checked').value === "test", out = box.querySelector(".wn-cmpout");
-      const dest = test ? box.querySelector(".wn-cmptest").value.trim() : (await sheetFor(c.name)) || c.link;
+      const dest = test ? box.querySelector(".wn-cmptest").value.trim() : ((await window.PcmTaskPanel.wnLinkFor(c.name, true).catch(() => null)) || {}).orig || (await sheetFor(c.name)) || c.link; // the tab the task panel uses, not one archived since
       if (!SHEET_RE.test(dest || "")) { out.textContent = test ? "Paste the test copy's link first." : "This client has no original What's Next link."; return; }
       runCompare(c, dest, test, out).catch((e) => { out.textContent = "Couldn't compare: " + ((e && e.message) || e); });
     };
@@ -1359,14 +1392,14 @@
     if (!cr || !cr.ok) { out.textContent = "Couldn't read ClickUp: " + ((cr && cr.error) || "no answer"); return; }
     const diffs = [];
     sent.forEach((r) => { const n = cr.tasks[r.id]; if (n) W.diffRow(r, n, tab, F).forEach((x) => diffs.push({ ...x, row: r, task: n, dir: "" })); });
-    const lost = sent.filter((r) => !cr.tasks[r.id]);
+    const lost = sent.filter((r) => (cr.missing || []).includes(r.id));
     const days = Object.values(cr.tasks).map((n) => n.startMs || n.dueMs).filter(Boolean), first = days.length ? Math.min(...days) - 7 * 864e5 : 0;
     const ids = new Set(sent.map((r) => r.id));
     const others = (cr.others || []).filter((n) => !ids.has(n.id) && !n.closed && (n.startMs || n.dueMs || n.createdMs) >= first).sort((a, b) => (a.startMs || a.dueMs) - (b.startMs || b.dueMs));
     const opt = (d, i) => '<select class="wn-cdir" data-i="' + i + '"><option value="">Skip</option><option value="sheet">Sheet ← ClickUp</option>' + (d.cu ? '<option value="cu">ClickUp ← sheet</option>' : "") + '</select>';
     const cut = (v) => esc(String(v == null || v === "" ? "(empty)" : v)).replace(/\n/g, "<br>");
     out.innerHTML = '<p class="wn-csum">' + esc(tname) + " (" + where + "): " + sent.length + " rows sent to ClickUp, <b>" + diffs.length + "</b> difference" + (diffs.length === 1 ? "" : "s") + ", <b>" + others.length + "</b> only in ClickUp"
-      + (unsent ? ", " + unsent + " not sent yet (the tab's own Send? does those)" : "") + (lost.length ? ", " + lost.length + " whose ClickUp task wasn't found (deleted, or in another list)" : "") + ".</p>"
+      + (unsent ? ", " + unsent + " not sent yet (the tab's own Send? does those)" : "") + (lost.length ? ", " + lost.length + " whose ClickUp task wasn't found (deleted, or in another list)" : "") + (sent.length > 400 ? ". Only the newest 400 sent rows are compared, not the " + (sent.length - 400) + " older ones" : "") + ".</p>"
       + (diffs.length ? '<div class="wn-cbulk">Set all: <button type="button" data-all="sheet">Sheet ← ClickUp</button> <button type="button" data-all="cu">ClickUp ← sheet</button> <button type="button" data-all="">Skip</button></div>'
         + '<div class="wn-ctw"><table class="wn-ctbl"><tr><th>Task</th><th>What</th><th>In the sheet</th><th>In ClickUp</th><th>Do</th><th></th></tr>'
         + diffs.map((d, i) => "<tr><td>" + esc(d.row.task) + '<br><small><a href="' + esc(W.wnRowUrl(dest, d.row.n)) + '" target="_blank" rel="noopener">row ' + d.row.n + " ↗</a>" + (d.row.week ? ", " + esc(d.row.week) : "") + ' · <a href="' + esc(d.task.url) + '" target="_blank" rel="noopener">ClickUp ↗</a></small></td><td>' + esc(d.label) + "</td><td>" + cut(d.sheetVal) + "</td><td>" + cut(d.cuVal) + "</td><td>" + opt(d, i) + '</td><td class="wn-cst" data-i="' + i + '"></td></tr>').join("") + "</table></div>" : "")
@@ -1400,14 +1433,15 @@
       const r = await W.applyCu(send, d.task, d.cu, memo);
       st(d, r && r.ok ? "✓ ClickUp" : "✗ " + ((r && (r.error || r.reason)) || "no answer"));
     }
+    let already = "";
     if (adds.length) {
       msg.textContent = "Adding " + adds.length + " task" + (adds.length === 1 ? "" : "s") + " to the sheet…";
       const r = await send({ type: "WN_PUSH_ROWS", sheet: dest, rows: adds.map((n) => { const x = W.rowFor(n); return { week: x.week, start: x.start, due: x.due, cells: x.cells }; }) });
-      adds.forEach((n) => { const cell = out.querySelector('.wn-cast[data-i="' + others.indexOf(n) + '"]'); if (cell) cell.textContent = r && r.ok ? "✓ added" : "✗ " + ((r && r.error) || "no answer"); });
+      adds.forEach((n) => { const cell = out.querySelector('.wn-cast[data-i="' + others.indexOf(n) + '"]'); if (cell) cell.textContent = r && r.ok ? (r.skipped ? "✓ in the sheet" : "✓ added") : "✗ " + ((r && r.error) || "no answer"); });
       if (r && r.ok && r.url) { const a = document.createElement("a"); a.href = r.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Open the added rows ↗"; msg.after(" ", a); }
-      if (r && r.ok && r.skipped) msg.textContent = r.skipped + " were in the tab already.";
+      if (r && r.ok && r.skipped) already = r.skipped + (r.skipped === 1 ? " was" : " were") + " in the tab already. ";
     }
-    msg.textContent = "Done. ↻ Compare again to check.";
+    msg.textContent = "Done. " + already + "↻ Compare again to check.";
     go.disabled = false;
   }
   // Pull the team's list (and send yours that weren't shared yet).
@@ -1420,7 +1454,7 @@
     // Clients read from the master clients sheet are only on this computer: share the ones the team list lacks, so teammates see them too.
     if (r && r.ok) {
       const tkey = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/s$/, ""); // same key as the hub's wnTabKey
-      const have = new Set(Object.keys(r.tabs || {}));
+      const have = new Set(Object.keys(r.tabs || {}).concat((await store.get("wnTeamSeen", [])).map(tkey))); // one taken off for the whole team stays off
       for (const c of (await store.get("wnClientList", {})).list || []) if (c && c.link && nameOk(c.name) && !have.has(tkey(c.name))) await send({ type: "WN_SHARED", put: true, name: c.name, link: c.link, staging: c.staging || "" });
     }
     if (root && built) { await loadClients(); paintMany(); }
@@ -1963,7 +1997,7 @@
       build(); built = true; wnUnsentPaint();
       const p = await store.get("wnPrefs", {});
       if (p.per) $(".wn-per").value = p.per;
-      if (p.first) first = monday(new Date(p.first + "T12:00:00"));
+      if (p.first) first = new Date(Math.max(first, monday(new Date(p.first + "T12:00:00"))));
       $(".wn-csv").checked = p.csv === true; $(".wn-fill").checked = p.fill !== false;
       if (p.master) $(".wn-master").value = p.master;
       if (p.staging) $(".wn-staging").value = p.staging;

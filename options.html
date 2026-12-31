@@ -1725,7 +1725,7 @@
   .gsw { overflow: auto; max-height: 62vh; border: 1px solid #d5d8dc; background: #fff; } .gsw .gs { width: max-content; } .gsb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; } .gsb .hint { margin: 0; } .gsb:not(.dirty) button { display: none; }
   .wn-pd td { background: var(--bg2, #f6f2ec); text-align: left !important; white-space: normal !important; } .wn-pd ul { margin: 4px 0 0; padding-left: 18px; }
   .wn-pskip, .wn-owntbl .wn-orm { border: 0 !important; background: none !important; color: var(--muted) !important; cursor: pointer; min-height: 0; padding: 3px 8px !important; } .wn-pskip:hover, .wn-owntbl .wn-orm:hover { color: var(--red) !important; }
-  .wn-pmore { margin-top: 8px; font-size: 13px; } .wn-pmore summary { cursor: pointer; } .wn-pmore ul { margin: 6px 0; padding-left: 20px; columns: 260px; } .wn-pmore small { color: var(--muted); } .wn-padd { margin-top: 6px; } .wn-pmore button { font-size: 12px; min-height: 0; padding: 2px 8px; }
+  .wn-pmore { margin-top: 8px; font-size: 13px; } .wn-pmore summary { cursor: pointer; } .wn-pmore ul { margin: 6px 0; padding-left: 20px; columns: 260px; } .wn-pmore small { color: var(--muted); } .wn-padd { font-size: 12.5px; min-height: 0; padding: 5px 10px; } .wn-pmore button { font-size: 12px; min-height: 0; padding: 2px 8px; }
   .wn-destd { margin-top: 12px; } .wn-destd > summary { cursor: pointer; font-size: 13px; } .wn-destd > summary b { font-weight: 600; } .wn-destd .wn-dest { margin-top: 8px; }
   .wn-otools { display: flex; gap: 8px; align-items: center; margin: 8px 0; } .wn-ofind { max-width: 240px; }
   .wn-otw { overflow-x: auto; } .wn-owntbl tr.on td { background: var(--bg2); } .wn-owngrid[hidden], .wn-ofind[hidden] { display: none; }   .wn-owntbl td { padding: 9px 10px; } .wn-owntbl button { padding: 3px 10px; font-size: 12px; min-height: 0; } .wn-owntbl .wn-orm { color: var(--muted); }
@@ -4408,6 +4408,22 @@
     </div>
   </div>
 
+  <div class="card" id="homeCard">
+    <h2>Home page</h2>
+    <p class="hint" style="margin:0 0 10px;line-height:1.5;">Your tasks today, the timer, your week, your team, late tasks and meetings on one page. Nobody gets it unless they set it.</p>
+    <div class="btns"><button type="button" class="primary" id="homeOpen">Open it</button><button type="button" id="homeCopy">Copy its address</button></div>
+    <input type="text" id="homeUrl" readonly aria-label="Address of the home page" style="width:100%;margin:10px 0 0;" />
+    <p class="hint" id="homeMsg" role="status" style="margin:6px 0 0;"></p>
+    <details style="margin-top:8px;"><summary>Show it with the Home button or when the browser starts</summary>
+      <ol style="margin:8px 0 10px;padding-left:20px;line-height:1.6;font-size:13px;color:var(--muted);">
+        <li>Copy its address.</li>
+        <li><b>Home button:</b> turn on Show home button, choose the custom address and paste it.</li>
+        <li><b>At startup:</b> choose Open a specific page or set of pages, then Add a new page and paste it.</li>
+      </ol>
+      <div class="btns"><button type="button" data-bset="home button">Home button setting</button><button type="button" data-bset="startup">Startup setting</button></div>
+    </details>
+  </div>
+
   <div class="card" id="helpCard">
     <h2>Help &amp; diagnostics</h2>
     <p class="hint" style="margin:0 0 10px;line-height:1.5;">Something not working? Click <b>Copy diagnostics</b> and paste it in a message to whoever helps you with
@@ -4869,6 +4885,7 @@
 <script src="lib-slackwatch.js"></script>
 <script src="ranky-art.js"></script>
 <script src="ranky-cmd.js"></script>
+<script src="home-cards.js"></script>
 <script src="pet.js"></script>
 <script src="find-many.js"></script>
 <script src="task-sort.js"></script>

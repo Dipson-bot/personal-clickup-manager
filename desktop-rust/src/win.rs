@@ -21,7 +21,7 @@ pub fn write(name: &str, text: &str) {
     let f = crate::dir().join(name);
     let _ = fs::create_dir_all(crate::dir());
     let tmp = f.with_extension("tmp");
-    if put_file(&tmp, text).is_ok() { let _ = fs::rename(&tmp, &f); }
+    if put_file(&tmp, text).is_ok() && fs::rename(&tmp, &f).is_ok() && name == "settings.json" { let _ = put_file(&f.with_extension("bak"), text); }
 }
 #[cfg(windows)]
 fn put_file(f: &Path, text: &str) -> std::io::Result<()> { fs::write(f, text) }
@@ -33,7 +33,8 @@ fn put_file(f: &Path, text: &str) -> std::io::Result<()> {
     fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(f)?.write_all(text.as_bytes())
 }
 static SET: Mutex<Value> = Mutex::new(Value::Null);
-fn read(f: std::path::PathBuf) -> Value { fs::read_to_string(f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object).unwrap_or(json!({})) }
+/// A damaged file (power cut while saving): the copy made at the save before it.
+fn read(f: std::path::PathBuf) -> Value { let get = |f: &Path| fs::read_to_string(f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object); get(&f).or_else(|| get(&f.with_extension("bak"))).unwrap_or(json!({})) }
 /// The first time, the choices made in the full tracker come along (never its sign-in).
 pub fn load_settings() {
     let mut s = read(crate::dir().join("settings.json"));

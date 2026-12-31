@@ -1,7 +1,7 @@
 //! What Ranky says: a small window of its own, there only while he has something to say.
 use crate::{link, page, win::{dark, wide}};
 use serde_json::json;
-use std::{cell::RefCell, ptr::{null, null_mut}};
+use std::{cell::RefCell, sync::atomic::{AtomicBool, Ordering::Relaxed}, ptr::{null, null_mut}};
 use windows_sys::Win32::{
     Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::LibraryLoader::GetModuleHandleW,
     UI::WindowsAndMessaging::*,
@@ -23,9 +23,12 @@ fn font(dpi: f32, px: f32, weight: i32) -> HFONT {
 }
 const WORDS: u32 = DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL | DT_END_ELLIPSIS;
 
+/// A reminder waits for its Snooze / Done: until then Chrome shows whatever comes next (link.rs, rankyUp).
+pub static WAITS: AtomicBool = AtomicBool::new(false);
 /// `ms` 0 = until it is clicked.
 pub fn say(text: &str, url: &str, rem: &str, dpi: f32, ms: u32) {
     close();
+    WAITS.store(!rem.is_empty(), Relaxed);
     let p = |v: f32| (v * dpi).round() as i32;
     let (w, text) = (p(250.0), text.replace('\r', ""));
     unsafe {
@@ -64,6 +67,7 @@ pub fn place(x: i32, head: i32, feet: i32, area: &RECT) {
     }
 }
 pub fn close() {
+    WAITS.store(false, Relaxed);
     let hwnd = window();
     if !hwnd.is_null() { WIN.set(null_mut()); unsafe { DestroyWindow(hwnd); } }
 }

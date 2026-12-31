@@ -1465,8 +1465,10 @@ export async function postAssignedComment(token, taskId, text, userId) {
 export async function addTaskComment(token, taskId, text, members) {
   const key = String(taskId);
   const mm = await postTaskComment(token, key, text, members);
+  const old = panelCache.get(key);
   panelCache.delete(key);
-  const data = await getTaskPanel(token, key, true);
+  // It IS posted: a failed re-read must not look like a failed post (it was posted again, up to 6 times).
+  const data = await getTaskPanel(token, key, true).catch(() => ({ ...((old && old.data) || { id: key }) }));
   if (data && typeof data === "object" && mm) { data.mentioned = mm.mentioned; data.unmatched = mm.unmatched; }
   return data;
 }
@@ -1615,7 +1617,7 @@ export async function getSubtasksOfParent(token, teamId, parentId, userId) {
 // OPEN match is preferred, but a closed/completed occurrence still wins when
 // nothing open matches; cancelled tasks are never picked. If the user's username
 // (email/handle) is known, a match that includes it wins.
-export const EXTRA_TASK_NAME_RE = /extra\s*\(?\s*s?\s*\)?\s*-?\s*tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
+export const EXTRA_TASK_NAME_RE = /extra\s{0,3}\(?\s{0,3}s?\s{0,3}\)?\s{0,3}-?\s{0,3}tasks?\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)|^\W*(?:(?:daily|weekly|recurring|monthly)\s+)?extras?\s+(?:time\s+)?tracking\b(?!\s+(?:for|of|on|in|to|the|a|an|and|section|page|list|feature|button|field|column|code|events?|setup|script|pixel|tags?)\b)/i;
 
 // Pick WHICH occurrence of the recurring Extra Task applies to the day being
 // asked about. A recurring task exists as one occurrence at a time and ClickUp
@@ -2198,6 +2200,8 @@ export async function getCurrentTimeEntry(token, teamId) {
 // Start a timer on `taskId` for the token owner. ClickUp rejects this with an
 // error if a timer is already running (even on a different task), so callers
 // that want to switch tasks should stopTimer() first. Returns the started entry.
+// A real no from ClickUp. A lost answer, a busy ClickUp or a 5xx may still have saved it, so keeping it here too would count it twice.
+const cuRefused = (e) => e.status >= 400 && e.status < 500 && e.status !== 429;
 export async function startTimer(token, teamId, taskId, description) {
   // Optional description shows on the time entry in ClickUp (e.g. "Meeting").
   const body = { tid: String(taskId) };
@@ -2207,7 +2211,7 @@ export async function startTimer(token, teamId, taskId, description) {
   let why = "";
   if (mode !== "always") {
     try { const j = await cuPost(token, "/team/" + teamId + "/time_entries/start", body); return (j && j.data) || null; }
-    catch (e) { if (mode !== "fallback") throw e; why = String((e && e.message) || e).slice(0, 200); }
+    catch (e) { if (mode !== "fallback" || !cuRefused(e)) throw e; why = String((e && e.message) || e).slice(0, 200); }
   }
   // Built-in tracking: ClickUp refused (e.g. the Free plan's limit), or "always" - the extension keeps the timer.
   const now = Date.now();
@@ -2342,7 +2346,7 @@ export async function addTimeEntryOrKeep(token, teamId, taskId, startMs, duratio
   const mode = await builtinMode();
   if (mode !== "always") {
     try { return await addTimeEntry(token, teamId, taskId, startMs, durationMs, description); }
-    catch (err) { if (mode !== "fallback") throw err; }
+    catch (err) { if (mode !== "fallback" || !cuRefused(err)) throw err; }
   }
   const t = await getTaskById(token, taskId).catch(() => null);
   const me = await getUser(token).catch(() => null);
