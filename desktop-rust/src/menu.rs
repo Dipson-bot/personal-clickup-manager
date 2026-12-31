@@ -11,7 +11,7 @@ use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Full { Strip, Tray, Page }
 #[derive(Clone)]
-enum Cmd { None, Do(Act), Auto(Value), Ranky, Strip, Put(&'static str, Value), Big(&'static str), Open(String), Refresh, Login, Connect, Reconnect, Update, Quit }
+enum Cmd { None, Do(Act), Auto(Value), Ranky, Strip, Put(&'static str, Value), Big(&'static str), Open(String), Refresh, Login, Connect, Reconnect, Update, Restart, Quit }
 /// `id` = place in `cmds` + 1, so a line can never do another line's work.
 struct Lines { cmds: Vec<Cmd>, names: Vec<String> }
 impl Lines {
@@ -65,6 +65,7 @@ fn build(m: HMENU, full: Full) -> Lines {
     l.add(m, &selfup::line(), None, Cmd::Update);
     l.line(m);
     l.add(m, "Connect ClickUp again (from the extension)", None, Cmd::Reconnect);
+    l.add(m, "Restart", None, Cmd::Restart);
     l.add(m, "Quit", None, Cmd::Quit);
     l.add(m, selfup::NAME, None, Cmd::None);
     l
@@ -183,6 +184,7 @@ fn run(c: Cmd) {
         Cmd::Connect => { page::connect(); return; }
         Cmd::Reconnect => work::send(Job::SignOut),
         Cmd::Update => { selfup::check(); return; }
+        Cmd::Restart => { selfup::again(); return; }
         Cmd::Quit => { strip::quit(); return; }
     }
     strip::look();

@@ -170,7 +170,7 @@ fn go(hwnd: HWND) {
 pub fn open_menu() { menu(HWND_OF.load(Ordering::Relaxed) as HWND); }
 /// What a line of his menu does.
 #[derive(Clone)]
-enum Pick { None, Dashboard, Look(String), Voice, News, Hush, Sound(String, f64, f64), Calm, Bounce, Notices, Visit, Special, Size(f32), Strip, Time, Pc, PcStop, PlanStop, Reset, Hide, Update, Auto }
+enum Pick { None, Dashboard, Look(String), Voice, News, Hush, Sound(String, f64, f64), Calm, Bounce, Notices, Visit, Special, Size(f32), Strip, Time, Pc, PcStop, PlanStop, Reset, Hide, Update, Auto, Restart, Quit }
 /// The four styles of General › Ranky talks.
 const STYLES: [(&str, f64, f64); 4] = [("Bright", 1.3, 1.05), ("Tiny robot", 1.6, 1.12), ("Friendly", 1.1, 1.0), ("Calm", 0.95, 0.9)];
 struct Lines { picks: Vec<Pick>, names: Vec<String> }
@@ -226,6 +226,9 @@ fn build(m: HMENU, p: &Pet) -> Lines {
     l.add(m, selfup::NAME, None, false, Pick::None);
     l.add(m, &selfup::line(), None, true, Pick::Update);
     l.add(m, "Update by itself", Some(selfup::on()), true, Pick::Auto);
+    l.line(m);
+    l.add(m, "Restart ClickUp Tracker", None, true, Pick::Restart);
+    l.add(m, "Quit ClickUp Tracker", None, true, Pick::Quit);
     l
 }
 /// Ranky and his costumes, the pinned looks, then the own ones, a menu per set when there are several.
@@ -278,6 +281,8 @@ fn picked(hwnd: HWND, pick: Pick) {
         Pick::Calm => switch("calm", !is(|p| p.calm)),
         Pick::Hush => { link::push(json!({ "type": "rankyHush" })); return; }
         Pick::Visit => { win::put("petVisit", json!(!win::is("petVisit", true))); if !win::is("petVisit", true) { home(hwnd); } return; }
+        Pick::Restart => { selfup::again(); return; }
+        Pick::Quit => { strip::quit(); return; }
         Pick::Hide => { set_shown(false); return; }
         Pick::Update => { selfup::check(); return; }
         Pick::Auto => { win::put("autoUpdate", json!(!selfup::on())); return; }

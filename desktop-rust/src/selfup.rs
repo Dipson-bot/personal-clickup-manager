@@ -192,6 +192,12 @@ pub fn now() {
     if let Err(e) = run() { win::tell(&format!("The update couldn't be put in place ({e}).\n\nNothing was changed, this version keeps working.")); }
 }
 
+/// Restart: a new copy waits for this one to close, as after an update.
+pub fn again() {
+    if working() { return win::tell("Still saving your last change. Try again in a moment."); }
+    match std::env::current_exe().and_then(|e| Command::new(e).arg("--updated").spawn()) { Ok(_) => strip::quit(), Err(e) => win::tell(&format!("Couldn't restart ({e}).")) }
+}
+
 pub fn start() {
     if win::hidden() && test().is_none() { return; }
     if std::env::current_exe().is_ok_and(|e| moved_by_mac(&e)) { page::on_main(|| win::tell("Move ClickUp Tracker Light into your Applications folder and open it from there.\n\nWhere it is now, it can't update itself or start with the Mac.")); }

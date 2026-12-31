@@ -1,5 +1,9 @@
 # Changelog
 
+## v5.0.6
+
+- **ClickUp Tracker 0.8.0 (Electron version 0.7.3): Restart and Quit.** Right-click Ranky: Restart ClickUp Tracker and Quit ClickUp Tracker are at the bottom of the menu. The taskbar timer's menu has Restart above Quit. It updates by itself.
+
 ## v5.0.5
 
 - **What's Next, Is it planned?: clients without a sheet are named.** A ticked client whose What's Next sheet was never added was hidden behind "No What's Next sheet added for 4"; now its name and the reason are shown. Every client's What's Next sheet is now shared with the whole team by itself, also one you only used to fill tasks, so nobody has to add it twice. A client taken off the team's list stays off, and a sheet whose tab isn't called What's Next (a staging copy) waits for your click on "share with the team".

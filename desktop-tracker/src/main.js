@@ -41,6 +41,8 @@ function loginSet(on) {
 if (process.env.PCM_USERDATA) app.setPath("userData", process.env.PCM_USERDATA); // testing only: a second copy with its own settings
 if (process.env.PCM_DEBUG_EARS) app.on("web-contents-created", (e, wc) => wc.on("console-message", (ev, lvl, msg, line, src) => { if (lvl >= 2) console.log("[wc " + String(wc.getURL()).split("/").pop() + "]", String(msg).slice(0, 200), String(src || "").slice(-40) + ":" + line); }));
 if (!app.requestSingleInstanceLock()) { app.quit(); }
+// an AppImage opens again from its own file, not from where it was unpacked
+function restartApp() { app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}); app.isQuitting = true; app.quit(); }
 
 // "slim" = the one-line strip (same as on the taskbar), used off the taskbar and on Mac.
 const SIZES = { normal: [340, 124], compact: [300, 92], slim: [300, 46] };
@@ -585,6 +587,7 @@ function buildTray() {
     ...(updReady ? [{ type: "separator" }, { label: "Update to v" + updReady.version + " now (takes a few seconds)", click: () => selfUpdateRun() }] : updateInfo ? [{ type: "separator" }, { label: "Update available: v" + updateInfo.version + " (download)", click: () => shell.openExternal(updateInfo.url) }] : []),
     { type: "separator" },
     { label: "Change ClickUp token…", click: () => { setToken(null); cu = null; state = null; recreate(); } },
+    { label: "Restart", click: restartApp },
     { label: "Quit", click: () => { app.isQuitting = true; app.quit(); } },
   ]));
 }
@@ -1792,6 +1795,9 @@ ipcMain.handle("pet-menu", () => {
     { type: "separator" },
     { label: "Hide Ranky", click: () => petSetShown(false) },
     { label: "ClickUp Tracker v" + app.getVersion() + " · Electron version", enabled: false },
+    { type: "separator" },
+    { label: "Restart ClickUp Tracker", click: restartApp },
+    { label: "Quit ClickUp Tracker", click: () => { app.isQuitting = true; app.quit(); } },
   ]).popup({ window: petWin });
 });
 
