@@ -160,9 +160,9 @@ const cost = (p) => { const [rss, time] = run("ps", ["-o", "rss=,time=", "-p", S
       await ranky(); ok(await none(340, 540) && (await post({})).chat === false, "a second click closes it");
       await wait(2500); await ranky(); ok(await at(340, 540), "it opens again after its page was dropped"); await wait(1500); photo("chat-again");
       click(W - 30, Hi / 2); ok(await none(340, 540), "using another program closes it");
-      await ranky(); c = await at(340, 540); await wait(1500); if (c) click(c[0] + 105, c[1] + 20);
+      await ranky(); c = await at(340, 540); await wait(1500); if (c) click(c[0] + 205, c[1] + 20); // tabs: Chat 35, My cards 120, Task 205, New task 285
       let b = await at(460, 640); ok(b && await none(340, 540), "the Task tab: the bigger view in place of the chat", wins()); await wait(2500); photo("task");
-      if (b) { run(swift, ["drag", String(b[0] + 330), String(b[1] + 18), String(b[0] + 390), String(b[1] + 48)]); await wait(600); const m = wins().find((x) => x[2] === 460 && x[3] === 640); ok(m && Math.abs(m[0] - b[0]) > 15, "it can be dragged by its top", [b, m]); b = m || b; click(b[0] + 185, b[1] + 20); await wait(1500); photo("new-task"); }
+      if (b) { run(swift, ["drag", String(b[0] + 375), String(b[1] + 18), String(b[0] + 435), String(b[1] + 48)]); await wait(600); const m = wins().find((x) => x[2] === 460 && x[3] === 640); ok(m && Math.abs(m[0] - b[0]) > 15, "it can be dragged by its top", [b, m]); b = m || b; click(b[0] + 285, b[1] + 20); await wait(1500); photo("new-task"); }
       if (b) { click(b[0] + 35, b[1] + 20); ok(await at(340, 540) && await none(460, 640), "and back to the chat", wins()); }
       await ranky(); await none(340, 540);
       run(swift, ["click", String(sx + 110), String(sy + 12)]); // the ⤢ is on the strip's card
